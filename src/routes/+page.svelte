@@ -2,6 +2,7 @@
 	import Portal from '$lib/components/Portal.svelte';
 	import { page } from '$app/stores';
 	import { SvelteToast } from '@zerodevx/svelte-toast';
+	import { onMount } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
 
@@ -16,14 +17,27 @@
 	};
 
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
+	let ready = $state(false);
+	// replaceState throws until the router is up, which is after the first paint.
+	onMount(() => {
+		const timer = setTimeout(() => (ready = true), 0);
+		return () => clearTimeout(timer);
+	});
+	let wasInSession = false;
 	$effect(() => {
+		if (!ready) return;
 		const id = $sessionId;
 		const invited = $invitedPortalId;
 		// $page.url does not follow replaceState, so read the real address.
 		const current = window.location.pathname + window.location.search;
 		let target = current;
-		if (id) target = `${$page.url.pathname}?mode=join&session=${id}`;
-		else if (!invited) target = $page.url.pathname;
+		if (id) {
+			target = `${$page.url.pathname}?mode=join&session=${id}`;
+			wasInSession = true;
+		} else if (wasInSession && !invited) {
+			target = $page.url.pathname; // left or ended: back to the bare path
+			wasInSession = false;
+		}
 		if (target !== current) replaceState(target, $page.state);
 	});
 

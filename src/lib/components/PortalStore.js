@@ -3,7 +3,8 @@ import {
 	processDiceResult,
 	selectedDiceTheme,
 	showDiceResultToast,
-	summarizeRoll
+	summarizeRoll,
+	rolling
 } from './DiceStore';
 import { toast } from '@zerodevx/svelte-toast';
 import { io } from 'socket.io-client';
@@ -12,13 +13,11 @@ import { derived, get, writable } from 'svelte/store';
 const DEFAULT_HUB_PATH = '/portal-hub';
 const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
 const CREDENTIALS_PREFIX = 'dc-portal:';
-/** How long to wait for the hub to answer a command or a fetch before treating the outcome as unknown. */
-const ACK_TIMEOUT_MS = 15000;
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
 const MAX_DICE_ROLLS = 50;
-/** How many times an unconfirmed command is re-posted before the caller is told it failed. */
-const MAX_COMMAND_ATTEMPTS = 3;
+/** A roll is shown when its dice settle, or after this long if they do not. */
+const ROLL_REVEAL_MS = 6000;
 
 export let backgroundUrl = '/assets/dc-banner-yellow.png';
 
@@ -57,9 +56,9 @@ export const notice = writable('');
 export const rejoining = writable(false);
 
 /**
- * @type {import('svelte/store').Writable<'idle'|'connecting'|'connected'|'reconnecting'|'offline'>}
+ * @type {import('svelte/store').Writable<'connected'|'offline'>}
  */
-export const connectionStatus = writable('idle');
+export const connectionStatus = writable('connected');
 
 /**
  * Dice choices offered by the toolbar.
@@ -113,15 +112,23 @@ export function getPlayerToken() {
 	};
 }
 
+
 // ---------------------------------------------------------------------------
-// Credentials
+// Credentials. The seat of the active session lives in memory, so a blip, a second tab or blocked
+// storage cannot take it away; storage only lets a reloaded page find its seat again.
+
+/** @type {{ sessionId: string, playerId: string, secret: string } | null} */
+let seat = null;
+/** The user left while disconnected; the seat is kept for the handshake until the hub is told. */
+let leaving = false;
+/** Whose stored seat the handshake may try while no session is active. */
+let wantedId = '';
 
 /** @param {string} id */
 function loadCredentials(id) {
 	try {
-		const raw = localStorage.getItem(CREDENTIALS_PREFIX + id);
-		const value = raw ? JSON.parse(raw) : null;
-		if (value && typeof value.playerId === 'string' && typeof value.secret === 'string') {
+		const value = JSON.parse(localStorage.getItem(CREDENTIALS_PREFIX + id) ?? 'null');
+		if (typeof value?.playerId === 'string' && typeof value?.secret === 'string') {
 			return { playerId: value.playerId, secret: value.secret };
 		}
 	} catch {
@@ -130,10 +137,7 @@ function loadCredentials(id) {
 	return null;
 }
 
-/**
- * @param {string} id
- * @param {{ playerId: string, secret: string }} credentials
- */
+/** @param {string} id @param {{ playerId: string, secret: string }} credentials */
 function saveCredentials(id, credentials) {
 	try {
 		localStorage.setItem(CREDENTIALS_PREFIX + id, JSON.stringify(credentials));
@@ -144,19 +148,18 @@ function saveCredentials(id, credentials) {
 
 /** @param {string | null | undefined} id */
 function clearCredentials(id) {
-	if (!id) return;
 	try {
-		localStorage.removeItem(CREDENTIALS_PREFIX + id);
+		if (id) localStorage.removeItem(CREDENTIALS_PREFIX + id);
 	} catch {
 		// nothing to clear
 	}
 }
 
-/** What the socket sends in its handshake: the active session's credentials, else the invited one's. */
+/** What the socket sends in its handshake. */
 function currentAuth() {
-	const id = get(sessionId) ?? portalConfig.portalId;
-	const credentials = id ? loadCredentials(id) : null;
-	return credentials && id ? { sessionId: id, ...credentials } : {};
+	if (seat) return { ...seat };
+	const stored = wantedId && !get(sessionId) ? loadCredentials(wantedId) : null;
+	return stored ? { sessionId: wantedId, ...stored } : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -166,6 +169,13 @@ let rejoinTimer = /** @type {any} */ (null);
 /** True when the connection dropped while in a session and has not come back yet. */
 let dropped = false;
 
+/** Show "Rejoining" instead of the form while a stored seat is being tried. */
+function waitForRejoin() {
+	rejoining.set(true);
+	clearTimeout(rejoinTimer);
+	rejoinTimer = setTimeout(() => rejoining.set(false), REJOIN_TIMEOUT_MS);
+}
+
 /**
  * Open the connection to the hub. Called by `Portal.svelte` when it mounts.
  * @param {Partial<import('../types.js').PortalConfig>} [config]
@@ -174,20 +184,15 @@ export function connectPortal(config = {}) {
 	if (typeof window === 'undefined') return;
 	if (socket) disconnectPortal();
 	portalConfig = config ?? {};
+	wantedId = portalConfig.portalId ?? '';
 
-	invitedPortalId.set(portalConfig.portalId ?? '');
-	if (portalConfig.portalId) sessionMode.set('join');
+	invitedPortalId.set(wantedId);
+	if (wantedId) sessionMode.set('join');
 	const options = (portalConfig.diceOptions ?? []).filter(
 		(o) => o && typeof o.value === 'string' && o.value
 	);
 	diceOptions.set(options.length ? options : DEFAULT_DICE_OPTIONS);
-
-	const hasStoredSeat = !!portalConfig.portalId && !!loadCredentials(portalConfig.portalId);
-	rejoining.set(hasStoredSeat);
-	if (hasStoredSeat) {
-		rejoinTimer = setTimeout(() => rejoining.set(false), REJOIN_TIMEOUT_MS);
-	}
-	connectionStatus.set('connecting');
+	if (wantedId && loadCredentials(wantedId)) waitForRejoin();
 
 	const socketOptions = {
 		path: portalConfig.hubPath || DEFAULT_HUB_PATH,
@@ -200,7 +205,7 @@ export function connectPortal(config = {}) {
 	s.on('connect_error', onConnectError);
 	s.on('disconnect', onDisconnect);
 	s.on('diceRollResult', onDiceRollResult);
-	s.on('newCommand', handleLiveCommand);
+	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
 	s.on('rejoinFailed', onRejoinFailed);
@@ -219,50 +224,41 @@ export function disconnectPortal() {
 	}
 	clearTimeout(rejoinTimer);
 	rejoining.set(false);
-	connectionStatus.set('idle');
+	connectionStatus.set('connected');
 	dropped = false;
-	stopCommandSync('The connection was closed.');
+	seat = null;
+	leaving = false;
+	stopSync();
 	resetSession();
 }
 
 function onConnect() {
-	if (!get(sessionId)) connectionStatus.set('connected');
+	connectionStatus.set('connected');
+	// In a session but nothing to rejoin with: the seat is lost.
+	const id = get(sessionId);
+	if (id && !seat) onRejoinFailed({ sessionId: id });
 }
 
 function onConnectError() {
 	rejoining.set(false);
-	if (get(sessionId)) connectionStatus.set('reconnecting');
-	else connectionStatus.set('offline');
+	connectionStatus.set('offline');
 }
 
-/**
- * @param {string} reason
- */
+/** @param {string} reason */
 function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
-	// Nothing in flight will be answered any more. A rejoin starts a fresh fetch.
-	activeFetch = 0;
-	fetching = false;
-	queuedCommands = [];
 	if (get(sessionId)) {
 		dropped = true;
-		connectionStatus.set('reconnecting');
 		toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
-	} else {
-		connectionStatus.set('connecting');
 	}
 	// The server closed the socket on purpose: socket.io will not retry by itself.
 	if (reason === 'io server disconnect') socket?.connect();
 }
 
-/**
- * @param {{ message: string; } | undefined} [error]
- */
+/** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	toast.push(error?.message ?? 'unknown error', {
-		classes: ['error']
-	});
+	toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 }
 
 // ---------------------------------------------------------------------------
@@ -289,29 +285,37 @@ function resetSession() {
  * Back to the form.
  * @param {string | null | undefined} id
  * @param {string} message
+ * @param {boolean} [keepInvite] - Stay in join mode with this id filled in.
  */
-function returnToForm(id, message) {
+function returnToForm(id, message, keepInvite = false) {
 	clearCredentials(id);
-	stopCommandSync('The session is over.');
+	seat = null;
+	leaving = false;
+	stopSync();
 	dropped = false;
 	resetSession();
-	invitedPortalId.set('');
-	sessionMode.set('create');
-	connectionStatus.set(socket?.connected ? 'connected' : 'connecting');
+	invitedPortalId.set(keepInvite && id ? id : '');
+	sessionMode.set(keepInvite ? 'join' : 'create');
 	notice.set(message);
 }
 
-/**
- * @param {DC.PortalState & Record<string, any>} data
- */
+/** @param {DC.PortalState & Record<string, any>} data */
 function onSessionStarted(data) {
 	if (!data || typeof data.sessionId !== 'string') return;
 	clearTimeout(rejoinTimer);
 	rejoining.set(false);
-	notice.set('');
 
+	if (leaving && data.rejoined) {
+		// The user left while offline: the rejoin only exists so the hub can be told.
+		socket?.emit('leaveSession');
+		seat = null;
+		leaving = false;
+		return;
+	}
+	notice.set('');
 	if (data.secret && data.player?.id) {
-		saveCredentials(data.sessionId, { playerId: data.player.id, secret: data.secret });
+		seat = { sessionId: data.sessionId, playerId: data.player.id, secret: data.secret };
+		saveCredentials(data.sessionId, { playerId: seat.playerId, secret: seat.secret });
 	}
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
@@ -323,78 +327,84 @@ function onSessionStarted(data) {
 	players.set([...(data.players ?? [])]);
 	// Server fields are merged in; the local profile (token, characters, dice themes) survives.
 	player.update((p) => ({ ...p, ...data.player }));
-	diceRolls.set(
-		[...(data.diceRolls ?? [])]
-			.reverse()
-			.slice(0, MAX_DICE_ROLLS)
-			.map((roll) => describeRoll(roll))
-	);
+	const seeded = [...(data.diceRolls ?? [])].slice(-MAX_DICE_ROLLS).map((roll) => describeRoll(roll));
+	diceRolls.set(seeded.reverse());
 	connectionStatus.set('connected');
 
 	if (data.rejoined) {
 		if (dropped) toast.push('You are back in the session.', {});
 		dropped = false;
 		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up.
-		if (syncActive && get(editor)) fetchCommands(lastCommandId);
+		if (clientId && get(editor)) catchUp(Math.min(lastCommandId, ...unknown.map((u) => u.floor)));
 	}
 }
 
-/**
- * @param {{ sessionId: string }} data
- */
+/** @param {{ sessionId: string }} data */
 function onRejoinFailed(data) {
 	clearTimeout(rejoinTimer);
 	rejoining.set(false);
-	returnToForm(data?.sessionId, 'That session is gone. Create a new portal or join another one.');
+	const id = data?.sessionId;
+	// A saved seat that no longer works says nothing about the session itself.
+	const invited = !get(sessionId) && id === wantedId;
+	if (invited) {
+		returnToForm(id, 'Your saved seat in this portal is no longer valid. You can join again.', true);
+	} else {
+		returnToForm(id, 'You are no longer in that session; it may have ended. Create a new portal or join another one.');
+	}
 }
 
-/**
- * @param {DC.PlayersUpdatedData} data
- */
+/** @param {DC.PlayersUpdatedData} data */
 function onPlayersUpdated(data) {
 	if (!data || data.sessionId !== get(sessionId)) return;
 	if (data.host) host.set({ ...data.host });
 	players.set([...(data.players ?? [])]);
 }
 
-/**
- * @param {DC.PortalSessionEndedData} data
- */
+/** @param {DC.PortalSessionEndedData} data */
 function onSessionEnded(data) {
 	const current = get(sessionId);
 	clearCredentials(data?.sessionId);
-	if (!current || (data?.sessionId && data.sessionId !== current)) return;
-	const wasHost = get(isHost);
-	returnToForm(
-		current,
-		wasHost ? 'The session has ended.' : 'The Dream Master ended the session.'
-	);
-	toast.push(get(notice), {});
+	if (!current || (data?.sessionId && data.sessionId !== current)) {
+		if (leaving) {
+			seat = null;
+			leaving = false;
+		}
+		return;
+	}
+	const message = get(isHost) ? 'The session has ended.' : 'The Dream Master ended the session.';
+	returnToForm(current, message);
+	toast.push(message, {});
 }
 
-/**
- * @param {{ name: string, player: { name: string } }} sessionData
- */
+/** @param {{ name: string, player: { name: string } }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
 	socket?.emit('createSession', sessionData);
 }
 
-/**
- * @param {{ sessionId: string, player: { name: string } }} sessionData
- */
+/** @param {{ sessionId: string, player: { name: string } }} sessionData */
 export function handleJoinSession(sessionData) {
 	notice.set('');
+	if (loadCredentials(sessionData.sessionId)) {
+		// This browser already has a seat there: take it back instead of becoming a second player.
+		wantedId = sessionData.sessionId;
+		waitForRejoin();
+		socket?.disconnect().connect();
+		return;
+	}
 	socket?.emit('joinSession', sessionData);
 }
 
 export function leaveSession() {
-	console.log('Leaving session');
-	const id = get(sessionId);
-	// The hub sends nothing back to a player who leaves, so the reset is local.
-	socket?.emit('leaveSession');
-	clearCredentials(id);
-	stopCommandSync('You left the session.');
+	clearCredentials(get(sessionId));
+	if (socket?.connected) {
+		// The hub sends nothing back to a player who leaves, so the reset is local.
+		socket.emit('leaveSession');
+		seat = null;
+	} else if (seat) {
+		leaving = true; // told to the hub as soon as the connection is back
+	}
+	stopSync();
 	dropped = false;
 	resetSession();
 	invitedPortalId.set('');
@@ -429,253 +439,88 @@ export function copySessionUrl() {
 // ---------------------------------------------------------------------------
 // Command sync
 
-/** True between `beginCommandSync` and the end of the session. */
-let syncActive = false;
-/** Identifies commands this editor instance already applied locally. */
+/** Identifies commands this editor instance already applied locally. Empty when not syncing. */
 let clientId = '';
 /** Every command with an id at or below this is already reflected in the editor. */
 let lastCommandId = 0;
 let maxCommandBytes = Infinity;
-
-/** True while a `commandsSince` fetch is in flight; live commands wait in the queue. */
+/** True while a catch-up is under way; live commands wait in the queue. */
 let fetching = false;
 /** @type {DC.PortalEditorCommand[]} */
-let queuedCommands = [];
-/** Identifies the fetch whose answer is still wanted; older answers are ignored. */
-let activeFetch = 0;
-let fetchCounter = 0;
-let startTimer = /** @type {any} */ (null);
+let queued = [];
+/** Identifies the catch-up whose answers are still wanted. */
+let run = 0;
 /** @type {typeof import('js-draw').SerializableCommand | null} */
 let SerializableCommand = null;
 
 /**
- * @typedef {Object} PendingCommand
- * @property {Record<string | symbol, any>} data
- * @property {string} json
- * @property {string} clientId
- * @property {number} attempts
- * @property {number} unknownSince - Fetch counter value when the outcome became unknown; 0 when known.
- * @property {boolean} settled
- * @property {(result: { ok: boolean, id?: number, error?: string }) => void} resolve
+ * Commands that were sent when the connection dropped: the hub may or may not have them.
+ * `floor` is the watermark at send time; the command's id is above it.
+ * @type {{ entry: { data: any, json: string, clientId: string, floor: number }, floor: number, resolve: (r: any) => void }[]}
  */
+let unknown = [];
 
-/** Commands posted but not answered yet. @type {Set<PendingCommand>} */
-const pendingCommands = new Set();
-/** Ids the hub acknowledged for this clientId. @type {Set<number>} */
-let ackedIds = new Set();
-
-function randomClientId() {
-	if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
-	return Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
-
-/**
- * Start syncing a fresh editor instance. Call once, right after the editor exists.
- */
+/** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
-	stopCommandSync('The editor was reset.');
-	syncActive = true;
-	clientId = randomClientId();
+	stopSync();
+	clientId = crypto.randomUUID();
 	lastCommandId = 0;
-	ackedIds = new Set();
-	// Anything the hub sends while we wait for the editor is covered by the fetch below.
-	fetching = true;
-	queuedCommands = [];
-
-	const myClientId = clientId;
-	let unsubscribe = () => {};
-	let started = false;
-	const start = (/** @type {any} */ e) => {
-		if (started || !e || clientId !== myClientId || !syncActive) return;
-		started = true;
-		queueMicrotask(() => unsubscribe());
-		// js-draw needs a browser, so it is loaded here rather than when this module is imported.
-		import('js-draw').then((m) => {
-			if (clientId !== myClientId || !syncActive) return;
-			SerializableCommand = m.SerializableCommand;
-			fetchCommands(0);
-		});
-	};
-	unsubscribe = editor.subscribe(start);
+	catchUp(0);
 }
 
-/**
- * @param {string} reason - Given to callers still waiting on a posted command.
- */
-function stopCommandSync(reason) {
-	syncActive = false;
+function stopSync() {
+	clientId = '';
+	run++;
 	fetching = false;
-	activeFetch = 0;
-	queuedCommands = [];
-	clearTimeout(startTimer);
-	for (const entry of [...pendingCommands]) settle(entry, { ok: false, error: reason });
+	queued = [];
+	const waiting = unknown;
+	unknown = [];
+	for (const u of waiting) u.resolve({ ok: false, error: 'The session is over.' });
 }
 
 /**
- * @param {PendingCommand} entry
- * @param {{ ok: boolean, id?: number, error?: string }} result
- */
-function settle(entry, result) {
-	if (entry.settled) return;
-	entry.settled = true;
-	pendingCommands.delete(entry);
-	if (result.ok && Number.isInteger(result.id) && entry.clientId === clientId) {
-		ackedIds.add(/** @type {number} */ (result.id));
-	}
-	entry.resolve(result);
-}
-
-/**
- * Send a serialized command to the hub. Always resolves, never rejects.
- * @param {Record<string | symbol, any>} data
- * @returns {Promise<{ ok: boolean, id?: number, error?: string }>}
- */
-export function postSerializedCommand(data) {
-	return new Promise((resolve) => {
-		try {
-			if (!socket || !syncActive || !clientId) {
-				return resolve({ ok: false, error: 'Not connected to a session.' });
-			}
-			const json = JSON.stringify(data);
-			if (json.length > maxCommandBytes) {
-				return resolve({
-					ok: false,
-					error: `That change is too large to share (${Math.ceil(json.length / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
-				});
-			}
-			/** @type {PendingCommand} */
-			const entry = {
-				data,
-				json,
-				clientId,
-				attempts: 0,
-				unknownSince: 0,
-				settled: false,
-				resolve
-			};
-			pendingCommands.add(entry);
-			sendCommand(entry);
-		} catch (e) {
-			resolve({ ok: false, error: e instanceof Error ? e.message : 'Could not send the change.' });
-		}
-	});
-}
-
-/** @param {PendingCommand} entry */
-function sendCommand(entry) {
-	const s = socket;
-	if (!s) return settle(entry, { ok: false, error: 'Not connected to the hub.' });
-	entry.attempts++;
-	entry.unknownSince = 0;
-	s.timeout(ACK_TIMEOUT_MS).emit(
-		'postCommand',
-		{ data: entry.data, clientId: entry.clientId },
-		(/** @type {Error | null} */ err, /** @type {any} */ response) => {
-			if (entry.settled) return;
-			if (err) {
-				// The hub may or may not have the command. Find out from the log, never guess.
-				entry.unknownSince = fetchCounter + 1;
-				if (s.connected && syncActive) fetchCommands(lastCommandId);
-				return;
-			}
-			if (response && typeof response.ok === 'boolean') settle(entry, response);
-			else settle(entry, { ok: false, error: 'The hub sent an unexpected reply.' });
-		}
-	);
-}
-
-/**
- * Ask the hub for commands after `since`, then apply them.
+ * Fetch every command after `since`, page by page, and apply them.
  * @param {number} since
  */
-function fetchCommands(since) {
-	const s = socket;
-	if (!s || !syncActive) return;
-	const mine = ++fetchCounter;
-	activeFetch = mine;
+async function catchUp(since) {
+	const mine = ++run;
 	fetching = true;
-	s.timeout(ACK_TIMEOUT_MS).emit(
-		'commandsSince',
-		since,
-		(/** @type {Error | null} */ err, /** @type {any} */ response) => {
-			if (activeFetch !== mine) return; // superseded, or the connection dropped meanwhile
-			if (err || !response || !Array.isArray(response.commands)) {
-				fetching = false;
-				queuedCommands = [];
-				// A drop is handled by the rejoin; a slow hub gets another try.
-				if (s.connected) startTimer = setTimeout(() => fetchCommands(lastCommandId), 2000);
-				return;
+	/** @type {DC.PortalEditorCommand[]} */
+	const own = [];
+	try {
+		SerializableCommand ??= (await import('js-draw')).SerializableCommand;
+		for (;;) {
+			// @ts-ignore emitWithAck is typed loosely
+			const response = await socket.emitWithAck('commandsSince', since);
+			if (mine !== run) return;
+			const page = Array.isArray(response?.commands) ? response.commands : [];
+			for (const command of page) {
+				if (!Number.isInteger(command?.id)) continue;
+				const isOwn = command.clientId === clientId;
+				if (isOwn) own.push(command);
+				if (command.id > lastCommandId) {
+					if (!isOwn) applyCommand(command);
+					lastCommandId = command.id;
+				}
+				since = Math.max(since, command.id);
 			}
-			processBatch(response.commands, mine);
+			if (!response?.hasMore || !page.length) break;
 		}
-	);
-}
-
-/**
- * One rule for every fetched batch: in order, skip our own, apply the rest, advance the watermark.
- * @param {DC.PortalEditorCommand[]} commands
- * @param {number} fetchNumber
- */
-function processBatch(commands, fetchNumber) {
-	for (const command of commands) {
-		if (!command || !Number.isInteger(command.id) || command.id <= lastCommandId) continue;
-		if (command.clientId !== clientId) applyCommand(command);
-		lastCommandId = command.id;
-	}
-	fetching = false;
-
-	reconcilePending(commands, fetchNumber);
-
-	const queued = queuedCommands;
-	queuedCommands = [];
-	queued.forEach(handleLiveCommand);
-}
-
-/**
- * Commands whose ack never arrived: they are either in the log (done) or lost (post again).
- * Only a fetch issued after the outcome became unknown can tell.
- * @param {DC.PortalEditorCommand[]} commands
- * @param {number} fetchNumber
- */
-function reconcilePending(commands, fetchNumber) {
-	const claimed = new Set();
-	const resend = [];
-	let stillUnknown = false;
-	for (const entry of pendingCommands) {
-		if (!entry.unknownSince) continue;
-		if (entry.unknownSince > fetchNumber) {
-			stillUnknown = true;
-			continue;
-		}
-		const match = commands.find(
-			(c) =>
-				c.clientId === entry.clientId &&
-				!claimed.has(c.id) &&
-				!ackedIds.has(c.id) &&
-				JSON.stringify(c.data) === entry.json
-		);
-		if (match) {
-			claimed.add(match.id);
-			settle(entry, { ok: true, id: match.id });
-		} else if (entry.attempts >= MAX_COMMAND_ATTEMPTS) {
-			settle(entry, { ok: false, error: 'The hub did not confirm this change.' });
-		} else {
-			resend.push(entry);
-		}
-	}
-	resend.forEach(sendCommand);
-	if (stillUnknown && socket?.connected) fetchCommands(lastCommandId);
-}
-
-/**
- * @param {DC.PortalEditorCommand} command
- */
-function applyCommand(command) {
-	const _editor = get(editor);
-	if (!_editor || !SerializableCommand) {
-		console.error('No editor found');
+	} catch {
+		// The connection dropped. The rejoin starts another catch-up; the queue is kept for it.
 		return;
 	}
+	fetching = false;
+	const waiting = queued;
+	queued = [];
+	waiting.forEach(onNewCommand);
+	settleUnknown(own);
+}
+
+/** @param {DC.PortalEditorCommand} command */
+function applyCommand(command) {
+	const _editor = get(editor);
+	if (!_editor || !SerializableCommand) return;
 	try {
 		SerializableCommand.deserialize(command.data, _editor).apply(_editor);
 	} catch (e) {
@@ -683,14 +528,11 @@ function applyCommand(command) {
 	}
 }
 
-/**
- * A command pushed by the hub (never one of this socket's own).
- * @param {DC.PortalEditorCommand} command
- */
-function handleLiveCommand(command) {
-	if (!syncActive || !command || !Number.isInteger(command.id)) return;
+/** A command pushed by the hub (never one of this socket's own). @param {DC.PortalEditorCommand} command */
+function onNewCommand(command) {
+	if (!clientId || !Number.isInteger(command?.id)) return;
 	if (fetching) {
-		queuedCommands.push(command);
+		queued.push(command);
 		return;
 	}
 	if (command.id <= lastCommandId) return;
@@ -698,23 +540,76 @@ function handleLiveCommand(command) {
 	lastCommandId = command.id;
 }
 
-// ---------------------------------------------------------------------------
-// Dice
-
 /**
- * @param {string} expression
+ * After a catch-up: a command whose ack was lost is either in what was fetched (done) or lost.
+ * @param {DC.PortalEditorCommand[]} own - Fetched commands carrying this instance's clientId.
  */
-export function requestDiceRoll(expression = '1d20') {
-	const _player = get(player);
-	if (!_player || !socket) return;
-	socket.emit('requestDiceRoll', {
-		expression,
-		diceTheme: get(selectedDiceTheme)
-	});
+function settleUnknown(own) {
+	const waiting = unknown;
+	unknown = [];
+	for (const u of waiting) {
+		const i = own.findIndex(
+			(c) => c.clientId === u.entry.clientId && JSON.stringify(c.data) === u.entry.json
+		);
+		if (i >= 0) u.resolve({ ok: true, id: own.splice(i, 1)[0].id });
+		else send(u.entry).then(u.resolve);
+	}
 }
 
 /**
- * Shape a hub roll for the list under the dice control.
+ * @param {{ data: any, json: string, clientId: string, floor: number }} entry
+ * @returns {Promise<{ ok: boolean, id?: number, error?: string, tokenComponentId?: string | null }>}
+ */
+async function send(entry) {
+	const s = socket;
+	if (!s) return { ok: false, error: 'Not connected to the hub.' };
+	entry.floor = lastCommandId;
+	try {
+		const response = await s.emitWithAck('postCommand', { data: entry.data, clientId: entry.clientId });
+		return response && typeof response.ok === 'boolean'
+			? response
+			: { ok: false, error: 'The hub sent an unexpected reply.' };
+	} catch {
+		// socket.io fails the ack when the connection drops after the command was sent.
+		return new Promise((resolve) => unknown.push({ entry, floor: entry.floor, resolve }));
+	}
+}
+
+/**
+ * Send a serialized command to the hub. Always resolves, never rejects.
+ * @param {Record<string | symbol, any>} data
+ * @returns {Promise<{ ok: boolean, id?: number, error?: string, tokenComponentId?: string | null }>}
+ */
+export async function postSerializedCommand(data) {
+	try {
+		if (!clientId) return { ok: false, error: 'Not connected to a session.' };
+		const json = JSON.stringify(data);
+		if (json.length > maxCommandBytes) {
+			return {
+				ok: false,
+				error: `That change is too large to share (${Math.ceil(json.length / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
+			};
+		}
+		return await send({ data, json, clientId, floor: 0 });
+	} catch (e) {
+		return { ok: false, error: e instanceof Error ? e.message : 'Could not send the change.' };
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Dice
+
+/** @param {string} expression */
+export function requestDiceRoll(expression = '1d20') {
+	if (!get(player) || !socket) return;
+	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
+}
+
+let rollSeq = 0;
+let rollsShowing = 0;
+
+/**
+ * Shape a hub roll for the list under the dice control. `seq` keeps hub order.
  * @param {any} roll
  * @param {{ number?: number, outcome?: string }} [known] - Values worked out by the 3D roller.
  */
@@ -722,6 +617,7 @@ function describeRoll(roll, known) {
 	const summary = summarizeRoll(roll?.result);
 	return {
 		key: `${roll?.playerId}:${roll?.at}:${roll?.result}`,
+		seq: ++rollSeq,
 		playerId: roll?.playerId,
 		playerName: roll?.playerName ?? 'Someone',
 		expression: roll?.expression ?? summary.expression,
@@ -732,41 +628,32 @@ function describeRoll(roll, known) {
 	};
 }
 
-let rollQueue = Promise.resolve();
-
 /**
- * Rolls are shown one after another so the 3D dice never overlap.
+ * Every roll runs on its own: the dice start rolling at once and the result is shown when they
+ * settle, or after a few seconds if they do not (or cannot).
  * @param {any} roll
  */
-function onDiceRollResult(roll) {
-	rollQueue = rollQueue.then(() => showRoll(roll)).catch((e) => console.error('Roll failed', e));
-}
-
-/**
- * @param {any} roll
- */
-async function showRoll(roll) {
+async function onDiceRollResult(roll) {
+	const arrival = describeRoll(roll);
 	/** @type {{ number?: number, outcome?: string }} */
 	let known = {};
+	rollsShowing++;
 	try {
-		const theme = roll.diceTheme ? { ...roll.diceTheme } : undefined;
-		const animated = await Promise.race([
-			processDiceResult(roll.result, theme),
-			new Promise((_, reject) => setTimeout(() => reject(new Error('Dice roller timed out')), 15000))
-		]);
-		if (animated) known = { number: animated.resultNumber, outcome: animated.outcome };
-	} catch (e) {
-		// No 3D dice (not mounted, or it failed): the toast and the list still matter.
-		console.warn('3D roller failed; showing the result without it', e);
+		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined)
+			.then((r) => (known = { number: r.resultNumber, outcome: r.outcome }))
+			.catch((e) => console.warn('3D roller failed; showing the result without it', e));
+		await Promise.race([animation, new Promise((resolve) => setTimeout(resolve, ROLL_REVEAL_MS))]);
+	} finally {
+		if (--rollsShowing === 0) rolling.set(false);
 	}
 
-	const entry = describeRoll(roll, known);
+	const entry = { ...arrival, number: known.number ?? arrival.number, outcome: known.outcome ?? arrival.outcome };
 	if (get(showDiceResultToast)) {
 		const text = [entry.outcome, `(${entry.number})`].filter(Boolean).join(' ');
 		toast.push(`${entry.playerName} rolled ${entry.expression}: ${text}`, {});
 	}
 	diceRolls.update((list) => {
 		if (list.some((r) => r.key === entry.key)) return list;
-		return [entry, ...list].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, MAX_DICE_ROLLS);
+		return [entry, ...list].sort((a, b) => b.seq - a.seq).slice(0, MAX_DICE_ROLLS);
 	});
 }

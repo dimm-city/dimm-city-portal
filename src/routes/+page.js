@@ -62,11 +62,11 @@ export const load = async () => {
 			},
 			{
 				label: 'Lucid',
-				value: '2d20{l}'
+				value: '2d20{success}{l}'
 			},
 			{
 				label: 'Surreal',
-				value: '2d20{s}'
+				value: '2d20{success}{s}'
 			}
 		],
 		diceThemes: [...player.diceThemes] //Note: This allows for custom dice themes to be added from the players profile.
