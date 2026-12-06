@@ -1,0 +1,574 @@
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	startHub,
+	createSession,
+	joinSession,
+	hostAndPlayer,
+	received,
+	settle,
+	once,
+	emitAck,
+	post,
+	addElement,
+	strokeElem
+} from './fixtures.js';
+
+const noSecretsIn = (value, secrets) => {
+	const text = JSON.stringify(value);
+	for (const s of secrets) assert.ok(!text.includes(s), 'a secret leaked');
+};
+
+describe('identity and payload shapes', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	test('sessionId is server generated and a client supplied one is ignored', async () => {
+		const a = await t.connect();
+		const p = once(a, 'sessionCreated');
+		a.emit('createSession', { sessionId: 'mine', name: 'N', player: { name: 'A' } });
+		const created = await p;
+		assert.notEqual(created.sessionId, 'mine');
+		assert.match(created.sessionId, /^[A-Za-z0-9_-]{16}$/);
+	});
+
+	test('createSession can never overwrite an existing session', async () => {
+		const host = await t.connect();
+		const created = await createSession(host, 'Original');
+		const { sessionId } = created;
+		const post1 = await post(host, addElement(strokeElem('s1')));
+		assert.equal(post1.ok, true);
+
+		const attacker = await t.connect();
+		const p = once(attacker, 'sessionCreated');
+		attacker.emit('createSession', { sessionId, name: 'Hijack', player: { name: 'Evil' } });
+		const hijack = await p;
+		assert.notEqual(hijack.sessionId, sessionId);
+
+		// The original session is untouched: name, host, log.
+		const joiner = await t.connect();
+		const joined = await joinSession(joiner, sessionId);
+		assert.equal(joined.name, 'Original');
+		assert.equal(joined.host.id, created.player.id);
+		const { commands } = await emitAck(joiner, 'commandsSince', 0);
+		assert.equal(commands.length, 1);
+	});
+
+	test('createSession falls back to a default session name', async () => {
+		const a = await t.connect();
+		const created = await createSession(a, null, 'A');
+		assert.equal(created.name, 'Unnamed Session');
+		const b = await t.connect();
+		const p = once(b, 'sessionCreated');
+		b.emit('createSession', { name: 42, player: { name: '  Bo  ' } });
+		const c = await p;
+		assert.equal(c.name, 'Unnamed Session');
+		assert.equal(c.player.name, 'Bo');
+	});
+
+	test('JoinPayload has player, secret, rejoined, limits and no command log', async () => {
+		const { created, joined } = await hostAndPlayer(t);
+		for (const [payload, isHost] of [
+			[created, true],
+			[joined, false]
+		]) {
+			assert.equal(typeof payload.sessionId, 'string');
+			assert.equal(typeof payload.name, 'string');
+			assert.equal(payload.player.host, isHost);
+			assert.equal(typeof payload.player.id, 'string');
+			assert.equal(payload.player.tokenComponentId, null);
+			assert.equal(typeof payload.secret, 'string');
+			assert.ok(payload.secret.length >= 32);
+			assert.equal(payload.rejoined, false);
+			assert.equal(typeof payload.limits.maxCommandBytes, 'number');
+			assert.ok(payload.limits.maxCommandBytes > 0);
+			assert.deepEqual(payload.diceRolls, []);
+			for (const key of ['commands', 'commandData', 'idCounter', 'tokens']) {
+				assert.ok(!(key in payload), `${key} must not be in the payload`);
+			}
+		}
+		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true });
+		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true }]);
+		assert.deepEqual(created.players, []);
+	});
+
+	test('limits.maxCommandBytes follows maxHttpBufferSize minus 16384', async () => {
+		const small = await startHub({}, { maxHttpBufferSize: 100000 });
+		try {
+			const s = await small.connect();
+			const created = await createSession(s);
+			assert.equal(created.limits.maxCommandBytes, 100000 - 16384);
+		} finally {
+			await small.close();
+		}
+	});
+
+	test('no secret ever reaches anyone but its owner', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		const p1 = await t.connect();
+		const j1 = await joinSession(p1, created.sessionId, 'One');
+		const p2 = await t.connect();
+		const j2 = await joinSession(p2, created.sessionId, 'Two');
+		await settle();
+
+		noSecretsIn(j1, [created.secret, j2.secret]);
+		noSecretsIn(j2, [created.secret, j1.secret]);
+		const mine = { host: created.secret, one: j1.secret, two: j2.secret };
+		assert.equal(new Set(Object.values(mine)).size, 3);
+
+		for (const [sock, own] of [
+			[host, mine.host],
+			[p1, mine.one],
+			[p2, mine.two]
+		]) {
+			const others = Object.values(mine).filter((s) => s !== own);
+			for (const e of received(sock, 'playersUpdated')) noSecretsIn(e, [...others, own]);
+		}
+		assert.ok(received(host, 'playersUpdated').length >= 2);
+		// The stored fields are exactly the public ones.
+		for (const e of received(host, 'playersUpdated')) {
+			for (const p of [e[0].host, ...e[0].players]) {
+				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name']);
+			}
+		}
+	});
+
+	test('joining an unknown session gets an error and no state', async () => {
+		const s = await t.connect();
+		const p = once(s, 'error');
+		s.emit('joinSession', { sessionId: 'nope', player: { name: 'X' } });
+		const err = await p;
+		assert.equal(typeof err.message, 'string');
+		const resp = await emitAck(s, 'commandsSince', 0);
+		assert.deepEqual(resp, { commands: [] });
+	});
+
+	test('client supplied player fields are not stored or echoed', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		const s = await t.connect();
+		const p = once(s, 'sessionJoined');
+		s.emit('joinSession', {
+			sessionId: created.sessionId,
+			player: { name: 'Zed', id: 'forged', host: true, secret: 'x', token: { src: 'x' } }
+		});
+		const joined = await p;
+		assert.notEqual(joined.player.id, 'forged');
+		assert.equal(joined.player.host, false);
+		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name']);
+		assert.equal(joined.host.id, created.player.id);
+	});
+
+	test('a socket already in a session cannot create or join another', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t);
+		const other = await t.connect();
+		const other2 = await createSession(other);
+		for (const [sock, event, payload] of [
+			[host, 'createSession', { name: 'X', player: { name: 'H' } }],
+			[player, 'joinSession', { sessionId: other2.sessionId, player: { name: 'P' } }],
+			[player, 'createSession', { name: 'X', player: { name: 'P' } }]
+		]) {
+			const p = once(sock, 'error');
+			sock.emit(event, payload);
+			await p;
+		}
+		await settle();
+		assert.equal(received(host, 'sessionCreated').length, 1);
+		assert.equal(received(player, 'sessionJoined').length, 1);
+		// The player is still in the original session and still gets its room events.
+		player.emit('requestDiceRoll', { expression: '1d4' });
+		const roll = await once(host, 'diceRollResult');
+		assert.equal(roll.sessionId, created.sessionId);
+		assert.equal(roll.playerId, joined.player.id);
+		const stranger = await joinSession(await t.connect(), other2.sessionId);
+		assert.equal(stranger.players.length, 1);
+	});
+});
+
+describe('isolation', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	test('commands and dice in session A never reach session B or sockets in no session', async () => {
+		const a = await hostAndPlayer(t, 'A-player');
+		const b = await hostAndPlayer(t, 'B-player');
+		const loner = await t.connect();
+
+		const ack = await post(a.host, addElement(strokeElem('a1')));
+		assert.equal(ack.ok, true);
+		a.host.emit('requestDiceRoll', { expression: '1d6' });
+		await once(a.player, 'diceRollResult');
+		// Positive control: the player in A did get the command.
+		await settle();
+		assert.equal(received(a.player, 'newCommand').length, 1);
+
+		for (const s of [b.host, b.player, loner]) {
+			assert.equal(received(s, 'newCommand').length, 0);
+			assert.equal(received(s, 'diceRollResult').length, 0);
+		}
+	});
+
+	test('a socket in no session can neither read nor write', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		await post(host, addElement(strokeElem('s')));
+
+		const outsider = await t.connect();
+		const read = await emitAck(outsider, 'commandsSince', 0);
+		assert.deepEqual(read, { commands: [] });
+		const write = await emitAck(outsider, 'postCommand', {
+			sessionId: created.sessionId,
+			data: addElement(strokeElem('evil')),
+			clientId: 'x'
+		});
+		assert.equal(write.ok, false);
+
+		const reader = await t.connect();
+		await joinSession(reader, created.sessionId);
+		const log = await emitAck(reader, 'commandsSince', 0);
+		assert.equal(log.commands.length, 1);
+		assert.equal(log.commands[0].data.data.elemData.id, 's');
+	});
+
+	test('a payload sessionId cannot redirect a member to another session', async () => {
+		const a = await hostAndPlayer(t);
+		const b = await hostAndPlayer(t);
+		const ack = await emitAck(a.host, 'postCommand', {
+			sessionId: b.created.sessionId,
+			data: addElement(strokeElem('x')),
+			clientId: 'c'
+		});
+		assert.equal(ack.ok, true);
+		assert.equal((await emitAck(b.host, 'commandsSince', 0)).commands.length, 0);
+		assert.equal((await emitAck(a.host, 'commandsSince', 0)).commands.length, 1);
+		// A host of A cannot end B either.
+		a.host.emit('endSession', { sessionId: b.created.sessionId });
+		await settle();
+		assert.equal(received(b.host, 'sessionEnded').length, 0);
+		assert.equal(received(a.host, 'sessionEnded').length, 1);
+	});
+});
+
+describe('presence, rejoin and cleanup', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	const creds = (payload) => ({
+		sessionId: payload.sessionId,
+		playerId: payload.player.id,
+		secret: payload.secret
+	});
+
+	test('disconnect marks the player connected:false and the record survives', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t, 'Ghost');
+		await settle();
+		const before = received(host, 'playersUpdated').length;
+		player.disconnect();
+		const update = await once(host, 'playersUpdated');
+		assert.equal(received(host, 'playersUpdated').length, before + 1);
+		assert.equal(update.sessionId, created.sessionId);
+		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false }]);
+		assert.equal(update.host.connected, true);
+
+		// Someone joining later still sees the record, marked disconnected.
+		const late = await joinSession(await t.connect(), created.sessionId, 'Late');
+		const ghost = late.players.find((p) => p.id === joined.player.id);
+		assert.equal(ghost.connected, false);
+	});
+
+	test('host rejoins via handshake auth as host and can end the session', async () => {
+		const { host, player, created } = await hostAndPlayer(t);
+		host.disconnect();
+		await once(player, 'playersUpdated');
+
+		const back = await t.connect(creds(created));
+		await settle();
+		const joined = received(back, 'sessionJoined')[0][0];
+		assert.equal(joined.rejoined, true);
+		assert.equal(joined.player.host, true);
+		assert.equal(joined.player.id, created.player.id);
+		assert.equal(joined.secret, created.secret);
+		assert.equal(joined.host.connected, true);
+
+		const ended = once(player, 'sessionEnded');
+		back.emit('endSession');
+		assert.equal((await ended).sessionId, created.sessionId);
+	});
+
+	test('a rejoined socket receives room events again', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t);
+		player.disconnect();
+		await once(host, 'playersUpdated');
+		const back = await t.connect(creds(joined));
+		await settle();
+		assert.equal(received(back, 'sessionJoined')[0][0].rejoined, true);
+		const roll = once(back, 'diceRollResult');
+		host.emit('requestDiceRoll', { expression: '1d20' });
+		assert.equal((await roll).sessionId, created.sessionId);
+		const cmd = once(back, 'newCommand');
+		await post(host, addElement(strokeElem('z')));
+		assert.equal((await cmd).data.data.elemData.id, 'z');
+	});
+
+	test('rejoin tells the others about it', async () => {
+		const { host, player, joined } = await hostAndPlayer(t);
+		player.disconnect();
+		await once(host, 'playersUpdated');
+		const update = once(host, 'playersUpdated');
+		await t.connect(creds(joined));
+		const u = await update;
+		assert.equal(u.players[0].connected, true);
+	});
+
+	test('wrong secret, wrong player id and unknown session get rejoinFailed', async () => {
+		const { created, joined } = await hostAndPlayer(t);
+		const cases = [
+			{ ...creds(joined), secret: 'wrong' },
+			{ ...creds(joined), secret: created.secret },
+			{ ...creds(joined), playerId: 'not-a-player' },
+			{ ...creds(joined), playerId: created.player.id },
+			{ ...creds(joined), sessionId: 'unknown-session-id' },
+			{ ...creds(joined), secret: undefined },
+			{ sessionId: created.sessionId }
+		];
+		for (const auth of cases) {
+			const s = await t.connect(auth);
+			await settle(40);
+			assert.equal(received(s, 'rejoinFailed').length, 1, JSON.stringify(auth));
+			assert.deepEqual(received(s, 'rejoinFailed')[0][0], { sessionId: auth.sessionId });
+			assert.equal(received(s, 'sessionJoined').length, 0);
+			const read = await emitAck(s, 'commandsSince', 0);
+			assert.deepEqual(read, { commands: [] });
+		}
+		// No sessionId in auth means no rejoin attempt at all.
+		const quiet = await t.connect({ secret: 'x' });
+		await settle(40);
+		assert.equal(received(quiet, 'rejoinFailed').length, 0);
+		// None of the failed attempts changed presence.
+		const check = await joinSession(await t.connect(), created.sessionId);
+		assert.equal(check.players.find((p) => p.id === joined.player.id).connected, true);
+	});
+
+	test('postCommand sent right after connecting with valid auth is accepted', async () => {
+		const { host, created } = await hostAndPlayer(t);
+		const raw = (await import('socket.io-client')).io(t.url, {
+			path: '/portal-hub',
+			forceNew: true,
+			transports: ['websocket'],
+			auth: creds(created)
+		});
+		try {
+			// Emitted before 'connect' fires: socket.io-client buffers and flushes it.
+			const ack = await raw.timeout(2000).emitWithAck('postCommand', {
+				data: addElement(strokeElem('early')),
+				clientId: 'early'
+			});
+			assert.equal(ack.ok, true);
+			assert.equal(ack.id, 1);
+		} finally {
+			raw.disconnect();
+		}
+		assert.equal((await emitAck(host, 'commandsSince', 0)).commands[0].playerId, created.player.id);
+	});
+
+	test('two sockets for one player: presence drops only when both are gone', async () => {
+		const { host, joined } = await hostAndPlayer(t);
+		const second = await t.connect(creds(joined));
+		await settle();
+		assert.equal(received(second, 'sessionJoined')[0][0].rejoined, true);
+
+		// Disconnect the second tab: no presence change.
+		const before = received(host, 'playersUpdated').length;
+		second.disconnect();
+		await settle(150);
+		const updates = received(host, 'playersUpdated').slice(before);
+		assert.ok(updates.every((u) => u[0].players[0].connected === true));
+		const probe = await joinSession(await t.connect(), joined.sessionId);
+		assert.equal(probe.players.find((p) => p.id === joined.player.id).connected, true);
+	});
+
+	test('both tabs gone marks the player disconnected', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		const tab1 = await t.connect();
+		const joined = await joinSession(tab1, created.sessionId, 'Twin');
+		const tab2 = await t.connect(creds(joined));
+		await settle();
+		tab1.disconnect();
+		await settle(100);
+		assert.ok(received(host, 'playersUpdated').every((u) => u[0].players[0].connected === true));
+		const gone = once(host, 'playersUpdated');
+		tab2.disconnect();
+		assert.equal((await gone).players[0].connected, false);
+	});
+
+	test('leaveSession by a player removes the record and kills the secret', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t);
+		const update = once(host, 'playersUpdated');
+		player.emit('leaveSession');
+		assert.deepEqual((await update).players, []);
+		await settle();
+		const reuse = await t.connect(creds(joined));
+		await settle(40);
+		assert.equal(received(reuse, 'rejoinFailed').length, 1);
+		assert.equal(received(reuse, 'sessionJoined').length, 0);
+		// The leaver's old socket is no longer in the room.
+		assert.deepEqual(await emitAck(player, 'commandsSince', 0), { commands: [] });
+		assert.equal((await post(player, addElement(strokeElem('x')))).ok, false);
+		host.emit('requestDiceRoll', { expression: '1d4' });
+		await once(host, 'diceRollResult');
+		assert.equal(received(player, 'diceRollResult').length, 0);
+		// The host is unaffected.
+		const next = await joinSession(await t.connect(), created.sessionId);
+		assert.deepEqual(next.players.length, 1);
+	});
+
+	test('leaveSession by a player closes all of that player\'s tabs', async () => {
+		const { host, player, joined } = await hostAndPlayer(t);
+		const tab2 = await t.connect(creds(joined));
+		await settle();
+		player.emit('leaveSession');
+		await settle();
+		assert.deepEqual(await emitAck(tab2, 'commandsSince', 0), { commands: [] });
+		host.emit('requestDiceRoll', { expression: '1d4' });
+		await once(host, 'diceRollResult');
+		assert.equal(received(tab2, 'diceRollResult').length, 0);
+	});
+
+	test('leaveSession by the host ends the session for everyone', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t);
+		const ended = once(player, 'sessionEnded');
+		host.emit('leaveSession');
+		assert.deepEqual(await ended, { sessionId: created.sessionId });
+		await settle();
+		assert.equal(received(host, 'sessionEnded').length, 1);
+		for (const c of [created, joined]) {
+			const s = await t.connect(creds(c));
+			await settle(40);
+			assert.equal(received(s, 'rejoinFailed').length, 1);
+		}
+		const j = await t.connect();
+		const err = once(j, 'error');
+		j.emit('joinSession', { sessionId: created.sessionId, player: { name: 'x' } });
+		await err;
+	});
+
+	test('endSession: host only; everyone including host is told; sockets are freed', async () => {
+		const { host, player, created } = await hostAndPlayer(t);
+		player.emit('endSession');
+		await settle();
+		assert.equal(received(host, 'sessionEnded').length, 0);
+		assert.equal((await post(host, addElement(strokeElem('still')))).ok, true);
+
+		const ended = once(player, 'sessionEnded');
+		host.emit('endSession');
+		await ended;
+		await settle();
+		assert.equal(received(host, 'sessionEnded').length, 1);
+		assert.equal(received(player, 'sessionEnded').length, 1);
+		// socket.data was cleared, so both can now start fresh sessions.
+		const again = await createSession(player, 'Second');
+		assert.notEqual(again.sessionId, created.sessionId);
+		assert.equal((await post(host, addElement(strokeElem('x')))).ok, false);
+	});
+
+	test('a host\'s endSession is ignored when the payload names a session it does not own', async () => {
+		const a = await hostAndPlayer(t);
+		const b = await hostAndPlayer(t);
+		b.player.emit('endSession', { sessionId: a.created.sessionId });
+		await settle();
+		assert.equal(received(a.host, 'sessionEnded').length, 0);
+	});
+});
+
+describe('empty session TTL', () => {
+	test('a session with no sockets is deleted after the TTL', async () => {
+		const t = await startHub({ emptySessionTtlMs: 150 });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host);
+			host.disconnect();
+			await settle(500);
+			const s = await t.connect({
+				sessionId: created.sessionId,
+				playerId: created.player.id,
+				secret: created.secret
+			});
+			await settle(60);
+			assert.equal(received(s, 'rejoinFailed').length, 1);
+			const j = await t.connect();
+			const err = once(j, 'error');
+			j.emit('joinSession', { sessionId: created.sessionId, player: { name: 'x' } });
+			await err;
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a rejoin before expiry cancels the timer, and the timer restarts when empty again', async () => {
+		const t = await startHub({ emptySessionTtlMs: 400 });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host);
+			const auth = {
+				sessionId: created.sessionId,
+				playerId: created.player.id,
+				secret: created.secret
+			};
+			host.disconnect();
+			await settle(150);
+			const back = await t.connect(auth);
+			await settle(600); // well past the original deadline
+			assert.equal(received(back, 'sessionJoined')[0][0].rejoined, true);
+			assert.equal((await emitAck(back, 'commandsSince', 0)).commands.length, 0);
+			assert.equal((await post(back, addElement(strokeElem('alive')))).ok, true);
+
+			back.disconnect();
+			await settle(800);
+			const gone = await t.connect(auth);
+			await settle(60);
+			assert.equal(received(gone, 'rejoinFailed').length, 1);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a session with a connected player is not expired', async () => {
+		const t = await startHub({ emptySessionTtlMs: 100 });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host);
+			const player = await t.connect();
+			await joinSession(player, created.sessionId);
+			host.disconnect();
+			await settle(400);
+			const j = await t.connect();
+			assert.equal((await joinSession(j, created.sessionId)).host.connected, false);
+		} finally {
+			await t.close();
+		}
+	});
+});
+
+test('two hubs in one process are independent', async () => {
+	const one = await startHub();
+	const two = await startHub();
+	try {
+		const a = await one.connect();
+		const created = await createSession(a);
+		const b = await two.connect();
+		const err = once(b, 'error');
+		b.emit('joinSession', { sessionId: created.sessionId, player: { name: 'x' } });
+		await err;
+	} finally {
+		await one.close();
+		await two.close();
+	}
+});
