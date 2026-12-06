@@ -24,6 +24,8 @@
  * @property {Array<number>} diceId - An array containing the ID of the dice.
  * @property {DC.PortalToken | null} token - The token associated with the dice object.
  * @property {boolean} host - A boolean indicating whether the user is the host or not.
+ * @property {boolean} [connected] - Whether the hub has a live connection for this player.
+ * @property {string | null} [tokenComponentId] - The id of the player's token on the canvas, if placed.
  */
 
 /**
@@ -41,25 +43,24 @@
  * @typedef {Object} DC.PortalState
  * @property {string} sessionId - The unique identifier for the session.
  * @property {string} name - The name of the session.
- * @property {string} password - The password for the session.
  * @property {DC.PortalPlayer[]} players - Additional data related to the player.
  * @property {DC.PortalPlayer} player - Current player.
  * @property {DC.PortalPlayer} host - Additional data related to the host.
  */
 /**
  * @typedef {object} DC.PortalEditorCommand
- * @property {object} data - The command data.
- * @property {string} data.sessionId - The session ID.
- * @property {string} data.clientId - The client ID.
- * @property {(string | Record<string, any>)} data.data - Additional data for the command, either as a string or an object.
- * @property {number} id - The command ID.
+ * @property {number} id - The command ID, per session, starting at 1.
+ * @property {string} playerId - The player who posted the command.
+ * @property {string} clientId - The editor instance that posted the command.
+ * @property {Record<string, any>} data - The serialized js-draw command.
  */
 
 /**
  * Represents the data structure for a session in the portal server.
  * @typedef {Object} DC.PlayersUpdatedData
  * @property {string} sessionId - The unique identifier for the session.
- * @property {DC.PortalPlayer[]} players - An object containing players and tokens of the session.
+ * @property {DC.PortalPlayer} host - The host.
+ * @property {DC.PortalPlayer[]} players - The players of the session, not including the host.
  */
 
 /**

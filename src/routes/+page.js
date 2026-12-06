@@ -48,7 +48,7 @@ export const load = async () => {
 
 	/** @type {import("./types.js").PortalConfig} */
 	const portalConfig = {
-		hubUrl: env.PUBLIC_PORTAL_HUB_URL ?? 'http://localhost:5173/portal-hub',
+		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
 		allowHubSwitching: false, //If true, the user can switch between hubs in session manager component.
 		backgroundImageUrl: '',
 		diceOptions: [
@@ -62,13 +62,13 @@ export const load = async () => {
 			},
 			{
 				label: 'Lucid',
-				value: 'lucid'
+				value: '2d20{l}'
 			},
 			{
 				label: 'Surreal',
-				value: 'surreal'
+				value: '2d20{s}'
 			}
-		], // TODO: Add ability to have additional custom types of rolls like lucid, surreal, etc.
+		],
 		diceThemes: [...player.diceThemes] //Note: This allows for custom dice themes to be added from the players profile.
 	};
 

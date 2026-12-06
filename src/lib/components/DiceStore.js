@@ -1,7 +1,6 @@
 import { getDiceThemes } from './getDiceThemes';
 import { getLocalValue, setLocalValue } from './StoreUtils';
 import { derived, get, writable } from 'svelte/store';
-import { showAlert } from './StoreUtils.js';
 export let showDiceConfig = writable(false);
 
 /** @type {import("svelte/store").Writable<DiceTheme[]>} */
@@ -102,32 +101,18 @@ export async function rollDice() {
 }
 
 /**
- * @param {string} diceString
- * @param {DiceTheme} theme
+ * Work out the Dimm City outcome for a roll.
+ * @param {string} notation - The dice expression, including modifiers such as {success}, {l}, {s}.
+ * @param {number} resultNumber - The number the roll came to.
+ * @returns {{ outcome: string, modifier: string }} `modifier` is 'l' or 's' when the roll sets one.
  */
-export async function processDiceResult(diceString, theme) {
-	rolling.set(true);
-	const rollerInstance = get(roller);
-
-	const result = await rollerInstance.roll(diceString, theme, -1);
-	console.log('Result', result);
-
-	let resultNumber = result.total ?? 0;
+export function judgeRoll(notation, resultNumber) {
 	let outcome = '';
-	if (result.notation.includes('{l}')) {
-		// @ts-ignore
-		resultNumber = Math.max(...result.sets.flatMap((s) => s.rolls).map((r) => r.value));
-	} else if (result.notation.includes('{s}')) {
-		// @ts-ignore
-		resultNumber = Math.min(...result.sets.flatMap((s) => s.rolls).map((r) => r.value));
-	}
-
-	console.log('calc output');
-
-	if (result.notation.includes('{success}')) {
+	let modifier = '';
+	if (notation.includes('{success}')) {
 		if (resultNumber === 20) {
 			outcome = 'lucid success';
-			diceModifier.set('l');
+			modifier = 'l';
 		} else if (resultNumber >= 11 && resultNumber < 20) {
 			outcome = 'success';
 		} else if (resultNumber >= 6 && resultNumber < 11) {
@@ -136,16 +121,65 @@ export async function processDiceResult(diceString, theme) {
 			outcome = 'failure';
 		} else if (resultNumber === 1) {
 			outcome = 'surreal failure';
-			diceModifier.set('s');
+			modifier = 's';
 		}
 	}
+	return { outcome, modifier };
+}
 
-	let delay = get(clearDiceDelay);
-	setTimeout(() => {
-		lastRollNumber.set(resultNumber);
-		lastRoll.set(`${outcome} (${resultNumber})`);
+/**
+ * Read a hub roll result string (`2d20{l}@3,17`) without the 3D roller.
+ * @param {string | undefined} result
+ * @returns {{ expression: string, values: number[], number: number, outcome: string }}
+ */
+export function summarizeRoll(result) {
+	const [expression = '', valueList = ''] = String(result ?? '').split('@');
+	const values = valueList
+		.split(',')
+		.map((v) => parseInt(v, 10))
+		.filter((v) => Number.isFinite(v));
+	let number = values.reduce((sum, v) => sum + v, 0);
+	if (values.length) {
+		if (expression.includes('{l}')) number = Math.max(...values);
+		else if (expression.includes('{s}')) number = Math.min(...values);
+	}
+	return { expression, values, number, outcome: judgeRoll(expression, number).outcome };
+}
+
+/**
+ * Show a roll on the 3D dice and resolve once it is settled.
+ * Rejects if the roller is missing or fails; the caller still has the numbers from the hub.
+ * @param {string} diceString
+ * @param {DiceTheme} [theme]
+ * @returns {Promise<{ outcome: string, resultNumber: number }>}
+ */
+export async function processDiceResult(diceString, theme) {
+	rolling.set(true);
+	let result;
+	try {
+		const rollerInstance = get(roller);
+		result = await rollerInstance.roll(diceString, theme, -1);
+	} catch (e) {
 		rolling.set(false);
-		if (get(showDiceResultToast))
-			showAlert(`${outcome} (${resultNumber})`);
-	}, delay);
+		throw e;
+	}
+	console.log('Result', result);
+
+	let resultNumber = result.total ?? 0;
+	if (result.notation.includes('{l}')) {
+		// @ts-ignore
+		resultNumber = Math.max(...result.sets.flatMap((s) => s.rolls).map((r) => r.value));
+	} else if (result.notation.includes('{s}')) {
+		// @ts-ignore
+		resultNumber = Math.min(...result.sets.flatMap((s) => s.rolls).map((r) => r.value));
+	}
+
+	const { outcome, modifier } = judgeRoll(result.notation, resultNumber);
+	if (modifier) diceModifier.set(modifier);
+
+	await new Promise((resolve) => setTimeout(resolve, get(clearDiceDelay)));
+	lastRollNumber.set(resultNumber);
+	lastRoll.set(`${outcome} (${resultNumber})`);
+	rolling.set(false);
+	return { outcome, resultNumber };
 }

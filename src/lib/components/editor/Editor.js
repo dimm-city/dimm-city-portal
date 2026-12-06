@@ -23,14 +23,14 @@ import {
 	showSessionDetails,
 	postSerializedCommand,
 	editor,
-	player,
-	requestDiceRoll
+	player
 } from '../PortalStore.js';
 import { DiceIcon, GearIcon, LeaveIcon, PeopleIcon, PlayerIcon, SaveIcon, ShareIcon } from '../icons/DCIconProvider.js';
 import { get } from 'svelte/store';
 import { GridComponent } from './GridComponent.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import TokenSelector from './TokenSelector.svelte';
+import DiceMenu from './DiceMenu.svelte';
 
 /**
  * @type {import("js-draw").Editor}
@@ -208,15 +208,7 @@ export function configureToolbar(isHost) {
 		toolbar.addWidget(handToolWidget);
 		primaryPanZoomTool.setEnabled(true);
 	}
-	toolbar.addActionButton(
-		{
-			label: 'Roll Dice',
-			icon: DiceIcon
-		},
-		async () => {
-			await requestDiceRoll();
-		}
-	);
+	toolbar.addWidget(new SvelteWidget(_editor, 'Roll Dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
 }
 
 /**

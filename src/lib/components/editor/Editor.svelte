@@ -2,7 +2,7 @@
 	import 'js-draw/bundledStyles';
 	import './Editor.css';
 	import { onMount } from 'svelte';
-	import { fetchUpdates, player, inSession } from '../PortalStore.js';
+	import { beginCommandSync, player, inSession } from '../PortalStore.js';
 	import { configureEditor, configureToolbar } from './Editor.js';
 
 	let {backgroundImageUrl} = $props();
@@ -19,7 +19,7 @@
 		console.log('Editor mounting...', backgroundImageUrl);
 		
 		configureEditor(editorElement, backgroundImageUrl);
-		fetchUpdates(0);
+		beginCommandSync();
 	});
 </script>
 

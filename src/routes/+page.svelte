@@ -2,19 +2,29 @@
 	import Portal from '$lib/components/Portal.svelte';
 	import { page } from '$app/stores';
 	import { SvelteToast } from '@zerodevx/svelte-toast';
-	import { player, inSession, sessionMode } from '$lib/components/PortalStore';
+	import { replaceState } from '$app/navigation';
+	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
 
 	/** @type {{data: any}} */
 	let { data } = $props();
 
 	data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
 	sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
-	player.set(data.player);
 	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions}*/
 	const options = {
 		classes: ['alert']
 	};
-	console.log('Page loaded', data);
+
+	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
+	$effect(() => {
+		const id = $sessionId;
+		const invited = $invitedPortalId;
+		const current = $page.url.pathname + $page.url.search;
+		let target = current;
+		if (id) target = `${$page.url.pathname}?mode=join&session=${id}`;
+		else if (!invited) target = $page.url.pathname;
+		if (target !== current) replaceState(target, $page.state);
+	});
 
 	import '$lib/components/styles.css';
 	import DiceRoller from '$lib/components/DiceRoller.svelte';
