@@ -12,25 +12,34 @@ export class GridComponent extends BackgroundComponent {
 	constructor(_editor) {
 		super(BackgroundComponentBackgroundType.Grid, Color4.ofRGBA(0, 0, 0, 0));
 		this._editor = _editor;
-        
-		this._editor.notifier.on(EditorEventType.CommandDone, (evt) => {
+		/** @type {{ remove: () => void }[]} */
+		this._listeners = [];
+
+		this._listeners.push(this._editor.notifier.on(EditorEventType.CommandDone, (evt) => {
 			// @ts-ignore
 			if (this._editor && evt.command.component != this) {
 				this.bringGridToFront();
 			}
-		});
+		}));
 
 		// Event listener for when a command is undone
-		this._editor.notifier.on(EditorEventType.CommandUndone, (evt) => {
+		this._listeners.push(this._editor.notifier.on(EditorEventType.CommandUndone, (evt) => {
 			// @ts-ignore
 			if (this._editor && evt.command.component != this) {
 				this.bringGridToFront();
 			}
-		});
+		}));
 
-		this._editor.notifier.on(EditorEventType.SelectionUpdated, () => {
+		this._listeners.push(this._editor.notifier.on(EditorEventType.SelectionUpdated, () => {
 			this.bringGridToFront();
-		});
+		}));
+	}
+
+	/** Stop reacting to the editor. Call when the editor is taken down. */
+	destroy() {
+		this._listeners.forEach((listener) => listener.remove());
+		this._listeners = [];
+		this._editor = null;
 	}
 
 	// Add copies of the component to the foreground layer, rather

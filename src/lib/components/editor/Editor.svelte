@@ -2,24 +2,25 @@
 	import 'js-draw/bundledStyles';
 	import './Editor.css';
 	import { onMount } from 'svelte';
-	import { beginCommandSync, player, inSession } from '../PortalStore.js';
-	import { configureEditor, configureToolbar } from './Editor.js';
+	import { get } from 'svelte/store';
+	import { beginCommandSync, player } from '../PortalStore.js';
+	import { createPortalEditor } from './Editor.js';
 
-	let {backgroundImageUrl} = $props();
+	let { backgroundImageUrl } = $props();
 	/**
 	 * @type {HTMLElement}
 	 */
 	let editorElement = $state();
 
-	player.subscribe((p) => {
-		if (p?.id && $inSession) configureToolbar(p.host);
-	});
-
+	// One editor per mount: it is built here and taken down when the session ends, so a later
+	// session starts from nothing. The toolbar is built once, for the role the player has now.
 	onMount(() => {
-		console.log('Editor mounting...', backgroundImageUrl);
-		
-		configureEditor(editorElement, backgroundImageUrl);
+		const instance = createPortalEditor(editorElement, {
+			backgroundImageUrl,
+			isHost: get(player)?.host === true
+		});
 		beginCommandSync();
+		return () => instance.destroy();
 	});
 </script>
 

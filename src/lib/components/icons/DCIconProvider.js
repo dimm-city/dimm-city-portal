@@ -27,3 +27,7 @@ export const ShareIcon = iconElement(`<i class="bi bi-send-plus"></i>`);
 export const SaveIcon = iconElement(`<i class="bi bi-floppy"></i>`);
 
 export const LeaveIcon = iconElement(`<i class="bi bi-escape"></i>`);
+
+export const LoadIcon = iconElement(`<i class="bi bi-folder2-open"></i>`);
+
+export const EndIcon = iconElement(`<i class="bi bi-power"></i>`);

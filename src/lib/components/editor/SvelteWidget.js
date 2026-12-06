@@ -1,5 +1,11 @@
 import  { BaseWidget } from "js-draw";
-import { mount } from "svelte";
+import { mount, unmount } from "svelte";
+
+/**
+ * Widgets whose Svelte component is currently mounted. A widget leaves the set when its toolbar is removed.
+ * @type {Set<SvelteWidget>}
+ */
+export const liveSvelteWidgets = new Set();
 
 /**
  * A custom widget class that extends the `BaseWidget` provided by js-draw.
@@ -52,6 +58,17 @@ export class SvelteWidget extends BaseWidget {
                 ...props
             }
         });
+        liveSvelteWidgets.add(this);
+    }
+
+    /**
+     * Called by the toolbar when it is removed: unmount the Svelte component with it.
+     */
+    remove() {
+        super.remove();
+        if (liveSvelteWidgets.delete(this)) {
+            unmount(this.svelteComponent);
+        }
     }
 
     /**
