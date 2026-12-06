@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Server } from 'socket.io';
 import { io as connectClient } from 'socket.io-client';
@@ -168,3 +169,61 @@ export const union = (...cmds) => ({
 export const duplicate = (...ids) => ({ commandType: 'duplicate', data: ids });
 /** Placement as the real client sends it: add the image, then transform it. */
 export const placeToken = (id) => union(addElement(imageElem(id)), transformElement(id));
+
+/**
+ * Send an event as a raw Socket.IO packet, bypassing the client encoder, so tests can send values
+ * the client library would refuse to encode (very deep nesting, 1e999).
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} event
+ * @param {string} payloadJson - the payload as JSON text
+ */
+export function rawEmit(socket, event, payloadJson) {
+	/** @type {any} */ (socket.io).engine.write(`2["${event}",${payloadJson}]`);
+}
+
+/** Wrap `inner` in `levels` single-element arrays: depth grows by `levels`. */
+export const nestedArray = (levels, inner = 0) => {
+	let v = inner;
+	for (let i = 0; i < levels; i++) v = [v];
+	return v;
+};
+
+/** The JSON length the hub counts for a stored command. */
+export const storedSize = (id, playerId, clientId, data) =>
+	JSON.stringify({ id, playerId, clientId, data }).length;
+
+/** A fresh session with a host and a player, plus helpers to inspect and drive the player. */
+export async function playerSetup(hub) {
+	const ctx = await hostAndPlayer(hub);
+	const auth = (p) => ({ sessionId: p.sessionId, playerId: p.player.id, secret: p.secret });
+	const tokenOf = async (payload) => {
+		const back = await hub.connect(auth(payload));
+		await settle(40);
+		const id = received(back, 'sessionJoined')[0][0].player.tokenComponentId;
+		back.disconnect();
+		return id;
+	};
+	const logLength = async () => (await emitAck(ctx.host, 'commandsSince', 0)).commands.length;
+	return {
+		...ctx,
+		logLength,
+		playerToken: () => tokenOf(ctx.joined),
+		/** Post as `who` and expect refusal that stores and broadcasts nothing. */
+		async refuse(who, cmd, why) {
+			const other = who === ctx.player ? ctx.host : ctx.player;
+			const before = await logLength();
+			const sent = received(other, 'newCommand').length;
+			const ack = await post(who, cmd);
+			assert.equal(ack.ok, false, why);
+			assert.equal(typeof ack.error, 'string');
+			await settle(30);
+			assert.equal(await logLength(), before, `${why}: stored`);
+			assert.equal(received(other, 'newCommand').length, sent, `${why}: broadcast`);
+		},
+		async accept(who, cmd, why) {
+			const ack = await post(who, cmd);
+			assert.equal(ack.ok, true, `${why}: ${ack.error}`);
+			return ack;
+		}
+	};
+}

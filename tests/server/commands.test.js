@@ -107,7 +107,7 @@ describe('command log', () => {
 		const { host } = await hostAndPlayer(t);
 		await post(host, addElement(strokeElem('s')));
 		for (const bad of [-1, 1.5, 'x', '0', null, undefined, {}, [], NaN, Infinity]) {
-			assert.deepEqual(await emitAck(host, 'commandsSince', bad), { commands: [] });
+			assert.deepEqual(await emitAck(host, 'commandsSince', bad), { commands: [], hasMore: false });
 		}
 	});
 });
@@ -138,8 +138,6 @@ describe('command log capacity', () => {
 					[3, 'c']
 				]
 			);
-			// A refused token placement must not have claimed the player's token slot.
-			assert.equal(commands.length, 3);
 		} finally {
 			await t.close();
 		}

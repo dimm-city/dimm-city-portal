@@ -1,6 +1,8 @@
 import { test, describe, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	rawEmit,
+	nestedArray,
 	startHub,
 	createSession,
 	joinSession,
@@ -68,6 +70,8 @@ const PAYLOADS = () => [
 	{ expression: {} },
 	{ expression: '1dx' },
 	{ expression: '3000000d20' },
+	{ data: { commandType: 'x', n: nestedArray(1000) }, clientId: 'c' },
+	{ expression: '1d20', diceTheme: nestedArray(500) },
 	{ expression: '1d20', diceTheme: 'x' },
 	{ expression: '1d20', diceTheme: [] },
 	{ expression: '1d20', diceTheme: { a: 'x'.repeat(5000) } },
@@ -164,6 +168,30 @@ describe('malformed input never takes the hub down', () => {
 		await stillWorks();
 	});
 
+	test('deeply nested and non-finite payloads on every event', async () => {
+		const payloads = [
+			'['.repeat(20000) + ']'.repeat(20000),
+			`{"data":{"commandType":"x","n":${'['.repeat(20000)}${']'.repeat(20000)}},"clientId":"c"}`,
+			'{"data":{"commandType":"x","n":1e999},"clientId":"c"}',
+			`{"sessionId":"x","name":${'['.repeat(5000)}${']'.repeat(5000)},"player":{"name":1e999}}`,
+			'{"expression":"1d20","diceTheme":{"a":[[[[1e999]]]]}}',
+			`{"expression":"1d20","diceTheme":${'['.repeat(30000)}${']'.repeat(30000)}}`
+		];
+		for (const state of ['outsider', 'player', 'host']) {
+			for (const event of EVENTS) {
+				for (const json of payloads) {
+					const s = await makeSocket(state);
+					rawEmit(s, event, json);
+					await settle(5);
+					if (s.connected) assert.ok(Array.isArray((await emitAck(s, 'commandsSince', 0)).commands));
+					s.disconnect();
+				}
+			}
+		}
+		assert.equal(errors.mock.callCount(), 0, 'a handler threw: ' + errors.mock.calls[0]?.arguments);
+		await stillWorks();
+	});
+
 	test('malformed handshake auth never crashes or binds', async () => {
 		for (const auth of [
 			undefined,
@@ -177,7 +205,7 @@ describe('malformed input never takes the hub down', () => {
 		]) {
 			const s = await t.connect(auth);
 			await settle(30);
-			assert.deepEqual(await emitAck(s, 'commandsSince', 0), { commands: [] });
+			assert.deepEqual(await emitAck(s, 'commandsSince', 0), { commands: [], hasMore: false });
 			assert.equal(received(s, 'sessionJoined').length, 0);
 			s.disconnect();
 		}

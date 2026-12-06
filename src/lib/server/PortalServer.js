@@ -42,6 +42,9 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls
  * @property {Command[]} commands
+ * @property {number[]} commandSizes - JSON length of each stored command, same order as `commands`
+ * @property {number} logBytes - sum of `commandSizes`
+ * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
  */
 
@@ -52,6 +55,15 @@ const MAX_CLIENT_ID_LENGTH = 64;
 const MAX_DICE_ROLLS = 50;
 const MAX_DICE_THEME_JSON = 2048;
 const MAX_COMMAND_DEPTH = 8;
+const MAX_JSON_DEPTH = 64;
+const DEFAULT_MAX_LOG_BYTES = 256 * 1024 * 1024;
+const MAX_PLAYERS = 64;
+const MAX_PLAYER_COMMAND_JSON = 1000000;
+const PAGE_BYTES = 8 * 1024 * 1024;
+const MAX_ELEMENT_ID_LENGTH = 128;
+const MAX_Z_INDEX = 1e9;
+const MAX_UNION_COMMANDS = 8;
+const MAX_DESCRIPTION_LENGTH = 200;
 const TOKEN_KIND = 'image-component';
 const DICE_PATTERN = /^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$/i;
 
@@ -87,17 +99,76 @@ function secretMatches(given, expected) {
 }
 
 /**
+ * True when `value` is JSON-safe all the way down (null, booleans, finite numbers, strings,
+ * arrays, plain objects) and at most `maxDepth` levels deep. Iterative, so depth cannot overflow
+ * the stack.
+ * @param {unknown} value
+ * @param {number} maxDepth
+ */
+function isJsonSafe(value, maxDepth) {
+	/** @type {[unknown, number][]} */
+	const stack = [[value, 1]];
+	while (stack.length) {
+		const [v, depth] = /** @type {[unknown, number]} */ (stack.pop());
+		if (v === null || typeof v === 'boolean' || typeof v === 'string') continue;
+		if (typeof v === 'number') {
+			if (!Number.isFinite(v)) return false;
+			continue;
+		}
+		if (depth > maxDepth) return false;
+		if (Array.isArray(v)) {
+			for (const item of v) stack.push([item, depth + 1]);
+		} else if (isPlainObject(v)) {
+			for (const key of Object.keys(v)) stack.push([v[key], depth + 1]);
+		} else {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** @param {unknown} v */
+const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+/** @param {unknown} v */
+const isZIndex = (v) => isFiniteNumber(v) && Math.abs(/** @type {number} */ (v)) <= MAX_Z_INDEX;
+/** @param {unknown} v */
+const isMatrix = (v) => Array.isArray(v) && v.length === 9 && v.every(isFiniteNumber);
+/** @param {unknown} v */
+const isElementId = (v) => typeof v === 'string' && v.length >= 1 && v.length <= MAX_ELEMENT_ID_LENGTH;
+
+/**
+ * Whether a serialized element is something js-draw can load and the hub will let a player
+ * place: an image component with a data URL, positive size and a 9 number transform.
+ * @param {any} elem
+ */
+function isPlayerElement(elem) {
+	if (!isPlainObject(elem) || elem.name !== TOKEN_KIND) return false;
+	if (!isElementId(elem.id) || !isZIndex(elem.zIndex)) return false;
+	const d = elem.data;
+	if (!isPlainObject(d)) return false;
+	if (typeof d.src !== 'string' || !d.src.startsWith('data:image/')) return false;
+	if (!isFiniteNumber(d.width) || d.width <= 0 || !isFiniteNumber(d.height) || d.height <= 0) {
+		return false;
+	}
+	if (d.label !== undefined && typeof d.label !== 'string') return false;
+	return isMatrix(d.transform);
+}
+
+/**
  * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[] }} Effect
  */
 
 /**
  * Reduce a serialized js-draw command to an ordered list of effects.
+ * With `strict`, also enforce the shape rules for players: anything js-draw would choke on, or
+ * could loop on, is not reducible.
  * @param {unknown} cmd
  * @param {number} depth
  * @param {Effect[]} out
+ * @param {boolean} strict
  * @returns {boolean} false when the command is not reducible
  */
-function collectEffects(cmd, depth, out) {
+function collectEffects(cmd, depth, out, strict) {
 	if (depth > MAX_COMMAND_DEPTH) return false;
 	if (!isPlainObject(cmd) || typeof cmd.commandType !== 'string') return false;
 	const data = cmd.data;
@@ -108,6 +179,7 @@ function collectEffects(cmd, depth, out) {
 			if (!isPlainObject(elem) || typeof elem.id !== 'string' || typeof elem.name !== 'string') {
 				return false;
 			}
+			if (strict && !isPlayerElement(elem)) return false;
 			out.push({ op: 'add', ids: [elem.id], kinds: [elem.name] });
 			return true;
 		}
@@ -119,6 +191,7 @@ function collectEffects(cmd, depth, out) {
 				if (!isPlainObject(elem) || typeof elem.id !== 'string' || typeof elem.name !== 'string') {
 					return false;
 				}
+				if (strict && !isPlayerElement(elem)) return false;
 				ids.push(elem.id);
 				kinds.push(elem.name);
 			}
@@ -127,26 +200,46 @@ function collectEffects(cmd, depth, out) {
 		}
 		case 'transform-element': {
 			if (!isPlainObject(data) || typeof data.id !== 'string') return false;
+			if (strict) {
+				if (!isElementId(data.id) || !isMatrix(data.transfm) || !isZIndex(data.targetZIndex)) {
+					return false;
+				}
+				if (data.origZIndex != null && !isZIndex(data.origZIndex)) return false;
+			}
 			out.push({ op: 'transform', ids: [data.id], kinds: [] });
 			return true;
 		}
 		case 'selection-tool-transform': {
 			if (!isPlainObject(data) || !Array.isArray(data.elems)) return false;
 			if (!data.elems.every((id) => typeof id === 'string')) return false;
+			if (strict) {
+				if (!data.elems.every(isElementId)) return false;
+				if (!isMatrix(data.transform) || !isZIndex(data.deltaZIndex)) return false;
+			}
 			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
 			return true;
 		}
 		case 'union': {
 			if (!isPlainObject(data) || !Array.isArray(data.data)) return false;
+			if (strict) {
+				if (data.data.length < 1 || data.data.length > MAX_UNION_COMMANDS) return false;
+				const chunk = data.applyChunkSize;
+				if (chunk !== undefined && !(Number.isInteger(chunk) && chunk > 0)) return false;
+				const desc = data.description;
+				if (desc !== undefined && (typeof desc !== 'string' || desc.length > MAX_DESCRIPTION_LENGTH)) {
+					return false;
+				}
+			}
 			for (const inner of data.data) {
-				if (!collectEffects(inner, depth + 1, out)) return false;
+				// For the host an unreadable part is skipped; the readable parts are still tracked.
+				if (!collectEffects(inner, depth + 1, out, strict) && strict) return false;
 			}
 			return true;
 		}
 		case 'inverse': {
 			/** @type {Effect[]} */
 			const inner = [];
-			if (!collectEffects(data, depth + 1, inner)) return false;
+			if (!collectEffects(data, depth + 1, inner, strict) && strict) return false;
 			for (let i = inner.length - 1; i >= 0; i--) {
 				const effect = inner[i];
 				const op = effect.op === 'add' ? 'erase' : effect.op === 'erase' ? 'add' : effect.op;
@@ -160,17 +253,22 @@ function collectEffects(cmd, depth, out) {
 }
 
 /**
- * Decide whether a non-host may post a command.
+ * Decide whether a non-host may post a command, against the session's element ownership.
+ * Does not change anything; the caller applies the returned `elements` changes on acceptance.
  * @param {unknown} command
+ * @param {Effect[]} effects - receives the command's effects
+ * @param {string} playerId
  * @param {string|null} tokenComponentId - the player's current token
- * @returns {{ ok: true, tokenComponentId: string|null } | { ok: false, error: string }}
+ * @param {Map<string, { owner: string, live: boolean }>} elements
+ * @returns {{ ok: true, tokenComponentId: string|null, changes: Map<string, { owner: string, live: boolean }> } | { ok: false, error: string }}
  */
-function checkPlayerCommand(command, tokenComponentId) {
-	/** @type {Effect[]} */
-	const effects = [];
-	if (!collectEffects(command, 0, effects)) {
+function checkPlayerCommand(command, effects, playerId, tokenComponentId, elements) {
+	if (!collectEffects(command, 0, effects, true) || effects.length === 0) {
 		return { ok: false, error: 'Players cannot post this kind of command.' };
 	}
+	/** @type {Map<string, { owner: string, live: boolean }>} */
+	const changes = new Map();
+	const known = (/** @type {string} */ id) => changes.get(id) ?? elements.get(id);
 	let token = tokenComponentId;
 	for (const effect of effects) {
 		if (effect.op === 'add') {
@@ -180,11 +278,18 @@ function checkPlayerCommand(command, tokenComponentId) {
 			if (token !== null) {
 				return { ok: false, error: 'You already have a token.' };
 			}
-			token = effect.ids[0];
+			const id = effect.ids[0];
+			const existing = known(id);
+			if (existing && (existing.owner !== playerId || existing.live)) {
+				return { ok: false, error: 'That element already exists.' };
+			}
+			changes.set(id, { owner: playerId, live: true });
+			token = id;
 		} else if (effect.op === 'erase') {
 			if (token === null || effect.ids.length !== 1 || effect.ids[0] !== token) {
 				return { ok: false, error: 'Players can only remove their own token.' };
 			}
+			changes.set(token, { owner: playerId, live: false });
 			token = null;
 		} else {
 			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token)) {
@@ -192,17 +297,18 @@ function checkPlayerCommand(command, tokenComponentId) {
 			}
 		}
 	}
-	return { ok: true, tokenComponentId: token };
+	return { ok: true, tokenComponentId: token, changes };
 }
 
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
+	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
@@ -231,7 +337,7 @@ export function createPortalServer(io, options = {}) {
 			sessionId: session.sessionId,
 			name: session.name,
 			...playersView(session),
-			diceRolls: session.diceRolls.slice(-MAX_DICE_ROLLS)
+			diceRolls: [...session.diceRolls]
 		};
 	}
 
@@ -398,6 +504,31 @@ export function createPortalServer(io, options = {}) {
 		});
 	}
 
+	/**
+	 * Update element ownership and player tokens from an accepted host command.
+	 * @param {SessionRecord} session
+	 * @param {Effect[]} effects
+	 */
+	function trackHostEffects(session, effects) {
+		for (const effect of effects) {
+			if (effect.op === 'add') {
+				const id = effect.ids[0];
+				const prior = session.elements.get(id);
+				session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
+				const owner = prior && session.players.get(prior.owner);
+				if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
+			} else if (effect.op === 'erase') {
+				for (const id of effect.ids) {
+					const prior = session.elements.get(id);
+					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: false });
+					for (const p of session.players.values()) {
+						if (!p.host && p.tokenComponentId === id) p.tokenComponentId = null;
+					}
+				}
+			}
+		}
+	}
+
 	io.on('connection', (socket) => {
 		socket.data ??= {};
 
@@ -439,6 +570,9 @@ export function createPortalServer(io, options = {}) {
 				players: new Map([[host.id, host]]),
 				diceRolls: [],
 				commands: [],
+				commandSizes: [],
+				logBytes: 0,
+				elements: new Map(),
 				emptyTimer: null
 			};
 			sessions.set(session.sessionId, session);
@@ -450,6 +584,9 @@ export function createPortalServer(io, options = {}) {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const session = typeof data?.sessionId === 'string' ? sessions.get(data.sessionId) : undefined;
 			if (!session) return sendError('Invalid portal ID');
+			let others = 0;
+			for (const p of session.players.values()) if (!p.host) others += 1;
+			if (others >= MAX_PLAYERS) return sendError('This session is full.');
 			const playerName = cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 
@@ -499,32 +636,81 @@ export function createPortalServer(io, options = {}) {
 				return reply(ack, { ok: false, error: 'Invalid client id.' });
 			}
 
+			if (!isJsonSafe(data, MAX_JSON_DEPTH)) {
+				return reply(ack, { ok: false, error: 'Invalid command.' });
+			}
+			if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
+				return reply(ack, { ok: false, error: 'That command is too large.' });
+			}
+
+			/** @type {Effect[]} */
+			const effects = [];
 			let nextToken = player.tokenComponentId;
+			/** @type {Map<string, { owner: string, live: boolean }>|null} */
+			let changes = null;
 			if (!player.host) {
-				const verdict = checkPlayerCommand(data, player.tokenComponentId);
+				const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
 				if (!verdict.ok) return reply(ack, { ok: false, error: verdict.error });
 				nextToken = verdict.tokenComponentId;
+				changes = verdict.changes;
+			} else {
+				// Host commands are never refused for their content, but are tracked when readable.
+				collectEffects(data, 0, effects, false);
 			}
+
 			if (session.commands.length >= maxCommands) {
 				return reply(ack, {
 					ok: false,
 					error: 'This session has reached its command limit; no more changes can be saved.'
 				});
 			}
-
-			player.tokenComponentId = nextToken;
 			/** @type {Command} */
 			const command = { id: session.commands.length + 1, playerId: player.id, clientId, data };
+			const size = JSON.stringify(command).length;
+			if (session.logBytes + size > maxLogBytes) {
+				return reply(ack, {
+					ok: false,
+					error: 'This session has reached its size limit; no more changes can be saved.'
+				});
+			}
+
+			// Broadcast first: if it throws the command is refused and never stored.
+			try {
+				socket.to(session.sessionId).emit('newCommand', command);
+			} catch (e) {
+				console.error('Portal broadcast failed', e);
+				return reply(ack, { ok: false, error: 'Invalid command.' });
+			}
 			session.commands.push(command);
-			socket.to(session.sessionId).emit('newCommand', command);
+			session.commandSizes.push(size);
+			session.logBytes += size;
+
+			if (changes) {
+				for (const [id, state] of changes) {
+					const prior = session.elements.get(id);
+					session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
+				}
+				player.tokenComponentId = nextToken;
+			} else {
+				trackHostEffects(session, effects);
+			}
 			reply(ack, { ok: true, id: command.id });
 		});
 
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
-			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) return reply(ack, { commands: [] });
+			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) {
+				return reply(ack, { commands: [], hasMore: false });
+			}
+			const { commands, commandSizes } = ctx.session;
 			// Ids are 1-based log positions and nothing is ever dropped.
-			reply(ack, { commands: ctx.session.commands.slice(sinceId) });
+			let end = sinceId;
+			let bytes = 0;
+			while (end < commands.length && (end === sinceId || bytes <= PAGE_BYTES)) {
+				bytes += commandSizes[end];
+				end += 1;
+			}
+			reply(ack, { commands: commands.slice(sinceId, end), hasMore: end < commands.length });
 		});
 
 		on('requestDiceRoll', (data) => {

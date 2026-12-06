@@ -1,0 +1,398 @@
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	startHub,
+	createSession,
+	joinSession,
+	received,
+	settle,
+	emitAck,
+	post,
+	addElement,
+	erase,
+	transformElement,
+	selectionTransform,
+	inverse,
+	union,
+	duplicate,
+	placeToken,
+	imageElem,
+	strokeElem,
+	rawEmit,
+	nestedArray,
+	storedSize,
+	playerSetup,
+	hostAndPlayer
+} from './fixtures.js';
+
+describe('element ownership (a player cannot claim what already exists)', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	test('a player cannot claim the host\'s image, stroke or erased element as a token', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.host, addElement(imageElem('map')), 'host map');
+		await s.accept(s.host, addElement(strokeElem('ink')), 'host stroke');
+		await s.accept(s.host, addElement(imageElem('gone')), 'host image later erased');
+		await s.accept(s.host, erase(imageElem('gone')), 'host erases it');
+
+		await s.refuse(s.player, placeToken('map'), 'claim map by placement');
+		await s.refuse(s.player, addElement(imageElem('map')), 'claim map by bare add');
+		await s.refuse(s.player, addElement(imageElem('ink')), 'claim a stroke id with image data');
+		await s.refuse(s.player, addElement(imageElem('gone')), 'claim an erased host element');
+		await s.refuse(s.player, inverse(erase(imageElem('gone'))), 'undo-erase of a host element');
+		assert.equal(await s.playerToken(), null);
+
+		// Having failed to claim it, the player cannot move or delete it either.
+		await s.refuse(s.player, selectionTransform('map'), 'move map');
+		await s.refuse(s.player, transformElement('map'), 'transform map');
+		await s.refuse(s.player, erase(imageElem('map')), 'erase map');
+
+		// And a genuine token still works afterwards.
+		await s.accept(s.player, placeToken('mine'), 'own token');
+		assert.equal(await s.playerToken(), 'mine');
+		await s.refuse(s.player, erase(imageElem('map')), 'erase map with a token');
+	});
+
+	test('a player cannot claim, move or delete another player\'s token', async () => {
+		const s = await playerSetup(t);
+		const other = await t.connect();
+		const otherJoined = await joinSession(other, s.created.sessionId, 'Other');
+		await s.accept(s.player, placeToken('tokA'), 'A places');
+		await s.refuse(other, placeToken('tokA'), 'B claims A\'s token');
+		await s.refuse(other, selectionTransform('tokA'), 'B moves A\'s token');
+		await s.refuse(other, erase(imageElem('tokA')), 'B erases A\'s token');
+		await s.accept(other, placeToken('tokB'), 'B places own');
+		await s.refuse(other, inverse(erase(imageElem('tokA'))), 'B undoes an erase of A\'s token');
+		assert.equal(await s.playerToken(), 'tokA');
+		assert.ok(otherJoined);
+	});
+
+	test('a player may re-add their own erased token (undo) but not after someone else owns the id', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok'), 'place');
+		await s.accept(s.player, erase(imageElem('tok')), 'delete');
+		await s.accept(s.player, inverse(erase(imageElem('tok'))), 'undo delete');
+		assert.equal(await s.playerToken(), 'tok');
+		// Re-adding while it is live is a claim of an existing element.
+		await s.accept(s.player, erase(imageElem('tok')), 'delete again');
+		await s.accept(s.player, placeToken('tok2'), 'a different token');
+		await s.refuse(s.player, inverse(erase(imageElem('tok'))), 'cannot hold two');
+	});
+
+	test('inside one union a player may undo their own delete, but not hold two tokens', async () => {
+		const s = await playerSetup(t);
+		await s.refuse(s.player, union(addElement(imageElem('x')), addElement(imageElem('y'))), 'x and y');
+		await s.accept(s.player, union(addElement(imageElem('x')), erase(imageElem('x')), addElement(imageElem('x'))), 'x, delete, x');
+		assert.equal(await s.playerToken(), 'x');
+	});
+
+	test('the host\'s commands that cannot be reduced are still accepted', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.host, duplicate('a'), 'duplicate');
+		await s.accept(s.host, { commandType: 'something-new', data: { a: 1 } }, 'unknown');
+		await s.accept(s.host, union(addElement(imageElem('m1')), { commandType: 'duplicate', data: [] }), 'union with duplicate');
+		await s.refuse(s.player, addElement(imageElem('m1')), 'the host element inside a union with duplicate is still the host\'s');
+	});
+});
+
+describe('host commands and player tokens', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	test('when the host deletes a player\'s token the player can place another', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok1'), 'place');
+		await s.refuse(s.player, placeToken('tok2'), 'second token while the first exists');
+		await s.accept(s.host, erase(imageElem('tok1')), 'host deletes the token');
+		assert.equal(await s.playerToken(), null);
+		await s.accept(s.player, placeToken('tok2'), 'a new token');
+		assert.equal(await s.playerToken(), 'tok2');
+	});
+
+	test('the host re-adding the token restores it when the owner has none', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok1'), 'place');
+		await s.accept(s.host, erase(imageElem('tok1')), 'host deletes');
+		await s.accept(s.host, inverse(erase(imageElem('tok1'))), 'host undoes the delete');
+		assert.equal(await s.playerToken(), 'tok1');
+		await s.accept(s.player, selectionTransform('tok1'), 'player can move it again');
+	});
+
+	test('a host re-add does not displace a token the player already placed', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok1'), 'place');
+		await s.accept(s.host, erase(imageElem('tok1')), 'host deletes');
+		await s.accept(s.player, placeToken('tok2'), 'new token');
+		await s.accept(s.host, inverse(erase(imageElem('tok1'))), 'host undoes');
+		assert.equal(await s.playerToken(), 'tok2');
+	});
+
+	test('a host undo of its own add, and a host erase of other things, behave', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok1'), 'place');
+		await s.accept(s.host, erase(strokeElem('unrelated')), 'unrelated erase');
+		assert.equal(await s.playerToken(), 'tok1');
+		await s.accept(s.host, union(erase(imageElem('tok1'))), 'erase inside a union');
+		assert.equal(await s.playerToken(), null);
+		await s.accept(s.player, placeToken('tok3'), 'again');
+		await s.accept(s.host, inverse(addElement(imageElem('tok3'))), 'host inverse of add is an erase');
+		assert.equal(await s.playerToken(), null);
+	});
+});
+
+describe('shape rules for players', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	const withData = (id, patch) => {
+		const e = imageElem(id);
+		return addElement({ ...e, ...patch, data: { ...e.data, ...(patch.data ?? {}) } });
+	};
+	const placeWith = (id, chunk, extra = {}) => ({
+		commandType: 'union',
+		data: { ...(chunk === undefined ? {} : { applyChunkSize: chunk }), ...extra, data: [addElement(imageElem(id)), transformElement(id)] }
+	});
+
+	test('union.applyChunkSize must be absent or a positive integer', async () => {
+		const s = await playerSetup(t);
+		for (const bad of [0, -1, -100, 1.5, 0.5, '5', null, true, [], {}]) {
+			await s.refuse(s.player, placeWith('tok', bad), `applyChunkSize ${JSON.stringify(bad)}`);
+		}
+		await s.accept(s.player, placeWith('tok', 100), 'chunk 100');
+		assert.equal(await s.playerToken(), 'tok');
+		const s2 = await playerSetup(t);
+		await s2.accept(s2.player, placeWith('tok', undefined), 'no chunk size');
+	});
+
+	test('union description must be a short string; unions need 1 to 8 commands', async () => {
+		const s = await playerSetup(t);
+		await s.refuse(s.player, placeWith('tok', 100, { description: 5 }), 'numeric description');
+		await s.refuse(s.player, placeWith('tok', 100, { description: 'd'.repeat(201) }), 'long description');
+		await s.refuse(s.player, { commandType: 'union', data: { data: [] } }, 'empty union');
+		await s.refuse(s.player, { commandType: 'union', data: { data: [], junk: 'x'.repeat(100) } }, 'empty union with junk');
+		await s.refuse(s.player, inverse({ commandType: 'union', data: { data: [] } }), 'inverse of empty union');
+		const many = Array.from({ length: 9 }, () => transformElement('tok'));
+		await s.accept(s.player, placeWith('tok', 1, { description: 'd'.repeat(200) }), 'description at the limit');
+		await s.refuse(s.player, { commandType: 'union', data: { data: many } }, 'nine commands');
+		await s.accept(s.player, { commandType: 'union', data: { data: many.slice(0, 8) } }, 'eight commands');
+	});
+
+	test('commands that would make js-draw throw are refused', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.player, placeToken('tok'), 'place');
+		const m9 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+		const cases = {
+			'selection without transform': { commandType: 'selection-tool-transform', data: { elems: ['tok'], deltaZIndex: 1 } },
+			'selection with 6-number transform': { commandType: 'selection-tool-transform', data: { elems: ['tok'], transform: [1, 0, 0, 0, 1, 0], deltaZIndex: 1 } },
+			'selection with string in transform': { commandType: 'selection-tool-transform', data: { elems: ['tok'], transform: [...m9.slice(0, 8), '1'], deltaZIndex: 1 } },
+			'selection with no deltaZIndex': { commandType: 'selection-tool-transform', data: { elems: ['tok'], transform: m9 } },
+			'selection with huge deltaZIndex': { commandType: 'selection-tool-transform', data: { elems: ['tok'], transform: m9, deltaZIndex: 1e300 } },
+			'selection with long id': { commandType: 'selection-tool-transform', data: { elems: ['t'.repeat(129)], transform: m9, deltaZIndex: 1 } },
+			'transform-element without transfm': { commandType: 'transform-element', data: { id: 'tok', targetZIndex: 5, origZIndex: 1 } },
+			'transform-element with 6-number transfm': { commandType: 'transform-element', data: { id: 'tok', transfm: [1, 0, 0, 0, 1, 0], targetZIndex: 5 } },
+			'transform-element without targetZIndex': { commandType: 'transform-element', data: { id: 'tok', transfm: m9 } },
+			'transform-element with absurd z': { commandType: 'transform-element', data: { id: 'tok', transfm: m9, targetZIndex: 1e9 + 1 } },
+			'transform-element with bad origZIndex': { commandType: 'transform-element', data: { id: 'tok', transfm: m9, targetZIndex: 1, origZIndex: 'a' } }
+		};
+		for (const [why, cmd] of Object.entries(cases)) await s.refuse(s.player, cmd, why);
+		await s.accept(s.player, { commandType: 'transform-element', data: { id: 'tok', transfm: m9, targetZIndex: 1e9, origZIndex: -1e9 } }, 'extreme but allowed z');
+		await s.accept(s.player, { commandType: 'transform-element', data: { id: 'tok', transfm: m9, targetZIndex: 5 } }, 'origZIndex may be absent');
+	});
+
+	test('add-element shape: image data, size, transform and z-index are checked', async () => {
+		const s = await playerSetup(t);
+		const cases = {
+			'no data': addElement({ name: 'image-component', id: 'a', zIndex: 1, loadSaveData: {} }),
+			'data not an object': addElement({ ...imageElem('a'), data: 'x' }),
+			'src missing': withData('a', { data: { src: undefined } }),
+			'src not a data URL': withData('a', { data: { src: 'https://example.com/x.png' } }),
+			'src is a script': withData('a', { data: { src: 'javascript:alert(1)' } }),
+			'src svg-less text': withData('a', { data: { src: 'data:text/html;base64,AAAA' } }),
+			'width zero': withData('a', { data: { width: 0 } }),
+			'height negative': withData('a', { data: { height: -1 } }),
+			'width a string': withData('a', { data: { width: '5' } }),
+			'label a number': withData('a', { data: { label: 5 } }),
+			'transform of 6': withData('a', { data: { transform: [1, 0, 0, 0, 1, 0] } }),
+			'transform with null': withData('a', { data: { transform: [1, 0, 0, 0, 1, 0, 0, 0, null] } }),
+			'zIndex huge': withData('a', { zIndex: 1e308 }),
+			'zIndex string': withData('a', { zIndex: '5' }),
+			'zIndex missing': addElement({ ...imageElem('a'), zIndex: undefined }),
+			'id empty': withData('', {}),
+			'id too long': withData('a'.repeat(129), {}),
+			'id a number': addElement({ ...imageElem('a'), id: 5 }),
+			'name not an image': addElement({ ...imageElem('a'), name: 'text' }),
+			'erase with bad element': erase({ name: 'image-component', id: 'a' })
+		};
+		for (const [why, cmd] of Object.entries(cases)) await s.refuse(s.player, cmd, why);
+		await s.accept(s.player, withData('a'.repeat(128), { zIndex: -1e9, data: { label: 'ok' } }), 'edge values');
+	});
+
+	test('the 9-number matrix is what js-draw serialises', async () => {
+		// Mat33.toArray() has nine entries and the loader does `new Mat33(...transfm)`.
+		const { Mat33 } = await import('@js-draw/math');
+		assert.equal(Mat33.identity.toArray().length, 9);
+		assert.equal(imageElem('x').data.transform.length, 9);
+		assert.equal(transformElement('x').data.transfm.length, 9);
+	});
+
+	test('a player command over 1,000,000 characters is refused, the host is not limited by it', async () => {
+		const big = await startHub({}, { maxHttpBufferSize: 5e6 });
+		try {
+			const s = await playerSetup(big);
+			const withSrc = (n) => addElement({ ...imageElem('tok'), data: { ...imageElem('tok').data, src: 'data:image/png;base64,' + 'A'.repeat(n) } });
+			await s.refuse(s.player, withSrc(1000001), 'over the cap');
+			await s.refuse(s.player, withSrc(1100000), 'well over');
+			await s.accept(s.player, withSrc(990000), 'just under the cap');
+			const hostBig = addElement({ ...strokeElem('h'), loadSaveData: { pad: 'x'.repeat(1500000) } });
+			await s.accept(s.host, hostBig, 'host above the player cap');
+		} finally {
+			await big.close();
+		}
+	});
+});
+
+describe('JSON safety and depth for every sender', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	const deep = (levels) => ({ commandType: 'set-background', data: { n: nestedArray(levels) } });
+
+	test('depth 64 is accepted and 65 refused, for host and player alike', async () => {
+		const s = await playerSetup(t);
+		// data object is level 1, `data` object level 2, then the arrays.
+		await s.accept(s.host, deep(62), 'host at 64 levels');
+		await s.refuse(s.host, deep(63), 'host at 65 levels');
+		await s.refuse(s.player, deep(63), 'player at 65 levels (also unreducible)');
+		const placement = (levels) => {
+			const e = imageElem('tok');
+			return union(addElement({ ...e, loadSaveData: { n: nestedArray(levels) } }), transformElement('tok'));
+		};
+		await s.refuse(s.player, placement(80), 'player placement with deep loadSaveData');
+		await s.accept(s.player, placement(10), 'shallow loadSaveData is fine');
+	});
+
+	test('a placement with loadSaveData nested 8000 deep is refused, and the log stays readable', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.host, addElement(imageElem('map')), 'host first');
+		const e = JSON.stringify(imageElem('tok')).replace('"loadSaveData":{}', `"loadSaveData":{"x":${'['.repeat(8000)}${']'.repeat(8000)}}`);
+		rawEmit(s.player, 'postCommand', `{"data":{"commandType":"add-element","data":{"elemData":${e}}},"clientId":"p"}`);
+		await settle(300);
+		assert.equal(received(s.host, 'newCommand').length, 0);
+		const { commands } = await emitAck(s.host, 'commandsSince', 0);
+		assert.equal(commands.length, 1);
+		assert.equal((await emitAck(s.player, 'commandsSince', 0)).commands.length, 1);
+		assert.equal(await s.playerToken(), null);
+		await s.accept(s.player, placeToken('tok'), 'the player can still place a token');
+	});
+
+	test('absurdly deep and non-finite packets are refused without damage', async () => {
+		const s = await playerSetup(t);
+		rawEmit(s.host, 'postCommand', `{"data":{"commandType":"x","n":${'['.repeat(20000)}${']'.repeat(20000)}},"clientId":"h"}`);
+		rawEmit(s.host, 'postCommand', '{"data":{"commandType":"x","n":1e999},"clientId":"h"}');
+		rawEmit(s.player, 'postCommand', '{"data":{"commandType":"selection-tool-transform","data":{"elems":["t"],"transform":[1,0,1e999,0,1,0,0,0,1],"deltaZIndex":1}},"clientId":"p"}');
+		await settle(300);
+		assert.equal(received(s.player, 'newCommand').length, 0);
+		assert.equal(await s.logLength(), 0);
+		await s.accept(s.host, addElement(strokeElem('fine')), 'still works');
+	});
+});
+
+describe('log size budget and paging', () => {
+	test('maxLogBytes refuses what would not fit, keeps everything, and still takes smaller commands', async () => {
+		const t = await startHub({ maxLogBytes: 1000 });
+		try {
+			const { host, player, created } = await hostAndPlayer(t);
+			const pad = (n) => ({ commandType: 'set-background', data: { pad: 'x'.repeat(n) } });
+			const first = pad(500);
+			assert.equal((await post(host, first, 'c')).ok, true);
+			const used = storedSize(1, created.player.id, 'c', first);
+			assert.ok(used < 1000);
+			const tooBig = pad(600);
+			const refused = await post(host, tooBig, 'c');
+			assert.equal(refused.ok, false);
+			assert.match(refused.error, /limit/i);
+			// The player is bound by the same budget.
+			assert.equal((await post(player, placeToken('tok'))).ok, false);
+			// A command that fits in what remains is still accepted.
+			const room = 1000 - used;
+			const small = pad(Math.max(0, room - storedSize(2, created.player.id, 'c', pad(0)) - 5));
+			assert.ok(storedSize(2, created.player.id, 'c', small) <= room);
+			assert.equal((await post(host, small, 'c')).ok, true);
+			// One byte too many is refused.
+			const edge = pad(0);
+			assert.equal((await post(host, edge, 'c')).ok, false);
+			const { commands } = await emitAck(host, 'commandsSince', 0);
+			assert.deepEqual(commands.map((c) => c.id), [1, 2]);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('commandsSince pages at about 8 MB, with hasMore, always returning at least one command', async () => {
+		const t = await startHub({}, { maxHttpBufferSize: 12e6 });
+		try {
+			const { host, player } = await hostAndPlayer(t);
+			const bulky = (n) => ({ commandType: 'set-background', data: { pad: 'x'.repeat(n) } });
+			for (let i = 0; i < 4; i++) assert.equal((await post(host, bulky(3e6), 'c')).ok, true);
+			const page1 = await emitAck(player, 'commandsSince', 0);
+			assert.deepEqual(page1.commands.map((c) => c.id), [1, 2, 3]);
+			assert.equal(page1.hasMore, true);
+			const page2 = await emitAck(player, 'commandsSince', 3);
+			assert.deepEqual(page2.commands.map((c) => c.id), [4]);
+			assert.equal(page2.hasMore, false);
+			// Nothing on the wire object but the documented fields.
+			assert.deepEqual(Object.keys(page2.commands[0]).sort(), ['clientId', 'data', 'id', 'playerId']);
+			assert.deepEqual(await emitAck(player, 'commandsSince', 4), { commands: [], hasMore: false });
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a single command bigger than a page is still returned alone', async () => {
+		const t = await startHub({}, { maxHttpBufferSize: 12e6 });
+		try {
+			const { host, player } = await hostAndPlayer(t);
+			assert.equal((await post(host, { commandType: 'set-background', data: { pad: 'x'.repeat(9e6) } })).ok, true);
+			assert.equal((await post(host, addElement(strokeElem('small')))).ok, true);
+			const page1 = await emitAck(player, 'commandsSince', 0);
+			assert.deepEqual(page1.commands.map((c) => c.id), [1]);
+			assert.equal(page1.hasMore, true);
+			const page2 = await emitAck(player, 'commandsSince', 1);
+			assert.deepEqual(page2.commands.map((c) => c.id), [2]);
+			assert.equal(page2.hasMore, false);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('small logs come back whole with hasMore false', async () => {
+		const t = await startHub();
+		try {
+			const { host } = await hostAndPlayer(t);
+			for (let i = 0; i < 5; i++) await post(host, addElement(strokeElem(`s${i}`)));
+			const r = await emitAck(host, 'commandsSince', 0);
+			assert.equal(r.commands.length, 5);
+			assert.equal(r.hasMore, false);
+		} finally {
+			await t.close();
+		}
+	});
+});
+
+test('createSession helper still works on a fresh hub', async () => {
+	const t = await startHub();
+	try {
+		assert.ok(await createSession(await t.connect()));
+	} finally {
+		await t.close();
+	}
+});
