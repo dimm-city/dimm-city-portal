@@ -10,8 +10,16 @@ const TOKEN_STORAGE_KEY = 'dc-portal-token';
 const FALLBACK_TOKEN_SRC = '/assets/missing-image.png';
 /** Refuse files larger than this before even trying to decode them. */
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-/** A PNG larger than this is re-encoded as JPEG so it stays far below the hub's command limit. */
-const MAX_PNG_CHARS = 600000;
+/** Neither side of a token image is made smaller than this, so a very thin source is still usable. */
+const MIN_TOKEN_SIDE = 16;
+/** A placed token is at least this many canvas units on its shorter side. */
+const MIN_PLACED_SIDE = 24;
+/**
+ * A token the hub says exists but that is not on the canvas is waited for (the replay may still be running),
+ * but only while the editor is this young: later it was most likely deleted, and the hub decides.
+ */
+const REPLAY_WINDOW_MS = 8000;
+const TOKEN_WAIT_MS = 2500;
 /** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
 export const TOKEN_LABEL_PREFIX = 'Token: ';
 
@@ -69,14 +77,12 @@ export async function downscaleImage(src) {
 	const image = await loadImage(src);
 	const scale = Math.min(1, MAX_TOKEN_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
 	const canvas = document.createElement('canvas');
-	canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-	canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+	canvas.width = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalWidth * scale));
+	canvas.height = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalHeight * scale));
 	const context = canvas.getContext('2d');
 	if (!context) throw new Error('Could not prepare the image.');
 	context.drawImage(image, 0, 0, canvas.width, canvas.height);
-	let url = canvas.toDataURL('image/png');
-	if (url.length > MAX_PNG_CHARS) url = canvas.toDataURL('image/jpeg', 0.85);
-	return url;
+	return canvas.toDataURL('image/png');
 }
 
 /**
@@ -125,20 +131,36 @@ export class TokenController {
 		this.editor = editor;
 		/** The image shown on the token button. */
 		this.preview = writable(getTokenSource());
-		/** @type {string | null} Id of the token this instance placed itself. */
-		this.placedId = null;
+		/** @type {string | null} A token placed here whose acknowledgement has not come back yet. */
+		this.pendingId = null;
 		this.busy = false;
+		this.selectWhenPosted = false;
+		this.createdAt = Date.now();
 	}
 
-	/** The player's token if it is on the canvas right now, else null. */
+	/**
+	 * The player's token if it is on the canvas. The id is the hub's (join payload and acks);
+	 * `pendingId` only covers the moment between placing and the hub's answer.
+	 */
 	getToken() {
-		const ids = [this.placedId, get(player)?.tokenComponentId];
-		for (const id of ids) {
+		for (const id of [get(player)?.tokenComponentId, this.pendingId]) {
 			if (typeof id !== 'string') continue;
 			const found = this.editor.image.lookupElement(id);
 			if (found) return found;
 		}
 		return null;
+	}
+
+	/**
+	 * Called once the hub has answered everything this editor posted. The player store already holds the
+	 * hub's token id by now, so whatever token that is gets selected.
+	 */
+	posted() {
+		this.pendingId = null;
+		if (!this.selectWhenPosted) return;
+		this.selectWhenPosted = false;
+		const token = this.getToken();
+		if (token) this.select(token);
 	}
 
 	/** Select the token with the selection tool. @param {import('js-draw').AbstractComponent} token */
@@ -149,14 +171,31 @@ export class TokenController {
 		tool.setSelection([token]);
 	}
 
+	/**
+	 * The player's token, waiting briefly if the hub says they have one that has not been replayed onto
+	 * the canvas yet. Resolves null when there is none (or it never shows up: then the hub decides).
+	 */
+	async #findToken() {
+		const deadline = Math.min(Date.now() + TOKEN_WAIT_MS, this.createdAt + REPLAY_WINDOW_MS);
+		for (;;) {
+			const found = this.getToken();
+			if (found) return found;
+			if (typeof get(player)?.tokenComponentId !== 'string' || Date.now() > deadline) return null;
+			await new Promise((resolve) => setTimeout(resolve, 150));
+		}
+	}
+
 	/** Button behaviour: select the token if there is one, else place a new one. */
 	async placeOrSelect() {
-		const existing = this.getToken();
-		if (existing) {
-			this.select(existing);
-			return;
+		if (this.busy) return;
+		this.busy = true;
+		try {
+			const existing = await this.#findToken();
+			if (existing) this.select(existing);
+			else await this.#place();
+		} finally {
+			this.busy = false;
 		}
-		await this.#place();
 	}
 
 	/**
@@ -166,6 +205,7 @@ export class TokenController {
 	async chooseImage() {
 		const file = await pickFile('image/*');
 		if (!file) return false;
+		if (this.busy) return false;
 		if (!file.type.startsWith('image/') || file.size > MAX_FILE_BYTES) {
 			showError('Choose an image file smaller than 20 MB.');
 			return false;
@@ -183,8 +223,12 @@ export class TokenController {
 			showWarning('This browser would not remember the image, but it is used for now.');
 		}
 		this.preview.set(url);
-		const existing = this.getToken();
-		await this.#place(existing);
+		this.busy = true;
+		try {
+			await this.#place(await this.#findToken());
+		} finally {
+			this.busy = false;
+		}
 		return true;
 	}
 
@@ -192,24 +236,18 @@ export class TokenController {
 	 * @param {import('js-draw').AbstractComponent | null} [replacing] - A token to take the place of.
 	 */
 	async #place(replacing = null) {
-		if (this.busy) return;
-		this.busy = true;
-		try {
-			const comp = await this.#makeComponent();
-			if (!comp) return;
-			const at = replacing ? replacing.getBBox().center : undefined;
-			const commands = [];
-			if (replacing) commands.push(new Erase([replacing]));
-			commands.push(this.#placement(comp, at));
-			this.placedId = comp.getId();
-			player.update((p) => ({ ...p, tokenComponentId: comp.getId() }));
-			await this.editor.dispatch(
-				commands.length === 1 ? commands[0] : uniteCommands(commands, { description: 'Token changed' })
-			);
-			this.select(comp);
-		} finally {
-			this.busy = false;
-		}
+		const comp = await this.#makeComponent();
+		if (!comp) return;
+		const at = replacing ? replacing.getBBox().center : undefined;
+		const commands = [];
+		if (replacing) commands.push(new Erase([replacing]));
+		commands.push(this.#placement(comp, at));
+		this.pendingId = comp.getId();
+		this.selectWhenPosted = true;
+		await this.editor.dispatch(
+			commands.length === 1 ? commands[0] : uniteCommands(commands, { description: 'Token changed' })
+		);
+		this.select(comp);
 	}
 
 	async #makeComponent() {
@@ -241,14 +279,16 @@ export class TokenController {
 	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
 	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
 	 * @param {ImageComponent} comp
-	 * @param {import('js-draw').Point2} [at]
+	 * @param {import('js-draw').Vec2} [at]
 	 */
 	#placement(comp, at) {
 		const bbox = comp.getBBox();
 		const visible = this.editor.viewport.visibleRect;
 		const wanted = Math.min(visible.width, visible.height) / 6;
 		const longest = Math.max(bbox.width, bbox.height);
-		const scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
+		const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
+		let scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
+		scale = Math.max(scale, MIN_PLACED_SIDE / shortest);
 		const target = at ?? visible.center;
 		const transform = Mat33.translation(target.minus(bbox.center)).rightMul(
 			Mat33.scaling2D(scale, bbox.center)

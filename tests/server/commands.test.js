@@ -218,6 +218,25 @@ describe('permission policy for non-hosts', () => {
 		assert.equal(received(s.host, 'newCommand').length, 1);
 	});
 
+	test('a player\'s postCommand ack carries their token id after the decision', async () => {
+		const s = await setup();
+		const placed = await post(s.player, placeToken('tok1'));
+		assert.equal(placed.ok, true);
+		assert.equal(placed.tokenComponentId, 'tok1');
+		const second = await post(s.player, placeToken('tok2'));
+		assert.equal(second.ok, false);
+		assert.equal(second.tokenComponentId, 'tok1', 'a refusal still reports the current token');
+		const stroke = await post(s.player, addElement(strokeElem('s1')));
+		assert.equal(stroke.ok, false);
+		assert.equal(stroke.tokenComponentId, 'tok1');
+		const erased = await post(s.player, erase(imageElem('tok1')));
+		assert.equal(erased.ok, true);
+		assert.equal(erased.tokenComponentId, null);
+		const hostAck = await post(s.host, addElement(strokeElem('h1')));
+		assert.equal(hostAck.ok, true);
+		assert.equal('tokenComponentId' in hostAck, false, 'hosts get no token id');
+	});
+
 	test('a second token is refused', async () => {
 		const s = await setup();
 		await s.accept(placeToken('tok1'), 'first');

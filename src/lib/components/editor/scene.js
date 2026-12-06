@@ -10,6 +10,8 @@ import { get } from 'svelte/store';
  */
 const SCENE_FORMAT = 'dimm-city-scene';
 const SCENE_VERSION = 1;
+/** Image sources a scene may carry. Anything else (http://, file names) would make every client fetch it. */
+const DATA_IMAGE = /^data:image\//;
 /** How many components are posted at once while loading. */
 const POST_BATCH = 25;
 
@@ -62,12 +64,29 @@ function newComponentId() {
 }
 
 /**
+ * Is this a component description a scene may carry?
+ * @param {any} elemData
+ */
+function isAcceptable(elemData) {
+	if (!elemData || typeof elemData !== 'object' || typeof elemData.name !== 'string') return false;
+	if (!elemData.data || typeof elemData.data !== 'object') return false;
+	if (elemData.name === 'image-background') return false;
+	if (elemData.name === 'image-component') {
+		return typeof elemData.data.src === 'string' && DATA_IMAGE.test(elemData.data.src);
+	}
+	return true;
+}
+
+/**
  * Read a scene file and add its contents for everyone. Each component is posted as its own command, so
  * one that is too large for the hub is skipped without losing the rest. Returns once everything is settled.
+ * The file's own z-index values are never used: its stacking order is kept, but re-based to sit under
+ * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
+ * @param {Set<import('js-draw').AbstractComponent>} chrome
  * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void }} host
  */
-export async function loadScene(editor, host) {
+export async function loadScene(editor, chrome, host) {
 	const file = await pickFile('.json,application/json');
 	if (!file) return;
 	let elements;
@@ -82,18 +101,35 @@ export async function loadScene(editor, host) {
 		return;
 	}
 
-	let added = 0;
 	let unreadable = 0;
+	const usable = elements.filter((elemData) => {
+		if (isAcceptable(elemData)) return true;
+		unreadable++;
+		return false;
+	});
+	// Stable sort by the file's z (finite numbers only), then number them just below the canvas's lowest.
+	const order = usable
+		.map((elemData, index) => ({ elemData, index, z: Number.isFinite(elemData.zIndex) ? elemData.zIndex : 0 }))
+		.sort((a, b) => a.z - b.z || a.index - b.index);
+	const existing = editor.image.getAllElements().filter((comp) => !chrome.has(comp));
+	const lowest = existing.length ? Math.min(...existing.map((comp) => comp.getZIndex())) : order.length;
+	const base = lowest - order.length;
+
+	let added = 0;
 	/** Failure reasons, to tell the host. @type {Set<string>} */
 	const reasons = new Set();
 	let skipped = 0;
-	for (let i = 0; i < elements.length && !host.isDestroyed(); i += POST_BATCH) {
+	for (let i = 0; i < order.length && !host.isDestroyed(); i += POST_BATCH) {
 		const results = await Promise.all(
-			elements.slice(i, i + POST_BATCH).map(async (elemData) => {
+			order.slice(i, i + POST_BATCH).map(async ({ elemData }, offset) => {
 				let command;
 				try {
-					// A fresh id, so loading the same file twice (or into a live session) never collides.
-					const comp = AbstractComponent.deserialize({ ...elemData, id: newComponentId() });
+					// A fresh id and a re-based z-index, so loading the same file twice never collides.
+					const comp = AbstractComponent.deserialize({
+						...elemData,
+						id: newComponentId(),
+						zIndex: base + i + offset
+					});
 					if (comp.isBackground()) return 'skip';
 					command = editor.image.addElement(comp);
 					const result = await postSerializedCommand(command.serialize());

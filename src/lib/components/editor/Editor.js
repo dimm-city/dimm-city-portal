@@ -14,22 +14,22 @@ import Editor, {
 	UndoRedoShortcut,
 	invertCommand,
 	EditorEventType,
-	Command,
 	Duplicate,
 	Erase,
 	Color4,
+	Viewport,
 	BackgroundComponentBackgroundType
 } from 'js-draw';
 import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
-	beginCommandSync,
 	copySessionUrl,
 	endSession,
 	leaveSession,
 	showPlayerList,
 	showSessionDetails,
 	postSerializedCommand,
-	editor
+	editor,
+	player
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import {
@@ -44,21 +44,13 @@ import {
 	ShareIcon
 } from '../icons/DCIconProvider.js';
 import { get } from 'svelte/store';
-import { GridComponent } from './GridComponent.js';
+import './SafeImageComponent.js';
+import { addGridOverlay } from './GridOverlay.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
 import { loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
-
-/** A command that does nothing. Used to clear the redo stack. */
-class NoopCommand extends Command {
-	apply() {}
-	unapply() {}
-	description() {
-		return '';
-	}
-}
 
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
@@ -78,27 +70,31 @@ function restrictToolsForPlayer(_editor) {
  * Build the editor for the current session, wire it to the hub and return a handle to take it down again.
  * One instance per session: nothing here is module state, so a second session starts clean.
  * @param {HTMLElement} editorElement
- * @param {{ backgroundImageUrl?: string, isHost: boolean }} options
+ * @param {{
+ *   backgroundImageUrl?: string,
+ *   isHost: boolean,
+ *   viewport?: import('js-draw').Mat33,
+ *   rebuild: (viewport: import('js-draw').Mat33) => void
+ * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
+ * destroys this instance and creates a fresh one, which it is given this one's view to restore.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
 		iconProvider: new BootstrapIconProvider()
 	});
 
 	let destroyed = false;
-	/** Incremented every time the canvas is rebuilt from the hub. Answers for older commands are stale. */
-	let generation = 0;
+	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
+	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
 	let suppress = 0;
 	/** @type {{ remove: () => void }[]} */
 	const listeners = [];
-	/** Components that exist only on this client: the grid and the optional backdrop. Never synced or saved. @type {Set<import('js-draw').AbstractComponent>} */
+	/** Components that exist only on this client: the optional backdrop. Never synced or saved. @type {Set<import('js-draw').AbstractComponent>} */
 	const chrome = new Set();
 	/** @type {import('js-draw').AbstractToolbar | null} */
 	let toolbar = null;
-	/** @type {GridComponent | null} */
-	let grid = null;
 	/** @type {TokenController | null} */
 	let tokens = null;
 
@@ -111,9 +107,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		})
 	);
 	_editor.getRootElement().style.minHeight = editorElement.parentElement?.clientHeight + 'px';
-	grid = new GridComponent(_editor);
-	chrome.add(grid);
-	_editor.dispatchNoAnnounce(_editor.image.addElement(grid));
+	const grid = addGridOverlay(_editor);
+	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
 
@@ -158,31 +153,50 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	/**
 	 * @param {import('js-draw').Command} command
 	 * @param {boolean} undone
+	 * @param {number} operation - This command's place in `operations`.
 	 */
-	function share(command, undone) {
-		if (suppress > 0 || destroyed) return;
+	function share(command, undone, operation) {
 		let posts;
 		try {
-			posts = serializedFor(command, undone).map((data) => postSerializedCommand(data));
+			posts = serializedFor(command, undone).map((data) =>
+				postSerializedCommand(data).then((result) => {
+					// The hub's answer is the only source of the player's token id.
+					if (result && 'tokenComponentId' in result && !destroyed) {
+						player.update((p) => ({ ...p, tokenComponentId: result.tokenComponentId ?? null }));
+					}
+					return result;
+				})
+			);
 		} catch (e) {
 			console.warn('Could not share a change', e);
 			return;
 		}
-		const mine = generation;
 		Promise.all(posts).then((results) => {
-			const refused = results.find((r) => !r.ok);
-			if (refused && mine === generation && !destroyed) onRefused(refused.error);
+			if (destroyed) return;
+			const refused = results.filter((r) => !r.ok);
+			if (refused.length) onRefused(refused[0].error, command, undone, operation, refused.length === results.length);
+			tokens?.posted();
 		});
+	}
+
+	/**
+	 * @param {import('js-draw').Command} command
+	 * @param {boolean} undone
+	 */
+	function track(command, undone) {
+		const operation = ++operations;
+		if (suppress > 0 || destroyed) return;
+		share(command, undone, operation);
 	}
 
 	listeners.push(
 		_editor.notifier.on(EditorEventType.CommandDone, (evt) => {
 			// @ts-ignore
-			share(evt.command, false);
+			track(evt.command, false);
 		}),
 		_editor.notifier.on(EditorEventType.CommandUndone, (evt) => {
 			// @ts-ignore
-			share(evt.command, true);
+			track(evt.command, true);
 		})
 	);
 
@@ -191,45 +205,43 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	/** @type {string[]} */
 	let refusals = [];
 	/** @type {ReturnType<typeof setTimeout> | null} */
-	let revertTimer = null;
+	let rebuildTimer = null;
 
-	/** @param {string | undefined} reason */
-	function onRefused(reason) {
-		refusals.push(reason || 'The hub did not accept it.');
-		// Several commands refused together (a duplicate, a scene) are put right once.
-		if (!revertTimer) revertTimer = setTimeout(revertToHub, 50);
+	/**
+	 * @param {string | undefined} reason
+	 * @param {import('js-draw').Command} command - What was refused.
+	 * @param {boolean} undone - True when the refused post was an undo.
+	 * @param {number} operation
+	 * @param {boolean} everyPostRefused - False when part of a multi-command change did reach the hub.
+	 */
+	function onRefused(reason, command, undone, operation, everyPostRefused) {
+		const why = reason || 'The hub did not accept it.';
+		// Cheap and exact: nothing has happened since, so take back just that one step.
+		if (!rebuildTimer && everyPostRefused && operation === operations) {
+			suppress++;
+			try {
+				for (const tool of _editor.toolController.getMatchingTools(SelectionTool)) tool.clearSelection();
+				if (undone) _editor.history.redo();
+				else _editor.history.undo();
+				showWarning(`That change was not accepted: ${why} It was undone.`);
+				return;
+			} catch (e) {
+				console.warn('Could not take back the refused change; rebuilding', e);
+			} finally {
+				suppress--;
+			}
+		}
+		refusals.push(why);
+		// Several refusals together are put right once.
+		if (!rebuildTimer) rebuildTimer = setTimeout(rebuildFromHub, 50);
 	}
 
-	function revertToHub() {
-		revertTimer = null;
-		const reasons = [...new Set(refusals)];
-		refusals = [];
+	function rebuildFromHub() {
+		rebuildTimer = null;
 		if (destroyed) return;
-		showWarning(`That change was not accepted: ${reasons.join(' ')} The canvas was put back.`);
-
-		generation++; // Answers for commands posted before this point are now meaningless.
-		suppress++;
-		try {
-			for (const tool of _editor.toolController.getMatchingTools(SelectionTool)) tool.clearSelection();
-			// The undo history refers to changes that no longer exist. Empty it without telling the hub.
-			for (let guard = 0; _editor.history.undoStackSize > 0 && guard < 2000; guard++) {
-				try {
-					_editor.history.undo();
-				} catch (e) {
-					console.warn('Could not undo while resetting', e);
-				}
-			}
-			// Pushing drops whatever the undo above left on the redo stack; the no-op itself is harmless.
-			_editor.history.push(new NoopCommand(), false);
-			_editor.history.undo();
-			const stale = _editor.image.getAllElements().filter((comp) => !chrome.has(comp));
-			_editor.dispatchNoAnnounce(new Erase(stale));
-			if (tokens) tokens.placedId = null;
-		} finally {
-			suppress--;
-		}
-		// What everyone else has is the hub's log. Replaying it applies commands without announcing them.
-		beginCommandSync();
+		showWarning(`That change was not accepted: ${[...new Set(refusals)].join(' ')} The canvas was rebuilt.`);
+		refusals = [];
+		rebuild(_editor.viewport.transform);
 	}
 
 	// --- Toolbar
@@ -270,7 +282,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
-			loadScene(_editor, {
+			loadScene(_editor, chrome, {
 				isDestroyed: () => destroyed,
 				applyPosted: (command) => {
 					suppress++;
@@ -324,10 +336,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
-			generation++;
-			if (revertTimer) clearTimeout(revertTimer);
+			if (rebuildTimer) clearTimeout(rebuildTimer);
+			grid.remove();
 			listeners.forEach((listener) => listener.remove());
-			grid?.destroy();
 			toolbar?.remove(); // unmounts the Svelte widgets with it
 			_editor.remove();
 			if (get(editor) === _editor) editor.set(null);

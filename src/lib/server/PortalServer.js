@@ -625,22 +625,25 @@ export function createPortalServer(io, options = {}) {
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
 			const { session, player } = ctx;
+			// A player always learns their token from the hub's decision, accepted or refused.
+			const answer = (/** @type {Record<string, any>} */ result) =>
+				reply(ack, player.host ? result : { ...result, tokenComponentId: player.tokenComponentId ?? null });
 			if (!isPlainObject(payload) || !isPlainObject(payload.data)) {
-				return reply(ack, { ok: false, error: 'Invalid command.' });
+				return answer({ ok: false, error: 'Invalid command.' });
 			}
 			const { data, clientId } = payload;
 			if (typeof data.commandType !== 'string') {
-				return reply(ack, { ok: false, error: 'Invalid command.' });
+				return answer({ ok: false, error: 'Invalid command.' });
 			}
 			if (typeof clientId !== 'string' || clientId.length > MAX_CLIENT_ID_LENGTH) {
-				return reply(ack, { ok: false, error: 'Invalid client id.' });
+				return answer({ ok: false, error: 'Invalid client id.' });
 			}
 
 			if (!isJsonSafe(data, MAX_JSON_DEPTH)) {
-				return reply(ack, { ok: false, error: 'Invalid command.' });
+				return answer({ ok: false, error: 'Invalid command.' });
 			}
 			if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
-				return reply(ack, { ok: false, error: 'That command is too large.' });
+				return answer({ ok: false, error: 'That command is too large.' });
 			}
 
 			/** @type {Effect[]} */
@@ -650,7 +653,7 @@ export function createPortalServer(io, options = {}) {
 			let changes = null;
 			if (!player.host) {
 				const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
-				if (!verdict.ok) return reply(ack, { ok: false, error: verdict.error });
+				if (!verdict.ok) return answer({ ok: false, error: verdict.error });
 				nextToken = verdict.tokenComponentId;
 				changes = verdict.changes;
 			} else {
@@ -659,7 +662,7 @@ export function createPortalServer(io, options = {}) {
 			}
 
 			if (session.commands.length >= maxCommands) {
-				return reply(ack, {
+				return answer({
 					ok: false,
 					error: 'This session has reached its command limit; no more changes can be saved.'
 				});
@@ -668,7 +671,7 @@ export function createPortalServer(io, options = {}) {
 			const command = { id: session.commands.length + 1, playerId: player.id, clientId, data };
 			const size = JSON.stringify(command).length;
 			if (session.logBytes + size > maxLogBytes) {
-				return reply(ack, {
+				return answer({
 					ok: false,
 					error: 'This session has reached its size limit; no more changes can be saved.'
 				});
@@ -679,7 +682,7 @@ export function createPortalServer(io, options = {}) {
 				socket.to(session.sessionId).emit('newCommand', command);
 			} catch (e) {
 				console.error('Portal broadcast failed', e);
-				return reply(ack, { ok: false, error: 'Invalid command.' });
+				return answer({ ok: false, error: 'Invalid command.' });
 			}
 			session.commands.push(command);
 			session.commandSizes.push(size);
@@ -694,7 +697,7 @@ export function createPortalServer(io, options = {}) {
 			} else {
 				trackHostEffects(session, effects);
 			}
-			reply(ack, { ok: true, id: command.id });
+			answer({ ok: true, id: command.id });
 		});
 
 		on('commandsSince', (sinceId, ack) => {
