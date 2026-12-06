@@ -3,16 +3,6 @@
  * @return {Promise<Array<DiceTheme>>} A promise that resolves to an array of dice themes.
  */
 export async function getDiceThemes() {
-	/** @type DiceTheme */
-	let theme = {
-		foreground: '#ffffff',
-		background: '#ef1ebf',
-		material: 'glass',
-		name: 'glass 01',
-		texture: 'glass',
-		description: '',
-		size: 'medium'
-	};
 	return new Promise((resolve) => {
 		resolve([
 			{

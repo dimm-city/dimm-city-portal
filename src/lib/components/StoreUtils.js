@@ -1,5 +1,6 @@
-import { browser } from "$app/environment";
 import { toast } from "@zerodevx/svelte-toast";
+
+const browser = typeof window !== 'undefined';
 
 
 export const showAlert = (message) => { toast.push(message, {classes: ['']}) };
@@ -69,7 +70,7 @@ export function getLocalValue(key) {
 export function setLocalValue(key, data, expires = null) {
 	if (data !== undefined && browser && localStorage) {
 		
-		if(!expires) expires = new Date().getTime() + (30 * 24 * 60 * 1000);
+		if(!expires) expires = new Date().getTime() + (30 * 24 * 60 * 60 * 1000);
 
 		if (expires) localStorage.setItem(key, JSON.stringify({ expires, data }));
 		else localStorage.setItem(key, JSON.stringify({data}));
