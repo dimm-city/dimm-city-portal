@@ -51,12 +51,15 @@ export function addGridOverlay(editor) {
 		const visible = viewport.visibleRect;
 		const m = viewport.transform.toArray(); // row-major 3x3: screen = M * canvas
 		const line = 1 / scale; // about one screen pixel
+		// The layer's own origin is the visible rect's corner, so fold that corner into the translation.
+		const tx = m[2] + m[0] * visible.x + m[1] * visible.y;
+		const ty = m[5] + m[3] * visible.x + m[4] * visible.y;
 		Object.assign(layer.style, {
-			left: visible.x + 'px',
-			top: visible.y + 'px',
+			left: '0px',
+			top: '0px',
 			width: visible.w + 'px',
 			height: visible.h + 'px',
-			transform: `matrix(${m[0]}, ${m[3]}, ${m[1]}, ${m[4]}, ${m[2]}, ${m[5]})`,
+			transform: `matrix(${m[0]}, ${m[3]}, ${m[1]}, ${m[4]}, ${tx}, ${ty})`,
 			backgroundImage: `linear-gradient(to right, ${LINE} ${line}px, transparent ${line}px), linear-gradient(to bottom, ${LINE} ${line}px, transparent ${line}px)`,
 			backgroundSize: `${CELL}px ${CELL}px`,
 			backgroundPosition: `${-visible.x}px ${-visible.y}px`
@@ -67,8 +70,12 @@ export function addGridOverlay(editor) {
 		editor.notifier.on(EditorEventType.ViewportChanged, update),
 		editor.notifier.on(EditorEventType.DisplayResized, update)
 	];
+	// js-draw learns the canvas size after the fact and does not always announce it.
+	const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+	observer?.observe(canvas);
 	return {
 		remove() {
+			observer?.disconnect();
 			listeners.forEach((listener) => listener.remove());
 			clip.remove();
 		}
