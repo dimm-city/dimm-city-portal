@@ -67,8 +67,21 @@ export default defineConfig({
 
 ## Your own Node server
 
-Install the package (`npm install dimm-city-portal`, plus `socket.io` if your project does not
-already have it) and import `createPortalServer` from its `./server` export.
+The package is not published to npm yet, and it cannot be installed straight from git (the built
+`dist` folder is not committed). Until it is published, build it and install the tarball:
+
+```sh
+# in a checkout of this repository
+npm install
+npm run package          # builds dist/ and checks it with publint
+npm pack                 # creates dimm-city-portal-<version>.tgz
+
+# in your own project
+npm install /path/to/dimm-city-portal-<version>.tgz
+```
+
+Then import `createPortalServer` from the package's `./server` export. Your project needs
+`socket.io` (it is installed with the package).
 
 `portal-hub.mjs`
 ```js
@@ -100,14 +113,17 @@ Notes:
 
 - Give the portal its own Socket.IO `Server` instance. The hub handles every connection made to the
   instance it is given, so do not share it with other Socket.IO features of your site.
-- `maxHttpBufferSize` is the largest single message the server accepts, so it is the largest single
-  command. A map image placed on the canvas travels in one command, which is what limits its size.
-  The hub tells clients about this limit (it is slightly smaller than `maxHttpBufferSize`) and they
-  refuse to send anything larger. The default if you omit it is 1 MB.
+- `maxHttpBufferSize` is the largest single message the server accepts. For the host, it is the
+  largest single command (the hub tells clients about a limit slightly smaller than it, and clients
+  refuse to send more). A map image placed on the canvas travels in one command, which is what
+  limits its size. Players are capped lower: a player's command may not exceed 1,000,000
+  characters of JSON, whatever `maxHttpBufferSize` allows. Each client is told the limit that
+  applies to it. If you omit `maxHttpBufferSize`, Socket.IO's default is 1 MB.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat.
   - `maxCommands`: the number of commands a session accepts before it refuses more. Defaults to 10000.
     Existing commands are never dropped.
-  - `maxLogBytes`: the total size of a session's command log. New commands are refused beyond it.
-    Defaults to 256 MB.
+  - `maxLogBytes`: a limit on the size of a session's command log. Each command costs its JSON
+    length plus 32 for every node of its data, so this is a cost and not a raw byte count. New
+    commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.

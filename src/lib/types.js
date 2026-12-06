@@ -33,7 +33,7 @@
  * @property {Array<number>} diceId - An array containing the IDs of the player's dice.
  * @property {string} diceTheme - The selected dice theme for the player.
  * @property {DiceThemeConfig} diceThemeConfig - The configuration object for the selected dice theme.
- * @property {Array<DiceThemeConfig>} diceThemes - An array containing available dice themes that the player can select from.
+ * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing available dice themes that the player can select from.
  * @property {Array<Character>} characters - An array containing character objects associated with the player.
  * @property {Token} token - The token object representing the player's avatar or image in the game.
  * @property {boolean} host - A boolean value indicating whether the player is the session host.
@@ -46,9 +46,9 @@
  * @property {string} [hubPath] - The Socket.IO path of the hub. Defaults to `/portal-hub`.
  * @property {string | null} [portalId] - The session to join or rejoin, normally taken from the invite link.
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
- * @property {boolean} allowHubSwitching - A boolean value indicating whether the player can switch between hubs.
+ * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.
  * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}`). Defaults to a single 1d20.
- * @property {Array<DiceThemeConfig>} diceThemes - An array containing configuration objects for available dice themes.
+ * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing configuration objects for available dice themes.
  */
 
 /**
