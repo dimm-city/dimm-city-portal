@@ -161,7 +161,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			posts = serializedFor(command, undone).map((data) =>
 				postSerializedCommand(data).then((result) => {
 					// The hub's answer is the only source of the player's token id.
-					if (result && 'tokenComponentId' in result && !destroyed) {
+					if (result && 'tokenComponentId' in result) {
 						player.update((p) => ({ ...p, tokenComponentId: result.tokenComponentId ?? null }));
 					}
 					return result;
@@ -173,7 +173,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		}
 		Promise.all(posts).then((results) => {
 			if (destroyed) return;
-			const refused = results.filter((r) => !r.ok);
+			// A lost result (connection dropped mid-send) is covered by the rebuild after the rejoin.
+			const refused = results.filter((r) => !r.ok && !r.lost);
 			if (refused.length) onRefused(refused[0].error, command, undone, operation, refused.length === results.length);
 			tokens?.posted();
 		});

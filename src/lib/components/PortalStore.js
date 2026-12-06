@@ -121,6 +121,8 @@ export function getPlayerToken() {
 let seat = null;
 /** The user left while disconnected; the seat is kept for the handshake until the hub is told. */
 let leaving = false;
+/** A create or join asked for while a leave is still waiting for the connection. */
+let afterLeave = /** @type {(() => void) | null} */ (null);
 /** Whose stored seat the handshake may try while no session is active. */
 let wantedId = '';
 
@@ -310,6 +312,9 @@ function onSessionStarted(data) {
 		socket?.emit('leaveSession');
 		seat = null;
 		leaving = false;
+		const next = afterLeave;
+		afterLeave = null;
+		next?.();
 		return;
 	}
 	notice.set('');
@@ -334,8 +339,18 @@ function onSessionStarted(data) {
 	if (data.rejoined) {
 		if (dropped) toast.push('You are back in the session.', {});
 		dropped = false;
-		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up.
-		if (clientId && get(editor)) catchUp(Math.min(lastCommandId, ...unknown.map((u) => u.floor)));
+		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up, or is
+		// rebuilt from the log when a command was lost on the way.
+		if (clientId && get(editor)) {
+			if (resyncNeeded) {
+				resyncNeeded = false;
+				toast.push(
+					'The connection dropped while a change was being sent, so the canvas was reloaded from the session.',
+					{ classes: ['warning'] }
+				);
+				resyncRequests.update((n) => n + 1);
+			} else catchUp(lastCommandId);
+		}
 	}
 }
 
@@ -346,7 +361,13 @@ function onRejoinFailed(data) {
 	const id = data?.sessionId;
 	// A saved seat that no longer works says nothing about the session itself.
 	const invited = !get(sessionId) && id === wantedId;
-	if (invited) {
+	const next = afterLeave;
+	afterLeave = null;
+	if (next) {
+		// The user had left and already asked for something else: the dead seat does not matter.
+		returnToForm(id, '');
+		next();
+	} else if (invited) {
 		returnToForm(id, 'Your saved seat in this portal is no longer valid. You can join again.', true);
 	} else {
 		returnToForm(id, 'You are no longer in that session; it may have ended. Create a new portal or join another one.');
@@ -368,6 +389,9 @@ function onSessionEnded(data) {
 		if (leaving) {
 			seat = null;
 			leaving = false;
+			const next = afterLeave;
+			afterLeave = null;
+			next?.();
 		}
 		return;
 	}
@@ -379,12 +403,17 @@ function onSessionEnded(data) {
 /** @param {{ name: string, player: { name: string } }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
-	socket?.emit('createSession', sessionData);
+	if (leaving) afterLeave = () => socket?.emit('createSession', sessionData);
+	else socket?.emit('createSession', sessionData);
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
 export function handleJoinSession(sessionData) {
 	notice.set('');
+	if (leaving) {
+		afterLeave = () => handleJoinSession(sessionData);
+		return;
+	}
 	if (loadCredentials(sessionData.sessionId)) {
 		// This browser already has a seat there: take it back instead of becoming a second player.
 		wantedId = sessionData.sessionId;
@@ -454,17 +483,20 @@ let run = 0;
 let SerializableCommand = null;
 
 /**
- * Commands that were sent when the connection dropped: the hub may or may not have them.
- * `floor` is the watermark at send time; the command's id is above it.
- * @type {{ entry: { data: any, json: string, clientId: string, floor: number }, floor: number, resolve: (r: any) => void }[]}
+ * Set when a command was sent and the connection dropped before its ack: the hub may or may not
+ * have it. The next rejoin then rebuilds the canvas from the hub's log instead of guessing.
  */
-let unknown = [];
+let resyncNeeded = false;
+
+/** Counts requests for the editor to rebuild itself from the hub log; `Editor.svelte` watches it. */
+export const resyncRequests = writable(0);
 
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
 	stopSync();
 	clientId = crypto.randomUUID();
 	lastCommandId = 0;
+	resyncNeeded = false;
 	catchUp(0);
 }
 
@@ -473,9 +505,7 @@ function stopSync() {
 	run++;
 	fetching = false;
 	queued = [];
-	const waiting = unknown;
-	unknown = [];
-	for (const u of waiting) u.resolve({ ok: false, error: 'The session is over.' });
+	resyncNeeded = false;
 }
 
 /**
@@ -485,8 +515,6 @@ function stopSync() {
 async function catchUp(since) {
 	const mine = ++run;
 	fetching = true;
-	/** @type {DC.PortalEditorCommand[]} */
-	const own = [];
 	try {
 		SerializableCommand ??= (await import('js-draw')).SerializableCommand;
 		for (;;) {
@@ -496,10 +524,8 @@ async function catchUp(since) {
 			const page = Array.isArray(response?.commands) ? response.commands : [];
 			for (const command of page) {
 				if (!Number.isInteger(command?.id)) continue;
-				const isOwn = command.clientId === clientId;
-				if (isOwn) own.push(command);
 				if (command.id > lastCommandId) {
-					if (!isOwn) applyCommand(command);
+					if (command.clientId !== clientId) applyCommand(command);
 					lastCommandId = command.id;
 				}
 				since = Math.max(since, command.id);
@@ -514,7 +540,6 @@ async function catchUp(since) {
 	const waiting = queued;
 	queued = [];
 	waiting.forEach(onNewCommand);
-	settleUnknown(own);
 }
 
 /** @param {DC.PortalEditorCommand} command */
@@ -541,44 +566,30 @@ function onNewCommand(command) {
 }
 
 /**
- * After a catch-up: a command whose ack was lost is either in what was fetched (done) or lost.
- * @param {DC.PortalEditorCommand[]} own - Fetched commands carrying this instance's clientId.
+ * @param {Record<string | symbol, any>} data
+ * @returns {Promise<{ ok: boolean, id?: number, error?: string, lost?: boolean, tokenComponentId?: string | null }>}
  */
-function settleUnknown(own) {
-	const waiting = unknown;
-	unknown = [];
-	for (const u of waiting) {
-		const i = own.findIndex(
-			(c) => c.clientId === u.entry.clientId && JSON.stringify(c.data) === u.entry.json
-		);
-		if (i >= 0) u.resolve({ ok: true, id: own.splice(i, 1)[0].id });
-		else send(u.entry).then(u.resolve);
-	}
-}
-
-/**
- * @param {{ data: any, json: string, clientId: string, floor: number }} entry
- * @returns {Promise<{ ok: boolean, id?: number, error?: string, tokenComponentId?: string | null }>}
- */
-async function send(entry) {
+async function send(data) {
 	const s = socket;
 	if (!s) return { ok: false, error: 'Not connected to the hub.' };
-	entry.floor = lastCommandId;
 	try {
-		const response = await s.emitWithAck('postCommand', { data: entry.data, clientId: entry.clientId });
+		const response = await s.emitWithAck('postCommand', { data, clientId });
+		// The hub's answer is passed on as it came, whatever fields it carries.
 		return response && typeof response.ok === 'boolean'
 			? response
 			: { ok: false, error: 'The hub sent an unexpected reply.' };
 	} catch {
-		// socket.io fails the ack when the connection drops after the command was sent.
-		return new Promise((resolve) => unknown.push({ entry, floor: entry.floor, resolve }));
+		// socket.io fails the ack when the connection drops after the command was sent: the hub may
+		// or may not have it. It is not sent again; the rejoin rebuilds the canvas from the log.
+		if (clientId) resyncNeeded = true;
+		return { ok: false, lost: true, error: 'The connection dropped while this change was being sent.' };
 	}
 }
 
 /**
  * Send a serialized command to the hub. Always resolves, never rejects.
  * @param {Record<string | symbol, any>} data
- * @returns {Promise<{ ok: boolean, id?: number, error?: string, tokenComponentId?: string | null }>}
+ * @returns {Promise<{ ok: boolean, id?: number, error?: string, lost?: boolean, tokenComponentId?: string | null }>}
  */
 export async function postSerializedCommand(data) {
 	try {
@@ -590,7 +601,7 @@ export async function postSerializedCommand(data) {
 				error: `That change is too large to share (${Math.ceil(json.length / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
 			};
 		}
-		return await send({ data, json, clientId, floor: 0 });
+		return await send(data);
 	} catch (e) {
 		return { ok: false, error: e instanceof Error ? e.message : 'Could not send the change.' };
 	}

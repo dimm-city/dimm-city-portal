@@ -116,6 +116,8 @@ export async function loadScene(editor, chrome, host) {
 	const base = lowest - order.length;
 
 	let added = 0;
+	/** Accepted by the hub but not shown here because the editor was rebuilt meanwhile. */
+	let sentOnly = 0;
 	/** Failure reasons, to tell the host. @type {Set<string>} */
 	const reasons = new Set();
 	let skipped = 0;
@@ -141,6 +143,8 @@ export async function loadScene(editor, chrome, host) {
 					console.warn('Skipping an unreadable scene element', e);
 					return 'unreadable';
 				}
+				// The editor may have been rebuilt while this was in flight: the hub has it, the dead canvas must not be touched.
+				if (host.isDestroyed()) return 'sent';
 				// The hub has it; show it here too, as one undoable step that is not posted a second time.
 				host.applyPosted(command);
 				return 'added';
@@ -148,9 +152,18 @@ export async function loadScene(editor, chrome, host) {
 		);
 		for (const r of results) {
 			if (r === 'added') added++;
+			else if (r === 'sent') sentOnly++;
 			else if (r === 'refused') skipped++;
 			else if (r === 'unreadable') unreadable++;
 		}
+	}
+
+	if (host.isDestroyed()) {
+		const sent = added + sentOnly;
+		showWarning(
+			`The scene load was interrupted because the canvas was rebuilt. ${sent} of ${order.length} item${order.length === 1 ? ' was' : 's were'} sent; the rest were not.`
+		);
+		return;
 	}
 
 	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];

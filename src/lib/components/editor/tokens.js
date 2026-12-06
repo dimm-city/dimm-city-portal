@@ -14,11 +14,7 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MIN_TOKEN_SIDE = 16;
 /** A placed token is at least this many canvas units on its shorter side. */
 const MIN_PLACED_SIDE = 24;
-/**
- * A token the hub says exists but that is not on the canvas is waited for (the replay may still be running),
- * but only while the editor is this young: later it was most likely deleted, and the hub decides.
- */
-const REPLAY_WINDOW_MS = 8000;
+/** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
 const TOKEN_WAIT_MS = 2500;
 /** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
 export const TOKEN_LABEL_PREFIX = 'Token: ';
@@ -135,7 +131,6 @@ export class TokenController {
 		this.pendingId = null;
 		this.busy = false;
 		this.selectWhenPosted = false;
-		this.createdAt = Date.now();
 	}
 
 	/**
@@ -176,7 +171,7 @@ export class TokenController {
 	 * the canvas yet. Resolves null when there is none (or it never shows up: then the hub decides).
 	 */
 	async #findToken() {
-		const deadline = Math.min(Date.now() + TOKEN_WAIT_MS, this.createdAt + REPLAY_WINDOW_MS);
+		const deadline = Date.now() + TOKEN_WAIT_MS;
 		for (;;) {
 			const found = this.getToken();
 			if (found) return found;
@@ -217,11 +212,7 @@ export class TokenController {
 			showError(e instanceof Error ? e.message : 'That image could not be used.');
 			return false;
 		}
-		try {
-			setLocalValue(TOKEN_STORAGE_KEY, url);
-		} catch {
-			showWarning('This browser would not remember the image, but it is used for now.');
-		}
+		setLocalValue(TOKEN_STORAGE_KEY, url);
 		this.preview.set(url);
 		this.busy = true;
 		try {
