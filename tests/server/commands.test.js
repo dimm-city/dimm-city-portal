@@ -2,7 +2,6 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	startHub,
-	createSession,
 	joinSession,
 	hostAndPlayer,
 	received,
@@ -210,7 +209,6 @@ describe('permission policy for non-hosts', () => {
 		await s.refuse(addElement(strokeElem('s1')), 'stroke');
 		await s.refuse(union(addElement(strokeElem('s1'))), 'stroke in union');
 		await s.refuse(addElement({ ...imageElem('i'), name: 'text' }), 'text');
-		await s.refuse(addElement(imageElem('i')), 'bare image add is not a placement but also fine?').catch(() => {});
 	});
 
 	test('token placement is a union of add image and transform, and sets tokenComponentId', async () => {
