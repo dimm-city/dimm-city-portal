@@ -19,7 +19,8 @@
 	$effect(() => {
 		const id = $sessionId;
 		const invited = $invitedPortalId;
-		const current = $page.url.pathname + $page.url.search;
+		// $page.url does not follow replaceState, so read the real address.
+		const current = window.location.pathname + window.location.search;
 		let target = current;
 		if (id) target = `${$page.url.pathname}?mode=join&session=${id}`;
 		else if (!invited) target = $page.url.pathname;

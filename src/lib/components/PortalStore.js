@@ -6,8 +6,6 @@ import {
 	summarizeRoll
 } from './DiceStore';
 import { toast } from '@zerodevx/svelte-toast';
-// eslint-disable-next-line no-unused-vars
-import Editor, { SerializableCommand } from 'js-draw';
 import { io } from 'socket.io-client';
 import { derived, get, writable } from 'svelte/store';
 
@@ -103,7 +101,7 @@ export const isHost = derived([sessionId, player, host], ([$sessionId, $player, 
 
 export let diceRoller = get(roller);
 /**
- * @type {import('svelte/store').Writable<Editor|null>}
+ * @type {import('svelte/store').Writable<import('js-draw').Editor|null>}
  */
 export let editor = writable(null);
 
@@ -447,6 +445,8 @@ let queuedCommands = [];
 let activeFetch = 0;
 let fetchCounter = 0;
 let startTimer = /** @type {any} */ (null);
+/** @type {typeof import('js-draw').SerializableCommand | null} */
+let SerializableCommand = null;
 
 /**
  * @typedef {Object} PendingCommand
@@ -489,7 +489,12 @@ export function beginCommandSync() {
 		if (started || !e || clientId !== myClientId || !syncActive) return;
 		started = true;
 		queueMicrotask(() => unsubscribe());
-		fetchCommands(0);
+		// js-draw needs a browser, so it is loaded here rather than when this module is imported.
+		import('js-draw').then((m) => {
+			if (clientId !== myClientId || !syncActive) return;
+			SerializableCommand = m.SerializableCommand;
+			fetchCommands(0);
+		});
 	};
 	unsubscribe = editor.subscribe(start);
 }
@@ -667,7 +672,7 @@ function reconcilePending(commands, fetchNumber) {
  */
 function applyCommand(command) {
 	const _editor = get(editor);
-	if (!_editor) {
+	if (!_editor || !SerializableCommand) {
 		console.error('No editor found');
 		return;
 	}
