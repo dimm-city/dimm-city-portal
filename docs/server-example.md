@@ -1,6 +1,36 @@
 # Adding Dimm City Portal Server to Your Site
 
+The portal hub is a Socket.IO event handler. `createPortalServer(io, options)` attaches it to a
+Socket.IO `Server` and returns `{ version, io }`. Sessions are kept in memory, so they end when the
+process stops.
+
+There are three ways to run it. Whichever you use, the client connects to the path `/portal-hub`
+unless you set `hubPath` in the [portal configuration](configuration.md).
+
+## The built-in standalone server
+
+`server.js` at the root of this repository serves the built app and the hub from one port.
+
+```sh
+npm run build
+npm start
+```
+
+It reads these environment variables:
+
+- `PORT`: the port to listen on. Defaults to `3000`.
+- `HOST`: the address to bind to. Defaults to `0.0.0.0`.
+- `CORS_ORIGIN`: an origin that is allowed to make cross-origin requests to the hub, for example
+  when the client is hosted as a static site somewhere else. Without it no CORS headers are sent.
+  CORS does not apply to WebSockets, so this setting does not stop other origins from opening a
+  WebSocket connection to the hub.
+
+It stops cleanly on `SIGTERM` and `SIGINT`.
+
 ## SvelteKit / Vite Dev Server
+
+`npm run dev` attaches the hub to the Vite dev server with a small plugin. This is the plugin from
+this repository's `vite.config.js`. It does nothing when `NODE_ENV` is `production`.
 
 `vite.config.js`
 ```js
@@ -11,41 +41,73 @@ import { Server } from 'socket.io';
 import { createPortalServer } from './src/lib/server/PortalServer.js';
 
 const webSocketServer = {
-    name: 'webSocketServer',
-    configureServer(server) {
-        if (!server.httpServer) return;
+	name: 'webSocketServer',
+	configureServer(server) {
+		if (!server.httpServer || process.env.NODE_ENV == 'production') return;
 
-        const io = new Server(server.httpServer, {
-            path: '/portal-connection',
-            cors: {
-                origin: '*',
-                methods: ['GET', 'POST']
-            },
-            maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-            pingTimeout: 120000 // 120 seconds, adjust according to your needs
-        });
+		const io = new Server(server.httpServer, {
+			path: '/portal-hub',
+			cors: {
+				origin: '*',
+				methods: ['GET', 'POST']
+			},
+			maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
+			pingTimeout: 120000 // 120 seconds, adjust according to your needs
+		});
 
-        createPortalServer(io);
-    }
+		const portalServer = createPortalServer(io);
+		console.log('Started Portal Server v' + portalServer.version);
+	}
 };
 
 export default defineConfig({
-    plugins: [sveltekit(), webSocketServer]
+	plugins: [sveltekit(), webSocketServer]
 });
 ```
 
-## CommonJS Node Server
+## Your own Node server
 
+Install the package (`npm install dimm-city-portal`, plus `socket.io` if your project does not
+already have it) and import `createPortalServer` from its `./server` export.
+
+`portal-hub.mjs`
 ```js
-const socketIo = require('socket.io');
-const httpServer = require('http').createServer();
-const io = socketIo(httpServer, {
-    path: '/portal-hub',
-    cors: {
-        origin: '*',
-        methods: ['GET', 'POST']
-    },
-    maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-    pingTimeout: 120000 // 120 seconds, adjust according to your needs
+import http from 'node:http';
+import { Server } from 'socket.io';
+import { createPortalServer } from 'dimm-city-portal/server';
+
+const httpServer = http.createServer((req, res) => {
+	res.end('Portal hub is running');
 });
+
+const io = new Server(httpServer, {
+	path: '/portal-hub',
+	cors: {
+		origin: 'https://your-site.example', // the site that serves the portal client
+		methods: ['GET', 'POST']
+	},
+	maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
+	pingTimeout: 120000 // 120 seconds, adjust according to your needs
+});
+
+const portalServer = createPortalServer(io);
+console.log('Started Portal Server v' + portalServer.version);
+
+httpServer.listen(3000, () => console.log('Listening on http://localhost:3000'));
 ```
+
+Notes:
+
+- Give the portal its own Socket.IO `Server` instance. The hub handles every connection made to the
+  instance it is given, so do not share it with other Socket.IO features of your site.
+- `maxHttpBufferSize` is the largest single message the server accepts, so it is the largest single
+  command. A map image placed on the canvas travels in one command, which is what limits its size.
+  The hub tells clients about this limit (it is slightly smaller than `maxHttpBufferSize`) and they
+  refuse to send anything larger. The default if you omit it is 1 MB.
+- `createPortalServer(io, options)` accepts these optional settings:
+  - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
+    Defaults to 2 hours. A person reconnecting in that time returns to their seat.
+  - `maxCommands`: the number of commands a session accepts before it refuses more. Defaults to 10000.
+    Existing commands are never dropped.
+  - `maxLogBytes`: the total size of a session's command log. New commands are refused beyond it.
+    Defaults to 256 MB.

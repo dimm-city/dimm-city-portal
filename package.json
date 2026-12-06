@@ -10,7 +10,7 @@
 		"prepublishOnly": "npm run package",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --watch",
-		"test": "node --test tests/server/",
+		"test": "node --test tests/server/*.test.js",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write ."
 	},
@@ -34,7 +34,6 @@
 	},
 	"devDependencies": {
 		"@neodrag/svelte": "^2.0.6",
-		"@sveltejs/adapter-auto": "^3.0.0",
 		"@sveltejs/adapter-node": "^5.2.2",
 		"@sveltejs/kit": "^2.5.27",
 		"@sveltejs/package": "^2.3.7",

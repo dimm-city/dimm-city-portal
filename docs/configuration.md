@@ -4,38 +4,62 @@ This document provides an overview of configuring and styling the portal in your
 
 ## Portal Configuration
 
-The portal configuration defines various settings that control its behavior and appearance. The configuration is defined as a JavaScript object with several properties:
+The portal configuration defines various settings that control its behavior and appearance. It is a JavaScript object passed to the `Portal` component as its `config` prop. Every field is optional.
 
-- **hubUrl**: A string representing the URL of the portal hub. This property is used to establish communication between the portal and the hub. See the [src/server/PortalServer.js](../src/lib/server/PortalServer.js) file for more information about hosting the portal hub.
+- **hubUrl**: A string representing the URL of the portal hub, for example `https://hub.example.com`. An empty or missing value means the hub is on the same origin as the page. See [Adding Dimm City Portal Server to Your Site](server-example.md) for how to host the hub.
 
-- **allowHubSwitching**: A boolean value that determines whether users can switch between hubs in the session manager component. If true, users have the option to enter the URL of a different hub. By default, it's set to false.
+- **hubPath**: The Socket.IO path of the hub. Defaults to `/portal-hub`. It must match the `path` the server was created with.
 
-- **diceOptions**: An array of objects representing the available dice options for rolling actions. Each object should include a label (displayed to the user) and a value (used internally). You can add additional custom types of rolls like 'lucid' and 'surreal' by including them in this array. The ability to add
-custom types of rolls will be added in a future release.
+- **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
-- **diceThemes**: An array that allows you to include custom dice themes from the player's profile. These themes can be used for rolling actions. Information about dice themes can be found at the [dice-dbox-threejs repository](https://github.com/3d-dice/dice-box-threejs).
+- **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
+
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single `1d20` option is offered. See [Dice expressions](#dice-expressions).
+
+- **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
+
+- **diceThemes**: Not implemented yet. It is part of the config object, but nothing reads it.
 
 Here is an example configuration:
 
 ```javascript
 const portalConfig = {
-  hubUrl: 'http://yourwebsite.net/portal-hub', // URL to your hub.
-  allowHubSwitching: false,
+  hubUrl: '', // empty: the hub is on the same origin as the page
+  hubPath: '/portal-hub',
+  backgroundImageUrl: '',
   diceOptions: [
-    { label: '1d20', value: '1d20' }
-  ],
-  diceThemes: [
-    {
-    name: 'pink',
-    description: 'Default pink dice',
-    foreground: 'yellow',
-    background: '#ef1ebf',
-    texture: 'glass',
-    material: 'glass'
-   }
+    { label: '1d20', value: '1d20' },
+    { label: '2d20', value: '2d20' },
+    { label: 'Lucid', value: '2d20{success}{l}' },
+    { label: 'Surreal', value: '2d20{success}{s}' }
   ]
 };
 ```
+
+### Dice expressions
+
+The hub only accepts dice expressions of the form `NdS` followed by up to four modifiers in braces, for example `1d20`, `2d20{success}{l}` or `4d6`:
+
+- `N` (the number of dice) is 1 to 50 and `S` (the sides) is 2 to 1000.
+- Each modifier is `{` followed by 1 to 16 lowercase letters and `}`.
+- Anything else is refused with an error.
+
+The hub does not interpret modifiers. The client does, and it implements the Dimm City system:
+
+- **`{success}`** judges the roll and shows an outcome: a result of 20 is a lucid success, 11 to 19 a success, 6 to 10 a success with cost, 2 to 5 a failure and 1 a surreal failure.
+- **`{l}`** (lucid) uses the highest die rather than the total of all dice. Use it with `2d20`.
+- **`{s}`** (surreal) uses the lowest die rather than the total of all dice. Use it with `2d20`.
+
+Other dice and modifiers are rolled and shown, but without an outcome.
+
+### The player prop
+
+`Portal` also takes a `player` prop, an object that seeds the current user. The standalone app builds it in `src/routes/+page.js`. Fields the portal uses:
+
+- **name**: the name filled into the form. The user can still change it.
+- **token**: `{ src }` where `src` is an image URL, path or `data:` URI used for the player's token when they have not chosen an image of their own. Anything else falls back to a placeholder image.
+
+Other fields (for example `characters` and the dice theme fields) are kept with the player but nothing acts on them yet. When a session is created or joined, the hub's `id`, `name`, `host` and `tokenComponentId` are merged into this object.
 
 ## Portal Styling
 
@@ -72,3 +96,20 @@ To create your own theme, you can override these CSS custom properties with your
 ```
 
 You can find all available theme properties in the [/src/lib/components/styles.css](/src/lib/components/styles.css) file.
+
+## Embedding the client in another site
+
+What a host site can do today: the package exports `Portal` (the component), the `player` store, `requestDiceRoll` and `diceRoller` from its main entry (`dimm-city-portal`), and `createPortalServer` from `dimm-city-portal/server`. Render `<Portal config={...} player={...} />` and run a hub as described in [server-example.md](server-example.md).
+
+`Portal` must be rendered on the client only. It opens its connection when it mounts, so turn off server-side rendering for the page that contains it (the standalone app does this with `export const ssr = false`).
+
+The standalone page also supplies things around `<Portal>` that the package does not export yet. A host site has to provide its own equivalent for now:
+
+- The `DiceRoller` component, which draws the 3D dice. It is not exported and is bound by the page to the dice store.
+- The toast container (`SvelteToast` from `@zerodevx/svelte-toast`) that shows messages and roll results.
+- The base stylesheet (`src/lib/components/styles.css`) and the CSS custom properties described below.
+- The Bootstrap Icons font used for toolbar and dialog icons, loaded by the standalone layout from a CDN.
+- The dice assets in `static/dice` (served at `/dice/`).
+
+Closing these gaps is planned separately. Note that the `diceRoller` value exported from the main entry is read once when the module loads, so it is not kept up to date.
+

@@ -30,6 +30,8 @@
 
 	/** Fires for every way the dialog closes, including Escape. */
 	function handleClose(event) {
+		// A close followed by a reopen in the same tick queues this event after the reopen.
+		if (dialog?.open) return;
 		show = false;
 		onclose?.(event);
 	}

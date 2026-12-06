@@ -10,7 +10,9 @@ const server = http.createServer(handler);
 
 const io = new Server(server, {
 	path: '/portal-hub',
-	// Same-origin only unless CORS_ORIGIN names another origin (e.g. a statically hosted client).
+	// With no CORS_ORIGIN, no CORS headers are sent, so browsers block cross-origin HTTP polling
+	// requests. This does not stop WebSocket connections from other origins (browsers do not apply
+	// CORS to WebSockets). Set CORS_ORIGIN to allow polling from another origin, e.g. a static client.
 	cors: process.env.CORS_ORIGIN
 		? { origin: process.env.CORS_ORIGIN, methods: ['GET', 'POST'] }
 		: false,
@@ -19,6 +21,18 @@ const io = new Server(server, {
 });
 
 const portalServer = createPortalServer(io);
+
+let stopping = false;
+function shutdown() {
+	if (stopping) return;
+	stopping = true;
+	// Fallback so a stuck connection cannot block shutdown.
+	setTimeout(() => process.exit(0), 3000).unref();
+	io.close(() => process.exit(0)); // also closes the HTTP server
+	server.closeAllConnections?.();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 server.listen(port, host, () => {
 	console.log(`Portal Server v${portalServer.version} listening on http://${host}:${port}`);
