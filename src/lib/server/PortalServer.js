@@ -43,7 +43,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {DiceRoll[]} diceRolls
  * @property {Command[]} commands
  * @property {number[]} commandSizes - JSON length of each stored command, same order as `commands`
- * @property {number} logBytes - sum of `commandSizes`
+ * @property {number} logBytes - sum of each command's cost (JSON length plus a charge per node)
  * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
  */
@@ -64,6 +64,8 @@ const MAX_ELEMENT_ID_LENGTH = 128;
 const MAX_Z_INDEX = 1e9;
 const MAX_UNION_COMMANDS = 8;
 const MAX_DESCRIPTION_LENGTH = 200;
+const MAX_LOAD_SAVE_DATA_JSON = 256;
+const NODE_COST = 32;
 const TOKEN_KIND = 'image-component';
 const DICE_PATTERN = /^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$/i;
 
@@ -104,27 +106,31 @@ function secretMatches(given, expected) {
  * the stack.
  * @param {unknown} value
  * @param {number} maxDepth
+ * @returns {number} the number of nodes (every array, object, string, number, boolean and null),
+ *   or -1 when the value is not JSON-safe
  */
-function isJsonSafe(value, maxDepth) {
+function countJsonNodes(value, maxDepth) {
+	let nodes = 0;
 	/** @type {[unknown, number][]} */
 	const stack = [[value, 1]];
 	while (stack.length) {
 		const [v, depth] = /** @type {[unknown, number]} */ (stack.pop());
+		nodes += 1;
 		if (v === null || typeof v === 'boolean' || typeof v === 'string') continue;
 		if (typeof v === 'number') {
-			if (!Number.isFinite(v)) return false;
+			if (!Number.isFinite(v)) return -1;
 			continue;
 		}
-		if (depth > maxDepth) return false;
+		if (depth > maxDepth) return -1;
 		if (Array.isArray(v)) {
 			for (const item of v) stack.push([item, depth + 1]);
 		} else if (isPlainObject(v)) {
 			for (const key of Object.keys(v)) stack.push([v[key], depth + 1]);
 		} else {
-			return false;
+			return -1;
 		}
 	}
-	return true;
+	return nodes;
 }
 
 /** @param {unknown} v */
@@ -151,6 +157,10 @@ function isPlayerElement(elem) {
 		return false;
 	}
 	if (d.label !== undefined && typeof d.label !== 'string') return false;
+	const lsd = elem.loadSaveData;
+	if (lsd !== undefined) {
+		if (!isPlainObject(lsd) || JSON.stringify(lsd).length > MAX_LOAD_SAVE_DATA_JSON) return false;
+	}
 	return isMatrix(d.transform);
 }
 
@@ -164,7 +174,8 @@ function isPlayerElement(elem) {
  * could loop on, is not reducible.
  * @param {unknown} cmd
  * @param {number} depth
- * @param {Effect[]} out
+ * @param {Effect[] & { bad?: boolean }} out - `bad` is set when the command must be refused
+ *   whoever sent it (a union that would make js-draw loop forever)
  * @param {boolean} strict
  * @returns {boolean} false when the command is not reducible
  */
@@ -188,6 +199,12 @@ function collectEffects(cmd, depth, out, strict) {
 			const ids = [];
 			const kinds = [];
 			for (const elem of data) {
+				if (!strict && typeof elem === 'string') {
+					// js-draw's erase also accepts bare id strings; only the host may use them.
+					ids.push(elem);
+					kinds.push('');
+					continue;
+				}
 				if (!isPlainObject(elem) || typeof elem.id !== 'string' || typeof elem.name !== 'string') {
 					return false;
 				}
@@ -214,6 +231,7 @@ function collectEffects(cmd, depth, out, strict) {
 			if (!data.elems.every((id) => typeof id === 'string')) return false;
 			if (strict) {
 				if (!data.elems.every(isElementId)) return false;
+				if (data.elems.length !== 1) return false;
 				if (!isMatrix(data.transform) || !isZIndex(data.deltaZIndex)) return false;
 			}
 			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
@@ -221,10 +239,13 @@ function collectEffects(cmd, depth, out, strict) {
 		}
 		case 'union': {
 			if (!isPlainObject(data) || !Array.isArray(data.data)) return false;
+			const chunk = data.applyChunkSize;
+			if (chunk !== undefined && !(Number.isInteger(chunk) && chunk > 0)) {
+				out.bad = true;
+				return false;
+			}
 			if (strict) {
 				if (data.data.length < 1 || data.data.length > MAX_UNION_COMMANDS) return false;
-				const chunk = data.applyChunkSize;
-				if (chunk !== undefined && !(Number.isInteger(chunk) && chunk > 0)) return false;
 				const desc = data.description;
 				if (desc !== undefined && (typeof desc !== 'string' || desc.length > MAX_DESCRIPTION_LENGTH)) {
 					return false;
@@ -240,6 +261,7 @@ function collectEffects(cmd, depth, out, strict) {
 			/** @type {Effect[]} */
 			const inner = [];
 			if (!collectEffects(data, depth + 1, inner, strict) && strict) return false;
+			if (/** @type {any} */ (inner).bad) out.bad = true;
 			for (let i = inner.length - 1; i >= 0; i--) {
 				const effect = inner[i];
 				const op = effect.op === 'add' ? 'erase' : effect.op === 'erase' ? 'add' : effect.op;
@@ -313,9 +335,11 @@ export function createPortalServer(io, options = {}) {
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
 
-	function limits() {
+	/** @param {boolean} host */
+	function limits(host) {
 		const max = /** @type {any} */ (io.engine)?.opts?.maxHttpBufferSize ?? 1e6;
-		return { maxCommandBytes: Math.max(0, max - 16384) };
+		const bytes = Math.max(0, max - 16384);
+		return { maxCommandBytes: host ? bytes : Math.min(bytes, MAX_PLAYER_COMMAND_JSON) };
 	}
 
 	/** @param {PlayerRecord} p */
@@ -357,7 +381,7 @@ export function createPortalServer(io, options = {}) {
 			},
 			secret: player.secret,
 			rejoined,
-			limits: limits()
+			limits: limits(player.host)
 		};
 	}
 
@@ -512,11 +536,12 @@ export function createPortalServer(io, options = {}) {
 	function trackHostEffects(session, effects) {
 		for (const effect of effects) {
 			if (effect.op === 'add') {
-				const id = effect.ids[0];
-				const prior = session.elements.get(id);
-				session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
-				const owner = prior && session.players.get(prior.owner);
-				if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
+				for (const id of effect.ids) {
+					const prior = session.elements.get(id);
+					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
+					const owner = prior && session.players.get(prior.owner);
+					if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
+				}
 			} else if (effect.op === 'erase') {
 				for (const id of effect.ids) {
 					const prior = session.elements.get(id);
@@ -608,7 +633,10 @@ export function createPortalServer(io, options = {}) {
 
 			session.players.delete(player.id);
 			for (const s of socketsInRoom(session.sessionId)) {
-				if (s.data.playerId === player.id) unbind(s);
+				if (s.data.playerId !== player.id) continue;
+				// Other tabs of the leaver must not sit on a dead canvas.
+				if (s !== socket) s.emit('rejoinFailed', { sessionId: session.sessionId });
+				unbind(s);
 			}
 			player.connections = 0;
 			broadcastPlayers(session);
@@ -639,7 +667,8 @@ export function createPortalServer(io, options = {}) {
 				return answer({ ok: false, error: 'Invalid client id.' });
 			}
 
-			if (!isJsonSafe(data, MAX_JSON_DEPTH)) {
+			const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
+			if (nodes < 0) {
 				return answer({ ok: false, error: 'Invalid command.' });
 			}
 			if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
@@ -659,6 +688,7 @@ export function createPortalServer(io, options = {}) {
 			} else {
 				// Host commands are never refused for their content, but are tracked when readable.
 				collectEffects(data, 0, effects, false);
+				if (effects.bad) return answer({ ok: false, error: 'Invalid command.' });
 			}
 
 			if (session.commands.length >= maxCommands) {
@@ -670,7 +700,9 @@ export function createPortalServer(io, options = {}) {
 			/** @type {Command} */
 			const command = { id: session.commands.length + 1, playerId: player.id, clientId, data };
 			const size = JSON.stringify(command).length;
-			if (session.logBytes + size > maxLogBytes) {
+			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
+			const cost = size + NODE_COST * nodes;
+			if (session.logBytes + cost > maxLogBytes) {
 				return answer({
 					ok: false,
 					error: 'This session has reached its size limit; no more changes can be saved.'
@@ -686,7 +718,7 @@ export function createPortalServer(io, options = {}) {
 			}
 			session.commands.push(command);
 			session.commandSizes.push(size);
-			session.logBytes += size;
+			session.logBytes += cost;
 
 			if (changes) {
 				for (const [id, state] of changes) {

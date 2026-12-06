@@ -227,3 +227,20 @@ export async function playerSetup(hub) {
 		}
 	};
 }
+
+/** Number of nodes in a JSON value, counted the way the hub charges them. */
+export function countNodes(value) {
+	let n = 0;
+	const stack = [value];
+	while (stack.length) {
+		const v = stack.pop();
+		n += 1;
+		if (Array.isArray(v)) stack.push(...v);
+		else if (v && typeof v === 'object') stack.push(...Object.values(v));
+	}
+	return n;
+}
+
+/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 32 per node. */
+export const costOf = (id, playerId, clientId, data) =>
+	storedSize(id, playerId, clientId, data) + 32 * countNodes(data);

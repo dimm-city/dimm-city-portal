@@ -21,6 +21,7 @@ import {
 	rawEmit,
 	nestedArray,
 	storedSize,
+	costOf,
 	playerSetup,
 	hostAndPlayer
 } from './fixtures.js';
@@ -307,31 +308,68 @@ describe('JSON safety and depth for every sender', () => {
 });
 
 describe('log size budget and paging', () => {
-	test('maxLogBytes refuses what would not fit, keeps everything, and still takes smaller commands', async () => {
-		const t = await startHub({ maxLogBytes: 1000 });
+	test('maxLogBytes refuses what would not fit, keeps everything, and takes a command that fits exactly', async () => {
+		const t = await startHub({ maxLogBytes: 2000 });
 		try {
 			const { host, player, created } = await hostAndPlayer(t);
+			const pid = created.player.id;
 			const pad = (n) => ({ commandType: 'set-background', data: { pad: 'x'.repeat(n) } });
 			const first = pad(500);
 			assert.equal((await post(host, first, 'c')).ok, true);
-			const used = storedSize(1, created.player.id, 'c', first);
-			assert.ok(used < 1000);
-			const tooBig = pad(600);
-			const refused = await post(host, tooBig, 'c');
+			const used = costOf(1, pid, 'c', first);
+			assert.ok(used < 2000);
+			const refused = await post(host, pad(2000), 'c');
 			assert.equal(refused.ok, false);
 			assert.match(refused.error, /limit/i);
 			// The player is bound by the same budget.
 			assert.equal((await post(player, placeToken('tok'))).ok, false);
-			// A command that fits in what remains is still accepted.
-			const room = 1000 - used;
-			const small = pad(Math.max(0, room - storedSize(2, created.player.id, 'c', pad(0)) - 5));
-			assert.ok(storedSize(2, created.player.id, 'c', small) <= room);
-			assert.equal((await post(host, small, 'c')).ok, true);
-			// One byte too many is refused.
-			const edge = pad(0);
-			assert.equal((await post(host, edge, 'c')).ok, false);
+			// A command whose cost lands exactly on the budget is accepted ...
+			const room = 2000 - used;
+			const exact = pad(room - costOf(2, pid, 'c', pad(0)));
+			assert.equal(costOf(2, pid, 'c', exact), room);
+			assert.equal((await post(host, exact, 'c')).ok, true);
+			// ... and nothing more fits, not even the smallest command.
+			assert.equal((await post(host, pad(0), 'c')).ok, false);
 			const { commands } = await emitAck(host, 'commandsSince', 0);
 			assert.deepEqual(commands.map((c) => c.id), [1, 2]);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('the budget charges for nodes: tiny-node data is refused where a string of the same JSON length fits', async () => {
+		const t = await startHub({ maxLogBytes: 2000 });
+		try {
+			const { host } = await hostAndPlayer(t);
+			const nodeHeavy = { commandType: 'x', n: Array.from({ length: 100 }, () => []) };
+			const json = JSON.stringify(nodeHeavy).length;
+			const stringy = { commandType: 'x', n: 'z'.repeat(json - JSON.stringify({ commandType: 'x', n: '' }).length) };
+			assert.equal(JSON.stringify(stringy).length, json);
+			assert.ok(json + 100 < 2000, 'the JSON length alone would fit');
+			const refused = await post(host, nodeHeavy);
+			assert.equal(refused.ok, false);
+			assert.match(refused.error, /limit/i);
+			assert.equal((await post(host, stringy)).ok, true);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a page that lands exactly on 8 MiB keeps going; the page stops only once it passes', async () => {
+		const t = await startHub({}, { maxHttpBufferSize: 12e6 });
+		try {
+			const { host, player, created } = await hostAndPlayer(t);
+			const pid = created.player.id;
+			const pad = (n) => ({ commandType: 'set-background', data: { pad: 'x'.repeat(n) } });
+			const PAGE = 8 * 1024 * 1024;
+			const a = pad(3e6);
+			const sizeA = storedSize(1, pid, 'c', a);
+			const b = pad(PAGE - sizeA - storedSize(2, pid, 'c', pad(0)));
+			assert.equal(sizeA + storedSize(2, pid, 'c', b), PAGE);
+			for (const c of [a, b, pad(10)]) assert.equal((await post(host, c, 'c')).ok, true);
+			const page = await emitAck(player, 'commandsSince', 0);
+			assert.deepEqual(page.commands.map((c) => c.id), [1, 2, 3]);
+			assert.equal(page.hasMore, false);
 		} finally {
 			await t.close();
 		}
