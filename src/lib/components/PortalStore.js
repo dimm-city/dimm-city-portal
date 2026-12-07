@@ -94,6 +94,9 @@ export const isHost = derived([sessionId, player, host], ([$sessionId, $player, 
 /** What the hub says the local player's next roll will be (for example "Lucid"), '' when nothing. */
 export const diceNext = writable('');
 
+/** True while one of the local player's own rolls is in progress; the dice buttons wait for it. */
+export const rollBusy = writable(false);
+
 export let diceRoller = get(roller);
 /**
  * @type {import('svelte/store').Writable<import('js-draw').Editor|null>}
@@ -257,6 +260,8 @@ function onDisconnect(reason) {
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
 	toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
+	// The hub answers a refused request with this: it releases that one request, nothing else.
+	if (inFlight.length) releaseRequest(inFlight[0]);
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +275,7 @@ function resetSession() {
 	host.set(null);
 	diceRolls.set([]);
 	diceNext.set('');
+	clearBusy();
 	showPlayerList.set(false);
 	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
@@ -612,8 +618,46 @@ export async function postSerializedCommand(data) {
 // Dice. The hub applies any game rules; the client asks for what the player picked and renders
 // what the hub reports.
 
+/** A roll of mine can be in progress for this long at most, so the buttons can never stick. */
+const ROLL_BUSY_MAX_MS = 10000;
+/** My rolls requested here that the hub has not answered yet, oldest first. @type {{ timer: any }[]} */
+const inFlight = [];
+/** My rolls that came back from the hub and are not yet revealed, by hub-order sequence. @type {Map<number, any>} */
+const showing = new Map();
+
+function updateBusy() {
+	rollBusy.set(inFlight.length + showing.size > 0);
+}
+
+/** @param {{ timer: any }} request */
+function releaseRequest(request) {
+	const i = inFlight.indexOf(request);
+	if (i < 0) return;
+	clearTimeout(request.timer);
+	inFlight.splice(i, 1);
+	updateBusy();
+}
+
+/** @param {number} seq */
+function releaseShowing(seq) {
+	if (!showing.has(seq)) return;
+	clearTimeout(showing.get(seq));
+	showing.delete(seq);
+	updateBusy();
+}
+
+/** The session ended or changed: nothing of the old one is in progress here any more. */
+function clearBusy() {
+	for (const request of inFlight) clearTimeout(request.timer);
+	for (const timer of showing.values()) clearTimeout(timer);
+	inFlight.length = 0;
+	showing.clear();
+	updateBusy();
+}
+
 /**
  * Ask the hub for a roll. Nothing is queued while offline: the roll is not sent and the user is told.
+ * While one of the player's own rolls is in progress nothing is sent either.
  * @param {string} expression
  */
 export function requestDiceRoll(expression = '1d20') {
@@ -622,6 +666,12 @@ export function requestDiceRoll(expression = '1d20') {
 		toast.push('You are offline, so that roll was not sent.', { classes: ['warning'] });
 		return;
 	}
+	if (get(rollBusy)) return;
+	/** @type {{ timer: any }} */
+	const request = { timer: null };
+	request.timer = setTimeout(() => releaseRequest(request), ROLL_BUSY_MAX_MS);
+	inFlight.push(request);
+	updateBusy();
 	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
 }
 
@@ -682,6 +732,7 @@ function flushReveals() {
 	for (const [seq, entry] of reveals) {
 		if (entry === undefined) return;
 		reveals.delete(seq);
+		releaseShowing(seq);
 		if (!entry) continue;
 		if (get(showDiceResultToast)) toast.push(rollText(entry), {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
@@ -705,6 +756,12 @@ async function onDiceRollResult(roll) {
 	const entry = describeRoll(roll);
 	const inSessionId = get(sessionId);
 	reveals.set(entry.seq, undefined);
+	if (entry.playerId === get(player)?.id) {
+		// One of mine (this tab's request, or another tab's): in progress until it is revealed.
+		if (inFlight.length) releaseRequest(inFlight[0]);
+		showing.set(entry.seq, setTimeout(() => releaseShowing(entry.seq), ROLL_BUSY_MAX_MS));
+		updateBusy();
+	}
 	rollsShowing++;
 	try {
 		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined).catch((e) =>

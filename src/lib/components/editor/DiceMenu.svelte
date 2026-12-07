@@ -1,5 +1,5 @@
 <script>
-	import { diceNext, diceOptions, diceRolls, requestDiceRoll } from '../PortalStore.js';
+	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
 	let { hideDropdown } = $props();
 
 	/** @param {string} value */
@@ -16,7 +16,7 @@
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<button type="button" onclick={() => roll(option.value)}>{option.label}</button>
+				<button type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
 			</li>
 		{/each}
 	</ul>
@@ -66,7 +66,12 @@
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
 	}
-	.choices button:hover {
+	.choices button:disabled {
+		opacity: 0.4;
+		cursor: wait;
+		box-shadow: none;
+	}
+	.choices button:hover:not(:disabled) {
 		opacity: 1;
 		box-shadow: var(--shadow-accent-one);
 	}
