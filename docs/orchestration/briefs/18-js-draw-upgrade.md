@@ -27,30 +27,30 @@ js-draw's serialized forms, so the version should be settled first.
    the hub's policy (`collectEffects`, `isPlayerElement`, `checkPlayerCommand` in
    `PortalServer.js`), its tests and spec section 4.6. Replace the fixtures file, in place, with
    the new capture, and correct the version named beside it in spec 4.6.
-4. **Duplicate.** On 1.23.1 a `duplicate` command serializes only the ids of the originals, so
-   the host's editor posts one `add-element` per copy instead (`serializedFor` in `Editor.js`).
-   In 1.33.0 (`dist/mjs/commands/Duplicate.mjs`, read on 2026-12-07) `serializeToJSON` returns
-   `{ originalIds, cloneIds }` and the deserializer builds each copy with `cloneWithId`, so the
-   serialized command fixes the copies' ids on every client. It still reads the old form, a
-   bare array of ids, and then invents the ids. Confirm this in the version you install. Then:
-   - Remove the add-per-copy half of the workaround from `Editor.js`: the host posts the
-     `duplicate` command itself when it is done and when it is redone.
-   - **Undoing it is still posted as an `erase` of the copies.** `Duplicate` keeps its copies as
-     objects and its undo erases those objects (`Erase.apply` looks them up with `findParent`,
-     by identity). A client that only deserialized the command built objects of its own, so the
-     plain `inverse` removes nothing there, and a redo would then add a second element under
-     the same id. A serialized `erase` finds its elements by id.
-   - Teach the hub to reduce a host's `duplicate` in the new form to an `add` effect for
-     `cloneIds` (its `inverse` then reduces to an erase of them through the existing `inverse`
-     case, though no client of this project sends that). Both or neither. The hub lets a
-     player place a token under any element id it has never seen, and js-draw resolves an add
-     of an existing id to the existing element. A copy the hub did not track could therefore be
-     claimed by a player as their token, then moved or erased. That is the hole the ownership
-     map closed in round one.
-   - A `duplicate` in any other form stays what it is today: from a host, accepted and not
-     tracked, like every command the hub cannot reduce. No client of this project sends one.
-   - Players still may not post `duplicate`, in either form.
-   If the installed version does not behave as described, keep the workaround and say why.
+4. **Duplicate: the workaround stays.** On 1.23.1 a `duplicate` command serializes only the ids
+   of the originals, so the host's editor posts one `add-element` per copy instead, and an
+   `erase` of the copies when the duplicate is undone (`serializedFor` in `Editor.js`). In
+   1.33.0 (`dist/mjs/commands/Duplicate.mjs`, read on 2026-12-07) `serializeToJSON` returns
+   `{ originalIds, cloneIds }`, so the copies' ids are fixed. That is not enough to post the
+   command itself. An earlier version of this brief asked for that, and it was wrong:
+   - **The command still carries no content.** A client that receives it builds each copy from
+     its own copy of the original, when it applies the command (`cloneWithId`). Where the
+     original is gone, js-draw skips that copy with a warning; where it has moved, the copy is
+     made from the moved one. The host applies its own command with the copies it already
+     built, so it is not affected, and the canvases disagree. It takes no race: the host
+     duplicates a player's token and undoes; the player deletes the token; the host redoes, and
+     only the host has the copy. A race does it too: the player moves the token while the
+     host's duplicate is on its way, and the copy sits in two places.
+   - **Its `inverse` removes nothing on a client that only deserialized the command.**
+     `Duplicate` keeps its copies as objects and its undo erases those objects (`Erase.apply`
+     looks them up with `findParent`, by identity).
+   So:
+   - `serializedFor` keeps doing what it does on the branch: one `add-element` per copy when a
+     duplicate is done and when it is redone, an `erase` of the copies when it is undone. Only
+     its comment changes, to give the reason that holds on 1.33.0.
+   - The hub's handling of `duplicate` stays as it is on the branch: from a host, accepted and
+     not tracked, like every command the hub cannot reduce; from a player, refused. No client
+     of this project sends one. The copies reach the hub as `add-element`, which it tracks.
    - **A new field.** In 1.33.0 the command a drag produces (`selection-tool-transform`) carries
      `selectionCenter`, written as `[x, y, 0]`, and js-draw's deserializer throws on anything
      that is not an array of numbers. For players the hub holds it to the same standard as the
@@ -81,18 +81,21 @@ Check each of these still holds on the new version:
 ## Acceptance
 
 - The fixture comparison, in your report.
-- Hub tests pass. With the workaround removed, new tests: the host duplicates an element and a
-  player then tries to place a token under a copy's id, and is refused; the host undoes the
-  duplicate and redoes it, and the hub follows both (the copies are erased for it, then live
-  again); a player posting `duplicate` in any form is refused; a player's drag with a
-  malformed `selectionCenter` is refused and a well-formed one is accepted.
+- Hub tests pass. New tests: a player posting `duplicate` in either form is refused; a
+  player's drag with a malformed `selectionCenter` is refused and a well-formed one is accepted.
 - The end-to-end duplicate test also undoes the duplicate and redoes it: the copies go and come
   back on every client, and for someone who joins afterwards, with the same ids, each once.
+- Two more end-to-end tests, which fail if the host posts the `duplicate` command itself. In
+  both, every canvas and someone who joins afterwards hold the same elements at the same
+  places. (a) The host duplicates a player's token and undoes; the player deletes the token;
+  the host redoes. (b) A player moves their token while the host's duplicate is on its way
+  (hold back the host's incoming `newCommand`, as latency would).
 - An end-to-end test in which a player drags their token on the new version.
 - The end-to-end suite passes, in particular: token place and move, the player restrictions,
   host duplicate with identical ids everywhere, scene save and load, the grid overlay, the
   undecodable image.
-- A new end-to-end test loads the 1.23.1 scene file.
+- A new end-to-end test loads the 1.23.1 scene file and compares what arrives with what was
+  saved: positions, the text and its style, the image.
 - `npm run check` reports 0 errors and 0 warnings.
 - The upstream report exists and its reproduction runs.
 
@@ -118,5 +121,5 @@ possible.
 
 ## Spec
 
-Section 4.6 (shapes, and `duplicate` if its handling changed) and the "Host duplicate" point in
-5.6.
+Section 4.6 (shapes, the version) and the "Host duplicate" point in 5.6: why the copies are
+still posted as adds on 1.33.0.
