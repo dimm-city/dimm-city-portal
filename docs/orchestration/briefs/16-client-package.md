@@ -17,7 +17,10 @@ on, and it does not disturb the rest of the host page.
 - **Toasts must not collide with the host site's.** The host site may already use
   `@zerodevx/svelte-toast` with its own container; a second default container would show every
   toast twice. Give the portal's container a named target and push every portal toast to that
-  target.
+  target. Do it in one place: one library module exports the portal's `toast`, which adds the
+  target, and every other library file imports `toast` from that module instead of from
+  `@zerodevx/svelte-toast`. Items that land later add toasts of their own; with this, they
+  cannot miss the target.
 - **No global styles from the library.** `src/lib/components/styles.css` resets `*`, `html` and
   `body`. That belongs to the standalone page. What `Portal` imports must only style what is
   inside `.portal-container`. Split the file accordingly: page-level rules stay with the routes.
@@ -32,7 +35,10 @@ on, and it does not disturb the rest of the host page.
   icon sprite), `tokens.js` (the placeholder image), `DiceRoller.svelte` (textures and sounds)
   and `PortalStore.js`.
 - **The assets ship in the package.** The files the library needs are included in the published
-  package, and `docs/configuration.md` gives the copy step for an embedding site.
+  package, and `docs/configuration.md` gives the copy step for an embedding site. List them in
+  `files` in `package.json`, from where they are (`static/dice`, and the files under
+  `static/assets` that the library uses); no build step that copies them. What only the
+  standalone page uses stays out of the package.
 - **No CDN.** Icons come from the bundled sprite. `DCIconProvider.js` and `Dialog.svelte` use
   the icon font from a CDN today (`<i class="bi ...">`); move them to the sprite. `theme.css`
   imports a font from Google Fonts; the library must not fetch from third parties, so that
@@ -81,6 +87,19 @@ on, and it does not disturb the rest of the host page.
   global; pass the element instead if the library allows it.
 - Keep `export const ssr = false` in the routes as it is. The server-rendering proof is the
   test and the consumer check, not the standalone app.
+- The standalone layout (`src/routes/+layout.svelte`) loads the icon font and `animate.css`
+  from CDNs for its own footer, and that stays. So the standalone app, and the end-to-end suite
+  with it, cannot tell you whether the library still needs the icon font: an `<i class="bi ...">`
+  left in the library keeps working there. Only the consumer check can. Search `src/lib` for
+  `bi bi-` and `class="bi` when you think you are done.
+- The end-to-end fixtures and the global setup find toasts by the toast library's own markup
+  (`[class*="toastMsg"]`). They must still see every portal toast.
+- **Others are working in the same files.** Items 17, 11 and 14 are changing `PortalStore.js`,
+  `SessionManager.svelte`, `Editor.js`, `tokens.js` and `src/lib/types.js` now and merge before
+  you. Keep your edits to the lines this item needs and expect to rebase. The toolchain upgrade
+  (item 23: SvelteKit 3, Vite 8) runs alongside and may merge before you: use the server-side
+  module loader of the Vite that is installed when you finish, and when you rebase never merge
+  `package-lock.json` by hand; let `npm install` write it again.
 
 ## Out of scope
 

@@ -334,9 +334,11 @@ When the last item is merged:
      authentication hook. Every place where the docs and the behaviour disagree is a finding.
 2. Fix what they find, through the same loop.
 3. Run every gate twice on the final head. Run `npm audit` both ways and `npm pack`.
-4. Move `spec.md` to `docs/spec.md`: it is the project's behaviour reference and stays. Delete
-   the rest of `docs/orchestration/`: the briefs are spent. Give the owner the js-draw upstream
-   report in the pull request description before you delete it.
+4. Move `spec.md` to `docs/spec.md`: it is the project's behaviour reference and stays. Move
+   `reference/jsdraw-command-fixtures.json` to `docs/reference/` with it, so the spec's pointer
+   to the captured commands (section 4.6) still leads somewhere. Delete the rest of
+   `docs/orchestration/`: the briefs are spent. Give the owner the js-draw upstream report in
+   the pull request description before you delete it.
 5. Rewrite the pull request description for a reader who saw none of this, mark it ready, and
    tell the owner what is left for them.
 
