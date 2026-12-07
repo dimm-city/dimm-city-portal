@@ -54,6 +54,8 @@ import {
 import { derived, get } from 'svelte/store';
 import './SafeImageComponent.js';
 import { addGridOverlay } from './GridOverlay.js';
+import { addFogOverlay } from './FogOverlay.js';
+import { FogTool, FogWidget } from './FogTool.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
 import { canvasComponents, loadScene, saveScene } from './scene.js';
@@ -123,6 +125,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	);
 	_editor.getRootElement().style.minHeight = editorElement.parentElement?.clientHeight + 'px';
 	const grid = addGridOverlay(_editor);
+	const fogLayer = addFogOverlay(_editor, { translucent: isHost });
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
@@ -423,6 +426,13 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		});
 	}
 
+	/** The host's fog brush: a primary tool, so choosing it switches the pen off. */
+	const fogTool = isHost ? new FogTool(_editor, fogLayer) : null;
+	if (fogTool) {
+		fogTool.setEnabled(false);
+		_editor.toolController.addPrimaryTool(fogTool);
+	}
+
 	toolbar = makeEdgeToolbar(_editor);
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
@@ -450,6 +460,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		);
 		toolbar.addDefaultEditorControlWidgets();
 		toolbar.addWidgetsForPrimaryTools();
+		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
 		toolbar.addTaggedActionButton(['settings'], { label: 'settings', icon: GearIcon }, () => {
 			showSessionDetails.set(true);
 		});
@@ -517,6 +528,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			destroyed = true;
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();
+			fogLayer.remove();
 			listeners.forEach((listener) => listener.remove());
 			toolbar?.remove(); // unmounts the Svelte widgets with it
 			_editor.remove();

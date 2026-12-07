@@ -75,6 +75,8 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
  * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
  * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
+ * @property {{ op: Record<string, any>, size: number }[]} fog - the fog operations in order, with each one's JSON length
+ * @property {number} fogBytes - JSON length of the list: the operations' sizes plus a comma for each
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
  */
 
@@ -104,6 +106,9 @@ const MAX_UNION_COMMANDS = 8;
 const MAX_DESCRIPTION_LENGTH = 200;
 const MAX_LOAD_SAVE_DATA_JSON = 256;
 const NODE_COST = 32;
+const MAX_FOG_OPS = 1000;
+const MAX_FOG_JSON = 1000000;
+const MAX_FOG_POINTS = 2000;
 const MAX_RULESET_TEXT = 200;
 const MAX_STATE_JSON = 1000;
 const TOKEN_KIND = 'image-component';
@@ -202,6 +207,25 @@ function isPlayerElement(elem) {
 		if (!isPlainObject(lsd) || JSON.stringify(lsd).length > MAX_LOAD_SAVE_DATA_JSON) return false;
 	}
 	return isMatrix(d.transform);
+}
+
+/**
+ * A fog operation as the hub keeps it: `cover`, or a `paint` or `erase` stroke with a width and points.
+ * Anything else, extra fields included, is dropped or refused.
+ * @param {unknown} op
+ * @returns {Record<string, any>|null} the clean operation, or null when `op` is not one
+ */
+function cleanFogOp(op) {
+	if (!isPlainObject(op)) return null;
+	if (op.op === 'cover') return { op: 'cover' };
+	if (op.op !== 'paint' && op.op !== 'erase') return null;
+	const { width, points } = op;
+	if (!isFiniteNumber(width) || width <= 0) return null;
+	if (!Array.isArray(points) || points.length > MAX_FOG_POINTS) return null;
+	for (const p of points) {
+		if (!Array.isArray(p) || p.length !== 2 || !isFiniteNumber(p[0]) || !isFiniteNumber(p[1])) return null;
+	}
+	return { op: op.op, width, points: points.map((p) => [p[0], p[1]]) };
 }
 
 /**
@@ -532,7 +556,8 @@ export function createPortalServer(io, options = {}) {
 			name: session.name,
 			...playersView(session),
 			diceRolls: [...session.diceRolls],
-			chat: [...session.chat]
+			chat: [...session.chat],
+			fog: session.fog.map((entry) => entry.op)
 		};
 	}
 
@@ -828,6 +853,8 @@ export function createPortalServer(io, options = {}) {
 				snapshot: null,
 				upload: null,
 				elements: new Map(),
+				fog: [],
+				fogBytes: 0,
 				emptyTimer: null
 			};
 			sessions.set(session.sessionId, session);
@@ -995,6 +1022,48 @@ export function createPortalServer(io, options = {}) {
 			answer({ ok: true, id: command.id });
 			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
 			if (session.commands.length === compactAfterCommands + 1) tellHostSnapshotWanted(session);
+		});
+
+		/**
+		 * The host changes the fog; everyone, the host's other tabs and this one included, is told.
+		 * @param {string} event
+		 * @param {(session: SessionRecord, payload: unknown) => { error: string } | { change: Record<string, any> }} apply
+		 */
+		const onFog = (event, apply) =>
+			on(event, (...args) => {
+				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
+				const ctx = context(socket);
+				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
+				const result = apply(ctx.session, args[0]);
+				if ('error' in result) return reply(ack, { ok: false, error: result.error });
+				io.to(ctx.session.sessionId).emit('fogChanged', result.change);
+				reply(ack, { ok: true });
+			});
+
+		onFog('fogAdd', (session, payload) => {
+			const op = cleanFogOp(payload);
+			if (!op) return { error: 'That is not a fog operation.' };
+			const size = JSON.stringify(op).length;
+			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + size + 1 > MAX_FOG_JSON) {
+				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
+			}
+			session.fog.push({ op, size });
+			session.fogBytes += size + 1;
+			return { change: { type: 'add', op } };
+		});
+
+		onFog('fogUndo', (session) => {
+			const last = session.fog.pop();
+			if (!last) return { error: 'There is no fog to undo.' };
+			session.fogBytes -= last.size + 1;
+			return { change: { type: 'undo' } };
+		});
+
+		onFog('fogClear', (session) => {
+			session.fog = [];
+			session.fogBytes = 0;
+			return { change: { type: 'clear' } };
 		});
 
 		on('commandsSince', (sinceId, ack) => {

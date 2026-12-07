@@ -10,3 +10,5 @@ export const gridSelector = '.dc-grid-overlay';
 export const selectionBodySelector = '.imageEditorContainer .selection-tool-selection-background';
 /** The element that takes the keyboard for the editor: its shortcuts listen here. */
 export const renderAreaSelector = '.imageEditorContainer .imageEditorRenderArea';
+/** The pointer-transparent fog layer the app adds over the canvas. */
+export const fogSelector = '.dc-fog-overlay';

@@ -19,7 +19,8 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 - **Tokens:** Every player gets one token. Players can choose their own image for it ("Choose image..." in the toolbar); the choice is remembered in the browser.
 - **3D dice:** Pick a roll from the dice control in the toolbar. Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable. The hub can apply a game's rules to rolls; the standalone servers use the Dimm City rules: the Triumph to Catastrophe ladder, and Lucid and Surreal carrying over to a player's next check after a natural 20 or 1.
 - **Chat:** Everyone in a session can type to each other from the chat button in the toolbar. The button is marked when a message arrives while the chat is closed, and a player who joins late or reloads sees the recent messages (the last 100).
-- **Save and load scenes:** The host can save the canvas to a file and load it again later, so your prep survives between sessions.
+- **Fog of war:** The host can cover the map and reveal it room by room with the fog control in the toolbar. The host sees the fog half transparent and can keep working under it; players see it solid. Fog hides things on screen only: every player's browser still receives the whole canvas, so a player who opens developer tools can see under it.
+- **Save and load scenes:** The host can save the canvas and the fog to a file and load them again later, so your prep survives between sessions.
 - **Simple to Use:** A simple and intuitive interface that makes it easy for users to focus on the fun and not the tech.
 - **Easy Configuration:** See the [Portal Configuration and Styling](docs/configuration.md) for more information on how to customize your portal's settings and appearance.
 
@@ -39,7 +40,7 @@ To join an existing session, follow these steps:
 
 There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player.
 
-To keep your prep, use `Save scene` (host only) to download the canvas to a file, and `Load scene` to put it back in a later session. Sessions themselves are not saved, see below.
+To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are not saved, see below.
 
 ## Current Status
 

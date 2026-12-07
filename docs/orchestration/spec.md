@@ -45,7 +45,6 @@ describes the behaviour without it.
 | #14 | Authentication hook for embedding sites, stable seats, allowed origins |
 | #15 | Rate limiting and process-wide caps |
 | #17 | Token ids in the roster |
-| #20 | Fog of war |
 | #22 | Docker image |
 
 ## 3. Rules for anyone editing
@@ -119,9 +118,10 @@ in one process are independent.
 PublicPlayer = { id, name, connected, tokenComponentId }
                                                   // connected = at least one socket bound;
                                                   // tokenComponentId = the player's token element, null when none (always null for the host)
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[] }
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], fog: FogOp[] }
                                                   // players excludes the host; diceRolls = most recent 50;
-                                                  // chat = most recent 100 messages, oldest first (4.9)
+                                                  // chat = most recent 100 messages, oldest first (4.9);
+                                                  // fog = the whole fog list in order (4.8)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret,                                          // the recipient's rejoin secret
@@ -134,6 +134,7 @@ Command      = { id, playerId, clientId, seq, data }   // id: per-session intege
                                                        // seq: the sender's own number, see 4.3
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ChatMessage  = { id, playerId, playerName, text, at }   // see 4.9
+FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
 ```
 
 Secrets are only ever sent to their owner. The command log and the snapshot are never part of `JoinPayload`.
@@ -162,6 +163,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. See 4.9. |
+| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
 else changes.
@@ -239,7 +241,7 @@ a component. The hub never reads the elements as drawing, only as data.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId })`,
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
@@ -425,9 +427,43 @@ diceRules = {
 The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 `diceRules: dimmCityDice`.
 
-### 4.9 Chat
+### 4.8 Fog of war
 
-(4.8 is reserved for fog of war.)
+Fog is session state of its own. It is not canvas content: it is not in the command log, does not
+use `postCommand`, sequence numbers or snapshots, and no command from any client can touch it. It
+is an ordered list of operations in canvas coordinates; drawing them in order gives the fog:
+
+- `{ op: 'cover' }`: everything is fogged;
+- `{ op: 'paint', width, points }`: a brush stroke that adds fog;
+- `{ op: 'erase', width, points }`: a brush stroke that removes it.
+
+`width` is a finite number above 0 (canvas units, the brush diameter); `points` is an array of at
+most 2,000 `[x, y]` pairs of finite numbers (it may be empty; one point is a tap and a dot, two or
+more are a line, so a straight stroke counts). The hub keeps only these fields: an operation with
+others is accepted without them. Anything else is refused: not a plain object, another `op`, a
+`width` that is not a number or is not above 0, `points` not an array, longer than 2,000, or with an
+entry that is not a pair of finite numbers.
+
+- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation) and `fogClear()` are host-only.
+  From a non-host, or a socket that is not in a session, the answer is `{ ok: false, error }` and
+  nothing changes or is sent. The host is the seat's host: a host who rejoins (4.5) still controls
+  the fog. `fogUndo` on an empty list is refused with an error. `fogClear` on an empty list succeeds.
+  Each handler answers through its ack (a missing or non-function ack is tolerated) and never throws.
+- **Caps.** At most 1,000 operations, and the sum of the operations' JSON lengths plus one for each
+  operation at most 1,000,000 (so the JSON of a full list, with its brackets, is at most 1,000,001 bytes). A `fogAdd` that would pass either is refused with an `error` that
+  tells the host to clear the fog; nothing is dropped. Undo and clear give the room back.
+- **Broadcast.** An accepted change is sent to the whole room, the sender and the host's other tabs
+  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })` or
+  `fogChanged({ type: 'clear' })`, before the ack. The sender's own client learns of its change from the
+  event. A refused change sends nothing.
+- **Join.** `JoinPayload.fog` (`SessionState.fog`) is the whole list, so a late joiner and a reload get
+  it, and so does a rejoin, which replaces the list a client held.
+- **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
+  opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
+- Rate limits (item 15, not built): `fogAdd`, `fogUndo` and `fogClear` are host events and each needs an
+  entry in the limiter's table; `fogAdd` is one event per brush stroke, not per pointer move.
+
+### 4.9 Chat
 
 - `sendChat({ text })`: the sender must be in a session. `text` must be a string; it is trimmed and
   must then be 1 to 500 characters (UTF-16 code units, as `String.length` counts them). Anything
@@ -750,12 +786,50 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   element is on the host's canvas, the host is asked with `window.confirm`: "<name> left the session. Remove their
   token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
   stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
+- **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
+  what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
+  the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
+  dropped connection is not a refusal: the result has `lost: true` and says the change may or may not have reached the hub.
+  - The layer: a `<canvas class="dc-fog-overlay">` over js-draw's canvas and over the grid (on every client),
+    pointer-transparent, sized to the canvas, redrawn at most once a frame when the viewport, the display or the
+    list changes. Drawing a thousand strokes every frame of a pan is too slow, so the list is drawn into a cache
+    bitmap of the view plus half a view on each side (the view alone above 25 million pixels), and a frame copies the
+    cache with the matrix between the cache's view and the current one. The cache is drawn again when it no longer
+    reaches every corner of the view (so no edge is left without fog, not for one frame, whether the view moves or the
+    window grows: the layer is resized and redrawn in the same frame as js-draw's canvas) or is at a scale outside
+    0.7 to 1.4, and, to be exact, 150 ms after the view last changed; one more operation is drawn onto the cache alone,
+    and undo, clear or a new list draws it again. Strokes being drawn or not yet answered go straight onto the layer.
+    The pixels are those of drawing the list directly once the view has been still for 150 ms; in between, a cache
+    that is scaled or turned is resampled, so edge pixels can differ (by up to about half in alpha at a zoom of 1.35). It draws the list in canvas coordinates through the viewport's own matrix, so it follows pan,
+    zoom and rotation: `cover` fills the visible area, `paint` and `erase` stroke the points with round caps and
+    joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. It
+    is black. Players see it at full opacity. The host's layer has CSS opacity 0.5, so it is translucent as a
+    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, the player's own included.
+  - The host's tool: `FogTool`, a js-draw `BaseTool` added to the host's tool controller as a primary tool (choosing it
+    switches the pen off). It receives canvas coordinates, keeps a stroke's points that are at least an eighth of the
+    brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and
+    sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
+    the same point. Players have no fog tool (it is not added to their controller) and no fog control.
+  - The toolbar control (host only; the cloud icon, "Fog of war") selects the tool and opens a menu: brush "Hide"
+    (`paint`) or "Reveal" (`erase`), brush width (10 to 400 canvas units, default 60), "Cover all" (`fogAdd` of
+    `cover`), "Undo fog", "Clear fog" (asks to confirm), "Hide fog on my screen", and the limit stated in a sentence.
+    The three buttons close the menu. "Hide fog on my screen" only hides the host's own layer for as long as that editor
+    lives; it sends nothing. Like js-draw's own menus, an open fog menu takes the next press anywhere to close itself.
+  - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
+    A player can select and move their own token under and beside fog.
+  - Scene files carry the fog (below).
 - **Scene files (host).** "Save scene" downloads a file. "Load scene" reads one and its contents
   appear for everyone connected and for anyone who joins later. This replaces the write-only
   `localStorage` save. Commands reach the hub one at a time (5.3), so imported components are
   posted together in `union` commands of `add-element`s under 256 KB of JSON each, and a component
   that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
   refuses is skipped and the host is told how many.
+  The file also carries `fog`: the host's list as the store has it. Loading a file that has a `fog` array replaces
+  the session's fog with it (`fogClear`, then one `fogAdd` per operation, sent without waiting for each answer). This is
+  done before the canvas elements are posted, so a connected player has the file's fog before the first element of its
+  map arrives. The toast says "Loaded n of m fog operations", then why the rest were not loaded, and for answers lost to a
+  dropped connection that they may not have reached the hub; a file without `fog` leaves the
+  session's fog alone. Fog does not go in the `union` groups and not through the outbox.
   Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
   Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with

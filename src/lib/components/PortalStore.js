@@ -287,6 +287,7 @@ export function connectPortal(config = {}) {
 	s.on('rejoinFailed', onRejoinFailed);
 	s.on('playersUpdated', onPlayersUpdated);
 	s.on('snapshotWanted', onSnapshotWanted);
+	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('error', onPortalError);
 }
@@ -398,6 +399,7 @@ function resetSession() {
 	sessionName.set(null);
 	players.set([]);
 	departures.set([]);
+	fog.set([]);
 	host.set(null);
 	diceRolls.set([]);
 	chatMessages.set([]);
@@ -476,6 +478,7 @@ function onSessionStarted(data) {
 	sessionName.set(data.name);
 	host.set({ ...data.host });
 	players.set([...(data.players ?? [])]);
+	fog.set(Array.isArray(data.fog) ? [...data.fog] : []);
 	// Server fields are merged in; the local profile (token, characters, dice themes) survives.
 	player.update((p) => ({ ...p, ...data.player }));
 	const seeded = [...(data.diceRolls ?? [])]
@@ -1093,4 +1096,46 @@ async function onDiceRollResult(roll) {
 	}
 	reveals.set(entry.seq, get(sessionId) === inSessionId ? entry : false);
 	flushReveals();
+}
+
+// ---------------------------------------------------------------------------
+// Fog. Session state of its own (not canvas content, so not in the command log or the outbox): the
+// hub's list is the only list, and changes come back as events, the sender's own included.
+
+/**
+ * The fog operations in order, as the hub has them.
+ * @type {import('svelte/store').Writable<Record<string, any>[]>}
+ */
+export const fog = writable([]);
+
+/** @param {{ type?: string, op?: Record<string, any> }} change */
+function onFogChanged(change) {
+	if (!get(sessionId)) return;
+	if (change?.type === 'add' && change.op) fog.update((ops) => [...ops, /** @type {Record<string, any>} */ (change.op)]);
+	else if (change?.type === 'undo') fog.update((ops) => ops.slice(0, -1));
+	else if (change?.type === 'clear') fog.set([]);
+}
+
+/**
+ * Host only: ask the hub to change the fog. The answer to the host is the event, and by the time
+ * this resolves the store has it. A refusal is returned, and shown unless `quiet`. Never rejects.
+ * @param {'fogAdd'|'fogUndo'|'fogClear'} event
+ * @param {Record<string, any>} [op]
+ * @param {boolean} [quiet]
+ * @returns {Promise<{ ok: boolean, error?: string, lost?: boolean }>} `lost`: the connection dropped before the answer, so the hub may or may not have applied it
+ */
+export async function changeFog(event, op, quiet = false) {
+	/** @type {{ ok: boolean, error?: string, lost?: boolean }} */
+	let result;
+	if (!socket?.connected) result = { ok: false, error: 'You are offline, so the fog was not changed.' };
+	else {
+		try {
+			result = await (op ? socket.emitWithAck(event, op) : socket.emitWithAck(event));
+			if (!result?.ok) result = { ok: false, error: result?.error ?? 'The hub did not accept that.' };
+		} catch {
+			result = { ok: false, lost: true, error: 'The connection dropped; the fog change may or may not have reached the hub.' };
+		}
+	}
+	if (!result.ok && !quiet) toast.push(result.error ?? '', { classes: ['warning'] });
+	return result;
 }

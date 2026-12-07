@@ -42,3 +42,5 @@ export const LeaveIcon = spriteIcon('escape');
 export const LoadIcon = spriteIcon('folder2-open');
 
 export const EndIcon = spriteIcon('power');
+
+export const FogIcon = spriteIcon('cloud-fog');
