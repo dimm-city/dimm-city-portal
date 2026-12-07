@@ -54,6 +54,8 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 
 ### Development
 
+The portal is a SvelteKit 3 app (Svelte 5, Vite 8) and needs Node.js 22.19 or later (or 24 or later).
+
 1. Clone this repository to your local machine using `git clone https://github.com/dimm-city/dimm-city-portal.git`.
 2. Navigate to the project directory using `cd dimm-city-portal`.
 3. Install dependencies with `npm install`.
@@ -68,7 +70,7 @@ npm run build
 npm start
 ```
 
-`npm run build` needs the dev dependencies, so install with them. A build inside GitHub Actions (where `GITHUB_ACTIONS` is `true`) uses the Azure Static Web Apps adapter instead of the Node one and writes no `build/handler.js`, so `npm start` cannot run it: build a server outside GitHub Actions, or with `GITHUB_ACTIONS` unset for that step.
+`npm run build` needs the dev dependencies, so install with them. The adapter is chosen in `vite.config.js`, where SvelteKit 3 takes its configuration. A build inside GitHub Actions (where `GITHUB_ACTIONS` is `true`) uses the Azure Static Web Apps adapter instead of the Node one and writes no `build/handler.js`, so `npm start` cannot run it: build a server outside GitHub Actions, or with `GITHUB_ACTIONS` unset for that step.
 
 `npm start` runs `server.js`, which serves the app and the hub together on one port, so no other configuration is needed. It reads these environment variables:
 
@@ -82,7 +84,7 @@ See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for ot
 
 ### Use it in your own site
 
-The portal is also an npm package, `dimm-city-portal`: a site renders `<Portal>`, imports `dimm-city-portal/styles.css` and runs the hub with `attachPortalHub` from `dimm-city-portal/server`. It is not on npm yet; until it is, install it from GitHub (it builds itself on install):
+The portal is also an npm package, `dimm-city-portal`: a site renders `<Portal>`, imports `dimm-city-portal/styles.css` and runs the hub with `attachPortalHub` from `dimm-city-portal/server`. It needs Svelte 5.46.4 or later and Node.js 22.19 or later. It is not on npm yet; until it is, install it from GitHub (it builds itself on install):
 
 ```sh
 npm install github:dimm-city/dimm-city-portal

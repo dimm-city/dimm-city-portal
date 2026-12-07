@@ -32,11 +32,14 @@ It stops cleanly on `SIGTERM` and `SIGINT`.
 ## SvelteKit / Vite Dev Server
 
 `npm run dev` attaches the hub to the Vite dev server with a small plugin. This is the plugin from
-this repository's `vite.config.js`. It does nothing when `NODE_ENV` is `production`. In your own
-SvelteKit site, import from `dimm-city-portal/server` instead of the relative path.
+this repository's `vite.config.js`, which also holds the SvelteKit 3 configuration (there is no
+`svelte.config.js`; the repository's file also picks the Azure adapter in GitHub Actions). It does
+nothing when `NODE_ENV` is `production`. In your own SvelteKit site, import from
+`dimm-city-portal/server` instead of the relative path.
 
 `vite.config.js`
 ```js
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
@@ -56,7 +59,7 @@ const webSocketServer = {
 };
 
 export default defineConfig({
-	plugins: [sveltekit(), webSocketServer]
+	plugins: [sveltekit({ adapter: adapter() }), webSocketServer]
 });
 ```
 

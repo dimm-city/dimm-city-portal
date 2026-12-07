@@ -1,7 +1,15 @@
+import adapter from '@sveltejs/adapter-node';
+import azure from 'svelte-adapter-azure-swa';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 import { attachPortalHub, dimmCityDice } from './src/lib/server/index.js';
+
+// adapter-node by default; the Azure adapter is used when building in GitHub Actions.
+const buildAdapter =
+	process.env.GITHUB_ACTIONS == 'true'
+		? azure({ customStaticWebAppConfig: { platform: { apiRuntime: 'node:22' } } })
+		: adapter();
 
 const webSocketServer = {
 	name: 'webSocketServer',
@@ -17,5 +25,5 @@ const webSocketServer = {
 };
 
 export default defineConfig({
-	plugins: [sveltekit(), webSocketServer]
+	plugins: [sveltekit({ adapter: buildAdapter }), webSocketServer]
 });

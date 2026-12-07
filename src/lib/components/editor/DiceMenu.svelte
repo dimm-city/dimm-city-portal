@@ -25,6 +25,8 @@
 		{#each $diceRolls as r (r.key)}
 			<li>
 				<strong>{r.playerName}</strong>
+				<!-- A block drops a literal space at its start, so the space is a string. -->
+				<!-- eslint-disable-next-line svelte/no-useless-mustaches -->
 				{r.name}{#if r.note}{' '}<small>({r.note})</small>{/if}:
 				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
 				{#if r.outcome}<em>{r.outcome}</em>{/if}

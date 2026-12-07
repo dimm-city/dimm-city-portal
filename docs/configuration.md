@@ -120,6 +120,8 @@ The package is made to be shown inside another site. The site renders one compon
 | `dimm-city-portal/server` | `createPortalServer`, `attachPortalHub` and `dimmCityDice`, see [server-example.md](server-example.md) |
 | `dimm-city-portal/token` | `createPortalToken` and `verifyPortalToken`, see [Signed-in users](server-example.md#signed-in-users) |
 
+It needs Svelte 5.46.4 or later and Node.js 22.19 or later (or 24 or later). The examples are for SvelteKit 3; the package itself does not use SvelteKit.
+
 Install it from npm once it is published, and from GitHub until then (the package builds itself when it is installed from git):
 
 ```sh
@@ -141,7 +143,7 @@ export const ssr = false;
 <script>
 	import { Portal, sessionId } from 'dimm-city-portal';
 	import 'dimm-city-portal/styles.css';
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 
 	const config = {
 		hubUrl: '', // empty: the hub is on the same origin as the page
@@ -158,7 +160,8 @@ export const ssr = false;
 		const { pathname, search } = window.location;
 		const id = $sessionId;
 		const target = id ? `${pathname}?mode=join&session=${id}` : pathname;
-		if ((id || wasInSession) && target !== pathname + search) replaceState(target, {});
+		if ((id || wasInSession) && target !== pathname + search)
+			goto(target, { shallow: true, replace: true });
 		wasInSession = !!id;
 	});
 </script>
@@ -186,7 +189,7 @@ export const ssr = false;
 
 The invite link the portal shows and copies is the address of the page it is on, with `?mode=join&session=<id>` added. The page reads `session` from its own address and passes it as `config.portalId`, as in the example above.
 
-The page also puts that link in its own address while a session is running, which is what the `$effect` in the example does. The portal never changes the address itself, and after a reload it only tries the saved seat of the session named in `config.portalId`. Without that step, a reload sends the person who created the session, and anyone who joined by typing its ID, back to the form; they keep their seat, but get to it only by opening the invite link or entering the ID again. A site that is not built with SvelteKit calls `history.replaceState(null, '', target)` in place of SvelteKit's `replaceState`.
+The page also puts that link in its own address while a session is running, which is what the `$effect` in the example does. The portal never changes the address itself, and after a reload it only tries the saved seat of the session named in `config.portalId`. Without that step, a reload sends the person who created the session, and anyone who joined by typing its ID, back to the form; they keep their seat, but get to it only by opening the invite link or entering the ID again. The example does it with a shallow `goto`, which in SvelteKit 3 takes the place of the deprecated `replaceState`; unlike `replaceState`, it runs the site's navigation callbacks (`beforeNavigate`, `onNavigate`, `afterNavigate`). A site that is not built with SvelteKit calls `history.replaceState(null, '', target)` instead.
 
 The stores let the page follow what the portal is doing: `inSession` is true while the user is in a session, `sessionId` is that session's ID (or `null`), `invitedPortalId` is the ID from the invite link while it is still of use, and `sessionMode` is `'create'` or `'join'`, the form the user sees (set it before `Portal` mounts to choose the form). The standalone page (`src/routes/+page.svelte`) uses them the same way, to keep the address bar showing the invite link while a session is running, and to hide its heading during one.
 

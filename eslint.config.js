@@ -18,6 +18,11 @@ export default [
 		}
 	},
 	{
+		// The package does not use SvelteKit, so it has no resolve(): its links are full addresses.
+		files: ['src/lib/**'],
+		rules: { 'svelte/no-navigation-without-resolve': 'off' }
+	},
+	{
 		ignores: ['build/', '.svelte-kit/', 'dist/']
 	}
 ];

@@ -1,8 +1,9 @@
 <script>
-	import { page } from '$app/stores';
-	import { inSession } from '$lib/components/PortalStore';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { inSession } from '../lib/components/PortalStore';
 
-	import '$lib/components/styles.css';
+	import '../lib/components/styles.css';
 	// The footer icons are also shown on pages without the portal.
 	import 'bootstrap-icons/font/bootstrap-icons.min.css';
 	let { children } = $props();
@@ -30,12 +31,16 @@
 			>
 				<i class="bi bi-github"></i>
 			</a>
-			{#if $page.url.pathname === '/'}
-				<a aria-label="About Dimm City Portal" title="About Dimm City Portal" href="/about">
+			{#if page.url.pathname === '/'}
+				<a
+					aria-label="About Dimm City Portal"
+					title="About Dimm City Portal"
+					href={resolve('/about')}
+				>
 					<i class="bi bi-patch-question"></i>
 				</a>
 			{:else}
-				<a aria-label="Dimm City Portal" title="Dimm City Portal" href="/">
+				<a aria-label="Dimm City Portal" title="Dimm City Portal" href={resolve('/')}>
 					<i class="bi bi-brilliance"></i>
 				</a>
 			{/if}

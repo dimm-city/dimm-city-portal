@@ -11,6 +11,8 @@
 		connectPortal,
 		disconnectPortal,
 		getInviteUrl,
+		// Used as the $host store; the linter takes $host for the rune of that name.
+		// eslint-disable-next-line no-unused-vars
 		host,
 		inSession,
 		isHost,

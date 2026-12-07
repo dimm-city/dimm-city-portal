@@ -1,21 +1,26 @@
 <script>
-	import Portal from '$lib/components/Portal.svelte';
-	import { page } from '$app/stores';
+	import Portal from '../lib/components/Portal.svelte';
+	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
-	import { replaceState } from '$app/navigation';
-	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
+	import { goto } from '$app/navigation';
+	import {
+		inSession,
+		invitedPortalId,
+		sessionId,
+		sessionMode
+	} from '../lib/components/PortalStore';
 
 	/** @type {{data: any}} */
 	let { data } = $props();
 
 	// Read once, at setup, on purpose: the invite link in the address bar at page load decides the session to join.
 	untrack(() => {
-		data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
-		sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
+		data.portalConfig.portalId = page.url.searchParams?.get('session') ?? null;
+		sessionMode.set(page.url.searchParams?.get('mode') ?? 'create');
 	});
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
-	// replaceState throws until the router is up, which is after the first paint.
+	// A shallow navigation throws until the router is up, which is after the first paint.
 	onMount(() => {
 		const timer = setTimeout(() => (ready = true), 0);
 		return () => clearTimeout(timer);
@@ -25,20 +30,22 @@
 		if (!ready) return;
 		const id = $sessionId;
 		const invited = $invitedPortalId;
-		// $page.url does not follow replaceState, so read the real address.
+		// page.url does not follow a shallow navigation, so read the real address.
 		const current = window.location.pathname + window.location.search;
 		let target = current;
 		if (id) {
-			target = `${$page.url.pathname}?mode=join&session=${id}`;
+			target = `${page.url.pathname}?mode=join&session=${id}`;
 			wasInSession = true;
 		} else if (wasInSession && !invited) {
-			target = $page.url.pathname; // left or ended: back to the bare path
+			target = page.url.pathname; // left or ended: back to the bare path
 			wasInSession = false;
 		}
-		if (target !== current) replaceState(target, $page.state);
+		// The target is this page's own address (page.url.pathname already has the base path).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		if (target !== current) goto(target, { state: page.state, shallow: true, replace: true });
 	});
 
-	import '$lib/components/styles.css';
+	import '../lib/components/styles.css';
 </script>
 
 <svelte:head>
