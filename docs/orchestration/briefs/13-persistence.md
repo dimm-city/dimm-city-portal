@@ -4,6 +4,63 @@ Read `../developer-rules.md` first. This item needs items 12, 14, 20 and 21 merg
 it stores is everything a session has. Item 15 is built alongside it and merges first: expect to
 rebase onto it.
 
+## The branch as it is now
+
+The brief was written before most of the branch existed. This is what you build on (the
+pull-request head, with items 00, 24, 23, 17, 18, 11, 14, 16, 12, 21 and 20 merged):
+
+- **Toolchain** (item 23): SvelteKit 3.5, Vite 8, Node 22.17 or newer. No `$lib` alias and no
+  `svelte.config.js`. js-draw is 1.33.0 (item 18).
+- **The client package stands on its own** (item 16) and **renders on the server**
+  (`tests/server/ssr.test.js`): anything `Portal` imports must not touch `window` or `document`
+  when the module loads. Toasts come from `./toast.js`. The package entry exports `Portal`,
+  `player`, `requestDiceRoll` and a read-only `sessionId`; add no export to it.
+- **The hub** (`src/lib/server/PortalServer.js`). Every handler but `disconnect` is registered
+  through the `on(event, fn)` wrapper at the top of the `connection` handler, which catches what
+  a handler throws (it does not catch a rejected promise). The fog events go through `onFog`.
+  `context(socket)` gives `{ session, player }` from `socket.data`. Player records are made by
+  `newPlayer`; `session.players` holds every seat by id, the host included.
+- **Seats** (items 14 and 17). With an `authenticate` hook the seat belongs to the site's user
+  (`seatOf`); without it a rejoin presents `playerId` and `secret` (`tryRejoin`, at connection,
+  and `joinSession`). A seat whose user leaves stays, as not connected. The roster carries
+  `tokenComponentId`.
+- **Canvas commands** (item 11). A client numbers its commands per client id (`clientId`,
+  `seq`) and sends them through `commandOutbox.js`; the hub answers each one, a refusal included,
+  and the sender's editor takes a refused change back and says why.
+- **Accepted commands** (`postCommand`). The effects of an accepted command are applied inline:
+  a player's through `checkPlayerCommand`'s `changes` and the next token id, the host's through
+  `trackHostEffects`. Each command's JSON size and cost (`size + NODE_COST * nodes`) are kept in
+  `commandSizes` and `commandCosts`; `lastId` is the last id given.
+- **Compaction** (item 12). Past `compactAfterCommands` (2,000) retained commands the hub asks the
+  host's client for a snapshot (`snapshotBegin`, `snapshotPart`, `snapshotEnd`). On
+  `snapshotEnd` it drops the commands the snapshot covers, keeps `session.snapshot` =
+  `{ uptoId, elements, sizes }`, and recomputes `logBytes` (the snapshot, the retained commands
+  and a charge per ownership entry, `ENTRY_COST`). The ownership map `session.elements` is kept
+  across a compaction and never forgets an id. A client behind the snapshot reads it with
+  `snapshotPage`; `commandsSince` tells it to. The client rebuilds its editor through
+  `setRebuildHandler` (`PortalStore.js`, handler in `editor/Editor.js`).
+- **Chat** (item 21, spec 4.9): `sendChat`, no ack; the session keeps the last 100 messages.
+  **Fog** (item 20, spec 4.8): `fogAdd`, `fogUndo`, `fogClear`, host only, each with an ack;
+  `session.fog` and `fogBytes`; a scene load sends one `fogClear` and up to 1,000 `fogAdd` at
+  once before its canvas commands (`editor/scene.js`).
+- **Tests.** Hub tests in `tests/server/` make hubs with options. The end-to-end harness
+  (`tests/e2e/helpers/`) gives each test its own server; a spec file sets hub options with
+  `test.use({ hubOptions })`, as `compaction.spec.js` does. Read two existing spec files before
+  writing yours.
+- **A known flaky test**: `tests/e2e/live.spec.js` "a Connect / Create pressed while the hub
+  cannot be reached" fails rarely under heavy load. If it fails, run the suite again and report
+  both runs.
+
+Working next to you, in the same files:
+
+- **Item 15 (rate limits and caps)** is built at the same time and merges first; you will rebase
+  onto it when told. It adds a `limits` option to `PortalServer.js`, counts events per seat and
+  per address, and makes `PortalStore.js` ask a refused read (`commandsSince`, `snapshotPage`)
+  again. Rate-limit state is not stored (Contract). Keep your additions in those files in few,
+  separate blocks, and do not reshape code you do not need to change, so the rebase is easy.
+
+You will be told when something lands in a file you touch. Do not rebase unless told to.
+
 ## Goal
 
 A restart or a deploy no longer ends every game. With storage configured, a session is written
@@ -150,4 +207,4 @@ stored.
 
 ## Spec
 
-Section 4 (the option), 4.1 (secrets), 4.2 (`epoch`), 4.5, 5.1, 5.3, and section 6 (`DATA_DIR`).
+Section 4 (the option), 4.1 (secrets), 4.2 (`epoch`), 4.5, 5.1, 5.3, and section 6 (`DATA_DIR`). Remove the #13 row from section 2 ("Not built yet").

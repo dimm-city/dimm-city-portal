@@ -39,12 +39,8 @@ describes the behaviour without it.
 
 | Issue | What |
 |---|---|
-| #11 | Ordered, exactly-once command delivery across reconnects |
-| #12 | Compacting a session's command log with snapshots |
 | #13 | Sessions that survive a server restart |
-| #14 | Authentication hook for embedding sites, stable seats, allowed origins |
 | #15 | Rate limiting and process-wide caps |
-| #17 | Token ids in the roster |
 | #22 | Docker image |
 
 ## 3. Rules for anyone editing
