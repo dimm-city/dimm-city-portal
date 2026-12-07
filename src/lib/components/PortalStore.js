@@ -629,6 +629,12 @@ let rollSeq = 0;
 /** Hub order of the newest own roll that set `diceNext`. */
 let diceNextSeq = 0;
 let rollsShowing = 0;
+/**
+ * Rolls in the order the hub rolled them, each waiting for its dice: `undefined` while rolling, the
+ * entry once settled, `false` when dropped. Toasts are shown from the front so they follow hub order.
+ * @type {Map<number, any>}
+ */
+const reveals = new Map();
 
 /**
  * Shape a hub roll for the toast and the list. A hub without a ruleset sends only the expression
@@ -649,6 +655,7 @@ function describeRoll(roll) {
 		note: roll?.note ?? '',
 		dice,
 		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((sum, v) => sum + v, 0),
+		picked: roll?.picked === true,
 		outcome: roll?.outcome ?? '',
 		description: roll?.description ?? '',
 		next: roll?.next ?? '',
@@ -657,28 +664,47 @@ function describeRoll(roll) {
 }
 
 /**
- * The line shown for a roll, for example `Ari rolled Lucid: Success (15), kept 15 of 15, 6. You do it.`
+ * The line shown for a roll, for example `Ari rolled Lucid (Lucid carried over): Success (15), kept 15 of 15, 6. You do it.`
+ * What the next roll will be is told only on a roll that has an outcome.
  * @param {ReturnType<typeof describeRoll>} r
  */
 function rollText(r) {
-	const sum = r.dice.reduce((total, v) => total + v, 0);
 	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: `;
 	text += [r.outcome, `(${r.kept})`].filter(Boolean).join(' ');
-	if (r.dice.length > 1) text += r.kept === sum ? `, from ${r.dice.join(', ')}` : `, kept ${r.kept} of ${r.dice.join(', ')}`;
+	if (r.dice.length > 1) text += r.picked ? `, kept ${r.kept} of ${r.dice.join(', ')}` : `, from ${r.dice.join(', ')}`;
 	if (r.description) text += `. ${r.description}.`;
-	if (r.next) text += `${r.description ? ' ' : '. '}Next roll is ${r.next}.`;
+	if (r.next && r.outcome) text += `${r.description ? ' ' : '. '}Next roll is ${r.next}.`;
 	return text;
 }
 
+/** Show every settled roll at the front of the queue, so toasts follow the order the hub rolled them. */
+function flushReveals() {
+	for (const [seq, entry] of reveals) {
+		if (entry === undefined) return;
+		reveals.delete(seq);
+		if (!entry) continue;
+		if (get(showDiceResultToast)) toast.push(rollText(entry), {});
+		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
+			diceNextSeq = entry.seq;
+			diceNext.set(entry.next);
+		}
+		diceRolls.update((list) => {
+			if (list.some((r) => r.key === entry.key)) return list;
+			return [entry, ...list].sort((a, b) => b.seq - a.seq).slice(0, MAX_DICE_ROLLS);
+		});
+	}
+}
+
 /**
- * Every roll runs on its own: the dice start rolling at once and the result is shown when they
- * settle, or after a few seconds if they do not (or cannot). A roll from a session that has ended
- * in the meantime is dropped.
+ * Every roll starts its dice at once and is shown when they settle, or after a few seconds if they
+ * do not (or cannot), but never before the rolls the hub made earlier. A roll from a session that
+ * has ended in the meantime is dropped.
  * @param {any} roll
  */
 async function onDiceRollResult(roll) {
 	const entry = describeRoll(roll);
 	const inSessionId = get(sessionId);
+	reveals.set(entry.seq, undefined);
 	rollsShowing++;
 	try {
 		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined).catch((e) =>
@@ -688,15 +714,6 @@ async function onDiceRollResult(roll) {
 	} finally {
 		if (--rollsShowing === 0) rolling.set(false);
 	}
-	if (get(sessionId) !== inSessionId) return;
-
-	if (get(showDiceResultToast)) toast.push(rollText(entry), {});
-	if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
-		diceNextSeq = entry.seq;
-		diceNext.set(entry.next);
-	}
-	diceRolls.update((list) => {
-		if (list.some((r) => r.key === entry.key)) return list;
-		return [entry, ...list].sort((a, b) => b.seq - a.seq).slice(0, MAX_DICE_ROLLS);
-	});
+	reveals.set(entry.seq, get(sessionId) === inSessionId ? entry : false);
+	flushReveals();
 }

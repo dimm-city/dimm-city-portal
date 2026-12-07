@@ -31,9 +31,6 @@ export async function loadAvailableDiceThemes() {
 	}
 }
 
-export let lastRoll = writable('awaiting roll');
-export let lastRollNumber = writable(null);
-
 /**
  * @type {import('svelte/store').Writable<import('$lib/components/DiceRoller.svelte').default>}
  */
@@ -62,6 +59,5 @@ export async function processDiceResult(diceString, theme) {
 	console.log('Result', result);
 
 	await new Promise((resolve) => setTimeout(resolve, get(clearDiceDelay)));
-	lastRoll.set(diceString);
 	rolling.set(false);
 }

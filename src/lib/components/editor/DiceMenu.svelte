@@ -11,7 +11,7 @@
 
 <div class="dice-menu">
 	{#if $diceNext}
-		<p class="pending" role="status">Your next check is <strong>{$diceNext}</strong>.</p>
+		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
@@ -28,7 +28,7 @@
 				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
 				{#if r.outcome}<em>{r.outcome}</em>{/if}
 				<span class="number">({r.kept})</span>
-				{#if r.next}<small class="next">next: {r.next}</small>{/if}
+				{#if r.next && r.outcome}<small class="next">next: {r.next}</small>{/if}
 				{#if r.description}<small class="description">{r.description}</small>{/if}
 			</li>
 		{:else}
