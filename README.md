@@ -18,6 +18,7 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 - **Draw and annotate:** The host draws, writes and erases on a shared canvas. Players can pan and zoom, and move their own token.
 - **Tokens:** Every player gets one token. Players can choose their own image for it ("Choose image..." in the toolbar); the choice is remembered in the browser.
 - **3D dice:** Pick a roll from the dice control in the toolbar. Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable. The hub can apply a game's rules to rolls; the standalone servers use the Dimm City rules: the Triumph to Catastrophe ladder, and Lucid and Surreal carrying over to a player's next check after a natural 20 or 1.
+- **Chat:** Everyone in a session can type to each other from the chat button in the toolbar. The button is marked when a message arrives while the chat is closed, and a player who joins late or reloads sees the recent messages (the last 100).
 - **Save and load scenes:** The host can save the canvas to a file and load it again later, so your prep survives between sessions.
 - **Simple to Use:** A simple and intuitive interface that makes it easy for users to focus on the fun and not the tech.
 - **Easy Configuration:** See the [Portal Configuration and Styling](docs/configuration.md) for more information on how to customize your portal's settings and appearance.

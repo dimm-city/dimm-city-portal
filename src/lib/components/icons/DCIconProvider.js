@@ -31,6 +31,8 @@ export const GearIcon = spriteIcon('gear-wide-connected');
 
 export const PeopleIcon = spriteIcon('people');
 
+export const ChatIcon = spriteIcon('chat-dots');
+
 export const ShareIcon = spriteIcon('send-plus');
 
 export const SaveIcon = spriteIcon('floppy');

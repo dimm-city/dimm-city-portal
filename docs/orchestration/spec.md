@@ -46,7 +46,6 @@ describes the behaviour without it.
 | #15 | Rate limiting and process-wide caps |
 | #17 | Token ids in the roster |
 | #20 | Fog of war |
-| #21 | Text chat |
 | #22 | Docker image |
 
 ## 3. Rules for anyone editing
@@ -120,8 +119,9 @@ in one process are independent.
 PublicPlayer = { id, name, connected, tokenComponentId }
                                                   // connected = at least one socket bound;
                                                   // tokenComponentId = the player's token element, null when none (always null for the host)
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[] }
-                                                  // players excludes the host; diceRolls = most recent 50
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[] }
+                                                  // players excludes the host; diceRolls = most recent 50;
+                                                  // chat = most recent 100 messages, oldest first (4.9)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret,                                          // the recipient's rejoin secret
@@ -133,6 +133,7 @@ Command      = { id, playerId, clientId, seq, data }   // id: per-session intege
                                                        // reused: after a compaction ids go on counting;
                                                        // seq: the sender's own number, see 4.3
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
+ChatMessage  = { id, playerId, playerName, text, at }   // see 4.9
 ```
 
 Secrets are only ever sent to their owner. The command log and the snapshot are never part of `JoinPayload`.
@@ -160,6 +161,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
+| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. See 4.9. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
 else changes.
@@ -237,7 +239,7 @@ a component. The hub never reads the elements as drawing, only as data.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId })`,
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
@@ -423,6 +425,24 @@ diceRules = {
 The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 `diceRules: dimmCityDice`.
 
+### 4.9 Chat
+
+(4.8 is reserved for fog of war.)
+
+- `sendChat({ text })`: the sender must be in a session. `text` must be a string; it is trimmed and
+  must then be 1 to 500 characters (UTF-16 code units, as `String.length` counts them). Anything
+  else is refused with `error({ message })` to the caller and nothing is stored.
+- A message is `{ id, playerId, playerName, text, at }`. `playerId` and `playerName` come from the
+  sender's seat (`socket.data`), never from the payload; every other field of the payload is
+  ignored. `id` is a per-session integer, starts at 1 and counts up by 1; `at` is `Date.now()`.
+- The hub does **not** escape `text`. It is stored and relayed exactly as trimmed; the client
+  renders it as text.
+- The session keeps the most recent 100 messages. The whole room, sender included, gets
+  `chatMessage(ChatMessage)`. `JoinPayload.chat` carries the kept messages, oldest first, on every
+  join and rejoin, so a late joiner or a reloaded page sees them.
+- Chat lives on the session record only: it is not a canvas command, is not in the command log
+  and takes no part in sequence numbers. It goes when the session does. Rate limits are item 15's.
+
 ## 5. Client behaviour
 
 ### 5.1 Connection and config
@@ -491,7 +511,8 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 - `sessionEnded`: clear credentials, return to the form; non-hosts are told the Dream Master ended
   it.
 - Socket `disconnect` while in a session: tell the user the connection dropped and that it is
-  reconnecting. Successful rejoin: tell them they are back.
+  reconnecting, and `connectionStatus` is `offline` until the connection is back. Successful rejoin:
+  tell them they are back.
 - Page reload on `/?session=<id>` with stored credentials puts the user straight back in their
   seat (host stays host) with the canvas restored. No form.
 - The standalone route keeps the URL in step: in a session the address bar shows
@@ -659,6 +680,32 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
+
+### 5.5.2 Chat
+
+- Messages live in the `chatMessages` store. The join payload (`JoinPayload.chat`) fills it, so
+  the history of a late join, a reload or a rejoin is there at once, and `chatMessage` appends to
+  it (kept to the last 100). The `chatMessage` listener is registered in `connectPortal` with the
+  others, so it exists for the whole connection; the panel adds and removes no socket listener.
+  The store is emptied, and the panel closed, whenever the session is forgotten (it ended, the
+  user left, the seat was lost).
+- Both roles have a "chat" button in the toolbar's tool row. It opens and closes the panel
+  (`ChatPanel.svelte`, drawn inside the editor's box): a column at the right of the canvas, at
+  most 22rem wide and at most 28rem high, and never higher than the canvas less 4rem, so the toolbar above it stays clear; when
+  the editor is 600px wide or less, the full width over the lower part (at most 45% of the
+  height). The dice menu and dialogs are drawn over it.
+- While the panel is closed, a message that arrives, or one that came in while the connection was
+  down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
+  clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
+  becomes "chat, N unread" while there are unread messages (just "chat" otherwise). The history of a join or reload is not unread.
+- The panel shows each message as the sender's name, the time and the text. The text is
+  rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
+- The text box has the visible label "Message", allows 500 characters, and Enter or the Send
+  button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
+  box; Escape or the close button closes it and the focus goes back to the toolbar button.
+  The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
+- While the connection is down (`connectionStatus` is not `connected`) the box and the Send
+  button are disabled and the panel says "You are offline". Nothing is queued.
 
 ### 5.6 Editor
 

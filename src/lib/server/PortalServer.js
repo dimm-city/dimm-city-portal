@@ -51,12 +51,22 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  */
 
 /**
+ * @typedef {Object} ChatMessage
+ * @property {number} id - per session, counts up from 1
+ * @property {string} playerId
+ * @property {string} playerName
+ * @property {string} text
+ * @property {number} at
+ */
+
+/**
  * @typedef {Object} SessionRecord
  * @property {string} sessionId
  * @property {string} name
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls
+ * @property {ChatMessage[]} chat - the most recent MAX_CHAT_MESSAGES
  * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
  * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
@@ -79,6 +89,8 @@ const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 const MAX_CLIENT_IDS_PER_SEAT = 16;
 const MAX_DICE_ROLLS = 50;
+const MAX_CHAT_MESSAGES = 100;
+const MAX_CHAT_LENGTH = 500;
 const MAX_DICE_THEME_JSON = 2048;
 const MAX_COMMAND_DEPTH = 8;
 const MAX_JSON_DEPTH = 64;
@@ -519,7 +531,8 @@ export function createPortalServer(io, options = {}) {
 			sessionId: session.sessionId,
 			name: session.name,
 			...playersView(session),
-			diceRolls: [...session.diceRolls]
+			diceRolls: [...session.diceRolls],
+			chat: [...session.chat]
 		};
 	}
 
@@ -806,6 +819,7 @@ export function createPortalServer(io, options = {}) {
 				host,
 				players: new Map([[host.id, host]]),
 				diceRolls: [],
+				chat: [],
 				commands: [],
 				commandSizes: [],
 				commandCosts: [],
@@ -1245,6 +1259,26 @@ export function createPortalServer(io, options = {}) {
 			player.diceState = nextState;
 			session.diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
 			io.to(session.sessionId).emit('diceRollResult', roll);
+		});
+
+		on('sendChat', (data) => {
+			const ctx = context(socket);
+			if (!ctx) return sendError('Not in a session.');
+			const { session, player } = ctx;
+			const text = typeof data?.text === 'string' ? data.text.trim() : '';
+			if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
+				return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
+			}
+			/** @type {ChatMessage} */
+			const message = {
+				id: (session.chat.at(-1)?.id ?? 0) + 1,
+				playerId: player.id,
+				playerName: player.name,
+				text,
+				at: Date.now()
+			};
+			session.chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
+			io.to(session.sessionId).emit('chatMessage', message);
 		});
 
 		socket.on('disconnect', () => {

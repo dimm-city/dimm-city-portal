@@ -149,3 +149,19 @@
     background-color: var(--background-color-2);
     color: var(--color-accent-one);
 }
+
+/* The chat button's unread mark: a dot on its icon. */
+:where(.portal-container) .toolbar-edge-toolbar .has-unread .toolbar-icon {
+    position: relative;
+}
+
+:where(.portal-container) .toolbar-edge-toolbar .has-unread .toolbar-icon::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background-color: var(--color-accent-two);
+}

@@ -28,6 +28,8 @@ import {
 	showPlayerList,
 	showSessionDetails,
 	postSerializedCommand,
+	chatOpen,
+	chatUnread,
 	editor,
 	player,
 	departures,
@@ -38,6 +40,7 @@ import {
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import {
+	ChatIcon,
 	DiceIcon,
 	EndIcon,
 	GearIcon,
@@ -479,6 +482,31 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, getLocalizationTable(['en'])));
 		primaryPanZoomTool.setEnabled(true);
 	}
+	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
+	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
+	const chatButton = toolbar.addActionButton({ label: 'chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
+	let chatWasOpen = false;
+	listeners.push(
+		{
+			remove: chatUnread.subscribe((unread) => {
+				if (unread > 0) chatButton.addCSSClassToContainer('has-unread');
+				else chatButton.removeCSSClassFromContainer('has-unread');
+				// The mark is a dot; the accessible name says it too.
+				const button = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find(
+					(b) => b.querySelector('label')?.textContent === 'chat'
+				);
+				if (unread > 0) button?.setAttribute('aria-label', `chat, ${unread} unread`);
+				else button?.removeAttribute('aria-label');
+			})
+		},
+		{
+			// Closing the panel puts the keyboard back on the button that opened it.
+			remove: chatOpen.subscribe((open) => {
+				if (chatWasOpen && !open && !destroyed) chatButton.focus();
+				chatWasOpen = open;
+			})
+		}
+	);
 	toolbar.addWidget(new SvelteWidget(_editor, 'Roll Dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
 
 	editor.set(_editor);

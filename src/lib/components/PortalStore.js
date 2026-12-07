@@ -11,6 +11,7 @@ const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
 const MAX_DICE_ROLLS = 50;
+const MAX_CHAT_MESSAGES = 100;
 /** A roll is shown when its dice settle, or after this long if they do not. */
 const ROLL_REVEAL_MS = 6000;
 
@@ -74,6 +75,18 @@ export const diceOptions = writable(DEFAULT_DICE_OPTIONS);
  * @type {import('svelte/store').Writable<any[]>}
  */
 export const diceRolls = writable([]);
+
+/**
+ * The session's chat, oldest first. The join payload fills it and `chatMessage` appends to it.
+ * @type {import('svelte/store').Writable<{ id: number, playerId: string, playerName: string, text: string, at: number }[]>}
+ */
+export const chatMessages = writable([]);
+
+/** Whether the chat panel is open. */
+export const chatOpen = writable(false);
+
+/** How many messages arrived while the panel was closed. */
+export const chatUnread = writable(0);
 
 /**
  * @type {import('svelte/store').Writable<DC.PortalPlayer[]|any[]>}
@@ -267,6 +280,7 @@ export function connectPortal(config = {}) {
 	s.on('connect_error', onConnectError);
 	s.on('disconnect', onDisconnect);
 	s.on('diceRollResult', onDiceRollResult);
+	s.on('chatMessage', onChatMessage);
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -360,6 +374,7 @@ function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
 	if (get(sessionId)) {
 		dropped = true;
+		connectionStatus.set('offline'); // the chat box waits for the connection
 		toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 	}
 	// The server closed the socket on purpose: socket.io will not retry by itself.
@@ -385,6 +400,9 @@ function resetSession() {
 	departures.set([]);
 	host.set(null);
 	diceRolls.set([]);
+	chatMessages.set([]);
+	chatOpen.set(false);
+	chatUnread.set(0);
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -447,6 +465,13 @@ function onSessionStarted(data) {
 
 	// A rejoin of the session this page is in: whoever left while the host was away is news too.
 	const left = data.rejoined && data.sessionId === get(sessionId) && get(isHost) ? departed(data.players ?? []) : [];
+	// Messages that came while the connection was down are unread; the history of a join is not.
+	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
+	if (data.sessionId === get(sessionId) && !get(chatOpen)) {
+		const last = get(chatMessages).at(-1)?.id ?? 0;
+		chatUnread.update((n) => n + chat.filter((m) => m.id > last).length);
+	}
+	chatMessages.set(chat);
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -472,6 +497,18 @@ function onSessionStarted(data) {
 	}
 	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
 	if (left.length) departures.update((d) => [...d, ...left]);
+}
+
+/** @param {any} message */
+function onChatMessage(message) {
+	if (!message || typeof message.text !== 'string' || !get(sessionId)) return;
+	chatMessages.update((all) => [...all, message].slice(-MAX_CHAT_MESSAGES));
+	if (!get(chatOpen)) chatUnread.update((n) => n + 1);
+}
+
+/** @param {string} text */
+export function sendChat(text) {
+	socket?.emit('sendChat', { text });
 }
 
 /** @param {{ sessionId: string }} data */

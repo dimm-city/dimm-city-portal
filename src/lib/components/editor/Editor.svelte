@@ -3,7 +3,8 @@
 	import './Editor.css';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { beginCommandSync, player } from '../PortalStore.js';
+	import ChatPanel from '../ChatPanel.svelte';
+	import { beginCommandSync, chatOpen, player } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
 
 	let { backgroundImageUrl } = $props();
@@ -43,6 +44,7 @@
 
 <div class="editor-container">
 	<div bind:this={editorElement}></div>
+	{#if $chatOpen}<ChatPanel />{/if}
 </div>
 
 <style>

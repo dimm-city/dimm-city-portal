@@ -8,3 +8,5 @@ export const canvasSelector = '.imageEditorContainer canvas.dryInkCanvas';
 export const gridSelector = '.dc-grid-overlay';
 /** The body of the selection box: dragging it moves what is selected. */
 export const selectionBodySelector = '.imageEditorContainer .selection-tool-selection-background';
+/** The element that takes the keyboard for the editor: its shortcuts listen here. */
+export const renderAreaSelector = '.imageEditorContainer .imageEditorRenderArea';
