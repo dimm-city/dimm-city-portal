@@ -2,12 +2,13 @@ import { Erase, ImageComponent, Mat33, SelectionTool, uniteCommands } from 'js-d
 import { get, writable } from 'svelte/store';
 import { player } from '../PortalStore.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
+import missingImage from '../../assets/missing-image.png';
 
 /** The longest side, in pixels, of a token image once it is placed. */
 export const MAX_TOKEN_SIDE = 256;
 /** Where the player's own choice of token image is remembered. */
 const TOKEN_STORAGE_KEY = 'dc-portal-token';
-const FALLBACK_TOKEN_SRC = '/assets/missing-image.png';
+const FALLBACK_TOKEN_SRC = missingImage;
 /** Refuse files larger than this before even trying to decode them. */
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 /** Neither side of a token image is made smaller than this, so a very thin source is still usable. */

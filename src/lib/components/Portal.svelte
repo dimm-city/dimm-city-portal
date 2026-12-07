@@ -21,6 +21,8 @@
 	} from './PortalStore.js';
 	import Editor from './editor/Editor.svelte';
 	import './theme.css';
+	// The icon font for the toolbar and dialog icons, served by the bundler.
+	import 'bootstrap-icons/font/bootstrap-icons.min.css';
 
 	/**
 	 * @type {{ config?: Partial<import('../types.js').PortalConfig>, player?: any }}

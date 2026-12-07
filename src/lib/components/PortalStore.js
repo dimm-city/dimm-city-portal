@@ -2,6 +2,7 @@ import { roller, processDiceResult, selectedDiceTheme, showDiceResultToast, roll
 import { toast } from '@zerodevx/svelte-toast';
 import { io } from 'socket.io-client';
 import { derived, get, writable } from 'svelte/store';
+import missingImage from '../assets/missing-image.png';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
 const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
@@ -107,7 +108,7 @@ export function getPlayerToken() {
 	const p = get(player);
 	return {
 		id: p.id,
-		src: p.token?.src ?? '/assets/missing-image.png'
+		src: p.token?.src ?? missingImage
 	};
 }
 

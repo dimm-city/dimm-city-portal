@@ -3,7 +3,7 @@
 /* https://www.1001fonts.com/lixdu-font.html#license */
 @font-face {
     font-family: 'lixdu';
-    src: url('/assets/lixdu.woff');
+    src: url('../assets/lixdu.woff');
     line-height: 2rem;
 }
 

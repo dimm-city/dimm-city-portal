@@ -1,10 +1,10 @@
 import { IconProvider } from 'js-draw';
+// The sprite comes from the bootstrap-icons package, so a bundler serves it.
+import spriteUrl from 'bootstrap-icons/bootstrap-icons.svg';
 
-//Requires this file to be placed in the assets folder
-//https://github.com/twbs/icons/blob/main/bootstrap-icons.svg
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const iconString = `<svg class="bi" width="[size]" height="[size]" fill="currentColor">
-              <use xlink:href="/assets/bootstrap-icons.svg#[icon-key]"></use>
+              <use xlink:href="${spriteUrl}#[icon-key]"></use>
             </svg>`;
 
 const makeIcon = (/** @type {string} */ key, size = '100%') => {

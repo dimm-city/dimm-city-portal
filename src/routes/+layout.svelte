@@ -3,6 +3,8 @@
 	import { inSession } from '$lib/components/PortalStore';
 
 	import '$lib/components/styles.css';
+	// The footer icons are also shown on pages without the portal.
+	import 'bootstrap-icons/font/bootstrap-icons.min.css';
 	let { children } = $props();
 </script>
 
@@ -12,10 +14,6 @@
 	<link
 		rel="stylesheet"
 		href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"
-	/>
-	<link
-		rel="stylesheet"
-		href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
 	/>
 </svelte:head>
 <div class="layout-container">
