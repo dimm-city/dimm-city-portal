@@ -700,6 +700,7 @@ function describeRoll(roll, hostId) {
 		check: summary.check,
 		mode: summary.mode,
 		outcome: summary.outcome,
+		description: summary.description,
 		next: nextAfter(summary, roll?.playerId, hostId),
 		at: roll?.at
 	};

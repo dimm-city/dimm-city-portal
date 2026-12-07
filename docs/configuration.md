@@ -48,13 +48,15 @@ The hub does not interpret modifiers. The client does, and it implements the Dim
 
 - **A check** is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on this ladder.
 
-  | Kept die | Outcome |
-  |---|---|
-  | 20 | Triumph |
-  | 11 to 19 | Success |
-  | 6 to 10 | Hard Choice |
-  | 2 to 5 | Failure |
-  | 1 | Catastrophe |
+  | Kept die | Outcome | Description |
+  |---|---|---|
+  | 20 | Triumph | Best-case outcome, extra impact |
+  | 11 to 19 | Success | You do it |
+  | 6 to 10 | Hard Choice | You succeed, but it costs you |
+  | 2 to 5 | Failure | You don't get what you wanted |
+  | 1 | Catastrophe | It goes bad, and then worse |
+
+  The description is shown with the outcome, in the roll's toast and in the dice control's list, for checks only.
 
 - **`{l}`** (Lucid) keeps the higher die of the `2d20`. **`{s}`** (Surreal) keeps the lower.
 - **Carry-over, players only.** After a player's check keeps a 20, that player's next check is Lucid; after a 1 it is Surreal. The next check uses the state up, whatever it comes up, and a kept 20 or 1 on it starts another. Lucid and Surreal do not stack: if a player is one and asks for the other, they cancel and the check is a plain `1d20{success}`. The host is not subject to the carry-over.

@@ -6,13 +6,13 @@
 // `{l}` (Lucid) keeps the higher of 2d20 and `{s}` (Surreal) the lower. After a player's check keeps
 // a 20 their next check is Lucid; after a 1 it is Surreal. The two do not stack: they cancel.
 
-/** The outcome ladder, best first. @type {{ min: number, max: number, name: string }[]} */
+/** The outcome ladder, best first. @type {{ min: number, max: number, name: string, description: string }[]} */
 export const LADDER = [
-	{ min: 20, max: 20, name: 'Triumph' },
-	{ min: 11, max: 19, name: 'Success' },
-	{ min: 6, max: 10, name: 'Hard Choice' },
-	{ min: 2, max: 5, name: 'Failure' },
-	{ min: 1, max: 1, name: 'Catastrophe' }
+	{ min: 20, max: 20, name: 'Triumph', description: 'Best-case outcome, extra impact' },
+	{ min: 11, max: 19, name: 'Success', description: 'You do it' },
+	{ min: 6, max: 10, name: 'Hard Choice', description: 'You succeed, but it costs you' },
+	{ min: 2, max: 5, name: 'Failure', description: "You don't get what you wanted" },
+	{ min: 1, max: 1, name: 'Catastrophe', description: 'It goes bad, and then worse' }
 ];
 
 /** The plain check, which is what Lucid and Surreal cancel back to. */
@@ -39,12 +39,20 @@ export function judgeKept(kept) {
 }
 
 /**
+ * The standard description of the ladder step a kept die falls in, or '' when it is not a d20 result.
+ * @param {number} kept
+ */
+export function describeKept(kept) {
+	return LADDER.find((step) => kept >= step.min && kept <= step.max)?.description ?? '';
+}
+
+/**
  * Read a hub roll result string such as `2d20{success}{l}@3,17`.
  * In a check `kept` is the higher die for `{l}` and the lower for `{s}`, and only a check has an
  * `outcome`. Any other roll keeps the total of its dice (the higher or lower for a plain `{l}`
  * or `{s}`).
  * @param {unknown} result
- * @returns {{ expression: string, dice: number[], kept: number, mode: Mode, check: boolean, outcome: string }}
+ * @returns {{ expression: string, dice: number[], kept: number, mode: Mode, check: boolean, outcome: string, description: string }}
  */
 export function summarizeRoll(result) {
 	const [expression = '', valueList = ''] = String(result ?? '')
@@ -68,7 +76,15 @@ export function summarizeRoll(result) {
 			kept = Math.min(...dice);
 		}
 	}
-	return { expression, dice, kept, mode, check, outcome: check ? judgeKept(kept) : '' };
+	return {
+		expression,
+		dice,
+		kept,
+		mode,
+		check,
+		outcome: check ? judgeKept(kept) : '',
+		description: check ? describeKept(kept) : ''
+	};
 }
 
 /**
@@ -181,18 +197,20 @@ export function rollName(expression) {
 }
 
 /**
- * The line shown for a roll, for example `Ari rolled Lucid: Success (16), kept 16 of 16, 4`.
- * A natural 20 or 1 by a player adds what their next roll becomes.
+ * The line shown for a roll, for example `Ari rolled Lucid: Success (16), kept 16 of 16, 4. You do it.`
+ * A check adds the ladder step's description; a natural 20 or 1 by a player adds what their next roll becomes.
  * @param {string} playerName
  * @param {string} expression
- * @param {{ dice: number[], kept: number, mode: Mode, outcome: string }} summary
+ * @param {{ dice: number[], kept: number, mode: Mode, outcome: string, description?: string }} summary
  * @param {Mode} [next]
  */
 export function rollLine(playerName, expression, summary, next = '') {
-	const { dice, kept, mode, outcome } = summary;
+	const { dice, kept, mode, outcome, description } = summary;
 	const result = [outcome, `(${kept})`].filter(Boolean).join(' ');
 	let thrown = '';
 	if (dice.length > 1) thrown = mode ? `, kept ${kept} of ${dice.join(', ')}` : `, from ${dice.join(', ')}`;
-	const note = next ? `. Next roll is ${next === 'lucid' ? 'Lucid' : 'Surreal'}.` : '';
-	return `${playerName} rolled ${rollName(expression)}: ${result}${thrown}${note}`;
+	let line = `${playerName} rolled ${rollName(expression)}: ${result}${thrown}`;
+	if (description) line += `. ${description}.`;
+	if (next) line += `${description ? ' ' : '. '}Next roll is ${next === 'lucid' ? 'Lucid' : 'Surreal'}.`;
+	return line;
 }

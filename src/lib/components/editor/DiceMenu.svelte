@@ -57,6 +57,7 @@
 				{#if r.outcome}<em>{r.outcome}</em>{/if}
 				<span class="number">({r.kept})</span>
 				{#if r.next}<small class="next">next: {modeName[r.next]}</small>{/if}
+				{#if r.description}<small class="description">{r.description}</small>{/if}
 			</li>
 		{:else}
 			<li class="empty">No rolls yet.</li>
@@ -117,6 +118,11 @@
 	.choices button.tilted {
 		box-shadow: var(--shadow-accent-one);
 		opacity: 1;
+	}
+	.rolls .description {
+		display: block;
+		color: var(--color-primary-text-muted);
+		font-size: 0.7rem;
 	}
 	.rolls .next {
 		color: var(--color-accent-one);

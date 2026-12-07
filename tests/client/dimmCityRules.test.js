@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	LADDER,
 	judgeKept,
+	describeKept,
 	summarizeRoll,
 	pendingState,
 	pendingFor,
@@ -67,7 +68,7 @@ test('Lucid keeps the higher die and Surreal the lower', () => {
 });
 
 test('a roll that is not a check has no outcome and keeps its old reading', () => {
-	assert.deepEqual(summarizeRoll('2d20@13,3'), { expression: '2d20', dice: [13, 3], kept: 16, mode: '', check: false, outcome: '' });
+	assert.deepEqual(summarizeRoll('2d20@13,3'), { expression: '2d20', dice: [13, 3], kept: 16, mode: '', check: false, outcome: '', description: '' });
 	assert.equal(summarizeRoll('2d20{l}@13,3').kept, 13);
 	assert.equal(summarizeRoll('2d20{s}@13,3').kept, 3);
 	assert.equal(summarizeRoll('2d20{s}@13,3').outcome, '');
@@ -161,9 +162,9 @@ test('people see check names, not braces', () => {
 	assert.equal(rollName('2d20'), '2d20');
 	assert.equal(rollName('2d20{l}'), '2d20 Lucid');
 	const line = rollLine('Ari', '2d20{success}{l}', summarizeRoll('2d20{success}{l}@16,4'));
-	assert.equal(line, 'Ari rolled Lucid: Success (16), kept 16 of 16, 4');
+	assert.equal(line, 'Ari rolled Lucid: Success (16), kept 16 of 16, 4. You do it.');
 	assert.ok(!/[{}]/.test(line));
-	assert.equal(rollLine('Bo', '1d20{success}', summarizeRoll('1d20{success}@3')), 'Bo rolled 1d20: Failure (3)');
+	assert.equal(rollLine('Bo', '1d20{success}', summarizeRoll('1d20{success}@3')), 'Bo rolled 1d20: Failure (3). You don\'t get what you wanted.');
 	assert.equal(rollLine('Bo', '2d20', summarizeRoll('2d20@13,3')), 'Bo rolled 2d20: (16), from 13, 3');
 });
 
@@ -224,9 +225,9 @@ test('the memory keeps each player\'s last check however many rolls follow', () 
 });
 
 test('a natural 20 or 1 adds the next-roll note to the one line', () => {
-	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@1'), 'surreal'), 'Ari rolled 1d20: Catastrophe (1). Next roll is Surreal.');
-	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@20'), 'lucid'), 'Ari rolled 1d20: Triumph (20). Next roll is Lucid.');
-	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@7')), 'Ari rolled 1d20: Hard Choice (7)');
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@1'), 'surreal'), 'Ari rolled 1d20: Catastrophe (1). It goes bad, and then worse. Next roll is Surreal.');
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@20'), 'lucid'), 'Ari rolled 1d20: Triumph (20). Best-case outcome, extra impact. Next roll is Lucid.');
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@7')), 'Ari rolled 1d20: Hard Choice (7). You succeed, but it costs you.');
 });
 
 test('the memory follows hub order, not the order rolls are revealed in', () => {
@@ -246,4 +247,27 @@ test('the memory follows hub order, not the order rolls are revealed in', () => 
 	// a later non-check changes nothing, a later check does
 	assert.equal(pendingFor(remember(reverse, { playerId: 'a', result: '2d20@3,3', seq: 3 }, 'h'), 'a', 'h'), 'surreal');
 	assert.equal(pendingFor(remember(reverse, { playerId: 'a', result: '1d20{success}@7', seq: 3 }, 'h'), 'a', 'h'), '');
+});
+
+test('every ladder step has its description, and only checks show one', () => {
+	const expected = {
+		20: 'Best-case outcome, extra impact',
+		19: 'You do it',
+		11: 'You do it',
+		10: 'You succeed, but it costs you',
+		6: 'You succeed, but it costs you',
+		5: "You don't get what you wanted",
+		2: "You don't get what you wanted",
+		1: 'It goes bad, and then worse'
+	};
+	for (const [die, text] of Object.entries(expected)) {
+		assert.equal(describeKept(Number(die)), text, `die ${die}`);
+		assert.equal(summarizeRoll(`1d20{success}@${die}`).description, text, `roll ${die}`);
+	}
+	assert.equal(describeKept(0), '');
+	for (const nonCheck of ['2d20@13,3', '3d6{success}@6,6,6', '1d6@6', '2d20{l}@20,1']) {
+		assert.equal(summarizeRoll(nonCheck).description, '', nonCheck);
+		assert.ok(!/\.\s/.test(rollLine('Bo', nonCheck.split('@')[0], summarizeRoll(nonCheck))), nonCheck);
+	}
+	assert.equal(rollLine('Bo', '3d6', summarizeRoll('3d6@2,3,4')), 'Bo rolled 3d6: (9), from 2, 3, 4');
 });
