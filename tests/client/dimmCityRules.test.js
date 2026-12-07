@@ -207,7 +207,7 @@ test('the host has no carry-over', () => {
 	assert.equal(pendingState([roll('h', '1d20{success}@1')], 'h', 'h'), '');
 	assert.equal(pendingState([roll('p', '1d20{success}@20')], 'p', 'h'), 'lucid');
 	assert.deepEqual(remember({}, roll('h', '1d20{success}@20'), 'h'), {});
-	assert.equal(pendingFor({ h: 'lucid' }, 'h', 'h'), '');
+	assert.equal(pendingFor({ h: { mode: 'lucid', seq: 1 } }, 'h', 'h'), '');
 });
 
 test('the memory keeps each player\'s last check however many rolls follow', () => {
@@ -218,12 +218,32 @@ test('the memory keeps each player\'s last check however many rolls follow', () 
 	memory = remember(memory, roll('a', '2d20{success}{l}@4,5'), 'h');
 	assert.equal(pendingFor(memory, 'a', 'h'), '', 'used up');
 	// seeding from a list keeps what is already known about players who are not in it
-	const seeded = buildMemory([roll('b', '1d20{success}@1')], 'h', { a: 'lucid' });
-	assert.deepEqual(seeded, { a: 'lucid', b: 'surreal' });
+	const seeded = buildMemory([roll('b', '1d20{success}@1')], 'h', { a: { mode: 'lucid', seq: 1 } });
+	assert.equal(pendingFor(seeded, 'a', 'h'), 'lucid');
+	assert.equal(pendingFor(seeded, 'b', 'h'), 'surreal');
 });
 
 test('a natural 20 or 1 adds the next-roll note to the one line', () => {
 	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@1'), 'surreal'), 'Ari rolled 1d20: Catastrophe (1). Next roll is Surreal.');
 	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@20'), 'lucid'), 'Ari rolled 1d20: Triumph (20). Next roll is Lucid.');
 	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@7')), 'Ari rolled 1d20: Hard Choice (7)');
+});
+
+test('the memory follows hub order, not the order rolls are revealed in', () => {
+	const first = { playerId: 'a', result: '1d20{success}@1', seq: 1 };
+	const second = { playerId: 'a', result: '1d20{success}@9', seq: 2 };
+	// the later roll is revealed first; the earlier one, revealed afterwards, must not win
+	let memory = remember({}, second, 'h');
+	memory = remember(memory, first, 'h');
+	assert.equal(pendingFor(memory, 'a', 'h'), '');
+	// the other way round: revealed in hub order
+	memory = remember(remember({}, first, 'h'), second, 'h');
+	assert.equal(pendingFor(memory, 'a', 'h'), '');
+	const reverse = remember(remember({}, { ...second, result: '1d20{success}@1' }, 'h'), { ...first, result: '1d20{success}@9' }, 'h');
+	assert.equal(pendingFor(reverse, 'a', 'h'), 'surreal', 'the later roll (a 1) stays, the earlier 9 does not clear it');
+	// a roll with an equal or lower seq never replaces
+	assert.equal(pendingFor(remember(memory, { ...second, result: '1d20{success}@20' }, 'h'), 'a', 'h'), '');
+	// a later non-check changes nothing, a later check does
+	assert.equal(pendingFor(remember(reverse, { playerId: 'a', result: '2d20@3,3', seq: 3 }, 'h'), 'a', 'h'), 'surreal');
+	assert.equal(pendingFor(remember(reverse, { playerId: 'a', result: '1d20{success}@7', seq: 3 }, 'h'), 'a', 'h'), '');
 });

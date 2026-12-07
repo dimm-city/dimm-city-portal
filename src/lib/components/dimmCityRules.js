@@ -84,24 +84,32 @@ export function nextAfter(summary, playerId, hostId) {
 	return summary.kept === 20 ? 'lucid' : summary.kept === 1 ? 'surreal' : '';
 }
 
-/** @typedef {Record<string, Mode>} Memory Each player's state after their most recent check. */
+/**
+ * @typedef {Record<string, { mode: Mode, seq: number }>} Memory
+ * Each player's state after their most recent check, with that check's place in hub order.
+ */
 
 /**
- * Take one roll into the memory. A roll that is not a player's check changes nothing.
+ * Take one roll into the memory. A roll that is not a player's check changes nothing, and neither
+ * does one that is older in hub order (`seq`) than what is already remembered for that player:
+ * rolls are revealed after their own animations, so a later roll can be revealed first.
  * @param {Memory} memory
- * @param {{ playerId?: string, result?: string }} roll
+ * @param {{ playerId?: string, result?: string, seq?: number }} roll
  * @param {string} [hostId]
  * @returns {Memory}
  */
 export function remember(memory, roll, hostId) {
 	const summary = summarizeRoll(roll?.result);
 	if (!roll?.playerId || !summary.check || roll.playerId === hostId) return memory;
-	return { ...memory, [roll.playerId]: nextAfter(summary, roll.playerId, hostId) };
+	const seq = Number.isFinite(roll.seq) ? /** @type {number} */ (roll.seq) : Infinity;
+	const known = memory[roll.playerId];
+	if (known && Number.isFinite(known.seq) && seq <= known.seq) return memory;
+	return { ...memory, [roll.playerId]: { mode: nextAfter(summary, roll.playerId, hostId), seq } };
 }
 
 /**
  * The memory after a list of rolls, newest first as the roll list is kept, on top of `memory`.
- * @param {{ playerId?: string, result?: string }[]} rolls
+ * @param {{ playerId?: string, result?: string, seq?: number }[]} rolls
  * @param {string} [hostId]
  * @param {Memory} [memory]
  * @returns {Memory}
@@ -120,7 +128,7 @@ export function buildMemory(rolls, hostId, memory = {}) {
  */
 export function pendingFor(memory, playerId, hostId) {
 	if (!playerId || playerId === hostId) return '';
-	return memory?.[playerId] ?? '';
+	return memory?.[playerId]?.mode ?? '';
 }
 
 /**
