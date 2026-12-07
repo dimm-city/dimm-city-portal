@@ -77,6 +77,20 @@ npm start
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
 
+### Use the client in your own site
+
+Another Svelte or SvelteKit site can render `<Portal>` from this package and gets the canvas, dice, toasts, styles and icons with it. See [Embedding the client in another site](docs/configuration.md#embedding-the-client-in-another-site) for the asset copy step, the `assetsBase` setting and what the portal does to your page.
+
+### Releasing the package
+
+The package is published by the project owner; nothing here publishes it automatically.
+
+1. Set the version in `package.json`.
+2. `npm run package` builds `dist/` with `svelte-package` and checks it with `publint`. It must finish with "All good!".
+3. `npm pack --dry-run` lists what the tarball will contain: `dist/`, the licence and readme, and the files the client loads at run time (`static/dice` and three files in `static/assets`, see `files` in `package.json`).
+4. `npm pack` makes the tarball. Install it in a scratch SvelteKit app, copy the assets as the docs describe, and check that `<Portal>` renders and works.
+5. `npm publish`. It runs `npm run package` first (the `prepublishOnly` script).
+
 ### Things to know
 
 - Sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats.

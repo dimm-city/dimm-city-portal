@@ -1,5 +1,6 @@
-import { roller, processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
-import { toast } from '@zerodevx/svelte-toast';
+import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
+import { toast } from './toast.js';
+import { assetUrl, setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { createOutbox } from './commandOutbox.js';
 import { derived, get, writable } from 'svelte/store';
@@ -126,7 +127,6 @@ export const diceNext = writable('');
 /** True while one of the local player's own rolls is in progress; the dice buttons wait for it. */
 export const rollBusy = writable(false);
 
-export let diceRoller = get(roller);
 /**
  * @type {import('svelte/store').Writable<import('js-draw').Editor|null>}
  */
@@ -136,7 +136,7 @@ export function getPlayerToken() {
 	const p = get(player);
 	return {
 		id: p.id,
-		src: p.token?.src ?? '/assets/missing-image.png'
+		src: p.token?.src ?? assetUrl('/assets/missing-image.png')
 	};
 }
 
@@ -238,6 +238,7 @@ export function connectPortal(config = {}) {
 	if (typeof window === 'undefined') return;
 	if (socket) disconnectPortal();
 	portalConfig = config ?? {};
+	setAssetsBase(portalConfig.assetsBase);
 	wantedId = portalConfig.portalId ?? '';
 	signedIn.set(!!portalConfig.auth);
 

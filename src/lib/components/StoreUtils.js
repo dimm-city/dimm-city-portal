@@ -1,4 +1,4 @@
-import { toast } from "@zerodevx/svelte-toast";
+import { toast } from "./toast.js";
 
 const browser = typeof window !== 'undefined';
 

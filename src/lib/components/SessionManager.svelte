@@ -10,7 +10,7 @@
 		refusal,
 		signedIn
 	} from './PortalStore.js';
-	import { toast } from '@zerodevx/svelte-toast';
+	import { toast } from './toast.js';
 
 	let portalId = $state('');
 	// The invite link is only known once the connection is set up.

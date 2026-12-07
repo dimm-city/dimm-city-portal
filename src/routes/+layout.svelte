@@ -3,6 +3,7 @@
 	import { inSession } from '../lib/components/PortalStore.js';
 
 	import '../lib/components/styles.css';
+	import './page.css';
 	let { children } = $props();
 </script>
 

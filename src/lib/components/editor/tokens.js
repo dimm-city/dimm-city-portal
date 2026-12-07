@@ -1,5 +1,6 @@
 import { Erase, ImageComponent, Mat33, SelectionTool, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
+import { assetUrl } from '../assets.js';
 import { player } from '../PortalStore.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
@@ -7,7 +8,6 @@ import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUt
 export const MAX_TOKEN_SIDE = 256;
 /** Where the player's own choice of token image is remembered. */
 const TOKEN_STORAGE_KEY = 'dc-portal-token';
-const FALLBACK_TOKEN_SRC = '/assets/missing-image.png';
 /** Refuse files larger than this before even trying to decode them. */
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 /** Neither side of a token image is made smaller than this, so a very thin source is still usable. */
@@ -44,7 +44,7 @@ export function getTokenSource() {
 	const chosen = getChosenImage();
 	if (chosen) return chosen;
 	const profile = get(player)?.token?.src;
-	return isUsableImageSource(profile) ? profile.trim() : FALLBACK_TOKEN_SRC;
+	return isUsableImageSource(profile) ? profile.trim() : assetUrl('/assets/missing-image.png');
 }
 
 /**
@@ -243,17 +243,18 @@ export class TokenController {
 
 	async #makeComponent() {
 		const wanted = getTokenSource();
+		const placeholder = assetUrl('/assets/missing-image.png');
 		let url;
 		try {
 			url = await downscaleImage(wanted);
 		} catch (e) {
 			console.warn('Token image failed to load, using the placeholder', wanted.slice(0, 80), e);
-			if (wanted === FALLBACK_TOKEN_SRC) {
+			if (wanted === placeholder) {
 				showError('The token image could not be loaded.');
 				return null;
 			}
 			try {
-				url = await downscaleImage(FALLBACK_TOKEN_SRC);
+				url = await downscaleImage(placeholder);
 			} catch {
 				showError('The token image could not be loaded.');
 				return null;

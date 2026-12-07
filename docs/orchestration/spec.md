@@ -44,7 +44,6 @@ describes the behaviour without it.
 | #13 | Sessions that survive a server restart |
 | #14 | Authentication hook for embedding sites, stable seats, allowed origins |
 | #15 | Rate limiting and process-wide caps |
-| #16 | A client package that is self-contained and safe to server-render |
 | #17 | Token ids in the roster |
 | #20 | Fog of war |
 | #21 | Text chat |
@@ -388,7 +387,7 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 - `config` fields the library reads: `hubUrl` (empty or missing means same origin), `hubPath`
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
   standalone app), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
-  expression; default `[{ label: '1d20', value: '1d20' }]`), `auth` (an object, or a function
+  expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
   sent; when set the session form does not ask for a name).
@@ -405,6 +404,33 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
   the seat is gone, the form is reset without a notice and what the user asked for is sent.
 - `Portal.svelte` takes `config` and `player` props. If `player` is given it seeds the `player`
   store, so an embedding site passes its user in.
+- `assetsBase` (default `''`) is put in front of every asset path the library uses (`/assets/...`,
+  `/dice/...`): the icon sprite, the heading font, the token placeholder, the dice textures and
+  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). CSS cannot read it, so
+  the font is registered from script (`registerFonts`, the `FontFace` API). The sprite is used with
+  an SVG `<use>` and so has to be on the page's own origin.
+- `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
+  roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
+  The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
+  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
+  importing the package or rendering `Portal` on the server never touches `window`. Until it has
+  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
+  session without the editor loaded yet shows "Loading the canvas...".
+- Toasts: every library file imports `toast` from `toast.js`, never from `@zerodevx/svelte-toast`.
+  Its `push` adds the target `dimm-city-portal`, which is the target of the container `Portal`
+  renders, so the portal's toasts and a host site's own container never show each other's. The
+  container sits in a zero-height `position: sticky; top: 0` wrapper at the start of the portal, so
+  it stays inside the portal's box and, when the portal's top has scrolled out of the window,
+  inside the window; host chrome outside the portal cannot cover it.
+  The toast store is shared with the host's, so a host `toast.pop()` or `toast.pop(0)` also clears them.
+- Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
+  applies only inside `.portal-container` (custom properties on it, the reset and element rules
+  under `:where(.portal-container)`). `.portal-container` paints its own background
+  (`--color-bg-primary`) and sets its text colour, font and line height. Page-level rules (`html`,
+  `body`, the Google font import, the `lixdu` `@font-face` for pages without a portal such as
+  `/about`) are in `src/routes/page.css`; `src/app.html` gives `<body>` the class `portal-container` so the
+  standalone page gets the theme. The dice container's element id is unique per page.
+- The module state is a singleton: one `Portal` per page.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
 - Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.
   Saved on `sessionCreated` and `sessionJoined`. Removed on leave, `sessionEnded`, `rejoinFailed`.
@@ -615,6 +641,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `npm run package` finishes with no warning about SvelteKit-specific imports. One `override`
   pins a patched version of `ws` (under `engine.io-client`); SvelteKit 3 uses `cookie` 2, so the `cookie`
   override is gone. `engines.node` is `>=22.17` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
+- The main entry exports `Portal`, `player`, `sessionId` (read-only) and `requestDiceRoll`. `files` lists `dist` and the
+  run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
+  lixdu.woff,missing-image.png}`; files only the standalone page uses (the banner images) stay out.
+  `npm pack` gives a tarball that installs; the embedding site copies the assets (see
+  `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
+- `tests/server/ssr.test.js` loads the entry through Vite's server-side module loader and renders
+  `Portal` with `svelte/server`: it must not throw and must contain the placeholder.
 - `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
   runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.

@@ -16,6 +16,8 @@ The portal configuration defines various settings that control its behavior and 
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
+- **assetsBase**: Where the files the portal needs are served (the icon sprite, the heading font, the token placeholder image and the dice textures and sounds), as a path or URL without a trailing slash. It is put in front of every asset path the portal uses: `/assets/...` and `/dice/...`. The default, an empty string, is the root of the site, which is where the standalone app serves them. The icon sprite is loaded with an SVG `<use>`, which browsers only allow from the page's own origin, so `assetsBase` should point at your own site. See [Embedding the client in another site](#embedding-the-client-in-another-site).
+
 - **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single plain `1d20` option is offered, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone app configures the Dimm City options (`1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal). A table playing another system passes its own `diceOptions` (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
 
 - **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
@@ -29,6 +31,7 @@ const portalConfig = {
   hubUrl: '', // empty: the hub is on the same origin as the page
   hubPath: '/portal-hub',
   backgroundImageUrl: '',
+  assetsBase: '', // empty: assets are served at /assets/... and /dice/...
   diceOptions: [
     { label: '1d20', value: '1d20{success}' },
     { label: '2d20', value: '2d20' },
@@ -94,7 +97,7 @@ To create your own theme, you can override these CSS custom properties with your
 
 ```css
 <style>
-  :global(body) {
+  :global(body .portal-container) {
     /* Colors */
     --color-bg-main: #08000f;
     --color-bg-secondary: #190030;
@@ -111,23 +114,95 @@ To create your own theme, you can override these CSS custom properties with your
 </style>
 ```
 
-You can find all available theme properties in the [/src/lib/components/styles.css](/src/lib/components/styles.css) file.
+The properties are set on `.portal-container`, the portal's root element, so override them on that element (as above) or on an element inside it; setting them on `body` has no effect. You can find all available theme properties in the [/src/lib/components/theme.css](/src/lib/components/theme.css) file.
 
 ## Embedding the client in another site
 
-What a host site can do today: the package exports `Portal` (the component), the `player` store, `requestDiceRoll` and `diceRoller` from its main entry (`dimm-city-portal`), and `createPortalServer` from `dimm-city-portal/server`. Render `<Portal config={...} player={...} />` and run a hub as described in [server-example.md](server-example.md).
+A Svelte or SvelteKit site installs the package, renders `<Portal>` and gets the whole client: the canvas, the 3D dice, the toasts, the styles and the icons. Run a hub as described in [server-example.md](server-example.md).
 
-`Portal` must be rendered on the client only. It opens its connection when it mounts, so turn off server-side rendering for the page that contains it (the standalone app does this with `export const ssr = false`).
+```sh
+npm install dimm-city-portal   # or the tarball from `npm pack`, see the README
+```
 
-The standalone page also supplies things around `<Portal>` that the package does not export yet. A host site has to provide its own equivalent for now:
+The package entry exports `Portal` (the component), the `player` and `sessionId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.
 
-- The `DiceRoller` component, which draws the 3D dice. It is not exported and is bound by the page to the dice store.
-- The toast container (`SvelteToast` from `@zerodevx/svelte-toast`) that shows messages and roll results.
-- The base stylesheet (`src/lib/components/styles.css`) and the CSS custom properties described below.
-- The Bootstrap Icons font used for toolbar and dialog icons, loaded by the standalone layout from a CDN.
-- The dice assets in `static/dice` (served at `/dice/`).
+### 1. Copy the assets
 
-Closing these gaps is planned separately. Note that the `diceRoller` value exported from the main entry is read once when the module loads, so it is not kept up to date.
+The package ships the files the client loads at run time in its `static` folder. Copy them to a folder your site serves, and pass that folder's address as `assetsBase`:
+
+```sh
+# from your project root; static/portal is served at /portal
+mkdir -p static/portal
+cp -r node_modules/dimm-city-portal/static/assets node_modules/dimm-city-portal/static/dice static/portal/
+```
+
+(`static/` is SvelteKit's folder for served files. Any folder your site serves works.)
+
+```svelte
+<script>
+  import { Portal } from 'dimm-city-portal';
+  const config = { assetsBase: '/portal', hubUrl: '' };
+</script>
+
+<Portal {config} />
+```
+
+The next section adds what a site needs to make invite links work.
+
+With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/lixdu.woff` (the heading font), `assets/missing-image.png` (the token placeholder) and everything under `dice/`.
+
+### 2. Invite links and returning after a reload
+
+The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that wants invite links to work passes the `session` query parameter on as `config.portalId`: the form then opens in join mode with the id filled in, and reloading that address returns a player who has already joined to their seat. Someone who created or joined without a link returns after a reload only if the id is in the address, so keep it there while `sessionId` is set. This is what the standalone page does (`src/routes/+page.svelte`); in SvelteKit:
+
+```svelte
+<script>
+  import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { replaceState } from '$app/navigation';
+  import { Portal, sessionId } from 'dimm-city-portal';
+
+  const config = { assetsBase: '/portal', portalId: page.url.searchParams.get('session') };
+
+  // Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
+  let ready = $state(false);
+  // replaceState throws until the router is up, which is after the first paint.
+  onMount(() => {
+    const timer = setTimeout(() => (ready = true), 0);
+    return () => clearTimeout(timer);
+  });
+  let wasInSession = false;
+  $effect(() => {
+    if (!ready) return;
+    const id = $sessionId;
+    // page.url does not follow replaceState, so read the real address.
+    const current = window.location.pathname + window.location.search;
+    let target = current;
+    if (id) {
+      target = `${page.url.pathname}?mode=join&session=${id}`;
+      wasInSession = true;
+    } else if (wasInSession) {
+      target = page.url.pathname; // left or ended: back to the bare path
+      wasInSession = false;
+    }
+    if (target !== current) replaceState(target, page.state);
+  });
+</script>
+
+<Portal {config} />
+```
+
+`sessionId` is a read-only store: a site can subscribe to it, not set it.
+
+### 3. What the portal does and does not do to your page
+
+- **Server-side rendering is safe.** Importing the package and rendering `Portal` on the server does not throw. On the server `Portal` renders a "Loading the portal..." placeholder; the canvas and the 3D dice are loaded in the browser when it mounts. You do not need `ssr = false` for the page.
+- **Toasts do not collide with yours.** The portal renders its own toast container (from `@zerodevx/svelte-toast`) with the target `dimm-city-portal`, and every portal toast is pushed to that target. A `SvelteToast` of your own, with the default target or any other, does not show the portal's toasts, and the portal's container does not show yours. The container sits inside the portal's own box, so your page's fixed headers outside it do not cover it. It stays in the window while the portal's top is scrolled out of view, 4.5rem (`--toastContainerTop`) below the top of the window. A sticky or fixed header of your own can still cover it once the portal's top is scrolled under that header; to move the toasts down, set the property on the portal's root, with a selector that outranks the theme's, for example `body .portal-container { --toastContainerTop: 9rem; }`. The toasts follow the window only while no element around the portal has an `overflow` other than `visible`; inside such a wrapper they stay at the portal's top. Both containers share the toast library's one store, so a `toast.pop()` of your own with no argument, or `toast.pop(0)`, also removes the portal's toasts.
+- **No global styles.** Everything the portal's stylesheet does applies inside `.portal-container`, the portal's root element. It does not reset `html`, `body` or elements outside it. The portal's text takes the colours and font of its theme (see Portal Styling), not of your page, and the portal paints its own background from that theme inside its own box. The portal sets its text colour on its root and paints its own background, so it is readable on a host page of any colour. A host rule that names an element type (`label { color: ... }`) also applies inside the portal, because the portal's own element rules do not outrank it.
+- **No third-party requests.** Icons come from the bundled sprite, and the heading font is registered from `assetsBase`. The portal fetches nothing from a CDN. The body font, Titillium Web, is not bundled: without it the portal falls back to the next font in its list, so load it on your page if you want it. (The standalone app's own page loads a Google font and, for its footer, an icon font and `animate.css`; none of that is part of the package.)
+- **One `Portal` per page.** Its state lives in module-level stores, so a second `Portal` on the same page would share the first one's session. Several portals on one page are not supported.
+
+The standalone app does one thing a host site does not have to: `src/app.html` gives `<body>` the class `portal-container`, so that the theme covers the whole page and not only the portal.
 
 ### Allowed origins and same-origin pages
 

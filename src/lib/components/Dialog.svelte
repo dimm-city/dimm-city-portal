@@ -1,4 +1,6 @@
 <script>
+	import { assetUrl } from './assets.js';
+
 	let {
 		aug = '',
 		title = '',
@@ -68,7 +70,9 @@
 				{/if}
 			</div>
 		</div>
-		<button class="close-button" onclick={close} aria-label="Close"><i class="bi bi-x"></i></button
+		<button class="close-button" onclick={close} aria-label="Close"><svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
+				><use href="{assetUrl('/assets/bootstrap-icons.svg')}#x" /></svg
+			></button
 		>
 	</div>
 </dialog>

@@ -41,7 +41,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createPortalServer } from './src/lib/server/PortalServer.js';
+import { createPortalServer } from './src/lib/server/PortalServer.js'; // in a site that installed the package: from 'dimm-city-portal/server'
 
 const webSocketServer = {
 	name: 'webSocketServer',

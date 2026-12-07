@@ -2,7 +2,7 @@
 This file maps the portal CSS properties to the properties for other libraries/components
 */
 
-:root {
+.portal-container {
     /* Toasts */
     --toastContainerTop: 4.5rem;
     --toastContainerRight: 1rem;
@@ -20,25 +20,25 @@ This file maps the portal CSS properties to the properties for other libraries/c
 
 }
 
-._toastContainer li {
+:where(.portal-container) ._toastContainer li {
     margin-bottom: 1rem;
 }
 
-._toastContainer li.warning {
+:where(.portal-container) ._toastContainer li.warning {
     --color-alert-accent: var(--color-warning-accent);
     --toastBarBackground: var(--color-warning-accent);
     --toastBorder: var(--color-warning-accent);
     --toastBoxShadow: var(--shadow-warning);
 }
 
-._toastContainer li.error {
+:where(.portal-container) ._toastContainer li.error {
     --color-alert-accent: var(--color-error-accent);
     --toastBarBackground: var(--color-error-accent);
     --toastBorder: var(--color-error-accent);
     --toastBoxShadow: var(--shadow-error);
 }
 
-._toastBtn::after {
+:where(.portal-container) ._toastBtn::after {
     color: var(--color-accent-one);
     content: 'X';
 }

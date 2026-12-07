@@ -28,7 +28,11 @@
 	"files": [
 		"dist",
 		"!dist/**/*.test.*",
-		"!dist/**/*.spec.*"
+		"!dist/**/*.spec.*",
+		"static/dice",
+		"static/assets/bootstrap-icons.svg",
+		"static/assets/lixdu.woff",
+		"static/assets/missing-image.png"
 	],
 	"peerDependencies": {
 		"svelte": "^5.0.0"

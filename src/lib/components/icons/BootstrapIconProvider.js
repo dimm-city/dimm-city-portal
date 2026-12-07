@@ -1,15 +1,18 @@
 import { IconProvider } from 'js-draw';
+import { assetUrl } from '../assets.js';
 
-//Requires this file to be placed in the assets folder
+//Requires this file to be placed in the assets folder (served at `assetsBase` + `/assets/`), and on the page's own origin
 //https://github.com/twbs/icons/blob/main/bootstrap-icons.svg
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const iconString = `<svg class="bi" width="[size]" height="[size]" fill="currentColor">
-              <use xlink:href="/assets/bootstrap-icons.svg#[icon-key]"></use>
+              <use xlink:href="[sprite]#[icon-key]"></use>
             </svg>`;
 
-const makeIcon = (/** @type {string} */ key, size = '100%') => {
+export const makeIcon = (/** @type {string} */ key, size = '100%') => {
 	const icon = document.createElementNS(svgNamespace, 'svg');
-	icon.innerHTML = iconString.replace('[icon-key]', key).replaceAll('[size]', size);
+	icon.innerHTML = iconString
+		.replace('[sprite]', assetUrl('/assets/bootstrap-icons.svg'))
+		.replace('[icon-key]', key).replaceAll('[size]', size);
 	icon.setAttribute('viewBox', '0 0 100 100');
 	icon.style.color = 'var(--icon-color)';
 	return icon;

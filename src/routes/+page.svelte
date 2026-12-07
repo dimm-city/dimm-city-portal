@@ -1,7 +1,6 @@
 <script>
 	import Portal from '../lib/components/Portal.svelte';
 	import { page } from '$app/state';
-	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { inSession, invitedPortalId, sessionId, sessionMode } from '../lib/components/PortalStore.js';
@@ -14,11 +13,6 @@
 		data.portalConfig.portalId = page.url.searchParams?.get('session') ?? null;
 		sessionMode.set(page.url.searchParams?.get('mode') ?? 'create');
 	});
-	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions}*/
-	const options = {
-		classes: ['alert']
-	};
-
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
@@ -43,10 +37,6 @@
 		}
 		if (target !== current) replaceState(target, page.state);
 	});
-
-	import '../lib/components/styles.css';
-	import DiceRoller from '../lib/components/DiceRoller.svelte';
-	import { roller } from '../lib/components/DiceStore.js';
 </script>
 
 <svelte:head>
@@ -58,8 +48,6 @@
 	{/if}
 	<Portal config={data.portalConfig} player={data.player} />
 </section>
-<DiceRoller bind:this={$roller} />
-<SvelteToast {options} />
 
 <style>
 	small {
@@ -76,6 +64,10 @@
 	}
 	section.in-session {
 		min-height: 100dvh;
+	}
+	/* The banner is painted behind the page, so the portal must not cover it with its own background. */
+	section.in-session :global(.portal-container) {
+		background-color: transparent;
 	}
 	section.in-session::before {
 		position: absolute;

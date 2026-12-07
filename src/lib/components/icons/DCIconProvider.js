@@ -1,6 +1,15 @@
+import { makeIcon } from './BootstrapIconProvider.js';
+
 const iconElement = (/** @type {string} */ data) => {
 	const icon = document.createElement('div');
 	icon.innerHTML = data;
+	return icon;
+};
+
+// A Bootstrap Icons sprite icon. Made when this module loads, so `assetsBase` has to be set before it is imported.
+const spriteIcon = (/** @type {string} */ key) => {
+	const icon = document.createElement('div');
+	icon.append(makeIcon(key));
 	return icon;
 };
 
@@ -16,18 +25,18 @@ export const DiceIcon = iconElement(`<svg
 		class="s-v-YuY-UkpPCZ"
 	/>
 </svg>`);
-export const PlayerIcon = iconElement('<i class="bi bi-person-circle"></i>');
+export const PlayerIcon = spriteIcon('person-circle');
 
-export const GearIcon = iconElement(`<i class="bi bi-gear-wide-connected"></i>`);
+export const GearIcon = spriteIcon('gear-wide-connected');
 
-export const PeopleIcon = iconElement(`<i class="bi bi-people"></i>`);
+export const PeopleIcon = spriteIcon('people');
 
-export const ShareIcon = iconElement(`<i class="bi bi-send-plus"></i>`);
+export const ShareIcon = spriteIcon('send-plus');
 
-export const SaveIcon = iconElement(`<i class="bi bi-floppy"></i>`);
+export const SaveIcon = spriteIcon('floppy');
 
-export const LeaveIcon = iconElement(`<i class="bi bi-escape"></i>`);
+export const LeaveIcon = spriteIcon('escape');
 
-export const LoadIcon = iconElement(`<i class="bi bi-folder2-open"></i>`);
+export const LoadIcon = spriteIcon('folder2-open');
 
-export const EndIcon = iconElement(`<i class="bi bi-power"></i>`);
+export const EndIcon = spriteIcon('power');
