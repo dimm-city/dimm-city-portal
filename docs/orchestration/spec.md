@@ -513,6 +513,24 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
   runs `npm ci`, `npx eslint .`, `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.
+- End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/*.spec.js`). Project `dev` starts
+  the app itself, once per worker and per set of hub options: `helpers/server.js` runs an HTTP
+  server on a free port with a Vite dev server in middleware mode and Socket.IO at `/portal-hub`
+  with `createPortalServer(io, hubOptions)`. Instances share no port and no file: Vite's
+  hot-reload WebSocket lives on the instance's own server, its file watcher is switched off
+  (another instance rewriting `.svelte-kit/generated` would otherwise reload pages mid-test),
+  and it has its own copy of the dependency cache. A spec file sets the hub options with
+  `test.use({ hubOptions })` (default `{ diceRules: dimmCityDice }`). Each participant is a
+  browser context from the `participant` fixture, which fails the test on any page error. Tests
+  read the canvas through the app's live modules (`helpers/portal.js`) and drive the app with
+  clicks and keys; js-draw selectors live only in `helpers/selectors.js`. A test never races a
+  timed event of the app (a roll is "in progress" only while the dice animate): it records what
+  it needs inside the page and reads the record afterwards. A global setup creates a session and
+  rolls once to warm Vite's dependency cache, so a cold cache cannot reload a page mid-test.
+  Project `production` (after `dev`) runs `vite build`, starts `node server.js` and checks
+  create, join and roll with DOM assertions only; it removes `build/` and `.svelte-kit/output`
+  when it is done. `retries` is 0. CI has a separate `e2e` job that installs Chromium, runs both
+  projects and uploads the Playwright report when it fails.
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
   Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
   implemented.
