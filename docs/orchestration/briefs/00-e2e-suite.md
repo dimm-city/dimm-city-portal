@@ -96,6 +96,17 @@ Port these from `reference/e2e.cjs.txt`. Group them into a handful of spec files
 - The Vite config's own plugin attaches a hub only when `server.httpServer` exists. In
   middleware mode it does not, so your harness's hub is the only one. Confirm that; two hubs on
   one path would be a silent mess.
+- In middleware mode Vite opens its hot-reload WebSocket on a fixed port (24678) unless it is
+  given the HTTP server or hot reload is switched off (`createWebSocketServer` in
+  `node_modules/vite/dist/node/chunks`). Several harness instances at once, in one run or in two
+  worktrees, would collide on it. The tests do not need hot reload.
+- Every Vite instance in a tree shares the dependency cache in `node_modules/.vite`. CI always
+  starts with none. Run the suite once from a cold cache (delete that directory first) with the
+  worker count CI will use, and make sure a page reload forced by dependency optimisation cannot
+  fail a test.
+- Playwright writes `test-results/` and `playwright-report/`. Add them to `.gitignore` and to
+  the ESLint ignores; `playwright.config.js` and everything under `tests/e2e/` must pass
+  `npx eslint .`.
 - The app loads an icon font and a stylesheet from CDNs. The sandbox blocks them, so icons are
   blank there. Select controls by role and accessible name, never by icon.
 - Confirm dialogs (`End Session`, `Leave Session`) are `window.confirm`: accept them with

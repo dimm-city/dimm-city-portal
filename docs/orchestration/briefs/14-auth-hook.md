@@ -95,7 +95,13 @@ and `currentAuth` in `PortalStore.js`; `SessionManager.svelte`; `src/lib/types.j
 - End-to-end for origins: with `allowedOrigins` set to the page's origin and Socket.IO's default
   transports, the app connects and works. Opening the same server under another origin
   (`localhost` instead of `127.0.0.1`) is refused and the user is told they are offline.
-- `docs/server-example.md` shows a site passing both options.
+- `docs/server-example.md` shows a site passing both options. The first embedder, dimm.city,
+  signs its users in with Google, so the worked example is that case: the page hands the hub a
+  Google ID token through `config.auth`, and the hook verifies it and returns the Google account
+  id (`sub`) as `id` and the profile name as `name`. Next to it, two or three lines for a site
+  that keeps its own session cookie instead (same origin: the hook reads
+  `handshake.headers.cookie`). The example is documentation only: no Google library is added to
+  this repository's dependencies, and no test talks to Google.
 
 ## Traps
 

@@ -110,7 +110,8 @@ not wait for answers.
 - Persistence (#13) is on when `DATA_DIR` is set, off otherwise; stored sessions are kept 30
   days after their last activity.
 - `package.json` declares the licence the `LICENSE` file already states (CC BY-SA 4.0).
-- On a phone the host still has no Eraser or Text tool (#19). That predates this work.
+- On a phone the host gets Eraser and Text back (#19). The owner asked for this after the round
+  started; it replaces the earlier default of leaving them hidden.
 - When a player leaves, the host is asked whether to remove their token (#17).
 
 **Things only the owner can do**
@@ -119,9 +120,9 @@ not wait for answers.
 - File the js-draw listener-leak report upstream (#18). The agents write it.
 - Remove the Azure Static Web Apps resource and the repository secret `DEPLOYMENT_TOKEN`. The
   repository no longer deploys there.
-- Tell you how dimm.city signs users in (cookie or token, same origin as the hub or not). The
-  hook in item 14 handles both, so this does not block; it is worth knowing before that brief
-  goes out.
+- How dimm.city signs users in: answered, with Google sign-in. Item 14's brief aims its docs
+  example at that. Whether the hub shares the site's origin is still unknown; the hook handles
+  both.
 
 ## 6. The work items and their order
 

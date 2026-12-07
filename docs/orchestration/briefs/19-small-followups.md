@@ -14,9 +14,12 @@ runs last, when nothing else is changing the same files.
 - **The page is about 10 px wider than the viewport** at every width, because of a label inside
   js-draw's toolbar. Find the element and stop it widening the page. There must be no horizontal
   scrollbar on the page at any width.
-- **Eraser and Text on a phone:** the narrow-screen rules hide them from the host to shorten the
-  row. Leave that as it is. It predates this work and may be intended; the owner has not asked
-  for a change.
+- **Eraser and Text on a phone:** the narrow-screen rules in `editor/Editor.css` hide tools from
+  the host to shorten the row, Eraser and Text among them. The owner has asked for those two
+  back: at every width from 375 px up, the host's toolbar offers Eraser and Text and both work.
+  The row must still fit the window (the layout rule above). Find out which tool each
+  `nth-child` rule hides on the toolbar as it is now, stop hiding Eraser and Text, and change
+  nothing else about which buttons a narrow host toolbar shows.
 
 ### Dice
 
@@ -44,6 +47,8 @@ list before the dice have landed for everyone else.
 - End-to-end layout test: at 375, 700, 1100 and 1280 px, as host and as player, in a session and
   on the form, `document.documentElement.scrollWidth` equals `clientWidth`, and every toolbar
   button's box is inside the viewport. It fails on the base commit at 700 px.
+- End-to-end: at 375 px wide the host picks Eraser from the toolbar and erases a stroke, and
+  picks Text and adds a text element; both changes reach a player. It fails on the base commit.
 - End-to-end dice test: a player reloads one second after a roll was requested; the roll is not
   in their list until about the time it is revealed for the others, and it is in the list
   afterwards.
@@ -61,7 +66,7 @@ list before the dice have landed for everyone else.
 
 ## Out of scope
 
-Bringing Eraser and Text back on phones. A redesign of the toolbar. New documentation.
+A redesign of the toolbar. New documentation.
 
 ## Spec
 
