@@ -5,6 +5,10 @@ import {
 	judgeKept,
 	summarizeRoll,
 	pendingState,
+	pendingFor,
+	remember,
+	buildMemory,
+	isCheck,
 	resolveExpression,
 	rollName,
 	rollLine,
@@ -161,4 +165,65 @@ test('people see check names, not braces', () => {
 	assert.ok(!/[{}]/.test(line));
 	assert.equal(rollLine('Bo', '1d20{success}', summarizeRoll('1d20{success}@3')), 'Bo rolled 1d20: Failure (3)');
 	assert.equal(rollLine('Bo', '2d20', summarizeRoll('2d20@13,3')), 'Bo rolled 2d20: (16), from 13, 3');
+});
+
+test('only 1d20{success}, or 2d20{success} with {l} or {s}, is a check', () => {
+	for (const yes of ['1d20{success}', '2d20{success}{l}', '2d20{success}{s}', '1D20{SUCCESS}']) assert.ok(isCheck(yes), yes);
+	for (const no of ['2d20{success}', '1d20{success}{l}', '1d20{success}{s}', '3d6{success}', '2d10{success}', '2d20{success}{l}{s}', '1d20', '2d20{l}', '', null, 7]) {
+		assert.ok(!isCheck(no), String(no));
+	}
+});
+
+test('a {success} roll that is not a check is read by its dice: no outcome, no carry-over', () => {
+	const cases = [
+		['2d20{success}@8,12', 20],
+		['2d10{success}@10,10', 20],
+		['3d6{success}@6,6,6', 18],
+		['2d20{success}@1,1', 2],
+		['1d20{success}{l}@20', 20],
+		['1d20{success}{s}@1', 1]
+	];
+	for (const [result, kept] of cases) {
+		const summary = summarizeRoll(result);
+		assert.equal(summary.check, false, result);
+		assert.equal(summary.outcome, '', result);
+		assert.equal(summary.kept, kept, result);
+		assert.equal(summary.mode, '', result);
+		assert.equal(nextAfter(summary, 'a'), '', result);
+		assert.equal(pendingState([roll('a', result)], 'a'), '', result);
+	}
+	// and it neither uses up nor replaces a pending state
+	assert.equal(pendingState([roll('a', '3d6{success}@1,1,1'), roll('a', '1d20{success}@20')], 'a'), 'lucid');
+	assert.equal(rollName('1d20{success}{l}'), '1d20', 'one die is not called Lucid');
+	assert.equal(rollName('2d20{success}'), '2d20');
+	assert.equal(rollLine('Ari', '2d20{success}', summarizeRoll('2d20{success}@8,12')), 'Ari rolled 2d20: (20), from 8, 12');
+});
+
+test('the host has no carry-over', () => {
+	const twenty = summarizeRoll('1d20{success}@20');
+	assert.equal(nextAfter(twenty, 'p', 'h'), 'lucid');
+	assert.equal(nextAfter(twenty, 'h', 'h'), '');
+	assert.equal(pendingState([roll('h', '1d20{success}@20')], 'h', 'h'), '');
+	assert.equal(pendingState([roll('h', '1d20{success}@1')], 'h', 'h'), '');
+	assert.equal(pendingState([roll('p', '1d20{success}@20')], 'p', 'h'), 'lucid');
+	assert.deepEqual(remember({}, roll('h', '1d20{success}@20'), 'h'), {});
+	assert.equal(pendingFor({ h: 'lucid' }, 'h', 'h'), '');
+});
+
+test('the memory keeps each player\'s last check however many rolls follow', () => {
+	let memory = remember({}, roll('a', '1d20{success}@20'), 'h');
+	for (let i = 0; i < 60; i++) memory = remember(memory, roll('b', '1d20{success}@9'), 'h');
+	assert.equal(pendingFor(memory, 'a', 'h'), 'lucid');
+	assert.equal(pendingFor(memory, 'b', 'h'), '');
+	memory = remember(memory, roll('a', '2d20{success}{l}@4,5'), 'h');
+	assert.equal(pendingFor(memory, 'a', 'h'), '', 'used up');
+	// seeding from a list keeps what is already known about players who are not in it
+	const seeded = buildMemory([roll('b', '1d20{success}@1')], 'h', { a: 'lucid' });
+	assert.deepEqual(seeded, { a: 'lucid', b: 'surreal' });
+});
+
+test('a natural 20 or 1 adds the next-roll note to the one line', () => {
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@1'), 'surreal'), 'Ari rolled 1d20: Catastrophe (1). Next roll is Surreal.');
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@20'), 'lucid'), 'Ari rolled 1d20: Triumph (20). Next roll is Lucid.');
+	assert.equal(rollLine('Ari', '1d20{success}', summarizeRoll('1d20{success}@7')), 'Ari rolled 1d20: Hard Choice (7)');
 });

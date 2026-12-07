@@ -1,5 +1,5 @@
 <script>
-	import { diceOptions, diceRolls, isHost, myPending, requestDiceRoll } from '../PortalStore.js';
+	import { diceOptions, diceRolls, isHost, myPending, requestDiceRoll, rollLocked } from '../PortalStore.js';
 	import { isCheck, resolveExpression } from '../dimmCityRules.js';
 	let { hideDropdown } = $props();
 
@@ -20,7 +20,7 @@
 		if (!pending || !isCheck(value)) return '';
 		const sent = resolveExpression(value, pending);
 		if (sent === value) return '';
-		return sent.includes('{l}') ? 'Lucid' : sent.includes('{s}') ? 'Surreal' : 'plain';
+		return sent.includes('{l}') ? 'Lucid' : sent.includes('{s}') ? 'Surreal' : '1d20';
 	}
 </script>
 
@@ -38,6 +38,7 @@
 					type="button"
 					class:check={isCheck(option.value)}
 					class:tilted={change}
+					disabled={$rollLocked}
 					title={isCheck(option.value) ? 'A check, read on the outcome ladder' : 'A plain roll'}
 					onclick={() => roll(option.value)}
 				>
@@ -92,7 +93,12 @@
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
 	}
-	.choices button:hover {
+	.choices button:disabled {
+		opacity: 0.4;
+		cursor: wait;
+		box-shadow: none;
+	}
+	.choices button:hover:not(:disabled) {
 		opacity: 1;
 		box-shadow: var(--shadow-accent-one);
 	}

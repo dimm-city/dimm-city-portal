@@ -14,7 +14,7 @@ The portal configuration defines various settings that control its behavior and 
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
-- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single `1d20` option (the check `1d20{success}`) is offered. See [Dice expressions](#dice-expressions).
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single `1d20` option is offered, and it is the Dimm City check `1d20{success}`; the exported `requestDiceRoll()` likewise defaults to `1d20{success}`. A table playing another system should pass its own `diceOptions` (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`), whose expressions are rolled and shown by their dice with no outcome and no carry-over. See [Dice expressions](#dice-expressions).
 
 - **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
 
@@ -46,7 +46,7 @@ The hub only accepts dice expressions of the form `NdS` followed by up to four m
 
 The hub does not interpret modifiers. The client does, and it implements the Dimm City system (`src/lib/components/dimmCityRules.js`):
 
-- **`{success}`** makes the roll a check: one kept d20 read on this ladder.
+- **A check** is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on this ladder.
 
   | Kept die | Outcome |
   |---|---|
@@ -56,11 +56,13 @@ The hub does not interpret modifiers. The client does, and it implements the Dim
   | 2 to 5 | Failure |
   | 1 | Catastrophe |
 
-- **`{l}`** (Lucid) keeps the higher die of a `2d20`. **`{s}`** (Surreal) keeps the lower. Without either, the roll is the total of its dice.
+- **`{l}`** (Lucid) keeps the higher die of the `2d20`. **`{s}`** (Surreal) keeps the lower.
 - **Carry-over, players only.** After a player's check keeps a 20, that player's next check is Lucid; after a 1 it is Surreal. The next check uses the state up, whatever it comes up, and a kept 20 or 1 on it starts another. Lucid and Surreal do not stack: if a player is one and asks for the other, they cancel and the check is a plain `1d20{success}`. The host is not subject to the carry-over.
-- The client works the pending state out from the recent rolls (the hub keeps the last 50 and sends them to anyone who joins or rejoins), so nothing extra is stored and a reload keeps it. It also decides the expression sent: a player pressing `1d20{success}` sends `2d20{success}{l}` when Lucid is pending. Expressions other than `1d20{success}` and `2d20{success}{l}` / `2d20{success}{s}` are sent as written.
+- The client decides the expression sent: a player pressing `1d20{success}` sends `2d20{success}{l}` when Lucid is pending. Only the three checks above are rewritten; anything else is sent as written.
+- **One roll at a time.** A player cannot start another roll while their last one is in flight or its dice are still rolling (the buttons are disabled, and `requestDiceRoll()` does nothing), also across two tabs of the same player. The lock clears when the dice land, on a hub error, and after 8 seconds at most.
+- **Where the pending state comes from.** Nothing is stored on the hub. Each client remembers every player's state after their most recent check for as long as the page is open, and builds it at join from the 50 most recent rolls the hub sends. Two limits follow: after a page reload the state can only be rebuilt from the table's 50 most recent rolls, so a Lucid or Surreal that is older than that is lost; and a player who leaves and joins again has a new seat with no history.
 
-Other dice and modifiers are rolled and shown, but without an outcome.
+Any other expression, including other dice with `{success}` (`3d6{success}`, `2d20{success}` without `{l}` or `{s}`, `1d20{success}{l}`), is rolled and shown by its dice and their total: no outcome and no carry-over. Outside `{success}`, `{l}` and `{s}` on their own keep the higher or lower die.
 
 ### The player prop
 

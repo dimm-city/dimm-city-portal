@@ -1,7 +1,8 @@
 // The Dimm City roll rules as pure functions. This file imports nothing, so it can be unit-tested
 // on its own and used anywhere.
 //
-// A check is a dice expression carrying `{success}`: one kept d20 read on the ladder below.
+// A check is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on
+// the ladder below. Any other expression is rolled and shown by its dice, with no outcome.
 // `{l}` (Lucid) keeps the higher of 2d20 and `{s}` (Surreal) the lower. After a player's check keeps
 // a 20 their next check is Lucid; after a 1 it is Surreal. The two do not stack: they cancel.
 
@@ -21,9 +22,12 @@ const STANDARD_CHECK = /^(?:1d20\{success\}|2d20\{success\}\{[ls]\})$/;
 
 /** @typedef {'lucid' | 'surreal' | ''} Mode */
 
-/** @param {unknown} expression */
+/**
+ * True for a Dimm City check: `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`.
+ * @param {unknown} expression
+ */
 export function isCheck(expression) {
-	return typeof expression === 'string' && expression.toLowerCase().includes('{success}');
+	return typeof expression === 'string' && STANDARD_CHECK.test(expression.toLowerCase());
 }
 
 /**
@@ -36,8 +40,9 @@ export function judgeKept(kept) {
 
 /**
  * Read a hub roll result string such as `2d20{success}{l}@3,17`.
- * `kept` is the higher die for `{l}`, the lower for `{s}`, otherwise the total of the dice.
- * Only a check has an `outcome`.
+ * In a check `kept` is the higher die for `{l}` and the lower for `{s}`, and only a check has an
+ * `outcome`. Any other roll keeps the total of its dice (the higher or lower for a plain `{l}`
+ * or `{s}`).
  * @param {unknown} result
  * @returns {{ expression: string, dice: number[], kept: number, mode: Mode, check: boolean, outcome: string }}
  */
@@ -49,37 +54,85 @@ export function summarizeRoll(result) {
 		.split(',')
 		.map((v) => parseInt(v, 10))
 		.filter((v) => Number.isFinite(v));
+	const check = isCheck(expression);
 	/** @type {Mode} */
 	let mode = '';
 	let kept = dice.reduce((sum, v) => sum + v, 0);
-	if (dice.length && expression.includes('{l}')) {
-		mode = 'lucid';
-		kept = Math.max(...dice);
-	} else if (dice.length && expression.includes('{s}')) {
-		mode = 'surreal';
-		kept = Math.min(...dice);
+	// `{success}` on anything but a check is not a modifier of the dice: they just add up.
+	if (dice.length && (check || !expression.includes('{success}'))) {
+		if (expression.includes('{l}')) {
+			mode = 'lucid';
+			kept = Math.max(...dice);
+		} else if (expression.includes('{s}')) {
+			mode = 'surreal';
+			kept = Math.min(...dice);
+		}
 	}
-	const check = isCheck(expression);
 	return { expression, dice, kept, mode, check, outcome: check ? judgeKept(kept) : '' };
 }
 
 /**
- * What a player's next check will be, from their rolls (newest first, as the roll list is kept).
- * Only the most recent check by that player counts: a kept 20 means Lucid, a kept 1 Surreal.
- * Anything else, and rolls that are not checks, mean nothing is pending.
- * @param {{ playerId?: string, result?: string }[]} rolls
- * @param {string | undefined} playerId
+ * What a roller's next check becomes after this roll: Lucid after a kept 20, Surreal after a kept 1,
+ * and nothing otherwise. Only a player's check counts; the host (`hostId`) has no carry-over.
+ * @param {{ check: boolean, kept: number }} summary
+ * @param {string} [playerId] - Who rolled.
+ * @param {string} [hostId]
  * @returns {Mode}
  */
-export function pendingState(rolls, playerId) {
-	if (!playerId || !Array.isArray(rolls)) return '';
-	for (const roll of rolls) {
-		if (roll?.playerId !== playerId) continue;
-		const summary = summarizeRoll(roll.result);
-		if (!summary.check) continue;
-		return nextAfter(summary);
-	}
-	return '';
+export function nextAfter(summary, playerId, hostId) {
+	if (!summary.check || (hostId && playerId === hostId)) return '';
+	return summary.kept === 20 ? 'lucid' : summary.kept === 1 ? 'surreal' : '';
+}
+
+/** @typedef {Record<string, Mode>} Memory Each player's state after their most recent check. */
+
+/**
+ * Take one roll into the memory. A roll that is not a player's check changes nothing.
+ * @param {Memory} memory
+ * @param {{ playerId?: string, result?: string }} roll
+ * @param {string} [hostId]
+ * @returns {Memory}
+ */
+export function remember(memory, roll, hostId) {
+	const summary = summarizeRoll(roll?.result);
+	if (!roll?.playerId || !summary.check || roll.playerId === hostId) return memory;
+	return { ...memory, [roll.playerId]: nextAfter(summary, roll.playerId, hostId) };
+}
+
+/**
+ * The memory after a list of rolls, newest first as the roll list is kept, on top of `memory`.
+ * @param {{ playerId?: string, result?: string }[]} rolls
+ * @param {string} [hostId]
+ * @param {Memory} [memory]
+ * @returns {Memory}
+ */
+export function buildMemory(rolls, hostId, memory = {}) {
+	if (!Array.isArray(rolls)) return memory;
+	return [...rolls].reverse().reduce((m, roll) => remember(m, roll, hostId), memory);
+}
+
+/**
+ * What a player's next check will be. The host has none.
+ * @param {Memory} memory
+ * @param {string | undefined} playerId
+ * @param {string} [hostId]
+ * @returns {Mode}
+ */
+export function pendingFor(memory, playerId, hostId) {
+	if (!playerId || playerId === hostId) return '';
+	return memory?.[playerId] ?? '';
+}
+
+/**
+ * What a player's next check will be, from their rolls alone (newest first): the most recent check
+ * by that player decides, whatever rolled since by others or that was not a check.
+ * @param {{ playerId?: string, result?: string }[]} rolls
+ * @param {string | undefined} playerId
+ * @param {string} [hostId]
+ * @returns {Mode}
+ */
+export function pendingState(rolls, playerId, hostId) {
+	return pendingFor(buildMemory(rolls, hostId), playerId, hostId);
 }
 
 /**
@@ -95,49 +148,43 @@ function askedMode(expression) {
 /**
  * The expression to send for a player: what they asked for, combined with what is pending.
  * Lucid from either side gives a Lucid check, Surreal a Surreal one; one of each cancel to a plain
- * check. Anything that is not one of the standard checks is sent untouched.
+ * check. Anything that is not a check is sent untouched.
  * @param {string} asked
  * @param {Mode} pending
  */
 export function resolveExpression(asked, pending) {
-	if (typeof asked !== 'string' || !STANDARD_CHECK.test(asked.toLowerCase())) return asked;
+	if (!isCheck(asked)) return asked;
 	const modes = new Set([askedMode(asked), pending].filter(Boolean));
 	if (modes.size !== 1) return PLAIN_CHECK; // nothing, or Lucid and Surreal cancelling
 	return CHECKS[/** @type {'lucid' | 'surreal'} */ ([...modes][0])];
 }
 
 /**
- * How a roll is named for people: a check is called what it is, with no braces.
+ * How a roll is named for people: a check by what it is, anything else by its dice. No braces.
  * @param {string} expression
  */
 export function rollName(expression) {
 	const lower = String(expression ?? '').toLowerCase();
-	const mode = askedMode(lower);
 	const plain = lower.replace(/\{[a-z]+\}/g, '');
+	const mode = askedMode(lower);
 	if (isCheck(lower)) return mode === 'lucid' ? 'Lucid' : mode === 'surreal' ? 'Surreal' : plain;
-	return mode ? `${plain} ${mode === 'lucid' ? 'Lucid' : 'Surreal'}` : plain;
+	if (mode && !lower.includes('{success}')) return `${plain} ${mode === 'lucid' ? 'Lucid' : 'Surreal'}`;
+	return plain;
 }
 
 /**
  * The line shown for a roll, for example `Ari rolled Lucid: Success (16), kept 16 of 16, 4`.
+ * A natural 20 or 1 by a player adds what their next roll becomes.
  * @param {string} playerName
  * @param {string} expression
  * @param {{ dice: number[], kept: number, mode: Mode, outcome: string }} summary
+ * @param {Mode} [next]
  */
-export function rollLine(playerName, expression, summary) {
+export function rollLine(playerName, expression, summary, next = '') {
 	const { dice, kept, mode, outcome } = summary;
 	const result = [outcome, `(${kept})`].filter(Boolean).join(' ');
 	let thrown = '';
 	if (dice.length > 1) thrown = mode ? `, kept ${kept} of ${dice.join(', ')}` : `, from ${dice.join(', ')}`;
-	return `${playerName} rolled ${rollName(expression)}: ${result}${thrown}`;
-}
-
-/**
- * What a player's next check becomes after this roll, if the roll was a player's check.
- * @param {{ check: boolean, kept: number }} summary
- * @returns {Mode}
- */
-export function nextAfter(summary) {
-	if (!summary.check) return '';
-	return summary.kept === 20 ? 'lucid' : summary.kept === 1 ? 'surreal' : '';
+	const note = next ? `. Next roll is ${next === 'lucid' ? 'Lucid' : 'Surreal'}.` : '';
+	return `${playerName} rolled ${rollName(expression)}: ${result}${thrown}${note}`;
 }
