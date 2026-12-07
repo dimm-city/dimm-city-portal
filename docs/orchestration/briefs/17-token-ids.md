@@ -18,12 +18,12 @@ leave an ownerless token behind unnoticed.
   `tokenComponentId`: a player places or removes their token, a player undoes a removal, the host
   erases a player's token, the host undoes that. Compare before and after the command. **Moving a
   token sends nothing.** Tokens move constantly; a roster broadcast per move would be noise.
-- When a non-host leaves for good (`leaveSession`, the seat is deleted), every entry they own in
-  the session's ownership map becomes the host's, live or not: their token if it is still on the
-  board, and the ids of tokens they removed earlier. This has no effect a client can see today.
-  It keeps one invariant true, that every owner is a current seat, which log compaction
-  (item 12) relies on. An entry left behind under a seat that no longer exists would never be
-  cleaned up.
+- When a non-host leaves for good (`leaveSession`, the seat is deleted), the session's ownership
+  map is left as it is. The leaver's entries stay under the seat that no longer exists, so their
+  ids stay taken: no other player can place a token under one of them, and the host can still
+  erase and restore the element. Do not hand the entries to the host and do not delete them.
+  (An earlier version of this brief asked for a hand-over. It had no effect anyone could
+  observe, so no test could protect it, and item 12 no longer needs it.)
 
 **Client**
 
@@ -51,10 +51,10 @@ leave an ownerless token behind unnoticed.
 - Hub tests: the roster in the join payload and in `playersUpdated` carries token ids; an update
   is sent on place, remove, undo of remove, host erase and host undo of erase; none is sent on a
   move or on a host command that touches no token.
-- Hub test: after a player with a token on the board leaves, no entry of the ownership map names
-  their seat. Shown through the protocol: a second player cannot place a token under the id of
-  the leaver's token or of a token the leaver removed earlier, and the host can still erase and
-  restore the leaver's token.
+- Hub test: after a player with a token on the board leaves, a second player cannot place a
+  token under the id of the leaver's token or of a token the leaver removed earlier, and the
+  host can still erase and restore the leaver's token. It must fail if the leaver's entries are
+  deleted when they leave.
 - End-to-end: with a player's token on the board and a host image whose label starts with
   "Token: ", the saved scene contains the host image and not the token.
 - End-to-end: a player leaves, the host accepts the prompt, the token is gone on every client;
@@ -66,8 +66,8 @@ leave an ownerless token behind unnoticed.
 - With two host tabs, both ask. If the first already removed the element, the second finds
   nothing under that id and must do nothing.
 - A disconnect is not a leave. The seat and the token stay, and nobody is asked anything.
-- After item 14, a signed-in player who leaves keeps their seat and their token. Nothing is
-  handed over and nobody is asked. You do not need to build that; do not make it harder.
+- After item 14, a signed-in player who leaves keeps their seat and their token, and nobody is
+  asked. You do not need to build that; do not make it harder.
 
 ## Out of scope
 
