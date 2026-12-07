@@ -127,3 +127,15 @@ Notes:
   - `maxLogBytes`: a limit on the size of a session's command log. Each command costs its JSON
     length plus 32 for every node of its data, so this is a cost and not a raw byte count. New
     commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
+  - `diceRules`: an optional dice ruleset. Without one the hub rolls exactly the expression it is
+    asked for. A ruleset is a plain object of pure functions, `{ id, resolve, read, after, label }`.
+    For each `requestDiceRoll` the hub calls `resolve(asked, state, { host })` to decide what to
+    roll, rolls it, calls `read(result)` to summarise it, and stores `after(summary, state, { host })`
+    as that player's state. The state lives on the player's seat, so it survives reconnects and
+    cannot be raced from two tabs. `label(state)` is text for a pending state ('' when none). Each
+    roll then carries `asked`, `name`, `dice`, `kept`, `outcome`, `description`, `note` and `next`,
+    and the join payload's `player.diceNext` is the label of that player's state. A ruleset that
+    throws or returns something invalid makes that roll an `error` to the roller and changes nothing.
+    The package exports `dimmCityDice`, the Dimm City rules (a natural 20 makes a player's next check
+    Lucid, a natural 1 Surreal; the Dream Master is exempt), next to `createPortalServer`:
+    `createPortalServer(io, { diceRules: dimmCityDice })`. The standalone server uses it.
