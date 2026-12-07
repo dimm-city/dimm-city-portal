@@ -32,7 +32,7 @@ you build here has to make that easy.
 - **Reading the canvas.** The canvas is not DOM. In the Vite dev server a page can reach the
   app's live modules: `await import('/src/lib/components/PortalStore.js')` returns the same
   instance the app uses, so a test can read the stores and, through the `editor` store, the
-  elements on the canvas (ids, bounding boxes). `reference/lib.cjs` shows the technique
+  elements on the canvas (ids, bounding boxes). `reference/lib.cjs.txt` shows the technique
   (`state`, `ev`, `bboxes`, `tokenInfo`, `hubLog`). Use it to **read**. Drive the app the way a
   user does, with clicks and keys on accessible names. Use a raw socket emit only for what no UI
   can do (a malicious or malformed post).
@@ -53,7 +53,7 @@ you build here has to make that easy.
 
 ## Behaviours to cover
 
-Port these from `reference/e2e.cjs`. Group them into a handful of spec files by area.
+Port these from `reference/e2e.cjs.txt`. Group them into a handful of spec files by area.
 
 1. Create and join: the host's display name is their name and the session name is the portal
    name; there is no password field; in a session the address bar shows
@@ -107,7 +107,7 @@ Port these from `reference/e2e.cjs`. Group them into a handful of spec files by 
 - The token button's container class is misspelled in the source (`token-selector-contianer`).
   Do not fix it in this item; select the button by its role.
 - Dice results are random. Assert on the shape of what is shown (who rolled, an outcome name
-  from the ladder, the numbers), not on values. `reference/force-dice.cjs` shows how rolls were
+  from the ladder, the numbers), not on values. `reference/force-dice.cjs.txt` shows how rolls were
   forced in round one by replacing `crypto.randomInt` in the hub process; use it only if a test
   truly needs a fixed result.
 

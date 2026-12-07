@@ -44,7 +44,8 @@ Where things are:
 | `tests/server/` | 168 hub tests (`npm test`) |
 | `docs/orchestration/spec.md` | **The contract**: what the code does, section by section |
 
-`spec.md` describes the code as merged in pull request #10. It is the reference for every brief
+`spec.md` describes the code as merged in pull request #10, plus the removal of the Azure
+deployment. It is the reference for every brief
 and every review, and it is only useful while it is true: each work item updates it in the same
 commit as the code.
 
@@ -94,15 +95,13 @@ the work that needs the most context, and you are the one who has it.
 
 ## 5. Before you start
 
-Send the owner one message with the points below, then carry on with everything that is not
-blocked. Do not wait for answers to the defaults.
+Send the owner one message with the points below, then carry on. Nothing here blocks work; do
+not wait for answers.
 
-**One decision blocks work**
+**Already decided by the owner**
 
-- **Azure Static Web Apps (#23).** SvelteKit 3 cannot be adopted while
-  `svelte-adapter-azure-swa` is in the project. That deployment serves the client with no hub,
-  so the demo it produces cannot work. Recommendation: drop it. Until the owner says so, item 23
-  does not start, and nothing else waits for it.
+- **The Azure Static Web Apps deployment is dropped.** Its workflow, its adapter and the config
+  branch that selected it are already removed from this branch. Item 23 is not blocked.
 
 **Defaults already chosen: the owner may overrule any of them**
 
@@ -118,7 +117,8 @@ blocked. Do not wait for answers to the defaults.
 
 - Publish the package to npm (#16). The agents make `npm pack` produce a working tarball.
 - File the js-draw listener-leak report upstream (#18). The agents write it.
-- Remove the Azure resource and its repository secret, if that deployment is dropped.
+- Remove the Azure Static Web Apps resource and the repository secret `DEPLOYMENT_TOKEN`. The
+  repository no longer deploys there.
 - Tell you how dimm.city signs users in (cookie or token, same origin as the hub or not). The
   hook in item 14 handles both, so this does not block; it is worth knowing before that brief
   goes out.
@@ -132,7 +132,7 @@ merged. The waves only show what that allows to run together.
 |---|---|---|---|---|
 | 00 | part of #19 | Committed end-to-end suite and its CI job | nothing | 0 |
 | 24 | #24 | Tooling: publint, engines, licence field, lint script | 00 | 0 |
-| 23 | #23 | SvelteKit 3, Vite 8, adapter-node 6 | 24 **and the owner's decision** | 0, or 4 if decided late |
+| 23 | #23 | SvelteKit 3, Vite 8, adapter-node 6 | 24 | 0, running on alongside wave 1 |
 | 17 | #17 | Token ids in the roster | 00 | 1 |
 | 18 | #18 | js-draw upgrade, upstream leak report | 24 | 1 |
 | 11 | #11 | Ordered, exactly-once command delivery | 00 | 1 |
@@ -150,8 +150,10 @@ merged. The waves only show what that allows to run together.
 
 - **00 first.** Round one's browser checks lived in scripts that were never committed. Every
   later item is verified with this suite and adds to it.
-- **Dependency changes are one lane:** 00 (adds a dev dependency), 24, 18, then 23. They all
-  rewrite `package-lock.json`; never have two of them open at once.
+- **Dependency changes:** 00 (adds a dev dependency), 24, 18 and 23 all rewrite
+  `package-lock.json`. 00 and 24 go one after the other. 18 and 23 may be open together;
+  whichever merges second rebases and regenerates the lock file with `npm install`. A lock file
+  is never merged by hand.
 - **18 before 12 and 13.** Snapshots and stored sessions hold js-draw's serialized forms. Settle
   the version first.
 - **11 before 12 before 13.** Compaction needs the sequence numbers to check a snapshot's
@@ -160,9 +162,10 @@ merged. The waves only show what that allows to run together.
 - **14 before 15 and 13.** Limits count per seat and per address; stored seats carry the user
   id.
 - **20 and 21 before 13 and 15,** so that persistence stores them and the limits cover them.
-- **23 early if you can.** If the owner decides before wave 1 starts, do it in wave 0 so every
-  later item is verified once, on the final toolchain. If the decision comes later, do it in
-  wave 4. If it never comes, leave #23 open and say why in the pull request.
+- **23 starts right after 24 and does not hold wave 1 back.** The sooner it lands, the more of
+  the work is verified on the final toolchain. But it crosses three major versions and may
+  take a while, and the critical path (11, 12, 13) must not wait for it. It merges when it is
+  clean; whoever is in flight rebases onto it and runs the gates again.
 
 ### Merge order when several are ready
 
@@ -171,7 +174,8 @@ Smallest first, so the larger ones rebase once:
 - Wave 1: 17, then 18, then 11, then 14, then 16.
 - Wave 2: 21, then 20, then 12.
 - Wave 3: 15, then 13.
-- Wave 4: 22, then 23 if it is here, then 19 last.
+- Wave 4: 22, then 19 last.
+- 23: whenever it is clean.
 
 Do not hold a finished item back to keep this order. If 11 is reviewed and clean while 18 is
 still in fixes, merge 11.
@@ -316,8 +320,6 @@ The owner wants one pull request from your branch into `main`.
   behaviour changes an existing user would notice; how each was verified; known limitations; a
   checklist of items; `Closes #n` for each issue actually closed; and the list of things only
   the owner can do.
-- If the repository still has the Azure workflow, it also runs on the pull request. Its result
-  says nothing about this work.
 
 ## 11. Finishing
 
@@ -376,11 +378,11 @@ These were true of the sandbox in round one. Check them; yours may differ.
   stop.
 - **Docker** may be installed without a usable daemon. Try it; do not assume.
 - **Node 22.** `node --test <directory>` does not work on it; the test script uses a glob.
-- **Forcing dice results:** `reference/force-dice.cjs`, loaded into the hub process with
+- **Forcing dice results:** `reference/force-dice.cjs.txt`, loaded into the hub process with
   `--require`, replaces `crypto.randomInt` with values read from a queue file.
 - **Reading the live app from a test:** in the Vite dev server,
   `await import('/src/lib/components/PortalStore.js')` in the page returns the app's own module
-  instance. `reference/lib.cjs` is built on that.
+  instance. `reference/lib.cjs.txt` is built on that.
 
 ## 14. Files here
 
@@ -391,4 +393,4 @@ These were true of the sandbox in round one. Check them; yours may differ.
 | `developer-rules.md` | Every developer agent |
 | `review-brief.md` | Every reviewer agent |
 | `briefs/NN-*.md` | One developer brief per work item |
-| `reference/` | Round one's own scripts and captured fixtures, as starting points. They contain paths from that sandbox and predate some changes; adapt, do not run blindly. |
+| `reference/` | Round one's own scripts and captured fixtures, as starting points. The scripts are stored as `.txt` so the linter skips them. They contain paths from that sandbox and predate some changes; adapt, do not run blindly. |

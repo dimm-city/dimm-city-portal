@@ -3,9 +3,9 @@
 Read `../developer-rules.md` first. This item changes dependencies, so you may run
 `npm install`.
 
-**This item is blocked on an owner decision.** `svelte-adapter-azure-swa` supports SvelteKit 2
-only. Do not start until the orchestrator tells you the owner has chosen to drop the Azure Static
-Web Apps deployment. If the owner keeps it, this item is not done and the issue stays open.
+The issue names a blocker: `svelte-adapter-azure-swa` supports SvelteKit 2 only. That is settled.
+The owner dropped the Azure Static Web Apps deployment, and its adapter, workflow and config
+branch are already gone from the repository.
 
 ## Goal
 
@@ -14,10 +14,6 @@ server, and Vite, which is the dev server. Everything works as before on the new
 
 ## Contract
 
-- Remove the Azure deployment from the repository: the `svelte-adapter-azure-swa` dependency, the
-  `GITHUB_ACTIONS` branch in `svelte.config.js`, and
-  `.github/workflows/azure-static-web-apps-deployment.yml`. Say in your report that the Azure
-  resource and its repository secret are the owner's to remove.
 - Upgrade together: `@sveltejs/kit` 3, `vite` 8, `@sveltejs/vite-plugin-svelte` 7,
   `@sveltejs/adapter-node` 6, `typescript` 6, and whatever else those require
   (`@sveltejs/package`, `svelte-check`, the ESLint Svelte plugin).
@@ -55,4 +51,4 @@ Rewriting stores to runes, or any other modernisation the upgrade does not force
 
 ## Spec
 
-Section 6: versions, the removed Azure adapter, and any changed command.
+Section 6: versions and any changed command.

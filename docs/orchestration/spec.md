@@ -1,8 +1,9 @@
 # Dimm City Portal: behaviour contract
 
 This file describes what the hub, the client and the editor do **as merged in `main` at commit
-`374b40a` (pull request #10)**. It is the contract every work item builds against, and it is kept
-current: a work item that changes behaviour changes this file in the same commit.
+`374b40a` (pull request #10)**, plus the removal of the Azure deployment that follows it on this
+branch. It is the contract every work item builds against, and it is kept current: a work item
+that changes behaviour changes this file in the same commit.
 
 If something here turns out to be wrong or impossible, say so in your report instead of silently
 doing something else. Where this file and the code disagree, that is a finding: report it, then fix
@@ -493,9 +494,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 ## 6. Deploy, packaging, tooling
 
-- `svelte.config.js`: the default adapter is `@sveltejs/adapter-node`. When `GITHUB_ACTIONS` is
-  `true` the Azure Static Web Apps adapter is used instead (that deployment serves the client
-  only; it has no hub).
+- `svelte.config.js`: the adapter is `@sveltejs/adapter-node`. There is no other deployment
+  target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
 - Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
   Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
   runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`) and `CORS_ORIGIN` come from the

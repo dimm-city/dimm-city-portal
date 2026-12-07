@@ -5,8 +5,9 @@ Read `../developer-rules.md` first. This item changes dependencies, so you may r
 
 ## Goal
 
-The package metadata says what the project needs, `npm run lint` runs what CI runs, and the two
-audit findings that sit in build tooling are gone.
+The package metadata says what the project needs, `npm run lint` runs what CI runs, and the audit
+finding that sits in the packaging tool is gone. (The issue's other tooling finding, in the Azure
+adapter, went when the owner dropped that deployment.)
 
 ## Contract
 
@@ -19,17 +20,13 @@ audit findings that sit in build tooling are gone.
 - `"lint": "eslint ."`. The Prettier check leaves the script, because the repository is not
   Prettier-clean and the script has never passed. The `format` script stays. Do not format the
   repository. CI calls `npm run lint` instead of `npx eslint .`.
-- `svelte-adapter-azure-swa`: bump to the latest 0.22.x, **unless** the orchestrator tells you
-  the owner has decided to drop the Azure deployment. In that case leave it alone; item 23
-  removes it.
 
 ## Acceptance
 
 - `npm ci` from a clean checkout succeeds.
 - `npm run lint`, `npm run check`, `npm test`, `npm run test:e2e` pass.
 - `npm run package` passes with no new `publint` warnings.
-- `npm audit` before and after, both in your report. Expected: the `publint` chain is gone, and
-  the Azure adapter's `esbuild` finding is gone if you bumped it.
+- `npm audit` before and after, both in your report. Expected: the `publint` chain is gone.
 - The `package-lock.json` diff touches only the packages named above and what they pull in.
   Show `git diff --stat` and name anything unexpected.
 

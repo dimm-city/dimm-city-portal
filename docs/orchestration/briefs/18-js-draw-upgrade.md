@@ -18,7 +18,7 @@ js-draw's serialized forms, so the version should be settled first.
    text element and an image, and commit it as a test asset. After the upgrade a test loads it.
    Scene files written by the old version must keep loading.
 3. **Re-capture the command shapes** on the new version and compare them with
-   `reference/jsdraw-command-fixtures.json`. `reference/capture-formats.cjs` did the first
+   `reference/jsdraw-command-fixtures.json`. `reference/capture-formats.cjs.txt` did the first
    capture; it predates the current forms and protocol and needs adapting. Put the comparison in
    your report even if nothing changed. Every difference is checked against the hub's policy
    (`collectEffects`, `isPlayerElement`, `checkPlayerCommand` in `PortalServer.js`), its tests

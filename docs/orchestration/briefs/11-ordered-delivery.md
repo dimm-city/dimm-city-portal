@@ -101,7 +101,7 @@ meaning.
     player comes back: every canvas is identical, nothing is doubled, and nobody is told the
     canvas was reloaded;
   - the connection is closed in the same tick as an action (`socket.io.engine.close()` right
-    after the action, as `reference/e2e.cjs` does for the outage test): after the reconnect the
+    after the action, as `reference/e2e.cjs.txt` does for the outage test): after the reconnect the
     element exists exactly once on every client.
 - The scene-loading measurement, with numbers.
 - Every existing test passes.
