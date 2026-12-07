@@ -20,6 +20,7 @@
 			</li>
 		{/each}
 	</ul>
+	<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
 	<ol class="rolls" aria-label="Recent rolls">
 		{#each $diceRolls as r (r.key)}
 			<li>
@@ -74,6 +75,12 @@
 	.choices button:hover:not(:disabled) {
 		opacity: 1;
 		box-shadow: var(--shadow-accent-one);
+	}
+	.status {
+		min-height: 1.2em; /* kept even when empty, so the list does not jump */
+		margin: 0 0 0.25rem;
+		font-size: 0.8rem;
+		color: var(--color-primary-text-muted);
 	}
 	.pending {
 		margin: 0 0 0.5rem;

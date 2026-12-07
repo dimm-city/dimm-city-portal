@@ -659,20 +659,22 @@ function clearBusy() {
  * Ask the hub for a roll. Nothing is queued while offline: the roll is not sent and the user is told.
  * While one of the player's own rolls is in progress nothing is sent either.
  * @param {string} expression
+ * @returns {boolean} true when the request was sent, false when it was not.
  */
 export function requestDiceRoll(expression = '1d20') {
-	if (!get(player) || !socket) return;
+	if (!get(player) || !socket) return false;
 	if (!socket.connected) {
 		toast.push('You are offline, so that roll was not sent.', { classes: ['warning'] });
-		return;
+		return false;
 	}
-	if (get(rollBusy)) return;
+	if (get(rollBusy)) return false;
 	/** @type {{ timer: any }} */
 	const request = { timer: null };
 	request.timer = setTimeout(() => releaseRequest(request), ROLL_BUSY_MAX_MS);
 	inFlight.push(request);
 	updateBusy();
 	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
+	return true;
 }
 
 let rollSeq = 0;
