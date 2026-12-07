@@ -12,7 +12,7 @@ The portal configuration defines various settings that control its behavior and 
 
 - **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
-- **authToken**: A token that tells the hub which signed-in user this is. A site that embeds the portal makes it on its server with `createPortalToken` and passes it here; the client sends it in the connection handshake as `auth.token`, next to the seat credentials. Missing or empty means a guest, which is what the standalone app always is. It is read each time the client connects or reconnects. See [Signed-in users](server-example.md#signed-in-users).
+- **authToken**: A token that tells the hub which signed-in user this is. A site that embeds the portal makes it on its server with `createPortalToken` and passes it here; the client sends it in the connection handshake as `auth.token`, next to the seat credentials. Missing or empty means a guest, which is what the standalone app always is. `Portal` keeps the `config` object it was given when it mounted and reads `authToken` from it each time the client connects or reconnects. To change the token of a portal that is already on the page (a token lasts 12 hours unless you choose otherwise), assign `authToken` on that same object; a new `config` object passed to a mounted `Portal` is not read. See [Signed-in users](server-example.md#signed-in-users).
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
@@ -81,13 +81,10 @@ Other fields (for example `characters` and the dice theme fields) are kept with 
 
 You can customize the portal's appearance by modifying its CSS custom properties. These properties control various aspects of the portal's design, such as colors and fonts. Here are some examples of available CSS custom properties:
 
-- **--color-bg-main**: The main background color.
+- **--color-bg-primary**: The main background color.
 - **--color-bg-secondary**: The secondary background color.
-- **--color-text**: The primary text color.
-- **--color-muted-text**: The muted text color (used for less important text).
-- **--color-muted-dark**: A darker muted color.
-- **--color-dark-overlay**: A transparent overlay used on top of dark backgrounds to improve readability.
-- **--color-dark**: A pure black color.
+- **--color-primary-text**: The primary text color.
+- **--color-primary-text-muted**: The muted text color (used for less important text).
 - **--color-accent-one** and **--color-accent-two**: Accent colors that can be used for highlighting or branding elements.
 
 To create your own theme, you can override these CSS custom properties with your preferred values. Here's an example of how to modify the CSS custom properties in Svelte:
@@ -96,13 +93,10 @@ To create your own theme, you can override these CSS custom properties with your
 <style>
   :global(body) {
     /* Colors */
-    --color-bg-main: #08000f;
+    --color-bg-primary: #08000f;
     --color-bg-secondary: #190030;
-    --color-text: #ffffffe6;
-    --color-muted-text: #c4c0c0;
-    --color-muted-dark: #4b4b4b;
-    --color-dark-overlay: #11111180;
-    --color-dark: #000000f2;
+    --color-primary-text: #ffffffe6;
+    --color-primary-text-muted: #c4c0c0;
 
     /* Accent Color Palette */
     --color-accent-one: #e6ff00;
@@ -111,7 +105,7 @@ To create your own theme, you can override these CSS custom properties with your
 </style>
 ```
 
-You can find all available theme properties in the [/src/lib/components/styles.css](/src/lib/components/styles.css) file.
+You can find all available theme properties in the [/src/lib/components/theme.css](/src/lib/components/theme.css) file.
 
 ## Embedding the client in another site
 
