@@ -33,7 +33,7 @@
  * @property {Array<number>} diceId - An array containing the IDs of the player's dice.
  * @property {string} diceTheme - The selected dice theme for the player.
  * @property {DiceThemeConfig} diceThemeConfig - The configuration object for the selected dice theme.
- * @property {Array<DiceThemeConfig>} diceThemes - An array containing available dice themes that the player can select from.
+ * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing available dice themes that the player can select from.
  * @property {Array<Character>} characters - An array containing character objects associated with the player.
  * @property {Token} token - The token object representing the player's avatar or image in the game.
  * @property {boolean} host - A boolean value indicating whether the player is the session host.
@@ -42,10 +42,13 @@
 /**
  * Represents the configuration for a portal hub, including the URL and available dice options and themes.
  * @typedef {Object} PortalConfig
- * @property {string} hubUrl - The URL of the portal hub server.
- * @property {boolean} allowHubSwitching - A boolean value indicating whether the player can switch between hubs.
- * @property {Array<{ label: string; value: string }>} diceOptions - An array containing objects representing available dice options, each with a 'label' and a 'value'.
- * @property {Array<DiceThemeConfig>} diceThemes - An array containing configuration objects for available dice themes.
+ * @property {string} [hubUrl] - The URL of the portal hub server. Empty or missing means the same origin as the page.
+ * @property {string} [hubPath] - The Socket.IO path of the hub. Defaults to `/portal-hub`.
+ * @property {string | null} [portalId] - The session to join or rejoin, normally taken from the invite link.
+ * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
+ * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.
+ * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Defaults to a single 1d20 check (`1d20{success}`).
+ * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing configuration objects for available dice themes.
  */
 
 /**

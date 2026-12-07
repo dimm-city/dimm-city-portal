@@ -4,38 +4,76 @@ This document provides an overview of configuring and styling the portal in your
 
 ## Portal Configuration
 
-The portal configuration defines various settings that control its behavior and appearance. The configuration is defined as a JavaScript object with several properties:
+The portal configuration defines various settings that control its behavior and appearance. It is a JavaScript object passed to the `Portal` component as its `config` prop. Every field is optional.
 
-- **hubUrl**: A string representing the URL of the portal hub. This property is used to establish communication between the portal and the hub. See the [src/server/PortalServer.js](../src/lib/server/PortalServer.js) file for more information about hosting the portal hub.
+- **hubUrl**: A string representing the URL of the portal hub, for example `https://hub.example.com`. An empty or missing value means the hub is on the same origin as the page. See [Adding Dimm City Portal Server to Your Site](server-example.md) for how to host the hub.
 
-- **allowHubSwitching**: A boolean value that determines whether users can switch between hubs in the session manager component. If true, users have the option to enter the URL of a different hub. By default, it's set to false.
+- **hubPath**: The Socket.IO path of the hub. Defaults to `/portal-hub`. It must match the `path` the server was created with.
 
-- **diceOptions**: An array of objects representing the available dice options for rolling actions. Each object should include a label (displayed to the user) and a value (used internally). You can add additional custom types of rolls like 'lucid' and 'surreal' by including them in this array. The ability to add
-custom types of rolls will be added in a future release.
+- **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
-- **diceThemes**: An array that allows you to include custom dice themes from the player's profile. These themes can be used for rolling actions. Information about dice themes can be found at the [dice-dbox-threejs repository](https://github.com/3d-dice/dice-box-threejs).
+- **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
+
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single plain `1d20` option is offered, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone app configures the Dimm City options (`1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal). A table playing another system passes its own `diceOptions` (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
+
+- **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
+
+- **diceThemes**: Not implemented yet. It is part of the config object, but nothing reads it.
 
 Here is an example configuration:
 
 ```javascript
 const portalConfig = {
-  hubUrl: 'http://yourwebsite.net/portal-hub', // URL to your hub.
-  allowHubSwitching: false,
+  hubUrl: '', // empty: the hub is on the same origin as the page
+  hubPath: '/portal-hub',
+  backgroundImageUrl: '',
   diceOptions: [
-    { label: '1d20', value: '1d20' }
-  ],
-  diceThemes: [
-    {
-    name: 'pink',
-    description: 'Default pink dice',
-    foreground: 'yellow',
-    background: '#ef1ebf',
-    texture: 'glass',
-    material: 'glass'
-   }
+    { label: '1d20', value: '1d20{success}' },
+    { label: '2d20', value: '2d20' },
+    { label: 'Lucid', value: '2d20{success}{l}' },
+    { label: 'Surreal', value: '2d20{success}{s}' }
   ]
 };
 ```
+
+### Dice expressions
+
+The hub only accepts dice expressions of the form `NdS` followed by up to four modifiers in braces, for example `1d20`, `2d20{success}{l}` or `4d6`:
+
+- `N` (the number of dice) is 1 to 50 and `S` (the sides) is 2 to 1000.
+- Each modifier is `{` followed by 1 to 16 lowercase letters and `}`.
+- Anything else is refused with an error.
+
+What happens to a roll depends on the hub. A hub started without a dice ruleset rolls exactly what it is asked and the client shows each roll's dice and their total, nothing more. A hub started with a ruleset (`createPortalServer(io, { diceRules })`, see [server-example.md](server-example.md)) applies the game's rules itself, and the client only displays what the hub reports: the roll's name, its dice, the kept value, an outcome and its description when there is one, any note, and what the player's next roll will be. The standalone servers use the Dimm City ruleset, `dimmCityDice`:
+
+- **A check** is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on this ladder.
+
+  | Kept die | Outcome | Description |
+  |---|---|---|
+  | 20 | Triumph | Best-case outcome, extra impact |
+  | 11 to 19 | Success | You do it |
+  | 6 to 10 | Hard Choice | You succeed, but it costs you |
+  | 2 to 5 | Failure | You don't get what you wanted |
+  | 1 | Catastrophe | It goes bad, and then worse |
+
+  The outcome and description are shown in the roll's toast and in the dice control's list, for checks only.
+
+- **`{l}`** (Lucid) keeps the higher die of the `2d20`. **`{s}`** (Surreal) keeps the lower.
+- **Carry-over, players only.** After a player's check keeps a 20, that player's next roll is Lucid; after a 1 it is Surreal. The next check uses the state up, whatever it comes up, and a kept 20 or 1 on it starts another. Plain rolls that are not checks neither use it nor change it. Lucid and Surreal do not stack: if a pending state meets a roll that asks for the opposite, they cancel and the check is a plain `1d20{success}`. The host is not subject to the carry-over.
+- **The hub decides what the carry-over does.** The client sends what the player picked. The hub combines it with the player's pending state (a player pressing `1d20{success}` gets a Lucid roll when Lucid is pending), rolls, judges the result and updates the state. The state lives with the player's seat on the hub, so it survives a reload or reconnect, does not depend on how many rolls the table has made since, and cannot be raced from two tabs. Players can still ask for Lucid or Surreal themselves at any time, because abilities in the game grant them and the hub cannot know about abilities; asking for the opposite of a pending state cancels both. The only restriction is that a participant's dice buttons are disabled while one of their own rolls is in progress, from the press until its dice have landed and its toast is shown (also when the roll was made in another tab of the same player, and for the host); other participants can roll at the same time, nothing is refused because of what is pending, and the buttons come back when the roll is shown, or after 10 seconds if the hub does not answer. The menu says "Rolling…" while they are disabled. Every roll that differs from what was asked says why in a note shown beside its name ("Lucid carried over", "Surreal carried over" or "Lucid and Surreal cancel"), so the table can see it. A player who leaves and joins again has a new seat, which starts clean.
+- **What the player sees.** The dice control says "Your next roll is Lucid." (or Surreal) from the hub's report: the join payload's `player.diceNext`, then the `next` of the player's own latest roll once its dice have landed. A roll that was changed by the carry-over is named by what was rolled ("Lucid") with the note. The toast and the list show the outcome, the kept die ("kept 15 of 15, 6" when it is one of the dice, "from 2, 6" for a total) and its description; "Next roll is Lucid." is added only to a roll that has an outcome. Toasts follow the order the hub rolled the dice, even when a later roll's animation finishes first.
+- A roll made while the connection is down is not queued: it is not sent and the user is told.
+
+Any other expression, including other dice with `{success}` (`3d6{success}`, `2d20{success}` without `{l}` or `{s}`, `1d20{success}{l}`), has no outcome and no carry-over, and is shown by its dice and their total. A plain `2d20{l}` or `2d20{s}` shows the higher or lower die as its kept value, and `{l}` with `{s}` together cancel and show the total. A hub without a ruleset shows only the dice and their total for every roll.
+
+### The player prop
+
+`Portal` also takes a `player` prop, an object that seeds the current user. The standalone app builds it in `src/routes/+page.js`. Fields the portal uses:
+
+- **name**: the name filled into the form. The user can still change it.
+- **token**: `{ src }` where `src` is an image URL, path or `data:` URI used for the player's token when they have not chosen an image of their own. Anything else falls back to a placeholder image.
+
+Other fields (for example `characters` and the dice theme fields) are kept with the player but nothing acts on them yet. When a session is created or joined, the hub's `id`, `name`, `host` and `tokenComponentId` are merged into this object.
 
 ## Portal Styling
 
@@ -72,3 +110,20 @@ To create your own theme, you can override these CSS custom properties with your
 ```
 
 You can find all available theme properties in the [/src/lib/components/styles.css](/src/lib/components/styles.css) file.
+
+## Embedding the client in another site
+
+What a host site can do today: the package exports `Portal` (the component), the `player` store, `requestDiceRoll` and `diceRoller` from its main entry (`dimm-city-portal`), and `createPortalServer` from `dimm-city-portal/server`. Render `<Portal config={...} player={...} />` and run a hub as described in [server-example.md](server-example.md).
+
+`Portal` must be rendered on the client only. It opens its connection when it mounts, so turn off server-side rendering for the page that contains it (the standalone app does this with `export const ssr = false`).
+
+The standalone page also supplies things around `<Portal>` that the package does not export yet. A host site has to provide its own equivalent for now:
+
+- The `DiceRoller` component, which draws the 3D dice. It is not exported and is bound by the page to the dice store.
+- The toast container (`SvelteToast` from `@zerodevx/svelte-toast`) that shows messages and roll results.
+- The base stylesheet (`src/lib/components/styles.css`) and the CSS custom properties described below.
+- The Bootstrap Icons font used for toolbar and dialog icons, loaded by the standalone layout from a CDN.
+- The dice assets in `static/dice` (served at `/dice/`).
+
+Closing these gaps is planned separately. Note that the `diceRoller` value exported from the main entry is read once when the module loads, so it is not kept up to date.
+

@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { Server } from 'socket.io';
+import { io as connectClient } from 'socket.io-client';
+import { createPortalServer } from '../../src/lib/server/PortalServer.js';
+
+/**
+ * Start a hub on a random port. Returns helpers; call `close()` in an `after` hook.
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number }} [options]
+ * @param {Record<string, any>} [ioOptions]
+ */
+export async function startHub(options = {}, ioOptions = {}) {
+	const httpServer = http.createServer();
+	const io = new Server(httpServer, { path: '/portal-hub', ...ioOptions });
+	const hub = createPortalServer(io, options);
+	await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+	const url = `http://127.0.0.1:${/** @type {any} */ (httpServer.address()).port}`;
+	/** @type {import('socket.io-client').Socket[]} */
+	const clients = [];
+
+	/**
+	 * Connect a client and wait until it is connected.
+	 * @param {Record<string, any>} [auth]
+	 */
+	async function connect(auth) {
+		const socket = connectClient(url, {
+			path: '/portal-hub',
+			forceNew: true,
+			reconnection: false,
+			transports: ['websocket'],
+			auth
+		});
+		clients.push(socket);
+		recorder(socket);
+		await new Promise((resolve, reject) => {
+			socket.once('connect', resolve);
+			socket.once('connect_error', reject);
+		});
+		return socket;
+	}
+
+	async function close() {
+		for (const c of clients) c.disconnect();
+		await io.close();
+		await new Promise((resolve) => httpServer.close(() => resolve(undefined)));
+	}
+
+	return { io, hub, url, connect, close, httpServer };
+}
+
+/**
+ * Record every event a socket receives, so tests can assert on what did and did not arrive.
+ * @param {import('socket.io-client').Socket} socket
+ */
+function recorder(socket) {
+	/** @type {{ event: string, args: any[] }[]} */
+	const log = [];
+	socket.onAny((event, ...args) => log.push({ event, args }));
+	/** @type {any} */ (socket).log = log;
+}
+
+/**
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} event
+ * @returns {any[][]} the argument lists of every received `event`
+ */
+export function received(socket, event) {
+	return /** @type {any} */ (socket).log.filter((e) => e.event === event).map((e) => e.args);
+}
+
+/** Let in-flight packets land. Every assertion of absence is preceded by a positive control. */
+export const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} event
+ * @param {number} [ms]
+ */
+export function once(socket, event, ms = 2000) {
+	return new Promise((resolve, reject) => {
+		const t = setTimeout(() => reject(new Error(`timed out waiting for ${event}`)), ms);
+		socket.once(event, (payload) => {
+			clearTimeout(t);
+			resolve(payload);
+		});
+	});
+}
+
+/**
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} event
+ * @param {any} payload
+ * @returns {Promise<any>} the ack
+ */
+export function emitAck(socket, event, payload) {
+	return socket.timeout(2000).emitWithAck(event, payload);
+}
+
+/**
+ * Create a session as host; resolves with the JoinPayload.
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} [name]
+ * @param {string} [hostName]
+ */
+export async function createSession(socket, name = 'Test Portal', hostName = 'Host') {
+	const p = once(socket, 'sessionCreated');
+	socket.emit('createSession', { name, player: { name: hostName } });
+	return /** @type {Promise<any>} */ (p);
+}
+
+/**
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} sessionId
+ * @param {string} [playerName]
+ */
+export async function joinSession(socket, sessionId, playerName = 'Player') {
+	const p = once(socket, 'sessionJoined');
+	socket.emit('joinSession', { sessionId, player: { name: playerName } });
+	return /** @type {Promise<any>} */ (p);
+}
+
+/** A host with one joined player, each on its own socket. */
+export async function hostAndPlayer(t, playerName = 'Pip') {
+	const host = await t.connect();
+	const created = await createSession(host);
+	const player = await t.connect();
+	const joined = await joinSession(player, created.sessionId, playerName);
+	await settle(); // let the host's playersUpdated land so tests start from a quiet state
+	return { host, player, created, joined };
+}
+
+export const post = (socket, data, clientId = 'c1') => emitAck(socket, 'postCommand', { data, clientId });
+
+// ---- command shapes, matching the serialized js-draw commands in the brief ----
+
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+export const imageElem = (id, zIndex = 362) => ({
+	name: 'image-component',
+	zIndex,
+	id,
+	loadSaveData: {},
+	data: { src: 'data:image/png;base64,AAAA', label: '', width: 1, height: 1, transform: IDENTITY }
+});
+
+export const strokeElem = (id) => ({
+	name: 'stroke',
+	zIndex: 161,
+	id,
+	loadSaveData: {},
+	data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l1,1' }]
+});
+
+export const addElement = (elem) => ({ commandType: 'add-element', data: { elemData: elem } });
+export const erase = (...elems) => ({ commandType: 'erase', data: elems });
+export const transformElement = (id, tx = 10, ty = 20) => ({
+	commandType: 'transform-element',
+	data: { id, transfm: [1, 0, tx, 0, 1, ty, 0, 0, 1], targetZIndex: 463, origZIndex: 362 }
+});
+export const selectionTransform = (...ids) => ({
+	commandType: 'selection-tool-transform',
+	data: { elems: ids, transform: [1, 0, 120, 0, 1, 60, 0, 0, 1], deltaZIndex: 401 }
+});
+export const inverse = (cmd) => ({ commandType: 'inverse', data: cmd });
+export const union = (...cmds) => ({
+	commandType: 'union',
+	data: { applyChunkSize: 100, data: cmds, description: 'Player token added' }
+});
+export const duplicate = (...ids) => ({ commandType: 'duplicate', data: ids });
+/** Placement as the real client sends it: add the image, then transform it. */
+export const placeToken = (id) => union(addElement(imageElem(id)), transformElement(id));
+
+/**
+ * Send an event as a raw Socket.IO packet, bypassing the client encoder, so tests can send values
+ * the client library would refuse to encode (very deep nesting, 1e999).
+ * @param {import('socket.io-client').Socket} socket
+ * @param {string} event
+ * @param {string} payloadJson - the payload as JSON text
+ */
+export function rawEmit(socket, event, payloadJson) {
+	/** @type {any} */ (socket.io).engine.write(`2["${event}",${payloadJson}]`);
+}
+
+/** Wrap `inner` in `levels` single-element arrays: depth grows by `levels`. */
+export const nestedArray = (levels, inner = 0) => {
+	let v = inner;
+	for (let i = 0; i < levels; i++) v = [v];
+	return v;
+};
+
+/** The JSON length the hub counts for a stored command. */
+export const storedSize = (id, playerId, clientId, data) =>
+	JSON.stringify({ id, playerId, clientId, data }).length;
+
+/** A fresh session with a host and a player, plus helpers to inspect and drive the player. */
+export async function playerSetup(hub) {
+	const ctx = await hostAndPlayer(hub);
+	const auth = (p) => ({ sessionId: p.sessionId, playerId: p.player.id, secret: p.secret });
+	const tokenOf = async (payload) => {
+		const back = await hub.connect(auth(payload));
+		await settle(40);
+		const id = received(back, 'sessionJoined')[0][0].player.tokenComponentId;
+		back.disconnect();
+		return id;
+	};
+	const logLength = async () => (await emitAck(ctx.host, 'commandsSince', 0)).commands.length;
+	return {
+		...ctx,
+		logLength,
+		playerToken: () => tokenOf(ctx.joined),
+		/** Post as `who` and expect refusal that stores and broadcasts nothing. */
+		async refuse(who, cmd, why) {
+			const other = who === ctx.player ? ctx.host : ctx.player;
+			const before = await logLength();
+			const sent = received(other, 'newCommand').length;
+			const ack = await post(who, cmd);
+			assert.equal(ack.ok, false, why);
+			assert.equal(typeof ack.error, 'string');
+			await settle(30);
+			assert.equal(await logLength(), before, `${why}: stored`);
+			assert.equal(received(other, 'newCommand').length, sent, `${why}: broadcast`);
+		},
+		async accept(who, cmd, why) {
+			const ack = await post(who, cmd);
+			assert.equal(ack.ok, true, `${why}: ${ack.error}`);
+			return ack;
+		}
+	};
+}
+
+/** Number of nodes in a JSON value, counted the way the hub charges them. */
+export function countNodes(value) {
+	let n = 0;
+	const stack = [value];
+	while (stack.length) {
+		const v = stack.pop();
+		n += 1;
+		if (Array.isArray(v)) stack.push(...v);
+		else if (v && typeof v === 'object') stack.push(...Object.values(v));
+	}
+	return n;
+}
+
+/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 32 per node. */
+export const costOf = (id, playerId, clientId, data) =>
+	storedSize(id, playerId, clientId, data) + 32 * countNodes(data);

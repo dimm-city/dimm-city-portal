@@ -1,5 +1,5 @@
 import  { BaseWidget } from "js-draw";
-import { mount } from "svelte";
+import { mount, unmount } from "svelte";
 
 /**
  * A custom widget class that extends the `BaseWidget` provided by js-draw.
@@ -52,6 +52,18 @@ export class SvelteWidget extends BaseWidget {
                 ...props
             }
         });
+        this.mounted = true;
+    }
+
+    /**
+     * Called by the toolbar when it is removed: unmount the Svelte component with it.
+     */
+    remove() {
+        super.remove();
+        if (this.mounted) {
+            this.mounted = false;
+            unmount(this.svelteComponent);
+        }
     }
 
     /**

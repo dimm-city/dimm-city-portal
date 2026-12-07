@@ -1,45 +1,74 @@
 <script>
-	export let aug = '';
-	export let title = '';
-	export let show = false; // boolean
+	let {
+		aug = '',
+		title = '',
+		show = $bindable(false),
+		onclose,
+		header,
+		children,
+		footer
+	} = $props();
+
+	/**
+	 * @type {HTMLDialogElement | undefined}
+	 */
+	let dialog = $state(); // HTMLDialogElement
+
 	export const open = () => {
-		dialog.show();
 		show = true;
 	};
 
 	export const close = () => {
-		dialog.close();
 		show = false;
 	};
-	/**
-	 * @type {HTMLDialogElement}
-	 */
-	let dialog; // HTMLDialogElement
 
-	$: if (dialog && show) dialog.showModal();
-	else if (dialog) dialog.close();
+	$effect(() => {
+		if (!dialog) return;
+		if (show && !dialog.open) dialog.showModal();
+		else if (!show && dialog.open) dialog.close();
+	});
+
+	/** Fires for every way the dialog closes, including Escape. */
+	function handleClose(event) {
+		// A close followed by a reopen in the same tick queues this event after the reopen.
+		if (dialog?.open) return;
+		show = false;
+		onclose?.(event);
+	}
 </script>
 
-<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
-<dialog bind:this={dialog} on:close on:click|self={close} data-augmented-ui={aug}>
-	<!-- svelte-ignore a11y-no-static-element-interactions -->
-	<div on:click|stopPropagation class="dialog-container">
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<dialog
+	bind:this={dialog}
+	onclose={handleClose}
+	onclick={(e) => {
+		if (e.target === e.currentTarget) close();
+	}}
+	data-augmented-ui={aug}
+>
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div onclick={(e) => e.stopPropagation()} class="dialog-container">
 		<div class="dialog-grid">
 			<div class="dialog-header">
-				<slot name="header">
+				{#if header}
+					{@render header()}
+				{:else}
 					<h4>{title}</h4>
-				</slot>
+				{/if}
 			</div>
 			<div class="dialog-body">
-				<slot />
+				{@render children?.()}
 			</div>
 			<div class="dialog-footer">
-				<slot name="footer">
-					<button on:click={close}>Close</button>
-				</slot>
+				{#if footer}
+					{@render footer()}
+				{:else}
+					<button onclick={close}>Close</button>
+				{/if}
 			</div>
 		</div>
-		<button class="close-button" on:click={close} aria-label="Close"><i class="bi bi-x"></i></button
+		<button class="close-button" onclick={close} aria-label="Close"><i class="bi bi-x"></i></button
 		>
 	</div>
 </dialog>

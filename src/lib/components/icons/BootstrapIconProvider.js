@@ -55,7 +55,7 @@ export class BootstrapIconProvider extends IconProvider {
 		//console.log('penStyle', penStyle, pen);
 		return pen;
 	}
-	makeEraserIcon(size, mode) {
+	makeEraserIcon() {
 		let icon = makeIcon('eraser');
 		return icon;
 	}
@@ -186,11 +186,11 @@ export class BootstrapIconProvider extends IconProvider {
 		return { patternDef, patternRef };
 	}
 
-	isRoundedTipPen(penStyle) {
+	isRoundedTipPen() {
 		return false;
 	}
 
-	isPolylinePen(penStyle) {
+	isPolylinePen() {
 		return false;
 	}
 

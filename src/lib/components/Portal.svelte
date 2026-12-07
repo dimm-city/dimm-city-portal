@@ -1,35 +1,62 @@
 <script>
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import Dialog from './Dialog.svelte';
 	import SessionManager from './SessionManager.svelte';
 
 	import {
+		connectPortal,
+		disconnectPortal,
+		getInviteUrl,
 		host,
 		inSession,
+		isHost,
+		player as playerStore,
 		players,
+		rejoining,
 		showPlayerList,
 		sessionId,
 		sessionName,
-		showSessionDetails,
-		sessionPassword
-	} from './PortalStore';
+		showSessionDetails
+	} from './PortalStore.js';
 	import Editor from './editor/Editor.svelte';
-	import { isHost } from './PortalStore.js';
 	import './theme.css';
-	let { config } = $props();
+
+	/**
+	 * @type {{ config?: Partial<import('../types.js').PortalConfig>, player?: any }}
+	 */
+	let { config = {}, player = undefined } = $props();
+
+	// An embedding site passes its user in; a session already underway keeps its server fields.
+	// The prop is read once, at setup, on purpose: it seeds the store, which owns the player from then on.
+	untrack(() => {
+		if (player && !get(sessionId)) playerStore.set({ ...player });
+	});
+
+	onMount(() => connectPortal(config));
+	onDestroy(() => disconnectPortal());
 </script>
 
 <div class="portal-container" class:in-session={$inSession} class:host={$isHost}>
 	{#if $inSession == false}
-		<SessionManager portalId={config.portalId} />
+		{#if $rejoining}
+			<p class="rejoining" role="status">Rejoining your session...</p>
+		{:else}
+			<SessionManager />
+		{/if}
 	{:else if $inSession}
 		<Dialog bind:show={$showPlayerList}>
 			<div>
 				<h4>Players in Session</h4>
-				<ul>
-					<li>{$host.name} (Dream Master)</li>
-					{#each $players as p}
-						<li>
+				<ul class="roster">
+					<li class:offline={$host && !$host.connected}>
+						{$host?.name} (Dream Master)
+						{#if $host && !$host.connected}<small>not connected</small>{/if}
+					</li>
+					{#each $players as p (p.id)}
+						<li class:offline={!p.connected}>
 							{p.name}
+							{#if !p.connected}<small>not connected</small>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -39,10 +66,8 @@
 			<div>
 				<h2>{$sessionName}</h2>
 				<p>
-					ID: {$sessionId}
-				</p>
-				<p>
-					Password: {$sessionPassword ?? '***********'}
+					Invite link:
+					<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
 				</p>
 			</div>
 		</Dialog>
@@ -53,6 +78,19 @@
 <style>
 	.portal-container {
 		--dc-dialog-backdrop-color: transparent;
+	}
+	.rejoining {
+		text-align: center;
+		margin-block: 2rem;
+	}
+	.roster li.offline {
+		opacity: 0.6;
+	}
+	.roster small {
+		font-style: italic;
+	}
+	.invite-link {
+		word-break: break-all;
 	}
 	.portal-container.in-session {
 		width: 100%;

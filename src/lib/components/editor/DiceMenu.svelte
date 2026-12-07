@@ -1,0 +1,114 @@
+<script>
+	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	let { hideDropdown } = $props();
+
+	/** @param {string} value */
+	function roll(value) {
+		requestDiceRoll(value);
+		hideDropdown?.();
+	}
+</script>
+
+<div class="dice-menu">
+	{#if $diceNext}
+		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
+	{/if}
+	<ul class="choices">
+		{#each $diceOptions as option (option.value)}
+			<li>
+				<button type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
+			</li>
+		{/each}
+	</ul>
+	<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
+	<ol class="rolls" aria-label="Recent rolls">
+		{#each $diceRolls as r (r.key)}
+			<li>
+				<strong>{r.playerName}</strong>
+				{r.name}{#if r.note}{' '}<small>({r.note})</small>{/if}:
+				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
+				{#if r.outcome}<em>{r.outcome}</em>{/if}
+				<span class="number">({r.kept})</span>
+				{#if r.next && r.outcome}<small class="next">next: {r.next}</small>{/if}
+				{#if r.description}<small class="description">{r.description}</small>{/if}
+			</li>
+		{:else}
+			<li class="empty">No rolls yet.</li>
+		{/each}
+	</ol>
+</div>
+
+<style>
+	.dice-menu {
+		min-width: 14rem;
+		max-width: 80svw;
+		padding: 0.25rem;
+	}
+	ul,
+	ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
+	}
+	.choices button {
+		padding: 0.4rem 0.8rem;
+		font-family: var(--font-header);
+		color: var(--color-accent-two);
+		background-color: var(--color-accent-one);
+		border: none;
+		border-radius: var(--border-radius);
+		opacity: 0.85;
+		cursor: pointer;
+		transition: opacity var(--transition-speed) ease-in-out;
+	}
+	.choices button:disabled {
+		opacity: 0.4;
+		cursor: wait;
+		box-shadow: none;
+	}
+	.choices button:hover:not(:disabled) {
+		opacity: 1;
+		box-shadow: var(--shadow-accent-one);
+	}
+	.status {
+		height: 1.25rem; /* the same with and without text, so nothing jumps */
+		line-height: 1.25rem;
+		margin: 0 0 0.25rem;
+		font-size: 0.8rem;
+		color: var(--color-primary-text-muted);
+	}
+	.pending {
+		margin: 0 0 0.5rem;
+		color: var(--color-accent-one);
+	}
+	.rolls .description {
+		display: block;
+		color: var(--color-primary-text-muted);
+		font-size: 0.7rem;
+	}
+	.rolls .next {
+		color: var(--color-accent-one);
+		font-style: italic;
+	}
+	.rolls {
+		max-height: 12rem;
+		overflow-y: auto;
+		font-size: 0.8rem;
+		border-top: var(--border-width) solid var(--color-primary-muted);
+	}
+	.rolls li {
+		padding-block: 0.2rem;
+	}
+	.rolls .number {
+		color: var(--color-accent-one);
+	}
+	.rolls .empty {
+		color: var(--color-primary-text-muted);
+	}
+</style>

@@ -1,5 +1,6 @@
-import { browser } from "$app/environment";
 import { toast } from "@zerodevx/svelte-toast";
+
+const browser = typeof window !== 'undefined';
 
 
 export const showAlert = (message) => { toast.push(message, {classes: ['']}) };
@@ -20,9 +21,13 @@ export function getExpiryTime() {
  * @returns {*} The value from the session storage.
  */
 export function getSessionValue(key) {
-	if (browser && sessionStorage) {
-		const value = JSON.parse(sessionStorage.getItem(key) ?? '{}');
-		return value;
+	try {
+		if (browser && sessionStorage) {
+			const value = JSON.parse(sessionStorage.getItem(key) ?? '{}');
+			return value;
+		}
+	} catch {
+		// storage blocked or corrupt
 	}
 	return null;
 }
@@ -33,9 +38,13 @@ export function getSessionValue(key) {
  * @param {*} data - The data to be stored.
  */
 export function setSessionValue(key, data) {
-	if ( browser && data !== undefined && sessionStorage) {
-		console.debug('updating session', key, data);
-		sessionStorage.setItem(key, JSON.stringify(data));
+	try {
+		if ( browser && data !== undefined && sessionStorage) {
+			console.debug('updating session', key, data);
+			sessionStorage.setItem(key, JSON.stringify(data));
+		}
+	} catch {
+		// storage blocked or full
 	}
 }
 
@@ -45,17 +54,21 @@ export function setSessionValue(key, data) {
  * @returns {*} The value from the local storage.
  */
 export function getLocalValue(key) {
-	if (browser && localStorage) {
-		const value = JSON.parse(localStorage.getItem(key) ?? '{}');
-		if (value && value.expires != null && value.expires <= new Date().getTime()) {
-			console.warn('Expired data...', key);
+	try {
+		if (browser && localStorage) {
+			const value = JSON.parse(localStorage.getItem(key) ?? '{}');
+			if (value && value.expires != null && value.expires <= new Date().getTime()) {
+				console.warn('Expired data...', key);
 
-			localStorage.removeItem(key);
-			return null;
+				localStorage.removeItem(key);
+				return null;
+			}
+			console.debug('found data in cache', key);
+
+			return value ? value.data : null;
 		}
-		console.debug('found data in cache', key);
-
-		return value ? value.data : null;
+	} catch {
+		// storage blocked or corrupt
 	}
 	return null;
 }
@@ -67,12 +80,16 @@ export function getLocalValue(key) {
  * @param {number|null} expires - The expiration time of the data.
  */
 export function setLocalValue(key, data, expires = null) {
-	if (data !== undefined && browser && localStorage) {
-		
-		if(!expires) expires = new Date().getTime() + (30 * 24 * 60 * 1000);
+	try {
+		if (data !== undefined && browser && localStorage) {
 
-		if (expires) localStorage.setItem(key, JSON.stringify({ expires, data }));
-		else localStorage.setItem(key, JSON.stringify({data}));
+			if(!expires) expires = new Date().getTime() + (30 * 24 * 60 * 60 * 1000);
+
+			if (expires) localStorage.setItem(key, JSON.stringify({ expires, data }));
+			else localStorage.setItem(key, JSON.stringify({data}));
+		}
+	} catch {
+		// storage blocked or full
 	}
 }
 

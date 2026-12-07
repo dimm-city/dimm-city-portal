@@ -1,88 +1,53 @@
 <script>
-	import { player, sessionMode, handleCreateSession, handleJoinSession } from './PortalStore.js';
-	import { dev } from '$app/environment';
-
+	import {
+		player,
+		sessionMode,
+		handleCreateSession,
+		handleJoinSession,
+		invitedPortalId,
+		notice,
+		connectionStatus
+	} from './PortalStore.js';
 	import { toast } from '@zerodevx/svelte-toast';
-	let { portalId = dev ? 'test-portal' : '', password = dev ? 'test' : '' } = $props();
-	// let portalId = $state(dev ? 'test-portal' : '');
-	// let password = $state(dev ? 'test' : '');
 
-	/**
-	 * @type {any}
-	 */
-	let name = $state(dev ? 'test-portal' : '');
+	let portalId = $state('');
+	// The invite link is only known once the connection is set up.
+	$effect(() => {
+		if ($invitedPortalId) portalId = $invitedPortalId;
+	});
+	let portalName = $state('');
 
-	if (dev) {
-		// @ts-ignore
-		$player = { name: 'example', host: false };
-	}
-
-	/**
-	 * @param {number} length
-	 */
-	function createRandomId(length) {
-		let result = '';
-		const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-		for (let i = 0; i < length; i++)
-			result += characters.charAt(Math.floor(Math.random() * characters.length));
-		return result;
-	}
 	function createSession() {
-		console.log(`Creating session ${name} with id ${portalId}`);
-
-		if (!name || name.length < 1) {
+		const playerName = ($player?.name ?? '').trim();
+		if (!playerName) {
+			toast.push(`You must provide your name to create a portal.`, { classes: ['error'] });
+			return;
+		}
+		if (!portalName.trim()) {
 			toast.push(`You must provide a name to create a portal.`, { classes: ['error'] });
 			return;
 		}
-		if (password.length < 1) {
-			toast.push(`You must provide a password to create a portal.`, { classes: ['error'] });
-			return;
-		}
-		if (!$player?.name) {
-			toast.push(`You must provide a name to create a portal.`, { classes: ['error'] });
-			return;
-		}
-		portalId = createRandomId(12);
-		$player.host = true;
-		player.set({ ...$player, name }); // Clone the object to avoid mutating the original
-
-		/**
-		 * @type {DC.PortalState}
-		 */
-		const sessionData = {
-			sessionId: portalId,
-			name,
-			password: password,
-			host: $player,
-			players: [],
-			player: $player,
-			tokens: []
-		};
-		console.log('Session data: ', sessionData);
-
-		handleCreateSession(sessionData);
+		handleCreateSession({ name: portalName.trim(), player: { name: playerName } });
 	}
 
 	function joinSession() {
-		if (!portalId || portalId.length < 1) {
+		const playerName = ($player?.name ?? '').trim();
+		if (!portalId || portalId.trim().length < 1) {
 			toast.push(`You must provide an ID to enter a portal.`, { classes: ['error'] });
 			return;
 		}
-		if (password.length < 1) {
-			toast.push(`You must provide a password to enter a portal.`, { classes: ['error'] });
+		if (!playerName) {
+			toast.push(`You must provide your name to enter a portal.`, { classes: ['error'] });
 			return;
 		}
-		if (!$player?.name) {
-			toast.push(`You must provide a name to enter a portal.`, { classes: ['error'] });
-			return;
-		}
-		const sessionData = {
-			sessionId: portalId,
-			password: password,
-			player: $player
-		};
+		handleJoinSession({ sessionId: portalId.trim(), player: { name: playerName } });
+	}
 
-		handleJoinSession(sessionData);
+	/** @param {SubmitEvent} event */
+	function submit(event) {
+		event.preventDefault();
+		if ($sessionMode === 'join') joinSession();
+		else createSession();
 	}
 </script>
 
@@ -90,63 +55,74 @@
 	<div class="session-form-container">
 		<div class="session-form" data-augmented-ui="tl-clip tr-clip bl-clip br-clip both">
 			<div>
-				{#if $sessionMode === 'create' || $sessionMode == null}
-					<h3>Portal Creation</h3>
-				{:else if $sessionMode === 'join'}
+				{#if $sessionMode === 'join'}
 					<h3>Portal Connection</h3>
+				{:else}
+					<h3>Portal Creation</h3>
 				{/if}
 			</div>
-			<form>
-				<label for="portal-name">
-					Player Name
+			{#if $notice}
+				<p class="notice" role="status">{$notice}</p>
+			{:else if $connectionStatus === 'offline'}
+				<p class="notice" role="status">Cannot reach the portal hub. Retrying...</p>
+			{/if}
+			<form onsubmit={submit}>
+				<label>
+					Your Name
 					<input
 						name="player-name"
 						type="text"
 						bind:value={$player.name}
 						placeholder="Enter your name"
+						maxlength="60"
 						required
 					/>
 				</label>
-				{#if $sessionMode === 'create' || $sessionMode == null}
-					<label for="portal-name">
-						Portal Name
+				{#if $sessionMode === 'join'}
+					<label>
+						Portal ID
 						<input
-							name="portal-name"
+							name="portal-id"
 							type="text"
-							bind:value={name}
-							placeholder="Enter a name for the portal"
+							bind:value={portalId}
+							placeholder="Enter Portal ID"
 							required
 						/>
 					</label>
 				{:else}
-					<label for="sessionId">
-						Portal ID
-						<input type="text" bind:value={portalId} placeholder="Enter Session ID" required />
+					<label>
+						Portal Name
+						<input
+							name="portal-name"
+							type="text"
+							bind:value={portalName}
+							placeholder="Enter a name for the portal"
+							maxlength="60"
+							required
+						/>
 					</label>
 				{/if}
-				<label for="password">
-					Password
-					<input type="password" bind:value={password} placeholder="Enter Password" required />
-				</label>
-			</form>
 
-			<footer>
-				{#if $sessionMode === 'create' || $sessionMode == null}
-					<button class="connect-button" onclick={createSession}>Create</button>
-					<small>
-						Switch to <button class="switch-mode" onclick={() => ($sessionMode = 'join')}
-							>connect mode</button
-						>
-					</small>
-				{/if}
-				{#if $sessionMode === 'join'}
-					<button class="connect-button" onclick={joinSession}>Connect</button><small>
-						Switch to <button class="switch-mode" onclick={() => ($sessionMode = 'create')}>
-							create mode
-						</button>
-					</small>
-				{/if}
-			</footer>
+				<footer>
+					{#if $sessionMode === 'join'}
+						<button class="connect-button" type="submit">Connect</button><small>
+							Switch to
+							<button class="switch-mode" type="button" onclick={() => ($sessionMode = 'create')}>
+								create mode
+							</button>
+						</small>
+					{:else}
+						<button class="connect-button" type="submit">Create</button>
+						<small>
+							Switch to <button
+								class="switch-mode"
+								type="button"
+								onclick={() => ($sessionMode = 'join')}>connect mode</button
+							>
+						</small>
+					{/if}
+				</footer>
+			</form>
 		</div>
 	</div>
 </div>
@@ -215,6 +191,13 @@
 		&:hover{
 			color: var(--color-accent-two);
 		}
+	}
+	.notice {
+		text-align: center;
+		color: var(--color-accent-one);
+	}
+	form footer {
+		width: 100%;
 	}
 	form {
 		display: flex;

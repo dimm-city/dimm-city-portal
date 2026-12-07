@@ -2,7 +2,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createPortalServer } from './src/lib/server/PortalServer.js';
+import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
 
 const webSocketServer = {
 	name: 'webSocketServer',
@@ -19,7 +19,7 @@ const webSocketServer = {
 			pingTimeout: 120000 // 120 seconds, adjust according to your needs
 		});
 
-		const portalServer = createPortalServer(io);
+		const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
 		console.log('Started Portal Server v' + portalServer.version);
 		
 

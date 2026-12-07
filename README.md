@@ -13,7 +13,12 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 ## Features
 
 - **Web-Based:** Play your favorite TTRPGs right in your web browser without the need for additional software or installations.
-- **Multiplayer Support:** Invite friends to join your TTRPG session with multiplayer support, allowing multiple users to engage in a collaborative gaming experience.
+- **Multiplayer Support:** Invite friends to join your TTRPG session with a link. The Dream Master (the host) and players share one canvas in real time.
+- **Stays with you:** Reloading the page, or losing your connection for a moment, puts you back in your seat. The host stays the host and the canvas comes back as everyone left it.
+- **Draw and annotate:** The host draws, writes and erases on a shared canvas. Players can pan and zoom, and move their own token.
+- **Tokens:** Every player gets one token. Players can choose their own image for it ("Choose image..." in the toolbar); the choice is remembered in the browser.
+- **3D dice:** Pick a roll from the dice control in the toolbar. Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable. The hub can apply a game's rules to rolls; the standalone servers use the Dimm City rules: the Triumph to Catastrophe ladder, and Lucid and Surreal carrying over to a player's next check after a natural 20 or 1.
+- **Save and load scenes:** The host can save the canvas to a file and load it again later, so your prep survives between sessions.
 - **Simple to Use:** A simple and intuitive interface that makes it easy for users to focus on the fun and not the tech.
 - **Easy Configuration:** See the [Portal Configuration and Styling](docs/configuration.md) for more information on how to customize your portal's settings and appearance.
 
@@ -21,15 +26,19 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 
 To create a new session, follow these steps:
 
-1. Enter your name, a name and a password for the session.
+1. Enter your name and a name for the portal.
 1. Click `Create` to create a new session.
-1. Copy the generated session ID and share it and the password with your friends.
+1. Share the invite link with your friends. It is the address in your browser's address bar, and it is also shown in the session details.
 
 To join an existing session, follow these steps:
 
-1. Click the `connect mode` link.
-1. Enter your name, the session ID, and the password for the session.
-1. Click `Connect` to join an existing session.
+1. Open the invite link you were given.
+1. Enter your name.
+1. Click `Connect` to join the session.
+
+There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player.
+
+To keep your prep, use `Save scene` (host only) to download the canvas to a file, and `Load scene` to put it back in a later session. Sessions themselves are not saved, see below.
 
 ## Current Status
 
@@ -43,13 +52,35 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 
 ## Run Your own Portal
 
-To get started with Dimm City Portal, follow these steps:
+### Development
 
 1. Clone this repository to your local machine using `git clone https://github.com/dimm-city/dimm-city-portal.git`.
 2. Navigate to the project directory using `cd dimm-city-portal`.
-3. Install dependencies with `npm install` or `yarn install`.
-4. Start the development server with `npm run dev`.
+3. Install dependencies with `npm install`.
+4. Start the development server with `npm run dev`. The hub runs inside the dev server.
 5. Open your web browser and visit `http://localhost:5173` to access the application.
+
+### Production
+
+```sh
+npm run build
+npm start
+```
+
+`npm start` runs `server.js`, which serves the app and the hub together on one port, so no other configuration is needed. It reads these environment variables:
+
+- `PORT`: the port to listen on. Defaults to `3000`.
+- `HOST`: the address to bind to. Defaults to `0.0.0.0`.
+- `CORS_ORIGIN`: an origin allowed to make cross-origin requests to the hub. Only needed when the client is served from somewhere else. Without it no CORS headers are sent. This does not stop other origins from opening WebSocket connections.
+- `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
+
+See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
+
+### Things to know
+
+- Sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats.
+- There is no database. A scene file saved by the host is how a Dream Master keeps their prep between sessions.
+- The hub stops cleanly on `SIGTERM` and `SIGINT`.
 
 ## Contributing
 

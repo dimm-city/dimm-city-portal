@@ -67,6 +67,7 @@
 
 		let diceSizeModifier =
 			diceSize === 'x-large' ? 130 : diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
+		// eslint-disable-next-line no-unused-vars
 		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
 		// Roll the dice associated with the specific player's result
 		console.log('Rolling', result, diceTheme, diceId);
