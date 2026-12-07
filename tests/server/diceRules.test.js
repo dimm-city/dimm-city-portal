@@ -90,7 +90,7 @@ describe('Dimm City rules on the hub', () => {
 		assert.equal(first.outcome, 'Triumph');
 		assert.equal(first.next, 'Lucid');
 		for (const [asked, expression, note] of [
-			[PLAIN, LUCID, ''],
+			[PLAIN, LUCID, 'Lucid carried over'],
 			[LUCID, LUCID, ''],
 			[SURREAL, PLAIN, 'Lucid and Surreal cancel']
 		]) {
@@ -140,7 +140,7 @@ describe('Dimm City rules on the hub', () => {
 				picked: true,
 				outcome: 'Success',
 				description: 'You do it',
-				note: '',
+				note: 'Lucid carried over',
 				next: ''
 			}
 		);
