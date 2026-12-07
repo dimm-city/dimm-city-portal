@@ -129,7 +129,20 @@ export async function hostAndPlayer(t, playerName = 'Pip') {
 	return { host, player, created, joined };
 }
 
-export const post = (socket, data, clientId = 'c1') => emitAck(socket, 'postCommand', { data, clientId });
+/** The last sequence number used per socket and client id by `post`. */
+const posted = new WeakMap();
+
+/**
+ * Post a command, numbering it as the next one of this socket and client id, as a client does.
+ * Use `emitAck(socket, 'postCommand', ...)` to send a number of your own choosing.
+ */
+export const post = (socket, data, clientId = 'c1') => {
+	const used = posted.get(socket) ?? new Map();
+	posted.set(socket, used);
+	const seq = (used.get(clientId) ?? 0) + 1;
+	used.set(clientId, seq);
+	return emitAck(socket, 'postCommand', { data, clientId, seq });
+};
 
 // ---- command shapes, matching the serialized js-draw commands in the brief ----
 
@@ -191,8 +204,8 @@ export const nestedArray = (levels, inner = 0) => {
 };
 
 /** The JSON length the hub counts for a stored command. */
-export const storedSize = (id, playerId, clientId, data) =>
-	JSON.stringify({ id, playerId, clientId, data }).length;
+export const storedSize = (id, playerId, clientId, data, seq = 1) =>
+	JSON.stringify({ id, playerId, clientId, seq, data }).length;
 
 /** A fresh session with a host and a player, plus helpers to inspect and drive the player. */
 export async function playerSetup(hub) {
@@ -244,5 +257,5 @@ export function countNodes(value) {
 }
 
 /** What the hub charges against `maxLogBytes` for a stored command: JSON length + 32 per node. */
-export const costOf = (id, playerId, clientId, data) =>
-	storedSize(id, playerId, clientId, data) + 32 * countNodes(data);
+export const costOf = (id, playerId, clientId, data, seq = 1) =>
+	storedSize(id, playerId, clientId, data, seq) + 32 * countNodes(data);

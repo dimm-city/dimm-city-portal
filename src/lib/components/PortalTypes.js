@@ -52,6 +52,7 @@
  * @property {number} id - The command ID, per session, starting at 1.
  * @property {string} playerId - The player who posted the command.
  * @property {string} clientId - The editor instance that posted the command.
+ * @property {number} seq - The poster's own number for the command, per client id.
  * @property {Record<string, any>} data - The serialized js-draw command.
  */
 

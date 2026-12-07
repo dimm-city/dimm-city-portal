@@ -299,7 +299,7 @@ describe('JSON safety and depth for every sender', () => {
 		const s = await playerSetup(t);
 		await s.accept(s.host, addElement(imageElem('map')), 'host first');
 		const e = JSON.stringify(imageElem('tok')).replace('"loadSaveData":{}', `"loadSaveData":{"x":${'['.repeat(8000)}${']'.repeat(8000)}}`);
-		rawEmit(s.player, 'postCommand', `{"data":{"commandType":"add-element","data":{"elemData":${e}}},"clientId":"p"}`);
+		rawEmit(s.player, 'postCommand', `{"data":{"commandType":"add-element","data":{"elemData":${e}}},"clientId":"p","seq":1}`);
 		await settle(300);
 		assert.equal(received(s.host, 'newCommand').length, 0);
 		const { commands } = await emitAck(s.host, 'commandsSince', 0);
@@ -311,9 +311,9 @@ describe('JSON safety and depth for every sender', () => {
 
 	test('absurdly deep and non-finite packets are refused without damage', async () => {
 		const s = await playerSetup(t);
-		rawEmit(s.host, 'postCommand', `{"data":{"commandType":"x","n":${'['.repeat(20000)}${']'.repeat(20000)}},"clientId":"h"}`);
-		rawEmit(s.host, 'postCommand', '{"data":{"commandType":"x","n":1e999},"clientId":"h"}');
-		rawEmit(s.player, 'postCommand', '{"data":{"commandType":"selection-tool-transform","data":{"elems":["t"],"transform":[1,0,1e999,0,1,0,0,0,1],"deltaZIndex":1}},"clientId":"p"}');
+		rawEmit(s.host, 'postCommand', `{"data":{"commandType":"x","n":${'['.repeat(20000)}${']'.repeat(20000)}},"clientId":"h","seq":1}`);
+		rawEmit(s.host, 'postCommand', '{"data":{"commandType":"x","n":1e999},"clientId":"h","seq":2}');
+		rawEmit(s.player, 'postCommand', '{"data":{"commandType":"selection-tool-transform","data":{"elems":["t"],"transform":[1,0,1e999,0,1,0,0,0,1],"deltaZIndex":1}},"clientId":"p","seq":1}');
 		await settle(300);
 		assert.equal(received(s.player, 'newCommand').length, 0);
 		assert.equal(await s.logLength(), 0);
@@ -402,7 +402,7 @@ describe('log size budget and paging', () => {
 			assert.deepEqual(page2.commands.map((c) => c.id), [4]);
 			assert.equal(page2.hasMore, false);
 			// Nothing on the wire object but the documented fields.
-			assert.deepEqual(Object.keys(page2.commands[0]).sort(), ['clientId', 'data', 'id', 'playerId']);
+			assert.deepEqual(Object.keys(page2.commands[0]).sort(), ['clientId', 'data', 'id', 'playerId', 'seq']);
 			assert.deepEqual(await emitAck(player, 'commandsSince', 4), { commands: [], hasMore: false });
 		} finally {
 			await t.close();

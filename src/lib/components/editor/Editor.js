@@ -177,9 +177,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		}
 		Promise.all(posts).then((results) => {
 			if (destroyed) return;
-			// A lost result (connection dropped mid-send) is covered by the rebuild after the rejoin.
-			const refused = results.filter((r) => !r.ok && !r.lost);
-			if (refused.length) onRefused(refused[0].error, command, undone, operation, refused.length === results.length);
+			// A dropped change belongs to an editor that was restarted or left: nothing to put right.
+			const refused = results.filter((r) => !r.ok && !r.dropped);
+			if (refused.length) {
+				const resync = refused.some((r) => r.resync);
+				onRefused(refused[0].error, command, undone, operation, refused.length === results.length, resync);
+			}
 			tokens?.posted();
 		});
 	}
@@ -218,11 +221,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @param {boolean} undone - True when the refused post was an undo.
 	 * @param {number} operation
 	 * @param {boolean} everyPostRefused - False when part of a multi-command change did reach the hub.
+	 * @param {boolean} resync - The hub no longer knows this editor instance: only a rebuild (a new instance) helps.
 	 */
-	function onRefused(reason, command, undone, operation, everyPostRefused) {
+	function onRefused(reason, command, undone, operation, everyPostRefused, resync) {
 		const why = reason || 'The hub did not accept it.';
 		// Cheap and exact: nothing has happened since, so take back just that one step.
-		if (!rebuildTimer && everyPostRefused && operation === operations) {
+		if (!resync && !rebuildTimer && everyPostRefused && operation === operations) {
 			suppress++;
 			try {
 				for (const tool of _editor.toolController.getMatchingTools(SelectionTool)) tool.clearSelection();

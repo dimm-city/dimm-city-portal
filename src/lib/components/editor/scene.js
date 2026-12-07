@@ -1,4 +1,4 @@
-import { AbstractComponent } from 'js-draw';
+import { AbstractComponent, uniteCommands } from 'js-draw';
 import { players, postSerializedCommand, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from './tokens.js';
@@ -12,8 +12,8 @@ const SCENE_FORMAT = 'dimm-city-scene';
 const SCENE_VERSION = 1;
 /** Image sources a scene may carry. Anything else (http://, file names) would make every client fetch it. */
 const DATA_IMAGE = /^data:image\//;
-/** How many components are posted at once while loading. */
-const POST_BATCH = 25;
+/** Components are posted together, in one `union` command, up to about this many bytes of JSON. */
+const BATCH_BYTES = 256 * 1024;
 
 /**
  * Components that belong in a scene: not local chrome (grid, backdrop), not backgrounds, not player tokens.
@@ -71,8 +71,9 @@ function isAcceptable(elemData) {
 }
 
 /**
- * Read a scene file and add its contents for everyone. Each component is posted as its own command, so
- * one that is too large for the hub is skipped without losing the rest. Returns once everything is settled.
+ * Read a scene file and add its contents for everyone. Components are posted in groups of under 256 KB, and one
+ * that is larger by itself is posted alone, so one that is too large for the hub is skipped without losing the
+ * rest. Returns once everything is settled.
  * The file's own z-index values are never used: its stacking order is kept, but re-based to sit under
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
@@ -108,47 +109,62 @@ export async function loadScene(editor, chrome, host) {
 	const lowest = existing.length ? Math.min(...existing.map((comp) => comp.getZIndex())) : order.length;
 	const base = lowest - order.length;
 
+	/** What can be posted, in order: the add command of each component and its size. */
+	const items = [];
+	for (const [index, { elemData }] of order.entries()) {
+		try {
+			// A fresh id and a re-based z-index, so loading the same file twice never collides.
+			const comp = AbstractComponent.deserialize({ ...elemData, id: newComponentId(), zIndex: base + index });
+			if (comp.isBackground()) continue;
+			const command = editor.image.addElement(comp);
+			items.push({ command, size: JSON.stringify(command.serialize()).length });
+		} catch (e) {
+			console.warn('Skipping an unreadable scene element', e);
+			unreadable++;
+		}
+	}
+
 	let added = 0;
 	/** Accepted by the hub but not shown here because the editor was rebuilt meanwhile. */
 	let sentOnly = 0;
 	/** Failure reasons, to tell the host. @type {Set<string>} */
 	const reasons = new Set();
 	let skipped = 0;
-	for (let i = 0; i < order.length && !host.isDestroyed(); i += POST_BATCH) {
-		const results = await Promise.all(
-			order.slice(i, i + POST_BATCH).map(async ({ elemData }, offset) => {
-				let command;
-				try {
-					// A fresh id and a re-based z-index, so loading the same file twice never collides.
-					const comp = AbstractComponent.deserialize({
-						...elemData,
-						id: newComponentId(),
-						zIndex: base + i + offset
-					});
-					if (comp.isBackground()) return 'skip';
-					command = editor.image.addElement(comp);
-					const result = await postSerializedCommand(command.serialize());
-					if (!result.ok) {
-						if (result.error) reasons.add(result.error);
-						return 'refused';
-					}
-				} catch (e) {
-					console.warn('Skipping an unreadable scene element', e);
-					return 'unreadable';
-				}
-				// The editor may have been rebuilt while this was in flight: the hub has it, the dead canvas must not be touched.
-				if (host.isDestroyed()) return 'sent';
-				// The hub has it; show it here too, as one undoable step that is not posted a second time.
-				host.applyPosted(command);
-				return 'added';
-			})
+	/** @param {typeof items} group */
+	const post = (group) =>
+		postSerializedCommand(
+			(group.length === 1 ? group[0].command : uniteCommands(group.map((item) => item.command))).serialize()
 		);
-		for (const r of results) {
-			if (r === 'added') added++;
-			else if (r === 'sent') sentOnly++;
-			else if (r === 'refused') skipped++;
-			else if (r === 'unreadable') unreadable++;
+	/** @param {typeof items} group @param {{ ok: boolean, error?: string }} result */
+	const settle = (group, result) => {
+		if (!result.ok) {
+			if (result.error) reasons.add(result.error);
+			skipped += group.length;
+		} else if (host.isDestroyed()) {
+			// The editor may have been rebuilt while this was in flight: the hub has it, the dead canvas must not be touched.
+			sentOnly += group.length;
+		} else {
+			// The hub has them; show them here too, each as one undoable step that is not posted a second time.
+			for (const { command } of group) host.applyPosted(command);
+			added += group.length;
 		}
+	};
+	// Commands go to the hub one at a time, each waiting for the answer to the one before, so
+	// several elements share one `union` command. An element that is large by itself goes alone.
+	for (let start = 0; start < items.length && !host.isDestroyed(); ) {
+		let end = start + 1;
+		let bytes = items[start].size;
+		while (end < items.length && bytes + items[end].size < BATCH_BYTES) bytes += items[end++].size;
+		const group = items.slice(start, end);
+		start = end;
+		const result = await post(group);
+		if (!result.ok && group.length > 1 && !result.dropped && !result.resync) {
+			// The hub refused the union: one element may be the cause, so the rest still get their turn.
+			for (const item of group) {
+				if (host.isDestroyed()) break;
+				settle([item], await post([item]));
+			}
+		} else settle(group, result);
 	}
 
 	if (host.isDestroyed()) {

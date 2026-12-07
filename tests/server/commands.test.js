@@ -63,6 +63,7 @@ describe('command log', () => {
 				id: ack.id,
 				playerId: created.player.id,
 				clientId: 'client-xyz',
+				seq: 1,
 				data: addElement(strokeElem('s'))
 			});
 		}
@@ -86,16 +87,21 @@ describe('command log', () => {
 			{ data: { commandType: 5 }, clientId: 'c' },
 			{ data: addElement(strokeElem('s')) },
 			{ data: addElement(strokeElem('s')), clientId: 5 },
-			{ data: addElement(strokeElem('s')), clientId: 'x'.repeat(65) }
+			{ data: addElement(strokeElem('s')), clientId: 'x'.repeat(65) },
+			{ data: addElement(strokeElem('s')), clientId: '' }
 		];
-		for (const payload of bad) {
-			const ack = await emitAck(host, 'postCommand', payload);
+		for (const [i, payload] of bad.entries()) {
+			// A payload with a valid client id and seq uses its number even when refused, so each
+			// gets a client id of its own and reaches the checks on `data`.
+			const clientId = payload.clientId === 'c' ? `c${i}` : payload.clientId;
+			const ack = await emitAck(host, 'postCommand', { seq: 1, ...payload, ...('clientId' in payload && { clientId }) });
 			assert.equal(ack.ok, false, JSON.stringify(payload));
 			assert.equal(typeof ack.error, 'string');
 		}
 		const fine = await emitAck(host, 'postCommand', {
 			data: addElement(strokeElem('s')),
-			clientId: 'x'.repeat(64)
+			clientId: 'x'.repeat(64),
+			seq: 1
 		});
 		assert.equal(fine.ok, true);
 		assert.equal(fine.id, 1);

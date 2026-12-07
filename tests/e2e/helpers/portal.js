@@ -166,12 +166,18 @@ export async function expectSameCanvas(pages, count) {
 	for (const e of all) expect(e).toEqual(all[0]);
 }
 
-/** Post a command straight to the hub, as no UI can. @param {import('@playwright/test').Page} page */
-export const rawPost = (page, data) =>
+/**
+ * Post a command straight to the hub, as no UI can. The hub wants a client id and a sequence
+ * number: the default is the first command of a client id of its own, `seq` and `clientId` pick others.
+ * @param {import('@playwright/test').Page} page
+ * @param {any} data
+ * @param {{ clientId?: string, seq?: number }} [options]
+ */
+export const rawPost = (page, data, { clientId = 'raw', seq = 1 } = {}) =>
 	inApp(
 		page,
-		({ m }, d) => new Promise((resolve) => m.socket.emit('postCommand', { data: d, clientId: 'raw' }, resolve)),
-		data
+		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', a, resolve)),
+		{ data, clientId, seq }
 	);
 
 /** A command that places an image element at (x, y). */
@@ -248,3 +254,15 @@ export function recordDiceButtons(page) {
 
 /** What `recordDiceButtons` has seen. @param {import('@playwright/test').Page} page */
 export const diceButtonChanges = (page) => page.evaluate(() => window.__diceButtons.slice());
+
+/**
+ * Where the player's token is on the screen of this page, for a mouse to grab.
+ * @param {import('@playwright/test').Page} page
+ */
+export const tokenScreenPoint = (page) =>
+	inApp(page, ({ ed, g, m }) => {
+		const token = ed.image.lookupElement(g(m.player).tokenComponentId);
+		const at = ed.viewport.canvasToScreen(token.getBBox().center);
+		const box = ed.getRootElement().getBoundingClientRect();
+		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
+	});

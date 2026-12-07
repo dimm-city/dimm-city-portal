@@ -15,6 +15,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string} secret
  * @property {string|null} tokenComponentId
  * @property {number} connections
+ * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any> }>} sequences - per client id: the last `seq` processed and its answer, oldest use first
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
  */
 
@@ -23,6 +24,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {number} id
  * @property {string} playerId
  * @property {string} clientId
+ * @property {number} seq
  * @property {Object} data
  */
 
@@ -65,6 +67,8 @@ const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_MAX_COMMANDS = 10000;
 const MAX_NAME_LENGTH = 60;
 const MAX_CLIENT_ID_LENGTH = 64;
+/** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
+const MAX_CLIENT_IDS_PER_SEAT = 16;
 const MAX_DICE_ROLLS = 50;
 const MAX_DICE_THEME_JSON = 2048;
 const MAX_COMMAND_DEPTH = 8;
@@ -569,7 +573,8 @@ export function createPortalServer(io, options = {}) {
 			secret: randomBytes(24).toString('base64url'),
 			tokenComponentId: null,
 			diceState: '',
-			connections: 0
+			connections: 0,
+			sequences: new Map()
 		};
 	}
 
@@ -739,17 +744,38 @@ export function createPortalServer(io, options = {}) {
 			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
 			const { session, player } = ctx;
 			// A player always learns their token from the hub's decision, accepted or refused.
-			const answer = (/** @type {Record<string, any>} */ result) =>
-				reply(ack, player.host ? result : { ...result, tokenComponentId: player.tokenComponentId ?? null });
-			if (!isPlainObject(payload) || !isPlainObject(payload.data)) {
-				return answer({ ok: false, error: 'Invalid command.' });
+			const withToken = (/** @type {Record<string, any>} */ result) =>
+				player.host ? result : { ...result, tokenComponentId: player.tokenComponentId ?? null };
+			if (!isPlainObject(payload)) return reply(ack, withToken({ ok: false, error: 'Invalid command.' }));
+			const { data, clientId, seq } = payload;
+			if (typeof clientId !== 'string' || clientId.length < 1 || clientId.length > MAX_CLIENT_ID_LENGTH) {
+				return reply(ack, withToken({ ok: false, error: 'Invalid client id.' }));
 			}
-			const { data, clientId } = payload;
-			if (typeof data.commandType !== 'string') {
-				return answer({ ok: false, error: 'Invalid command.' });
+			if (!Number.isSafeInteger(seq) || seq < 1) {
+				return reply(ack, withToken({ ok: false, error: 'Invalid sequence number.' }));
 			}
-			if (typeof clientId !== 'string' || clientId.length > MAX_CLIENT_ID_LENGTH) {
-				return answer({ ok: false, error: 'Invalid client id.' });
+			// Each seat numbers its commands per client id. Client ids are public, so one table per
+			// session would let any member use up the host's next number.
+			const seen = player.sequences.get(clientId);
+			if (seen) {
+				player.sequences.delete(clientId);
+				player.sequences.set(clientId, seen); // most recently used goes last
+			}
+			if (seen && seq === seen.lastSeq) return reply(ack, withToken(seen.lastAnswer)); // a repeat
+			if (seq !== (seen ? seen.lastSeq + 1 : 1)) {
+				return reply(ack, withToken({ ok: false, error: 'Out of sequence.', resync: true }));
+			}
+			// From here the number is used, whatever the answer is.
+			const answer = (/** @type {Record<string, any>} */ result) => {
+				player.sequences.delete(clientId);
+				player.sequences.set(clientId, { lastSeq: seq, lastAnswer: result });
+				if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
+					player.sequences.delete(player.sequences.keys().next().value);
+				}
+				return reply(ack, withToken(result));
+			};
+			if (!isPlainObject(data) || typeof data.commandType !== 'string') {
+				return answer({ ok: false, error: 'Invalid command.' });
 			}
 
 			const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
@@ -783,7 +809,7 @@ export function createPortalServer(io, options = {}) {
 				});
 			}
 			/** @type {Command} */
-			const command = { id: session.commands.length + 1, playerId: player.id, clientId, data };
+			const command = { id: session.commands.length + 1, playerId: player.id, clientId, seq, data };
 			const size = JSON.stringify(command).length;
 			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
 			const cost = size + NODE_COST * nodes;

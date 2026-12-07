@@ -3,7 +3,7 @@
 	import './Editor.css';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { beginCommandSync, editor, player, resyncRequests } from '../PortalStore.js';
+	import { beginCommandSync, player } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
 
 	let { backgroundImageUrl } = $props();
@@ -35,19 +35,7 @@
 
 	onMount(() => {
 		start();
-		// The connection dropped while a change was being sent: take the log as the truth.
-		let seen = get(resyncRequests);
-		const unsubscribe = resyncRequests.subscribe((count) => {
-			if (count === seen) return;
-			seen = count;
-			if (!instance) return;
-			// Same as the refusal path: a fresh editor that replays the log, in the user's current view.
-			const view = get(editor)?.viewport.transform;
-			instance.destroy();
-			start(view);
-		});
 		return () => {
-			unsubscribe();
 			instance?.destroy();
 		};
 	});

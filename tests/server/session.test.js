@@ -224,7 +224,8 @@ describe('isolation', () => {
 		const write = await emitAck(outsider, 'postCommand', {
 			sessionId: created.sessionId,
 			data: addElement(strokeElem('evil')),
-			clientId: 'x'
+			clientId: 'x',
+			seq: 1
 		});
 		assert.equal(write.ok, false);
 
@@ -241,7 +242,8 @@ describe('isolation', () => {
 		const ack = await emitAck(a.host, 'postCommand', {
 			sessionId: b.created.sessionId,
 			data: addElement(strokeElem('x')),
-			clientId: 'c'
+			clientId: 'c',
+			seq: 1
 		});
 		assert.equal(ack.ok, true);
 		assert.equal((await emitAck(b.host, 'commandsSince', 0)).commands.length, 0);
@@ -368,7 +370,8 @@ describe('presence, rejoin and cleanup', () => {
 			// Emitted before 'connect' fires: socket.io-client buffers and flushes it.
 			const ack = await raw.timeout(2000).emitWithAck('postCommand', {
 				data: addElement(strokeElem('early')),
-				clientId: 'early'
+				clientId: 'early',
+				seq: 1
 			});
 			assert.equal(ack.ok, true);
 			assert.equal(ack.id, 1);

@@ -1,6 +1,7 @@
 import { roller, processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
 import { toast } from '@zerodevx/svelte-toast';
 import { io } from 'socket.io-client';
+import { createOutbox } from './commandOutbox.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -369,18 +370,10 @@ function onSessionStarted(data) {
 	if (data.rejoined) {
 		if (dropped) toast.push('You are back in the session.', {});
 		dropped = false;
-		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up, or is
-		// rebuilt from the log when a command was lost on the way.
-		if (clientId && get(editor)) {
-			if (resyncNeeded) {
-				resyncNeeded = false;
-				toast.push(
-					'The connection dropped while a change was being sent, so the canvas was reloaded from the session.',
-					{ classes: ['warning'] }
-				);
-				resyncRequests.update((n) => n + 1);
-			} else catchUp(lastCommandId);
-		}
+		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up and then
+		// sends again what was not answered.
+		if (clientId && get(editor)) catchUp(lastCommandId);
+		outbox.resume();
 	}
 	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
 	if (left.length) departures.update((d) => [...d, ...left]);
@@ -518,20 +511,29 @@ let run = 0;
 let SerializableCommand = null;
 
 /**
- * Set when a command was sent and the connection dropped before its ack: the hub may or may not
- * have it. The next rejoin then rebuilds the canvas from the hub's log instead of guessing.
+ * Numbers this editor's commands and sends them one at a time, in order. A command whose answer
+ * did not arrive stays at the head and is sent again, with the same number, once the seat is bound
+ * again; the hub recognises a number it has processed. Nothing is sent while offline.
  */
-let resyncNeeded = false;
-
-/** Counts requests for the editor to rebuild itself from the hub log; `Editor.svelte` watches it. */
-export const resyncRequests = writable(0);
+const outbox = createOutbox(async (payload) => {
+	const s = socket;
+	// `dropped` is true from the disconnect until the rejoin: the seat is not bound before that.
+	if (!s || !s.connected || dropped) throw new Error('Not connected to the hub.');
+	// emitWithAck rejects when the connection drops with the command sent and unanswered
+	// (socket.io-client's `_clearAcks`), so the outbox keeps the command for `resume()`.
+	const response = await s.emitWithAck('postCommand', payload);
+	// The hub's answer is passed on as it came, whatever fields it carries.
+	return response && typeof response.ok === 'boolean'
+		? response
+		: { ok: false, error: 'The hub sent an unexpected reply.' };
+});
 
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
 	stopSync();
 	clientId = crypto.randomUUID();
 	lastCommandId = 0;
-	resyncNeeded = false;
+	outbox.reset(clientId);
 	catchUp(0);
 }
 
@@ -541,7 +543,7 @@ function stopSync() {
 	fetching = false;
 	canvasCurrent.set(false);
 	queued = [];
-	resyncNeeded = false;
+	outbox.reset('');
 }
 
 /**
@@ -604,42 +606,23 @@ function onNewCommand(command) {
 }
 
 /**
- * @param {Record<string | symbol, any>} data
- * @returns {Promise<{ ok: boolean, id?: number, error?: string, lost?: boolean, tokenComponentId?: string | null }>}
- */
-async function send(data) {
-	const s = socket;
-	if (!s) return { ok: false, error: 'Not connected to the hub.' };
-	try {
-		const response = await s.emitWithAck('postCommand', { data, clientId });
-		// The hub's answer is passed on as it came, whatever fields it carries.
-		return response && typeof response.ok === 'boolean'
-			? response
-			: { ok: false, error: 'The hub sent an unexpected reply.' };
-	} catch {
-		// socket.io fails the ack when the connection drops after the command was sent: the hub may
-		// or may not have it. It is not sent again; the rejoin rebuilds the canvas from the log.
-		if (clientId) resyncNeeded = true;
-		return { ok: false, lost: true, error: 'The connection dropped while this change was being sent.' };
-	}
-}
-
-/**
  * Send a serialized command to the hub. Always resolves, never rejects.
  * @param {Record<string | symbol, any>} data
- * @returns {Promise<{ ok: boolean, id?: number, error?: string, lost?: boolean, tokenComponentId?: string | null }>}
+ * @returns {Promise<import('./commandOutbox.js').Answer>}
  */
 export async function postSerializedCommand(data) {
 	try {
 		if (!clientId) return { ok: false, error: 'Not connected to a session.' };
 		const json = JSON.stringify(data);
-		if (json.length > maxCommandBytes) {
+		// The hub's limit is in bytes of the packet, which is UTF-8: count bytes, not characters.
+		const bytes = new TextEncoder().encode(json).length;
+		if (bytes > maxCommandBytes) {
 			return {
 				ok: false,
-				error: `That change is too large to share (${Math.ceil(json.length / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
+				error: `That change is too large to share (${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
 			};
 		}
-		return await send(data);
+		return await outbox.post(data);
 	} catch (e) {
 		return { ok: false, error: e instanceof Error ? e.message : 'Could not send the change.' };
 	}

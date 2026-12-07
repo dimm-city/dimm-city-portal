@@ -80,8 +80,9 @@ in one process are independent.
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secret, tokenComponentId, diceState, connections }` per
-  player (`diceState` is the ruleset's state for that seat, see 4.7).
+- The server stores only `{ id, name, host, secret, tokenComponentId, diceState, connections, sequences }`
+  per player (`diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
+  command numbering, see 4.3).
   It never stores or echoes other client-supplied player fields.
 - There are no passwords. The unguessable session id in the invite link is the credential.
 
@@ -99,7 +100,8 @@ JoinPayload  = SessionState & {
                  rejoined: boolean,
                  limits: { maxCommandBytes }
                }
-Command      = { id, playerId, clientId, data }   // id: per-session integer, starts at 1, +1 each
+Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each;
+                                                       // seq: the sender's own number, see 4.3
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ```
 
@@ -121,7 +123,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
-| `postCommand` | `{ data, clientId }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }`. For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
+| `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
 
@@ -130,8 +132,23 @@ else changes.
 
 `postCommand` rules:
 - Sender must be in a session. `data` must be a plain object with a string `commandType`.
-  `clientId` is an opaque string (max 64 chars) the client uses to recognise its own commands;
-  store and relay it, never interpret it.
+  `clientId` is an opaque string (1 to 64 chars) the client uses to recognise its own commands;
+  store and relay it, never interpret it. `seq` is a positive safe integer. A payload without a
+  valid `clientId` and `seq` is answered `{ ok: false, error }` and nothing else happens.
+- **Sequence numbers (exactly once, in order).** Each seat (player record, host included) remembers,
+  per `clientId`, the last `seq` it processed and the answer it gave: `clientId -> { lastSeq,
+  lastAnswer }`, at most 16 entries, the least recently used dropped. The table is per seat
+  because client ids are public (every `newCommand` carries its sender's): one table per session
+  would let any member post under the host's `clientId`, use up the host's next number, and have the
+  host's next real command answered as a repeat and discarded. Two tabs of one player are two client
+  ids on one seat. For a valid payload: an unknown `clientId` needs `seq` 1; `seq === lastSeq + 1`
+  is processed as below and its answer recorded **whatever it is** (a command refused for its
+  content, permissions or a limit has still used its number); `seq === lastSeq` is a repeat: nothing
+  changes, nothing is broadcast, the recorded answer is given again; anything else is answered
+  `{ ok: false, error: 'Out of sequence.', resync: true }` and nothing is recorded. A non-host's
+  answer carries `tokenComponentId`, and on a repeat it is read from the seat now, not from the
+  recorded answer. After an out-of-sequence answer no later number of that client id is accepted
+  either: the editor instance has to start again with a new client id.
 - For every sender, host included: `data` must be JSON-safe all the way down (only `null`,
   booleans, finite numbers, strings, arrays, plain objects) and at most 64 levels deep. Check this
   with an iterative walk, not recursion. Refuse otherwise. (A deeply nested value overflows
@@ -373,10 +390,11 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 - `clientId`: a random string regenerated every time a fresh editor instance starts syncing. It
   identifies "commands this editor instance already applied locally".
 - `postSerializedCommand(data)` returns a Promise of the hub's ack object, passed through
-  unchanged including fields the store does not use (`{ ok, id?, error?, tokenComponentId? }`). If
-  `JSON.stringify(data).length > limits.maxCommandBytes` it resolves `{ ok: false, error }`
-  **without sending**. Otherwise it emits `postCommand({ data, clientId }, ack)` and resolves with
-  the ack.
+  unchanged including fields the store does not use (`{ ok, id?, error?, resync?, tokenComponentId? }`).
+  If `JSON.stringify(data).length > limits.maxCommandBytes` it resolves `{ ok: false, error }`
+  **without sending**. Otherwise it hands the command to the outbox (below), which emits
+  `postCommand({ data, clientId, seq }, ack)` and resolves with the ack. It resolves
+  `{ ok: false, dropped: true }` for a command dropped by `reset`.
 - `lastCommandId` is a watermark: every command with an id at or below it is already reflected in
   this editor. It advances **only** when a command from the server's feed is processed, in id
   order: a live `newCommand`, or an entry of a fetched batch (applied, or skipped as this
@@ -397,14 +415,32 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
   nothing is applied twice or out of order.
 - Remote commands are applied with `SerializableCommand.deserialize(data, editor).apply(editor)`
   so they stay out of the local undo history.
-- **A lost acknowledgement (replaced by #11).** If the connection drops after a command was sent
-  and before its ack arrived, the client cannot know whether the hub has it. It does not send the
-  command again. `postSerializedCommand` resolves `{ ok: false, lost: true, error }`, and after the
-  rejoin the editor is destroyed and rebuilt from the hub's log (the store bumps `resyncRequests`,
-  `Editor.svelte` watches it), keeping the user's view. The user is told the canvas was reloaded.
-  So the canvas is always consistent with the hub, and that one change may be missing.
+- **The outbox.** `src/lib/components/commandOutbox.js` (no Svelte, no DOM) numbers this editor
+  instance's commands 1, 2, 3 and keeps them in a first-in, first-out queue with **one command in
+  flight**: the next goes out only when the previous one is answered. `post(data)` returns a promise
+  of the hub's answer. It sends only while the socket is connected and the seat is bound again
+  (after a drop, from the rejoin on), so it does not plan on Socket.IO's own offline buffer. That
+  buffer can still catch an `emit`: when the heartbeat has expired and the close has not been
+  noticed yet, socket.io-client buffers the packet, which goes out at the reconnect after the seat is
+  bound again, and the command is still applied once (a repeat of it is recognised). If the
+  connection drops with a command in flight (the pending `emitWithAck` rejects), that command stays
+  at the head; `resume()` after the rejoin sends it again with the same `seq`, and the hub answers a
+  number it already processed with the answer it gave then. So a change is neither lost nor
+  applied twice. `reset(clientId)` (a new editor instance, or leaving the session) drops everything
+  not yet answered, resolving it `{ ok: false, dropped: true }`, and restarts the counter at 1: the
+  hub leaves the sending socket out of the broadcast, so a command still queued from an old
+  instance and sent later would never reach the new instance. The one command already in flight is
+  fine: the hub handles it before the new instance's `commandsSince(0)` on the same connection.
+  After a rejoin with a live editor the client catches up from the watermark, then calls `resume()`.
+  Known limits: (1) a client id that has fallen out of the seat's table of 16 and then resends its
+  sequence number 1 after a lost answer is applied twice (it takes 16 other client ids on the same
+  seat in between); (2) a command that the path to the hub drops every time (for example a proxy
+  whose body limit is below the hub's `maxHttpBufferSize`) is resent at every reconnect and holds
+  back what is queued behind it. No retry cap is added.
 - There are no ack timeouts. A large map on a slow uplink took longer than any reasonable timeout
   and was uploaded again and again.
+- An answer `{ ok: false, resync: true }` means the hub no longer knows this editor instance. The
+  editor is rebuilt (a new instance, a new client id), never fixed by undoing one step.
 
 ### 5.4 Session form
 
@@ -477,7 +513,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or
   redo it, when the refused post was an undo) with posting suppressed. Only when that is not
-  possible is the editor rebuilt from the hub log.
+  possible is the editor rebuilt from the hub log. An answer with `resync: true` always takes the
+  rebuild, never the one-step undo: the instance's client id is no longer accepted by the hub.
 - The player's token id comes from the server: `player.tokenComponentId` is set from the join
   payload and from every `postCommand` ack, never guessed before the hub has answered.
 - Remote content can never break rendering: an image that cannot be decoded is skipped, not
@@ -503,8 +540,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Scene files (host).** "Save scene" downloads a file. "Load scene" reads one and its contents
   appear for everyone connected and for anyone who joins later. This replaces the write-only
-  `localStorage` save. Each imported component is posted as its own command so one large image
-  cannot sink the rest; components over the size limit are skipped and the host is told how many.
+  `localStorage` save. Commands reach the hub one at a time (5.3), so imported components are
+  posted together in `union` commands of `add-element`s under 256 KB of JSON each, and a component
+  that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
+  refuses is skipped and the host is told how many.
   Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
   Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with
