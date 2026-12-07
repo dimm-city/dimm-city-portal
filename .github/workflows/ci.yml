@@ -15,7 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx eslint .
+      - run: npm run lint
       - run: npm run check
       - run: npm test
   e2e:

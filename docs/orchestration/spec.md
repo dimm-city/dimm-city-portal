@@ -510,8 +510,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `import { createPortalServer, dimmCityDice } from 'dimm-city-portal/server'` resolves.
   `npm run package` finishes with no warning about SvelteKit-specific imports. Two `overrides`
   pin patched versions of `ws` (under `engine.io-client`) and `cookie` (under `@sveltejs/kit`).
+  `engines.node` is `>=22` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
 - `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
-  runs `npm ci`, `npx eslint .`, `npm run check` and `npm test` on Node 22, on pull requests and
+  runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.
 - End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/*.spec.js`). Project `dev` starts
   the app itself, once per worker and per set of hub options: `helpers/server.js` runs an HTTP

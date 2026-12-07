@@ -12,7 +12,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --watch",
 		"test": "node --test tests/server/*.test.js",
 		"test:e2e": "playwright test",
-		"lint": "prettier --check . && eslint .",
+		"lint": "eslint .",
 		"format": "prettier --write ."
 	},
 	"exports": {
@@ -34,7 +34,6 @@
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@neodrag/svelte": "^2.0.6",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^5.5.8",
 		"@sveltejs/kit": "^2.70.4",
@@ -47,7 +46,7 @@
 		"globals": "^15.0.0",
 		"prettier": "^3.1.1",
 		"prettier-plugin-svelte": "^3.2.6",
-		"publint": "^0.2.0",
+		"publint": "^0.3.25",
 		"svelte": "^5.0.0",
 		"svelte-check": "^4.0.0",
 		"typescript": "^5.5.0",
@@ -56,6 +55,10 @@
 	"svelte": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"type": "module",
+	"license": "CC-BY-SA-4.0",
+	"engines": {
+		"node": ">=22"
+	},
 	"dependencies": {
 		"@3d-dice/dice-box-threejs": "^0.0.12",
 		"@zerodevx/svelte-toast": "^0.9.6",
