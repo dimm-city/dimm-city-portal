@@ -16,6 +16,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string|null} tokenComponentId
  * @property {number} connections
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
+ * @property {string|null} userId - the signed-in user this seat was created by (see `authenticate`), null for a guest
  */
 
 /**
@@ -81,6 +82,7 @@ const MAX_LOAD_SAVE_DATA_JSON = 256;
 const NODE_COST = 32;
 const MAX_RULESET_TEXT = 200;
 const MAX_STATE_JSON = 1000;
+const MAX_USER_ID_LENGTH = 255;
 const TOKEN_KIND = 'image-component';
 const DICE_PATTERN = /^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$/i;
 
@@ -364,9 +366,15 @@ function parseDice(text) {
 }
 
 /**
+ * Tells the hub which signed-in user a connection belongs to. It is given the handshake's `auth`
+ * object and returns the user, or null for a guest. See `authenticate` in `createPortalServer`.
+ * @typedef {(handshakeAuth: Record<string, any>) => { id: string, name?: string } | null} Authenticate
+ */
+
+/**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules, authenticate?: Authenticate }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -383,6 +391,10 @@ export function createPortalServer(io, options = {}) {
 			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
 		);
 	}
+	const authenticate = options.authenticate ?? null;
+	if (authenticate !== null && typeof authenticate !== 'function') {
+		throw new TypeError('createPortalServer: authenticate must be a function');
+	}
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
@@ -397,6 +409,30 @@ export function createPortalServer(io, options = {}) {
 			return typeof text === 'string' && text.length <= MAX_RULESET_TEXT ? text : '';
 		} catch {
 			return '';
+		}
+	}
+
+	/**
+	 * The id of the signed-in user behind a connection, null for a guest. `authenticate` is the
+	 * host site's code: whatever it throws or returns, the connection is at worst a guest.
+	 * @param {import('socket.io').Socket} socket
+	 * @returns {string|null}
+	 */
+	function userOf(socket) {
+		if (!authenticate) return null;
+		try {
+			const auth = socket.handshake?.auth;
+			const user = /** @type {any} */ (authenticate(isPlainObject(auth) ? { ...auth } : {}));
+			if (typeof user?.then === 'function') {
+				// Not supported: nothing may wait for it. Its failure must not go unhandled either.
+				user.then(undefined, () => {});
+				throw new TypeError('authenticate returned a promise; it has to answer at once');
+			}
+			const id = user?.id;
+			return typeof id === 'string' && id.length >= 1 && id.length <= MAX_USER_ID_LENGTH ? id : null;
+		} catch (e) {
+			console.error('Portal authenticate failed', e);
+			return null;
 		}
 	}
 
@@ -549,9 +585,10 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * @param {string} name
 	 * @param {boolean} host
+	 * @param {string|null} userId
 	 * @returns {PlayerRecord}
 	 */
-	function newPlayer(name, host) {
+	function newPlayer(name, host, userId) {
 		return {
 			id: randomUUID(),
 			name,
@@ -559,7 +596,8 @@ export function createPortalServer(io, options = {}) {
 			secret: randomBytes(24).toString('base64url'),
 			tokenComponentId: null,
 			diceState: '',
-			connections: 0
+			connections: 0,
+			userId
 		};
 	}
 
@@ -587,6 +625,16 @@ export function createPortalServer(io, options = {}) {
 			socket.emit('rejoinFailed', { sessionId: auth.sessionId });
 			return;
 		}
+		resume(socket, session, player);
+	}
+
+	/**
+	 * Put a connection back in a seat that already exists.
+	 * @param {import('socket.io').Socket} socket
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} player
+	 */
+	function resume(socket, session, player) {
 		bind(socket, session, player);
 		socket.emit('sessionJoined', joinPayload(session, player, true));
 		socket.to(session.sessionId).emit('playersUpdated', {
@@ -641,6 +689,9 @@ export function createPortalServer(io, options = {}) {
 
 		const sendError = (message) => socket.emit('error', { message });
 
+		// Asked once per connection. A guest (null) is treated exactly as before there were users.
+		const userId = userOf(socket);
+
 		try {
 			tryRejoin(socket);
 		} catch (e) {
@@ -653,7 +704,7 @@ export function createPortalServer(io, options = {}) {
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
 
-			const host = newPlayer(playerName, true);
+			const host = newPlayer(playerName, true, userId);
 			/** @type {SessionRecord} */
 			const session = {
 				sessionId: newSessionId(),
@@ -676,13 +727,20 @@ export function createPortalServer(io, options = {}) {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const session = typeof data?.sessionId === 'string' ? sessions.get(data.sessionId) : undefined;
 			if (!session) return sendError('Invalid portal ID');
+			if (userId !== null) {
+				// A signed-in user who already has a seat here (the host's included) gets it back,
+				// from any device, instead of becoming a second player.
+				for (const seat of session.players.values()) {
+					if (seat.userId === userId) return resume(socket, session, seat);
+				}
+			}
 			let others = 0;
 			for (const p of session.players.values()) if (!p.host) others += 1;
 			if (others >= MAX_PLAYERS) return sendError('This session is full.');
 			const playerName = cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 
-			const player = newPlayer(playerName, false);
+			const player = newPlayer(playerName, false, userId);
 			session.players.set(player.id, player);
 			bind(socket, session, player);
 			socket.emit('sessionJoined', joinPayload(session, player, false));
