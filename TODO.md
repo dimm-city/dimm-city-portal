@@ -36,7 +36,8 @@ v0.0.2
 - TODO: Provide guidance on to to customize the toolbar
     - Toolbar configuration in portal config
 v0.0.3
-- TODO: Package both client and server components as npm packages for easy installation and use by other developers.
+- DONE: Package both client and server components as one npm package (`dimm-city-portal`) that another site can embed. It installs from GitHub.
+- TODO: Publish the package to npm.
 - TODO: Add feature to allow preloading scenes, which will improve performance and user experience.
     - This may also involve investigating the UVTT format for better scene data handling.
     - Integrate cloud storage options for scene data.

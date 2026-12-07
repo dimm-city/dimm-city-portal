@@ -73,8 +73,19 @@ npm start
 - `HOST`: the address to bind to. Defaults to `0.0.0.0`.
 - `CORS_ORIGIN`: an origin allowed to make cross-origin requests to the hub. Only needed when the client is served from somewhere else. Without it no CORS headers are sent. This does not stop other origins from opening WebSocket connections.
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
+- `PORTAL_AUTH_SECRET`: only for a hub that serves a site with its own sign-in. It is the secret that site signs its users' tokens with; a signed-in person then gets their seat back on any device. Unset, everyone is a guest. See [Signed-in users](docs/server-example.md#signed-in-users).
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
+
+### Use it in your own site
+
+The portal is also an npm package, `dimm-city-portal`: a site renders `<Portal>`, imports `dimm-city-portal/styles.css` and runs the hub with `attachPortalHub` from `dimm-city-portal/server`. It is not on npm yet; until it is, install it from GitHub (it builds itself on install):
+
+```sh
+npm install github:dimm-city/dimm-city-portal
+```
+
+See [Embedding the client in another site](docs/configuration.md#embedding-the-client-in-another-site) for the page, and [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for the hub.
 
 ### Things to know
 

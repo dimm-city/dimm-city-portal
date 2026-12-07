@@ -12,6 +12,8 @@ The portal configuration defines various settings that control its behavior and 
 
 - **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
+- **authToken**: A token that tells the hub which signed-in user this is. A site that embeds the portal makes it on its server with `createPortalToken` and passes it here; the client sends it in the connection handshake as `auth.token`, next to the seat credentials. Missing or empty means a guest, which is what the standalone app always is. It is read each time the client connects or reconnects. See [Signed-in users](server-example.md#signed-in-users).
+
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
 - **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single plain `1d20` option is offered, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone app configures the Dimm City options (`1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal). A table playing another system passes its own `diceOptions` (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
@@ -113,17 +115,75 @@ You can find all available theme properties in the [/src/lib/components/styles.c
 
 ## Embedding the client in another site
 
-What a host site can do today: the package exports `Portal` (the component), the `player` store, `requestDiceRoll` and `diceRoller` from its main entry (`dimm-city-portal`), and `createPortalServer` from `dimm-city-portal/server`. Render `<Portal config={...} player={...} />` and run a hub as described in [server-example.md](server-example.md).
+The package is made to be shown inside another site. The site renders one component, imports one stylesheet, serves the dice assets and runs a hub.
 
-`Portal` must be rendered on the client only. It opens its connection when it mounts, so turn off server-side rendering for the page that contains it (the standalone app does this with `export const ssr = false`).
+### What the package exports
 
-The standalone page also supplies things around `<Portal>` that the package does not export yet. A host site has to provide its own equivalent for now:
+| Import | What it gives |
+|---|---|
+| `dimm-city-portal` | `Portal` (the component), `requestDiceRoll`, `diceRoller`, and the stores `player`, `inSession`, `sessionId`, `invitedPortalId` and `sessionMode` |
+| `dimm-city-portal/styles.css` | The portal's global stylesheet and theme |
+| `dimm-city-portal/server` | `createPortalServer`, `attachPortalHub` and `dimmCityDice`, see [server-example.md](server-example.md) |
+| `dimm-city-portal/token` | `createPortalToken` and `verifyPortalToken`, see [Signed-in users](server-example.md#signed-in-users) |
 
-- The `DiceRoller` component, which draws the 3D dice. It is not exported and is bound by the page to the dice store.
-- The toast container (`SvelteToast` from `@zerodevx/svelte-toast`) that shows messages and roll results.
-- The base stylesheet (`src/lib/components/styles.css`) and the CSS custom properties described below.
-- The Bootstrap Icons font used for toolbar and dialog icons, loaded by the standalone layout from a CDN.
-- The dice assets in `static/dice` (served at `/dice/`).
+Install it from npm once it is published, and from GitHub until then (the package builds itself when it is installed from git):
 
-Closing these gaps is planned separately. Note that the `diceRoller` value exported from the main entry is read once when the module loads, so it is not kept up to date.
+```sh
+npm install github:dimm-city/dimm-city-portal
+```
 
+### The page
+
+A SvelteKit page that shows the portal at `/portal`:
+
+`src/routes/portal/+page.js`
+```js
+// The portal needs the browser: it opens its connection when it mounts.
+export const ssr = false;
+```
+
+`src/routes/portal/+page.svelte`
+```svelte
+<script>
+	import { Portal } from 'dimm-city-portal';
+	import 'dimm-city-portal/styles.css';
+
+	const config = {
+		hubUrl: '', // empty: the hub is on the same origin as the page
+		// The invite link is this page's address with ?mode=join&session=<id>.
+		portalId: new URLSearchParams(window.location.search).get('session')
+	};
+	// Your user. The name is filled into the form; token.src is their token image.
+	const player = { name: 'Ari', token: { src: '/avatars/ari.png' } };
+</script>
+
+<Portal {config} {player} />
+```
+
+`<Portal config={...} player={...} />` is everything the page renders. `Portal` mounts the 3D dice roller and the message (toast) container itself, and it brings its icon font (Bootstrap Icons), its header font and its placeholder token image with it: they are imported by the package, so the site's bundler serves them and nothing is loaded from a CDN for them. The body font, Titillium Web, is still loaded from Google Fonts by the theme.
+
+### What the site has to do
+
+- **Render it on the client only.** Turn off server-side rendering for the page that contains `Portal` (`export const ssr = false`), and do not import `dimm-city-portal` from code that also runs on the server: the canvas it is built on needs `window` as soon as it is loaded. A layout may import the stores when server-side rendering is off for it too. `dimm-city-portal/server` and `dimm-city-portal/token` are the two entries for server code.
+- **Import the stylesheet** (`dimm-city-portal/styles.css`) on that page. It is a global stylesheet: it resets margins and padding on every element and styles `body`, headings, links and inputs, and it sets the CSS custom properties described under [Portal Styling](#portal-styling). Load it only on pages that show the portal, and make the way to and from the rest of your site a full page load so it does not stay behind.
+- **Serve the dice assets at `/dice/`.** Copy the `public` folder of `@3d-dice/dice-box-threejs` (it is installed with the package) to where your site serves static files, for a SvelteKit site `static/dice`:
+
+  ```sh
+  cp -r node_modules/@3d-dice/dice-box-threejs/public static/dice
+  ```
+
+- **Run a hub** and, when it is not on the page's own origin, give its address as `config.hubUrl`. See [server-example.md](server-example.md).
+- **Give the dice room.** The dice layer is absolutely positioned and fills the nearest positioned ancestor of `<Portal>`, or the first screen of the page when there is none, which is what the standalone app does. At rest it sits behind the page content (`z-index: -10`), so it shows through only where nothing opaque is in front of it; while dice are rolling it comes in front of the portal. The simplest arrangement is a page with nothing positioned around `<Portal>`.
+- **Give it the screen.** In a session the portal is as tall as the screen (`100dvh`) and as wide as its container, so anything the page shows above or below it makes the page scroll.
+
+### Invite links and the session stores
+
+The invite link the portal shows and copies is the address of the page it is on, with `?mode=join&session=<id>` added. The page reads `session` from its own address and passes it as `config.portalId`, as in the example above.
+
+The stores let the page follow what the portal is doing: `inSession` is true while the user is in a session, `sessionId` is that session's ID (or `null`), `invitedPortalId` is the ID from the invite link while it is still of use, and `sessionMode` is `'create'` or `'join'`, the form the user sees (set it before `Portal` mounts to choose the form). The standalone page (`src/routes/+page.svelte`) uses them to keep the address bar showing the invite link while a session is running, and to hide its heading during one.
+
+### Signed-in users
+
+Without anything more, everyone is a guest: a seat belongs to the browser that took it. A site with its own sign-in can pass its user on, so that a signed-in person gets their seat back on any device: make a token on your server with `createPortalToken`, pass it as `config.authToken`, and start the hub with the same secret. See [Signed-in users](server-example.md#signed-in-users).
+
+Note that the `diceRoller` value exported from the main entry is read once when the module loads, so it is not kept up to date.
