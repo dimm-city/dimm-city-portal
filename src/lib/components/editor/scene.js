@@ -1,7 +1,7 @@
-import { AbstractComponent, ImageComponent } from 'js-draw';
-import { postSerializedCommand, sessionName } from '../PortalStore.js';
+import { AbstractComponent } from 'js-draw';
+import { players, postSerializedCommand, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
-import { TOKEN_LABEL_PREFIX, pickFile } from './tokens.js';
+import { pickFile } from './tokens.js';
 import { get } from 'svelte/store';
 
 /**
@@ -21,15 +21,8 @@ const POST_BATCH = 25;
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
 function sceneComponents(editor, chrome) {
-	return editor.image.getAllElements().filter((comp) => {
-		if (chrome.has(comp) || comp.isBackground()) {
-			return false;
-		}
-		if (comp instanceof ImageComponent && comp.getAltText()?.startsWith(TOKEN_LABEL_PREFIX)) {
-			return false;
-		}
-		return true;
-	});
+	const tokenIds = new Set(get(players).map((p) => p.tokenComponentId));
+	return editor.image.getAllElements().filter((comp) => !chrome.has(comp) && !comp.isBackground() && !tokenIds.has(comp.getId()));
 }
 
 /**

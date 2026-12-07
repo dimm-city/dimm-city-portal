@@ -29,7 +29,9 @@ import {
 	showSessionDetails,
 	postSerializedCommand,
 	editor,
-	player
+	player,
+	departures,
+	canvasCurrent
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import {
@@ -43,7 +45,7 @@ import {
 	SaveIcon,
 	ShareIcon
 } from '../icons/DCIconProvider.js';
-import { get } from 'svelte/store';
+import { derived, get } from 'svelte/store';
 import './SafeImageComponent.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { SvelteWidget } from './SvelteWidget.js';
@@ -274,6 +276,27 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				}
 			})
 		);
+	}
+
+	if (isHost) {
+		// A player left for good: offer to take their token off the board, once the canvas has caught up with
+		// the hub (a fresh editor is empty until then). Asked once: the store is emptied as it is read.
+		canvasCurrent.set(false);
+		const unsubscribe = derived([departures, canvasCurrent], ([left, current]) => (current ? left : [])).subscribe(
+			(left) => {
+				if (left.length === 0) return;
+				departures.set([]);
+				for (const { name, tokenComponentId } of left) {
+					// With two host tabs the first one may already have removed it.
+					const comp = _editor.image.lookupElement(tokenComponentId);
+					if (!comp || destroyed) continue;
+					if (window.confirm(`${name} left the session. Remove their token from the board?`)) {
+						_editor.dispatch(new Erase([comp]));
+					}
+				}
+			}
+		);
+		listeners.push({ remove: unsubscribe });
 	}
 
 	toolbar = makeEdgeToolbar(_editor);

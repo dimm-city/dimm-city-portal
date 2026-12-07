@@ -17,7 +17,7 @@ const MIN_PLACED_SIDE = 24;
 /** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
 const TOKEN_WAIT_MS = 2500;
 /** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
-export const TOKEN_LABEL_PREFIX = 'Token: ';
+const TOKEN_LABEL_PREFIX = 'Token: ';
 
 /**
  * Is `src` something an <img> can load? The default `player.token.src` is a CSS class

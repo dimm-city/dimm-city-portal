@@ -409,7 +409,12 @@ export function createPortalServer(io, options = {}) {
 
 	/** @param {PlayerRecord} p */
 	function publicPlayer(p) {
-		return { id: p.id, name: p.name, connected: p.connections > 0 };
+		return {
+			id: p.id,
+			name: p.name,
+			connected: p.connections > 0,
+			tokenComponentId: p.host ? null : p.tokenComponentId
+		};
 	}
 
 	/** @param {SessionRecord} session */
@@ -621,6 +626,14 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
+	/**
+	 * Every non-host's token id, as one comparable string.
+	 * @param {SessionRecord} session
+	 */
+	function tokenKey(session) {
+		return JSON.stringify([...session.players.values()].map((p) => (p.host ? null : p.tokenComponentId)));
+	}
+
 	io.on('connection', (socket) => {
 		socket.data ??= {};
 
@@ -783,6 +796,7 @@ export function createPortalServer(io, options = {}) {
 				console.error('Portal broadcast failed', e);
 				return answer({ ok: false, error: 'Invalid command.' });
 			}
+			const tokensBefore = tokenKey(session);
 			session.commands.push(command);
 			session.commandSizes.push(size);
 			session.logBytes += cost;
@@ -797,6 +811,7 @@ export function createPortalServer(io, options = {}) {
 				trackHostEffects(session, effects);
 			}
 			answer({ ok: true, id: command.id });
+			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
 		});
 
 		on('commandsSince', (sinceId, ack) => {

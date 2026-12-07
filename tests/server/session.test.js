@@ -89,8 +89,8 @@ describe('identity and payload shapes', () => {
 				assert.ok(!(key in payload), `${key} must not be in the payload`);
 			}
 		}
-		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true });
-		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true }]);
+		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null });
+		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }]);
 		assert.deepEqual(created.players, []);
 	});
 
@@ -131,7 +131,7 @@ describe('identity and payload shapes', () => {
 		// The stored fields are exactly the public ones.
 		for (const e of received(host, 'playersUpdated')) {
 			for (const p of [e[0].host, ...e[0].players]) {
-				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name']);
+				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
 			}
 		}
 	});
@@ -158,7 +158,7 @@ describe('identity and payload shapes', () => {
 		const joined = await p;
 		assert.notEqual(joined.player.id, 'forged');
 		assert.equal(joined.player.host, false);
-		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name']);
+		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
 		assert.equal(joined.host.id, created.player.id);
 	});
 
@@ -274,7 +274,7 @@ describe('presence, rejoin and cleanup', () => {
 		const update = await once(host, 'playersUpdated');
 		assert.equal(received(host, 'playersUpdated').length, before + 1);
 		assert.equal(update.sessionId, created.sessionId);
-		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false }]);
+		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null }]);
 		assert.equal(update.host.connected, true);
 
 		// Someone joining later still sees the record, marked disconnected.

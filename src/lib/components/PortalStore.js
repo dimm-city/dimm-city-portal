@@ -79,6 +79,26 @@ export let player = writable({ name: '', host: false });
  */
 export const host = writable(null);
 
+/**
+ * Players who left with a token the host has not been asked about yet: `{ name, tokenComponentId }`.
+ * Only filled for the host. The editor asks, once its canvas is `canvasCurrent`, and empties it.
+ * @type {import('svelte/store').Writable<{ name: string, tokenComponentId: string }[]>}
+ */
+export const departures = writable([]);
+
+/** True while the editor's canvas is up to date with the hub's log; false during a catch-up. */
+export const canvasCurrent = writable(false);
+
+/**
+ * The players of the current roster that `next` no longer has, and that had a token.
+ * @param {any[]} next
+ */
+function departed(next) {
+	return get(players)
+		.filter((p) => p.tokenComponentId && !next.some((n) => n.id === p.id))
+		.map((p) => ({ name: p.name, tokenComponentId: p.tokenComponentId }));
+}
+
 export let showPlayerList = writable(false);
 export let showPlayerSettings = writable(false);
 export let showSceneSettings = writable(false);
@@ -272,6 +292,7 @@ function resetSession() {
 	sessionId.set(null);
 	sessionName.set(null);
 	players.set([]);
+	departures.set([]);
 	host.set(null);
 	diceRolls.set([]);
 	diceNext.set('');
@@ -329,6 +350,8 @@ function onSessionStarted(data) {
 		? data.limits.maxCommandBytes
 		: Infinity;
 
+	// A rejoin of the session this page is in: whoever left while the host was away is news too.
+	const left = data.rejoined && data.sessionId === get(sessionId) && get(isHost) ? departed(data.players ?? []) : [];
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -359,6 +382,8 @@ function onSessionStarted(data) {
 			} else catchUp(lastCommandId);
 		}
 	}
+	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
+	if (left.length) departures.update((d) => [...d, ...left]);
 }
 
 /** @param {{ sessionId: string }} data */
@@ -385,7 +410,10 @@ function onRejoinFailed(data) {
 function onPlayersUpdated(data) {
 	if (!data || data.sessionId !== get(sessionId)) return;
 	if (data.host) host.set({ ...data.host });
-	players.set([...(data.players ?? [])]);
+	const next = [...(data.players ?? [])];
+	const left = get(isHost) ? departed(next) : [];
+	players.set(next);
+	if (left.length) departures.update((d) => [...d, ...left]);
 }
 
 /** @param {DC.PortalSessionEndedData} data */
@@ -511,6 +539,7 @@ function stopSync() {
 	clientId = '';
 	run++;
 	fetching = false;
+	canvasCurrent.set(false);
 	queued = [];
 	resyncNeeded = false;
 }
@@ -522,6 +551,7 @@ function stopSync() {
 async function catchUp(since) {
 	const mine = ++run;
 	fetching = true;
+	canvasCurrent.set(false);
 	try {
 		SerializableCommand ??= (await import('js-draw')).SerializableCommand;
 		for (;;) {
@@ -547,6 +577,7 @@ async function catchUp(since) {
 	const waiting = queued;
 	queued = [];
 	waiting.forEach(onNewCommand);
+	canvasCurrent.set(true);
 }
 
 /** @param {DC.PortalEditorCommand} command */

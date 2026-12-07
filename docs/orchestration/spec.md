@@ -88,7 +88,9 @@ in one process are independent.
 ### 4.2 Shapes
 
 ```
-PublicPlayer = { id, name, connected }            // connected = at least one socket bound
+PublicPlayer = { id, name, connected, tokenComponentId }
+                                                  // connected = at least one socket bound;
+                                                  // tokenComponentId = the player's token element, null when none (always null for the host)
 SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[] }
                                                   // players excludes the host; diceRolls = most recent 50
 JoinPayload  = SessionState & {
@@ -117,9 +119,9 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 |---|---|---|
 | `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. |
 | `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. |
-| `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. |
+| `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
-| `postCommand` | `{ data, clientId }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }`. For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. |
+| `postCommand` | `{ data, clientId }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }`. For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
 
@@ -155,7 +157,7 @@ else changes.
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
 `newCommand(Command)`, `diceRollResult(DiceRoll)`, `error({ message })`.
 
-There are no separate joined and left events: `playersUpdated` carries the whole roster.
+There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
 ### 4.5 Rejoin, presence, cleanup
 
@@ -349,7 +351,7 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
   `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
-- `host` and `players` stores come from the payload and are replaced on `playersUpdated`.
+- `host` and `players` stores come from the payload and are replaced on `playersUpdated`. The roster is how a client learns *other* players' token ids; its own comes only from the join payload and `postCommand` acks.
 - `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone.
 - `sessionEnded`: clear credentials, return to the form; non-hosts are told the Dream Master ended
   it.
@@ -485,11 +487,15 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `duplicate` command. The hub still accepts `duplicate` from a host without tracking it.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`). A player's toolbar is short and keeps every button at every width.
+- **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
+  element is on the host's canvas, the host is asked with `window.confirm`: "<name> left the session. Remove their
+  token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
+  stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Scene files (host).** "Save scene" downloads a file. "Load scene" reads one and its contents
   appear for everyone connected and for anyone who joins later. This replaces the write-only
   `localStorage` save. Each imported component is posted as its own command so one large image
   cannot sink the rest; components over the size limit are skipped and the host is told how many.
-  Loaded content keeps its own stacking order but is re-based to sit under what is already on the
+  Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
 
 ## 6. Deploy, packaging, tooling
