@@ -85,6 +85,8 @@ The portal is also an npm package, `dimm-city-portal`: a site renders `<Portal>`
 npm install github:dimm-city/dimm-city-portal
 ```
 
+The build is the package's `prepare` script. It builds `dist` when the build tools (the dev dependencies) are installed, as they are for an install from GitHub and for `npm install` in a clone. Without them (`npm ci --omit=dev`) it does nothing, because there is nothing to build with.
+
 See [Embedding the client in another site](docs/configuration.md#embedding-the-client-in-another-site) for the page, and [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for the hub.
 
 ### Things to know
