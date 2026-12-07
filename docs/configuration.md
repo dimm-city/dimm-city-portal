@@ -145,8 +145,9 @@ export const ssr = false;
 `src/routes/portal/+page.svelte`
 ```svelte
 <script>
-	import { Portal } from 'dimm-city-portal';
+	import { Portal, sessionId } from 'dimm-city-portal';
 	import 'dimm-city-portal/styles.css';
+	import { replaceState } from '$app/navigation';
 
 	const config = {
 		hubUrl: '', // empty: the hub is on the same origin as the page
@@ -155,6 +156,17 @@ export const ssr = false;
 	};
 	// Your user. The name is filled into the form; token.src is their token image.
 	const player = { name: 'Ari', token: { src: '/avatars/ari.png' } };
+
+	// Keep the invite link in the address bar while in a session, so that a reload returns to
+	// the seat, and take it out again when the session is left or ends.
+	let wasInSession = false;
+	$effect(() => {
+		const { pathname, search } = window.location;
+		const id = $sessionId;
+		const target = id ? `${pathname}?mode=join&session=${id}` : pathname;
+		if ((id || wasInSession) && target !== pathname + search) replaceState(target, {});
+		wasInSession = !!id;
+	});
 </script>
 
 <Portal {config} {player} />
@@ -180,7 +192,9 @@ export const ssr = false;
 
 The invite link the portal shows and copies is the address of the page it is on, with `?mode=join&session=<id>` added. The page reads `session` from its own address and passes it as `config.portalId`, as in the example above.
 
-The stores let the page follow what the portal is doing: `inSession` is true while the user is in a session, `sessionId` is that session's ID (or `null`), `invitedPortalId` is the ID from the invite link while it is still of use, and `sessionMode` is `'create'` or `'join'`, the form the user sees (set it before `Portal` mounts to choose the form). The standalone page (`src/routes/+page.svelte`) uses them to keep the address bar showing the invite link while a session is running, and to hide its heading during one.
+The page also puts that link in its own address while a session is running, which is what the `$effect` in the example does. The portal never changes the address itself, and after a reload it only tries the saved seat of the session named in `config.portalId`. Without that step, a reload sends the person who created the session, and anyone who joined by typing its ID, back to the form; they keep their seat, but get to it only by opening the invite link or entering the ID again. A site that is not built with SvelteKit calls `history.replaceState(null, '', target)` in place of SvelteKit's `replaceState`.
+
+The stores let the page follow what the portal is doing: `inSession` is true while the user is in a session, `sessionId` is that session's ID (or `null`), `invitedPortalId` is the ID from the invite link while it is still of use, and `sessionMode` is `'create'` or `'join'`, the form the user sees (set it before `Portal` mounts to choose the form). The standalone page (`src/routes/+page.svelte`) uses them the same way, to keep the address bar showing the invite link while a session is running, and to hide its heading during one.
 
 ### Signed-in users
 
