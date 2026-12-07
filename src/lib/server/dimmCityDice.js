@@ -83,19 +83,25 @@ function modeOf(state) {
  */
 function resolve(asked, state, who) {
 	if (who?.host || !isCheck(asked)) return { expression: asked };
-	const modes = new Set([askedMode(asked), modeOf(state)].filter(Boolean));
+	const wanted = askedMode(asked);
+	const pending = modeOf(state);
+	const modes = new Set([wanted, pending].filter(Boolean));
 	if (modes.size === 0) return { expression: PLAIN_CHECK };
 	if (modes.size === 2) return { expression: PLAIN_CHECK, note: 'Lucid and Surreal cancel' };
-	return { expression: CHECKS[/** @type {'lucid' | 'surreal'} */ ([...modes][0])] };
+	const mode = /** @type {'lucid' | 'surreal'} */ ([...modes][0]);
+	// A Lucid or Surreal roll with no note is one the player asked for.
+	if (!wanted) return { expression: CHECKS[mode], note: `${label(mode)} carried over` };
+	return { expression: CHECKS[mode] };
 }
 
 /**
  * Read a hub roll result string such as `2d20{success}{l}@3,17`. In a check `kept` is the higher
  * die for `{l}` and the lower for `{s}` and the outcome and its description come from the ladder.
  * Any other roll keeps the total of its dice (the higher or lower for a plain `{l}` or `{s}`) and
- * has no outcome.
+ * has no outcome. `picked` says whether `kept` is one of the dice (a single die, or the higher or
+ * lower of several) rather than a total. `{l}` and `{s}` together cancel, so they pick nothing.
  * @param {unknown} result
- * @returns {{ name: string, dice: number[], kept: number, outcome: string, description: string }}
+ * @returns {{ name: string, dice: number[], kept: number, picked: boolean, outcome: string, description: string }}
  */
 function read(result) {
 	const [expression = '', valueList = ''] = String(result ?? '')
@@ -107,10 +113,14 @@ function read(result) {
 		.filter((v) => Number.isFinite(v));
 	const check = isCheck(expression);
 	let kept = dice.reduce((sum, v) => sum + v, 0);
+	let picked = dice.length === 1;
 	// `{success}` on anything but a check is not a modifier of the dice: they just add up.
-	if (dice.length && (check || !expression.includes('{success}'))) {
-		if (expression.includes('{l}')) kept = Math.max(...dice);
-		else if (expression.includes('{s}')) kept = Math.min(...dice);
+	// `{l}` with `{s}` cancel, so neither picks.
+	const lucid = expression.includes('{l}');
+	const surreal = expression.includes('{s}');
+	if (dice.length && (check || !expression.includes('{success}')) && lucid !== surreal) {
+		kept = lucid ? Math.max(...dice) : Math.min(...dice);
+		picked = true;
 	}
 	const mode = askedMode(expression);
 	const plain = expression.replace(/\{[a-z]+\}/g, '');
@@ -119,6 +129,7 @@ function read(result) {
 		name,
 		dice,
 		kept,
+		picked,
 		outcome: check ? judgeKept(kept) : '',
 		description: check ? describeKept(kept) : ''
 	};

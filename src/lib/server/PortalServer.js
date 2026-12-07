@@ -40,6 +40,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string} [name]
  * @property {number[]} [dice]
  * @property {number} [kept]
+ * @property {boolean} [picked]
  * @property {string} [outcome]
  * @property {string} [description]
  * @property {string} [note]
@@ -341,7 +342,7 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
  * @typedef {Object} DiceRules
  * @property {string} id
  * @property {(asked: string, state: any, who: { host: boolean }) => { expression: string, note?: string }} resolve
- * @property {(result: string) => { name: string, dice: number[], kept: number, outcome?: string, description?: string }} read
+ * @property {(result: string) => { name: string, dice: number[], kept: number, picked: boolean, outcome?: string, description?: string }} read
  * @property {(summary: any, state: any, who: { host: boolean }) => any} after
  * @property {(state: any) => string} label
  */
@@ -371,7 +372,17 @@ export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
-	const rules = isPlainObject(options.diceRules) ? options.diceRules : null;
+	const rules = options.diceRules ?? null;
+	if (
+		rules !== null &&
+		(typeof rules !== 'object' ||
+			typeof rules.id !== 'string' ||
+			['resolve', 'read', 'after', 'label'].some((k) => typeof rules[k] !== 'function'))
+	) {
+		throw new TypeError(
+			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
+		);
+	}
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
@@ -848,6 +859,7 @@ export function createPortalServer(io, options = {}) {
 						throw new Error('bad dice');
 					}
 					if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
+					if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
 					for (const key of ['outcome', 'description']) {
 						if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
 							throw new Error(`bad ${key}`);
@@ -862,7 +874,7 @@ export function createPortalServer(io, options = {}) {
 					if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
 						throw new Error('bad state');
 					}
-					nextState = newState === undefined ? '' : structuredClone(newState);
+					nextState = structuredClone(newState);
 					const next = rules.label(structuredClone(nextState));
 					if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
 					extra = {
@@ -870,6 +882,7 @@ export function createPortalServer(io, options = {}) {
 						name: summary.name,
 						dice: [...summary.dice],
 						kept: summary.kept,
+						picked: summary.picked,
 						outcome: summary.outcome ?? '',
 						description: summary.description ?? '',
 						note,

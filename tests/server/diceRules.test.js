@@ -1,8 +1,9 @@
 import { test, describe, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { Server } from 'socket.io';
 import { startHub, createSession, joinSession, received, settle, once } from './fixtures.js';
-import { dimmCityDice } from '../../src/lib/server/PortalServer.js';
+import { dimmCityDice, createPortalServer } from '../../src/lib/server/PortalServer.js';
 
 // Deterministic dice: crypto.randomInt takes values from a queue, then falls back to the real one.
 const require = createRequire(import.meta.url);
@@ -71,6 +72,7 @@ describe('Dimm City rules on the hub', () => {
 				name: '1d20',
 				dice: [12],
 				kept: 12,
+				picked: true,
 				outcome: 'Success',
 				description: 'You do it',
 				note: '',
@@ -135,6 +137,7 @@ describe('Dimm City rules on the hub', () => {
 				name: 'Lucid',
 				dice: [4, 17],
 				kept: 17,
+				picked: true,
 				outcome: 'Success',
 				description: 'You do it',
 				note: '',
@@ -160,6 +163,59 @@ describe('Dimm City rules on the hub', () => {
 		assert.equal(flip.expression, LUCID);
 		assert.equal(flip.kept, 1);
 		assert.equal(flip.next, 'Surreal');
+	});
+
+	test('a pending state that turns a plain check into Lucid or Surreal says so; an asked-for roll has no note', async () => {
+		const s = await table(t);
+		dice(20);
+		await roll(s.a, s.host, PLAIN);
+		dice(5, 6);
+		const lucid = await roll(s.a, s.host, PLAIN);
+		assert.deepEqual([lucid.expression, lucid.note, lucid.asked, lucid.name], [LUCID, 'Lucid carried over', PLAIN, 'Lucid']);
+		dice(1);
+		await roll(s.b, s.host, PLAIN);
+		dice(5, 6);
+		const surreal = await roll(s.b, s.host, PLAIN);
+		assert.deepEqual([surreal.expression, surreal.note], [SURREAL, 'Surreal carried over']);
+		// asked for by the player: no note, with or without a pending state of the same kind
+		dice(5, 6);
+		const askedLucid = await roll(s.a, s.host, LUCID);
+		assert.deepEqual([askedLucid.expression, askedLucid.note], [LUCID, '']);
+		dice(20);
+		await roll(s.a, s.host, PLAIN);
+		dice(5, 6);
+		const same = await roll(s.a, s.host, LUCID);
+		assert.deepEqual([same.expression, same.note], [LUCID, ''], 'same on same needs no note');
+		dice(5, 6);
+		const askedSurreal = await roll(s.a, s.host, SURREAL);
+		assert.deepEqual([askedSurreal.expression, askedSurreal.note], [SURREAL, '']);
+		// the cancel note is unchanged
+		dice(20);
+		await roll(s.a, s.host, PLAIN);
+		dice(5);
+		assert.equal((await roll(s.a, s.host, SURREAL)).note, 'Lucid and Surreal cancel');
+	});
+
+	test('picked: true when kept is one of the dice, false when it is a total', async () => {
+		const s = await table(t);
+		const cases = [
+			[PLAIN, [12], true],
+			[LUCID, [4, 17], true],
+			[SURREAL, [4, 17], true],
+			['1d6', [3], true],
+			['2d20', [4, 17], false],
+			['2d20{l}', [4, 17], true],
+			['2d20{s}', [4, 17], true],
+			['2d20{success}', [4, 17], false],
+			['2d20{success}{l}{s}', [1, 20], false]
+		];
+		for (const [expr, values, picked] of cases) {
+			dice(...values);
+			const r = await roll(s.a, s.host, expr);
+			assert.equal(r.picked, picked, expr);
+		}
+		dice(4, 17);
+		assert.equal((await roll(s.host, s.a, '2d20{success}{l}{s}')).kept, 21);
 	});
 
 	test('Lucid and Surreal cancel with a note; the same on the same does not stack', async () => {
@@ -233,6 +289,7 @@ describe('Dimm City rules on the hub', () => {
 				name: '1d20',
 				dice: [20],
 				kept: 20,
+				picked: true,
 				outcome: 'Triumph',
 				description: 'Best-case outcome, extra impact',
 				note: '',
@@ -392,7 +449,7 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 	const make = (broken = {}) => ({
 		id: 'test',
 		resolve: (asked, state) => broken.resolve?.(asked, state) ?? { expression: asked },
-		read: (result) => broken.read?.(result) ?? { name: 'n', dice: [1], kept: 1 },
+		read: (result) => broken.read?.(result) ?? { name: 'n', dice: [1], kept: 1, picked: true },
 		after: (summary, state) => (broken.after ? broken.after(summary, state) : { n: state.n + 1 }),
 		label: (state) => (broken.label ? broken.label(state) : state.n ? `n=${state.n}` : '')
 	});
@@ -419,6 +476,7 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 		'read throws': { read: () => { throw new Error('boom'); } },
 		'read returns garbage': { read: () => 'x' },
 		'read returns a bad kept': { read: () => ({ name: 'n', dice: [1], kept: 'x' }) },
+		'read returns a non-boolean picked': { read: () => ({ name: 'n', dice: [1], kept: 1, picked: 1 }) },
 		'read returns bad dice': { read: () => ({ name: 'n', dice: 'x', kept: 1 }) },
 		'read returns a non-string outcome': { read: () => ({ name: 'n', dice: [1], kept: 1, outcome: 5 }) },
 		'after throws': { after: () => { throw new Error('boom'); } },
@@ -484,7 +542,7 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 				if (breakNow) throw new Error('boom');
 				return { expression: asked, note: `n was ${st.n}` };
 			},
-			read: () => ({ name: 'n', dice: [1], kept: 1 }),
+			read: () => ({ name: 'n', dice: [1], kept: 1, picked: true }),
 			after: (s, st) => ({ n: st.n + 1 }),
 			label: (st) => `n=${st.n}`
 		};
@@ -520,18 +578,41 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 		}
 	});
 
-	test('a ruleset that is not an object is ignored', async () => {
-		for (const diceRules of ['x', 5, [], () => {}]) {
-			const t = await startHub({ diceRules });
-			try {
-				const host = await t.connect();
-				const created = await createSession(host);
-				assert.ok(!('diceNext' in created.player));
-				const r = await roll(host, host, '1d6');
-				assert.ok(!('asked' in r));
-			} finally {
-				await t.close();
+	test('a ruleset that is not an object with the functions throws at startup', async () => {
+		const good = make();
+		for (const diceRules of ['x', 5, [], () => {}, {}, true, { ...good, id: 5 }, { ...good, read: undefined }, { ...good, label: 'x' }]) {
+			assert.throws(() => createPortalServer(new Server(), { diceRules }), TypeError, String(diceRules));
+		}
+		assert.doesNotThrow(() => createPortalServer(new Server(), { diceRules: undefined }));
+		assert.doesNotThrow(() => createPortalServer(new Server(), { diceRules: null }));
+	});
+
+	test('a class instance works as a ruleset', async () => {
+		class Counting {
+			id = 'class';
+			resolve(asked) {
+				return { expression: asked, note: this.id };
 			}
+			read() {
+				return { name: 'n', dice: [1], kept: 1, picked: true };
+			}
+			after(summary, state) {
+				return (state === '' ? 0 : state) + 1;
+			}
+			label(state) {
+				return state ? `n=${state}` : '';
+			}
+		}
+		const t = await startHub({ diceRules: new Counting() });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host);
+			assert.equal(created.player.diceNext, '');
+			const r = await roll(host, host, '1d6');
+			assert.deepEqual([r.note, r.next], ['class', 'n=1']);
+			assert.equal((await roll(host, host, '1d6')).next, 'n=2');
+		} finally {
+			await t.close();
 		}
 	});
 });

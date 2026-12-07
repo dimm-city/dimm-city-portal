@@ -128,14 +128,18 @@ Notes:
     length plus 32 for every node of its data, so this is a cost and not a raw byte count. New
     commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
   - `diceRules`: an optional dice ruleset. Without one the hub rolls exactly the expression it is
-    asked for. A ruleset is a plain object of pure functions, `{ id, resolve, read, after, label }`.
+    asked for. A ruleset is an object (a class instance is fine) with a string `id` and the functions `resolve`, `read`, `after` and `label`; anything else makes `createPortalServer` throw at startup.
     For each `requestDiceRoll` the hub calls `resolve(asked, state, { host })` to decide what to
     roll, rolls it, calls `read(result)` to summarise it, and stores `after(summary, state, { host })`
     as that player's state. The state lives on the player's seat, so it survives reconnects and
     cannot be raced from two tabs. `label(state)` is text for a pending state ('' when none). Each
-    roll then carries `asked`, `name`, `dice`, `kept`, `outcome`, `description`, `note` and `next`,
+    roll then carries `asked`, `name`, `dice`, `kept`, `picked` (whether `kept` is one of the dice rather than a total), `outcome`, `description`, `note` and `next`,
     and the join payload's `player.diceNext` is the label of that player's state. A ruleset that
     throws or returns something invalid makes that roll an `error` to the roller and changes nothing.
-    The package exports `dimmCityDice`, the Dimm City rules (a natural 20 makes a player's next check
-    Lucid, a natural 1 Surreal; the Dream Master is exempt), next to `createPortalServer`:
+    A ruleset is trusted code that runs inside the hub: it is guarded against throwing and against
+    bad return values, not against never returning. The package exports `dimmCityDice`, the Dimm City
+    rules. The hub is the authority on the carry-over from a natural 20 (next check Lucid) or a natural 1
+    (Surreal), and notes "Lucid carried over" or "Surreal carried over" on the roll it applies to; players can
+    still ask for Lucid or Surreal themselves, for example from an ability, and asking for the opposite of a
+    pending state cancels it. The Dream Master is exempt. `dimmCityDice` is exported next to `createPortalServer`:
     `createPortalServer(io, { diceRules: dimmCityDice })`. The standalone server uses it.

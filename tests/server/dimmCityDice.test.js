@@ -58,15 +58,15 @@ test('only 1d20{success}, or 2d20{success} with {l} or {s}, is a check', () => {
 });
 
 test('read: Lucid keeps the higher die and Surreal the lower; names have no braces', () => {
-	assert.deepEqual(rules.read(`${LUCID}@4,17`), { name: 'Lucid', dice: [4, 17], kept: 17, outcome: 'Success', description: 'You do it' });
-	assert.deepEqual(rules.read(`${SURREAL}@4,17`), { name: 'Surreal', dice: [4, 17], kept: 4, outcome: 'Failure', description: "You don't get what you wanted" });
+	assert.deepEqual(rules.read(`${LUCID}@4,17`), { name: 'Lucid', dice: [4, 17], kept: 17, picked: true, outcome: 'Success', description: 'You do it' });
+	assert.deepEqual(rules.read(`${SURREAL}@4,17`), { name: 'Surreal', dice: [4, 17], kept: 4, picked: true, outcome: 'Failure', description: "You don't get what you wanted" });
 	assert.equal(rules.read(`${LUCID}@20,1`).outcome, 'Triumph');
 	assert.equal(rules.read(`${SURREAL}@20,1`).outcome, 'Catastrophe');
 	assert.equal(rules.read(`${PLAIN}@12`).name, '1d20');
 });
 
 test('read: a roll that is not a check has no outcome and is read by its dice', () => {
-	assert.deepEqual(rules.read('2d20@13,3'), { name: '2d20', dice: [13, 3], kept: 16, outcome: '', description: '' });
+	assert.deepEqual(rules.read('2d20@13,3'), { name: '2d20', dice: [13, 3], kept: 16, picked: false, outcome: '', description: '' });
 	assert.equal(rules.read('2d20{l}@13,3').kept, 13);
 	assert.equal(rules.read('2d20{s}@13,3').kept, 3);
 	assert.equal(rules.read('4d6@1,2,3,4').kept, 10);
@@ -94,8 +94,8 @@ test('the resolve matrix', () => {
 		[PLAIN, '', PLAIN, undefined],
 		[LUCID, '', LUCID, undefined],
 		[SURREAL, '', SURREAL, undefined],
-		[PLAIN, 'lucid', LUCID, undefined],
-		[PLAIN, 'surreal', SURREAL, undefined],
+		[PLAIN, 'lucid', LUCID, 'Lucid carried over'],
+		[PLAIN, 'surreal', SURREAL, 'Surreal carried over'],
 		[LUCID, 'lucid', LUCID, undefined],
 		[SURREAL, 'surreal', SURREAL, undefined],
 		[LUCID, 'surreal', PLAIN, cancel],
@@ -154,4 +154,29 @@ test('garbage input does not throw', () => {
 	assert.doesNotThrow(() => rules.after(undefined, 'lucid', player));
 	assert.doesNotThrow(() => rules.after(null, null, undefined));
 	assert.equal(rules.resolve(PLAIN, { a: 1 }, player).expression, PLAIN);
+});
+
+test('read: picked says whether kept is one of the dice', () => {
+	assert.equal(rules.read(`${PLAIN}@12`).picked, true);
+	assert.equal(rules.read(`${LUCID}@4,17`).picked, true);
+	assert.equal(rules.read(`${SURREAL}@4,17`).picked, true);
+	assert.equal(rules.read('1d6@3').picked, true);
+	assert.equal(rules.read('2d20@4,17').picked, false);
+	assert.equal(rules.read('2d20{l}@4,17').picked, true);
+	assert.equal(rules.read('2d20{s}@4,17').picked, true);
+	assert.equal(rules.read('2d20{success}@4,17').picked, false);
+	assert.equal(rules.read('3d6@1,2,3').picked, false);
+	assert.equal(rules.read('1d20{success}{l}@20').picked, true);
+	assert.equal(rules.read('garbage').picked, false);
+});
+
+test('read: {l} and {s} together cancel, so nothing is picked and the dice add up', () => {
+	// not a check ({success} with both modifiers): the dice just add up
+	assert.deepEqual(rules.read('2d20{success}{l}{s}@1,20'), { name: '2d20', dice: [1, 20], kept: 21, picked: false, outcome: '', description: '' });
+	assert.deepEqual(rules.read('2d20{success}{s}{l}@7,3'), { name: '2d20', dice: [7, 3], kept: 10, picked: false, outcome: '', description: '' });
+	// the same without {success}
+	assert.deepEqual(rules.read('2d20{l}{s}@1,20'), { name: '2d20', dice: [1, 20], kept: 21, picked: false, outcome: '', description: '' });
+	// a `{success}` roll that is not a check is never read by {l} or {s}, even one of them with two dice
+	assert.equal(rules.read('2d10{success}{l}@3,9').kept, 12);
+	assert.equal(rules.read('2d10{success}{s}@3,9').picked, false);
 });
