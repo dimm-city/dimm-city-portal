@@ -31,7 +31,10 @@ import {
 	editor,
 	player,
 	departures,
-	canvasCurrent
+	canvasCurrent,
+	snapshotWanted,
+	sendSnapshot,
+	setRebuildHandler
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import {
@@ -50,9 +53,12 @@ import './SafeImageComponent.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
-import { loadScene, saveScene } from './scene.js';
+import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
+
+/** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
+const SNAPSHOT_POLL_MS = 500;
 
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
@@ -99,6 +105,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	let toolbar = null;
 	/** @type {TokenController | null} */
 	let tokens = null;
+	/** Changes of this editor whose answer has not been dealt with yet (a refused one is put right after it arrives). */
+	let unsettled = 0;
+	/** Scene loads under way: the hub has groups of elements that this canvas does not hold yet. */
+	let loading = 0;
 
 	// --- Local chrome. Nothing here may reach the hub, so it all bypasses CommandDone.
 	_editor.dispatchNoAnnounce(
@@ -175,15 +185,20 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			console.warn('Could not share a change', e);
 			return;
 		}
+		unsettled++;
 		Promise.all(posts).then((results) => {
-			if (destroyed) return;
-			// A dropped change belongs to an editor that was restarted or left: nothing to put right.
-			const refused = results.filter((r) => !r.ok && !r.dropped);
-			if (refused.length) {
-				const resync = refused.some((r) => r.resync);
-				onRefused(refused[0].error, command, undone, operation, refused.length === results.length, resync);
+			try {
+				if (destroyed) return;
+				// A dropped change belongs to an editor that was restarted or left: nothing to put right.
+				const refused = results.filter((r) => !r.ok && !r.dropped);
+				if (refused.length) {
+					const resync = refused.some((r) => r.resync);
+					onRefused(refused[0].error, command, undone, operation, refused.length === results.length, resync);
+				}
+				tokens?.posted();
+			} finally {
+				unsettled--;
 			}
-			tokens?.posted();
 		});
 	}
 
@@ -305,6 +320,106 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		listeners.push({ remove: unsubscribe });
 	}
 
+	// --- Snapshots. Every editor can be told it is behind one (the hub compacted while it was away) and is then
+	// rebuilt like after a refusal; only the host takes them.
+
+	listeners.push({
+		remove: setRebuildHandler(() => {
+			if (destroyed) return;
+			showWarning('The canvas was reloaded: the session history was compacted while you were away.');
+			rebuild(_editor.viewport.transform);
+		})
+	});
+
+	if (isHost) {
+		/** @type {any} */
+		const inner = _editor;
+		/** Commands js-draw is still applying over several animation frames (`asyncApplyOrUnapplyCommands`). */
+		let applying = 0;
+		const applyInChunks = _editor.asyncApplyOrUnapplyCommands.bind(_editor);
+		_editor.asyncApplyOrUnapplyCommands = async (commands, apply, chunkSize) => {
+			applying++;
+			try {
+				return await applyInChunks(commands, apply, chunkSize);
+			} finally {
+				applying--;
+			}
+		};
+		// js-draw does not say whether a pointer is down or a text input is open. These are the fields it
+		// keeps that in; if an upgrade moves them, nothing is ever quiet (and a test says so).
+		const textTools = _editor.toolController
+			.getPrimaryTools()
+			.filter((tool) => 'textInputElem' in tool && 'removeExistingCommand' in tool);
+		const readable =
+			textTools.length === 1 &&
+			typeof (/** @type {any} */ (textTools[0]).flushInput) === 'function' &&
+			typeof inner.pointers === 'object' &&
+			inner.pointers !== null &&
+			'activeTool' in _editor.toolController;
+		if (!readable) console.error('Cannot read the editor\'s pointer and text state; no snapshot will be taken.');
+
+		// js-draw erases the text it edits from the canvas while the input is open. When the input ends with
+		// no text in it, it leaves the text erased here and tells nobody: this canvas would differ from the
+		// log for good. Share the removal, which is what emptying the text means.
+		if (readable) {
+			const text = /** @type {any} */ (textTools[0]);
+			const flush = text.flushInput.bind(text);
+			const shareRemoval = (/** @type {any} */ pending) => {
+				if (text.removeExistingCommand !== pending) return;
+				text.removeExistingCommand = null;
+				_editor.dispatch(pending);
+			};
+			text.flushInput = (/** @type {boolean | undefined} */ removeInput) => {
+				const pending = text.textInputElem ? text.removeExistingCommand : null;
+				flush(removeInput);
+				if (!pending || text.removeExistingCommand !== pending) return;
+				// `removeInput === false` is the blur path. Escape also gets here, because removing the input
+				// blurs it synchronously, and js-draw then puts the text back: give it the chance before sharing.
+				if (removeInput === false) queueMicrotask(() => shareRemoval(pending));
+				else shareRemoval(pending);
+			};
+		}
+
+		/**
+		 * Nothing is unanswered or unsettled, nothing is being applied, no tool holds a change of its own and no
+		 * scene load is running: what the canvas shows is what the commands made.
+		 */
+		const quiet = () =>
+			!destroyed &&
+			readable &&
+			unsettled === 0 &&
+			rebuildTimer === null &&
+			applying === 0 &&
+			loading === 0 &&
+			// a pointer is down: the selection tool has taken its elements off the image, the eraser has applied its erasing
+			Object.keys(inner.pointers).length === 0 &&
+			/** @type {any} */ (_editor.toolController).activeTool === null &&
+			// a text input is open: the text tool has erased the text it edits, locally; or it has left it erased
+			textTools.every((tool) => {
+				const text = /** @type {any} */ (tool);
+				return !text.textInputElem && !text.removeExistingCommand;
+			});
+
+		const compact = () => {
+			if (quiet()) sendSnapshot(() => canvasComponents(_editor, chrome).map((comp) => comp.serialize()));
+		};
+		/** @type {ReturnType<typeof setInterval> | null} */
+		let timer = null;
+		const unsubscribe = snapshotWanted.subscribe((wanted) => {
+			if (wanted && !timer) timer = setInterval(compact, SNAPSHOT_POLL_MS);
+			if (!wanted && timer) {
+				clearInterval(timer);
+				timer = null;
+			}
+		});
+		listeners.push({
+			remove: () => {
+				unsubscribe();
+				if (timer) clearInterval(timer);
+			}
+		});
+	}
+
 	toolbar = makeEdgeToolbar(_editor);
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
@@ -314,6 +429,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
 			loadScene(_editor, chrome, {
 				isDestroyed: () => destroyed,
+				hold: () => {
+					loading++;
+					return () => {
+						loading--;
+					};
+				},
 				applyPosted: (command) => {
 					suppress++;
 					try {

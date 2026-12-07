@@ -125,9 +125,13 @@ Notes:
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat.
-  - `maxCommands`: the number of commands a session accepts before it refuses more. Defaults to 10000.
-    Existing commands are never dropped.
-  - `maxLogBytes`: a limit on the size of a session's command log. Each command costs its JSON
+  - `maxCommands`: the number of retained commands (those not covered by a snapshot) a session
+    accepts before it refuses more. Defaults to 10000. Commands are dropped only when the host's
+    snapshot replaces them.
+  - `compactAfterCommands`: the number of retained commands above which the hub asks the host's
+    browser for a snapshot of its canvas, so the log does not grow without end and a joiner
+    downloads the canvas instead of its history. Defaults to 2000.
+  - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON
     length plus 32 for every node of its data, so this is a cost and not a raw byte count. New
     commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
   - `diceRules`: an optional dice ruleset. Without one the hub rolls exactly the expression it is

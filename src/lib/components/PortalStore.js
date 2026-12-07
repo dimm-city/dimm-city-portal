@@ -96,8 +96,14 @@ export const host = writable(null);
  */
 export const departures = writable([]);
 
-/** True while the editor's canvas is up to date with the hub's log; false during a catch-up. */
+/**
+ * True while the editor's canvas is up to date with the hub's log; false during a catch-up, and
+ * while a snapshot is loading and the catch-up after it.
+ */
 export const canvasCurrent = writable(false);
+
+/** Host only: the hub wants a snapshot of the canvas, to drop the commands it covers. */
+export const snapshotWanted = writable(false);
 
 /**
  * The players of the current roster that `next` no longer has, and that had a token.
@@ -266,6 +272,7 @@ export function connectPortal(config = {}) {
 	s.on('sessionJoined', onSessionStarted);
 	s.on('rejoinFailed', onRejoinFailed);
 	s.on('playersUpdated', onPlayersUpdated);
+	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('error', onPortalError);
 }
@@ -379,6 +386,7 @@ function resetSession() {
 	host.set(null);
 	diceRolls.set([]);
 	diceNext.set('');
+	snapshotWanted.set(false);
 	clearBusy();
 	showPlayerList.set(false);
 	showSessionDetails.set(false);
@@ -451,6 +459,7 @@ function onSessionStarted(data) {
 	diceRolls.set(seeded.reverse());
 	diceNext.set(data.player?.diceNext ?? '');
 	diceNextSeq = rollSeq;
+	snapshotWanted.set(data.snapshotWanted === true);
 	connectionStatus.set('connected');
 
 	if (data.rejoined) {
@@ -484,6 +493,16 @@ function onRejoinFailed(data) {
 	} else {
 		returnToForm(id, 'You are no longer in that session; it may have ended. Create a new portal or join another one.');
 	}
+}
+
+/** How many `snapshotWanted` events have arrived: an answer must not undo one that came after it. */
+let wantedEvents = 0;
+
+/** @param {{ sessionId?: string }} data */
+function onSnapshotWanted(data) {
+	if (data?.sessionId !== get(sessionId)) return;
+	wantedEvents++;
+	snapshotWanted.set(true);
 }
 
 /** @param {DC.PlayersUpdatedData} data */
@@ -599,6 +618,20 @@ let queued = [];
 let run = 0;
 /** @type {typeof import('js-draw').SerializableCommand | null} */
 let SerializableCommand = null;
+/** Called when this editor cannot catch up (the hub compacted past it) and has to be rebuilt. @type {(() => void) | null} */
+let rebuildEditor = null;
+
+/**
+ * The editor registers how it is rebuilt from the hub's log, for the store to ask for when the editor
+ * is behind a snapshot. Returns a function that takes the registration back.
+ * @param {() => void} rebuild
+ */
+export function setRebuildHandler(rebuild) {
+	rebuildEditor = rebuild;
+	return () => {
+		if (rebuildEditor === rebuild) rebuildEditor = null;
+	};
+}
 
 /**
  * Numbers this editor's commands and sends them one at a time, in order. A command whose answer
@@ -624,7 +657,7 @@ export function beginCommandSync() {
 	clientId = crypto.randomUUID();
 	lastCommandId = 0;
 	outbox.reset(clientId);
-	catchUp(0);
+	catchUp(0, true);
 }
 
 function stopSync() {
@@ -637,10 +670,13 @@ function stopSync() {
 }
 
 /**
- * Fetch every command after `since`, page by page, and apply them.
+ * Fetch every command after `since`, page by page, and apply them. If the hub has compacted past
+ * `since`, a fresh editor (nothing on its canvas yet) loads the snapshot first and goes on from
+ * there; an editor that has content cannot catch up, and is rebuilt.
  * @param {number} since
+ * @param {boolean} [fresh] - the editor was just created and its canvas is empty
  */
-async function catchUp(since) {
+async function catchUp(since, fresh = false) {
 	const mine = ++run;
 	fetching = true;
 	canvasCurrent.set(false);
@@ -650,6 +686,14 @@ async function catchUp(since) {
 			// @ts-ignore emitWithAck is typed loosely
 			const response = await socket.emitWithAck('commandsSince', since);
 			if (mine !== run) return;
+			if (Number.isInteger(response?.snapshot?.uptoId)) {
+				if (!fresh) return rebuildEditor?.();
+				const loaded = await loadSnapshot(mine, response.snapshot.uptoId);
+				if (loaded === null) return;
+				lastCommandId = since = loaded;
+				fresh = false;
+				continue;
+			}
 			const page = Array.isArray(response?.commands) ? response.commands : [];
 			for (const command of page) {
 				if (!Number.isInteger(command?.id)) continue;
@@ -670,6 +714,32 @@ async function catchUp(since) {
 	queued = [];
 	waiting.forEach(onNewCommand);
 	canvasCurrent.set(true);
+}
+
+/**
+ * Put the hub's snapshot on a fresh editor, page by page, each element as a remote add that stays out of
+ * the undo history.
+ * @param {number} mine - the catch-up this belongs to
+ * @param {number} uptoId - the snapshot the hub announced
+ * @returns {Promise<number | null>} `uptoId`, or null when the catch-up was replaced or the editor is being rebuilt
+ */
+async function loadSnapshot(mine, uptoId) {
+	let offset = 0;
+	while (offset !== null) {
+		// @ts-ignore emitWithAck is typed loosely
+		const page = await socket.emitWithAck('snapshotPage', { offset });
+		if (mine !== run) return null;
+		// The hub compacted again while the pages were being read: what is on the canvas is a mixture.
+		if (page?.uptoId !== uptoId || !Array.isArray(page.elements)) {
+			rebuildEditor?.();
+			return null;
+		}
+		for (const elemData of page.elements) {
+			applyCommand({ id: 0, data: { commandType: 'add-element', data: { elemData } } });
+		}
+		offset = Number.isSafeInteger(page.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
+	}
+	return uptoId;
 }
 
 /** @param {DC.PortalEditorCommand} command */
@@ -712,9 +782,116 @@ export async function postSerializedCommand(data) {
 				error: `That change is too large to share (${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
 			};
 		}
-		return await outbox.post(data);
+		const answer = await outbox.post(data);
+		// An answer for the command that directly follows the watermark leaves no command of others between them.
+		if (answer.ok && answer.id === lastCommandId + 1) lastCommandId = answer.id;
+		return answer;
 	} catch (e) {
 		return { ok: false, error: e instanceof Error ? e.message : 'Could not send the change.' };
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Snapshots (host). The hub keeps the canvas as the host sees it and drops the commands it covers.
+
+/** After a refusal or a failed upload, no new attempt for this long. */
+const SNAPSHOT_RETRY_MS = 30000;
+/** A snapshot upload is under way. */
+let uploadingSnapshot = false;
+/** No attempt before this time (`Date.now()`). */
+let snapshotNotBefore = 0;
+
+/**
+ * Cut the serialized elements into parts that each fit in one message.
+ * @param {Record<string, any>[]} elements
+ * @returns {Record<string, any>[][] | null} null when one element alone is too large to send
+ */
+function splitIntoParts(elements) {
+	const limit = Math.min(maxCommandBytes, 8 * 1024 * 1024) - 1024;
+	const encoder = new TextEncoder();
+	/** @type {Record<string, any>[][]} */
+	const parts = [];
+	let part = /** @type {Record<string, any>[]} */ ([]);
+	let bytes = 0;
+	for (const element of elements) {
+		const size = encoder.encode(JSON.stringify(element)).length + 1;
+		if (size > limit) return null;
+		if (bytes + size > limit) {
+			parts.push(part);
+			part = [];
+			bytes = 0;
+		}
+		part.push(element);
+		bytes += size;
+	}
+	if (part.length) parts.push(part);
+	return parts;
+}
+
+/**
+ * Host only. If this editor is quiet as far as the store can tell (nothing of its own unanswered, no
+ * catch-up under way, nothing waiting from others), take the snapshot and upload it. Returns false,
+ * having done nothing, when it is not the time. The caller has checked everything that is the editor's:
+ * `serialize` is called here so that it, the watermark and the numbering of this editor's commands are all
+ * read in one synchronous step, with nothing able to change between them.
+ * @param {() => Record<string, any>[]} serialize - every component of the canvas that belongs in a snapshot, as `comp.serialize()`
+ * @returns {boolean} whether an upload was started
+ */
+export function sendSnapshot(serialize) {
+	const s = socket;
+	if (uploadingSnapshot || Date.now() < snapshotNotBefore) return false;
+	if (!s || !s.connected || dropped || !clientId) return false;
+	if (fetching || queued.length > 0 || !outbox.idle()) return false;
+	/** @type {Record<string, any>[][] | null} */
+	let parts;
+	let count = 0;
+	try {
+		const elements = serialize();
+		count = elements.length;
+		parts = splitIntoParts(elements);
+	} catch (e) {
+		console.warn('Could not serialize the canvas for a snapshot', e);
+		parts = null;
+	}
+	if (!parts) {
+		snapshotNotBefore = Date.now() + SNAPSHOT_RETRY_MS;
+		return false;
+	}
+	const uptoId = Math.max(lastCommandId, outbox.lastAccepted());
+	uploadingSnapshot = true;
+	uploadSnapshot(s, parts, { uptoId, clientId, seq: outbox.sequence(), count });
+	return true;
+}
+
+/**
+ * @param {import('socket.io-client').Socket} s
+ * @param {Record<string, any>[][]} parts
+ * @param {{ uptoId: number, clientId: string, seq: number, count: number }} claim
+ */
+async function uploadSnapshot(s, parts, claim) {
+	const eventsAtStart = wantedEvents;
+	try {
+		let answer = await s.emitWithAck('snapshotBegin', claim);
+		for (const part of parts) {
+			if (!answer?.ok) break;
+			answer = await s.emitWithAck('snapshotPart', { elements: part });
+		}
+		if (answer?.ok) answer = await s.emitWithAck('snapshotEnd');
+		if (answer?.ok) {
+			// The canvas was exactly the commands up to `uptoId`, so the watermark is at least that.
+			if (clientId === claim.clientId) lastCommandId = Math.max(lastCommandId, claim.uptoId);
+			// The answer says whether the hub still wants one. Its continuation can run after an event that came
+			// behind it in the same packet; that event is the newer word, so then the answer is not applied.
+			if (wantedEvents === eventsAtStart) snapshotWanted.set(answer.wanted === true);
+		} else {
+			if (answer?.wanted === false && wantedEvents === eventsAtStart) snapshotWanted.set(false);
+			snapshotNotBefore = Date.now() + SNAPSHOT_RETRY_MS;
+		}
+	} catch {
+		// The connection dropped; the hub threw the upload away.
+		snapshotNotBefore = Date.now() + SNAPSHOT_RETRY_MS;
+	} finally {
+		uploadingSnapshot = false;
 	}
 }
 

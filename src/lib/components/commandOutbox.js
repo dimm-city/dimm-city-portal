@@ -20,6 +20,8 @@
 export function createOutbox(emit) {
 	let clientId = '';
 	let lastSeq = 0;
+	/** The highest command id the hub has given one of this instance's commands. */
+	let lastAcceptedId = 0;
 	/** Commands not yet answered, the one in flight (if any) first. @type {{ data: Record<string | symbol, any>, seq: number, resolve: (answer: Answer) => void }[]} */
 	let queue = [];
 	let sending = false;
@@ -44,6 +46,7 @@ export function createOutbox(emit) {
 				if (mine !== epoch) return;
 				sending = false;
 				queue.shift();
+				if (answer?.ok && Number.isInteger(answer.id)) lastAcceptedId = Math.max(lastAcceptedId, /** @type {number} */ (answer.id));
 				item.resolve(answer);
 				pump();
 			},
@@ -69,6 +72,21 @@ export function createOutbox(emit) {
 			});
 		},
 
+		/** True when every command posted has been answered (and its answer recorded). */
+		idle() {
+			return queue.length === 0;
+		},
+
+		/** How many commands this instance has numbered: the last sequence number used. */
+		sequence() {
+			return lastSeq;
+		},
+
+		/** The id of the last command the hub accepted from this instance (0 when none). */
+		lastAccepted() {
+			return lastAcceptedId;
+		},
+
 		/** The connection is back and the seat is bound again: send the head of the queue again. */
 		resume() {
 			paused = false;
@@ -88,6 +106,7 @@ export function createOutbox(emit) {
 			paused = false;
 			clientId = id;
 			lastSeq = 0;
+			lastAcceptedId = 0;
 			for (const item of dropped) item.resolve({ ok: false, dropped: true, error: 'The editor was restarted before this change was sent.' });
 		}
 	};

@@ -16,7 +16,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} tokenComponentId
  * @property {number} connections
- * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any> }>} sequences - per client id: the last `seq` processed and its answer, oldest use first
+ * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number }>} sequences - per client id: the last `seq` processed, its answer and the id of the last command accepted from that client id (0 when none), oldest use first
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
  */
 
@@ -57,15 +57,22 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls
- * @property {Command[]} commands
- * @property {number[]} commandSizes - JSON length of each stored command, same order as `commands`
- * @property {number} logBytes - sum of each command's cost (JSON length plus a charge per node)
+ * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
+ * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
+ * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
+ * @property {number} lastId - the id of the last command accepted; ids are never reused
+ * @property {number} logBytes - what `maxLogBytes` limits: the snapshot's cost, the retained commands' cost and a charge for every ownership entry as of the last compaction, plus the cost of each command accepted since
+ * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
+ * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
  * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
  */
 
 const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_MAX_COMMANDS = 10000;
+const DEFAULT_COMPACT_AFTER_COMMANDS = 2000;
+/** Charged against `maxLogBytes` for every element id the hub remembers, on top of the id's length. */
+const ENTRY_COST = 64;
 const MAX_NAME_LENGTH = 60;
 const MAX_USER_ID_LENGTH = 128;
 const MAX_CLIENT_ID_LENGTH = 64;
@@ -377,11 +384,12 @@ function parseDice(text) {
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
+	const compactAfterCommands = options.compactAfterCommands ?? DEFAULT_COMPACT_AFTER_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 	const rules = options.diceRules ?? null;
 	if (
@@ -532,8 +540,27 @@ export function createPortalServer(io, options = {}) {
 			},
 			secret: player.secret,
 			rejoined,
-			limits: limits(player.host)
+			limits: limits(player.host),
+			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {})
 		};
+	}
+
+	/**
+	 * While a session holds more retained commands than `compactAfterCommands`, it wants the host to send a snapshot.
+	 * @param {SessionRecord} session
+	 */
+	function wantsSnapshot(session) {
+		return session.commands.length > compactAfterCommands;
+	}
+
+	/**
+	 * @param {SessionRecord} session
+	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
+	 */
+	function tellHostSnapshotWanted(session, except) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			if (s !== except && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
+		}
 	}
 
 	/** @param {SessionRecord} session */
@@ -781,7 +808,11 @@ export function createPortalServer(io, options = {}) {
 				diceRolls: [],
 				commands: [],
 				commandSizes: [],
+				commandCosts: [],
+				lastId: 0,
 				logBytes: 0,
+				snapshot: null,
+				upload: null,
 				elements: new Map(),
 				emptyTimer: null
 			};
@@ -868,7 +899,11 @@ export function createPortalServer(io, options = {}) {
 			// From here the number is used, whatever the answer is.
 			const answer = (/** @type {Record<string, any>} */ result) => {
 				player.sequences.delete(clientId);
-				player.sequences.set(clientId, { lastSeq: seq, lastAnswer: result });
+				player.sequences.set(clientId, {
+					lastSeq: seq,
+					lastAnswer: result,
+					lastCommandId: result.ok ? result.id : (seen?.lastCommandId ?? 0)
+				});
 				if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
 					player.sequences.delete(player.sequences.keys().next().value);
 				}
@@ -909,7 +944,7 @@ export function createPortalServer(io, options = {}) {
 				});
 			}
 			/** @type {Command} */
-			const command = { id: session.commands.length + 1, playerId: player.id, clientId, seq, data };
+			const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
 			const size = JSON.stringify(command).length;
 			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
 			const cost = size + NODE_COST * nodes;
@@ -930,6 +965,8 @@ export function createPortalServer(io, options = {}) {
 			const tokensBefore = tokenKey(session);
 			session.commands.push(command);
 			session.commandSizes.push(size);
+			session.commandCosts.push(cost);
+			session.lastId = command.id;
 			session.logBytes += cost;
 
 			if (changes) {
@@ -943,6 +980,7 @@ export function createPortalServer(io, options = {}) {
 			}
 			answer({ ok: true, id: command.id });
 			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
+			if (session.commands.length === compactAfterCommands + 1) tellHostSnapshotWanted(session);
 		});
 
 		on('commandsSince', (sinceId, ack) => {
@@ -950,15 +988,157 @@ export function createPortalServer(io, options = {}) {
 			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) {
 				return reply(ack, { commands: [], hasMore: false });
 			}
-			const { commands, commandSizes } = ctx.session;
-			// Ids are 1-based log positions and nothing is ever dropped.
-			let end = sinceId;
+			const { commands, commandSizes, snapshot } = ctx.session;
+			const base = snapshot?.uptoId ?? 0;
+			// What came before the snapshot is gone: the caller has to load the snapshot instead.
+			if (sinceId < base) return reply(ack, { commands: [], hasMore: false, snapshot: { uptoId: base } });
+			// The retained commands are the ids after `base`, one after the other.
+			const start = sinceId - base;
+			let end = start;
 			let bytes = 0;
-			while (end < commands.length && (end === sinceId || bytes <= PAGE_BYTES)) {
+			while (end < commands.length && (end === start || bytes <= PAGE_BYTES)) {
 				bytes += commandSizes[end];
 				end += 1;
 			}
-			reply(ack, { commands: commands.slice(sinceId, end), hasMore: end < commands.length });
+			reply(ack, { commands: commands.slice(start, end), hasMore: end < commands.length });
+		});
+
+		on('snapshotPage', (payload, ack) => {
+			const ctx = context(socket);
+			const snapshot = ctx?.session.snapshot;
+			const offset = payload?.offset;
+			if (!snapshot || !Number.isSafeInteger(offset) || offset < 0 || offset >= snapshot.elements.length) {
+				return reply(ack, { uptoId: snapshot?.uptoId ?? 0, elements: [], nextOffset: null });
+			}
+			let end = offset;
+			let bytes = 0;
+			while (end < snapshot.elements.length && (end === offset || bytes + snapshot.sizes[end] <= PAGE_BYTES)) {
+				bytes += snapshot.sizes[end];
+				end += 1;
+			}
+			reply(ack, {
+				uptoId: snapshot.uptoId,
+				elements: snapshot.elements.slice(offset, end),
+				nextOffset: end < snapshot.elements.length ? end : null
+			});
+		});
+
+		/**
+		 * The host's snapshot upload: begin, parts, end. Each step is answered `{ ok: true }` or
+		 * `{ ok: false, error, wanted }`; `wanted` says whether the session still wants a snapshot.
+		 * @param {unknown} ack
+		 * @returns {{ session: SessionRecord, refuse: (error: string) => void } | null} the host's session and a way to refuse,
+		 *   or null when this socket is not a host (already refused)
+		 */
+		const uploader = (ack) => {
+			const ctx = context(socket);
+			const refuse = (/** @type {string} */ error) =>
+				reply(ack, { ok: false, error, wanted: ctx ? wantsSnapshot(ctx.session) : false });
+			if (!ctx || !ctx.player.host) {
+				refuse('Only the host can send a snapshot.');
+				return null;
+			}
+			return { session: ctx.session, refuse };
+		};
+
+		on('snapshotBegin', (payload, ack) => {
+			const up = uploader(ack);
+			if (!up) return;
+			const { session, refuse } = up;
+			const mine = session.upload?.socket === socket;
+			if (session.upload && !mine) return refuse('Another snapshot is being uploaded.');
+			session.upload = null;
+			if (!wantsSnapshot(session)) return refuse('No snapshot is wanted.');
+			const base = session.snapshot?.uptoId ?? 0;
+			const { uptoId, clientId, seq, count } = isPlainObject(payload) ? payload : /** @type {Record<string, any>} */ ({});
+			if (!Number.isSafeInteger(uptoId) || uptoId < base || uptoId > session.lastId) {
+				return refuse('That snapshot does not cover a command the log holds.');
+			}
+			if (typeof clientId !== 'string' || clientId.length < 1 || clientId.length > MAX_CLIENT_ID_LENGTH) {
+				return refuse('Invalid client id.');
+			}
+			if (!Number.isSafeInteger(seq) || seq < 0 || !Number.isSafeInteger(count) || count < 0) {
+				return refuse('Invalid snapshot.');
+			}
+			// The proof that the client's outbox was empty: the hub has processed exactly the commands the
+			// client numbered, and none of those it accepted is newer than the snapshot claims to cover.
+			const seen = session.host.sequences.get(clientId);
+			if ((seen?.lastSeq ?? 0) !== seq || (seen?.lastCommandId ?? 0) > uptoId) {
+				return refuse('The hub holds a command of this editor that the snapshot does not cover.');
+			}
+			session.upload = { socket, uptoId, clientId, count, elements: [], sizes: [], ids: new Set(), cost: 0 };
+			reply(ack, { ok: true });
+		});
+
+		on('snapshotPart', (payload, ack) => {
+			const up = uploader(ack);
+			if (!up) return;
+			const { session, refuse } = up;
+			const upload = session.upload;
+			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
+			// Whatever is wrong with a part, the upload is over: it could never be completed.
+			const fail = (/** @type {string} */ error) => {
+				session.upload = null;
+				return refuse(error);
+			};
+			const elements = payload?.elements;
+			if (!Array.isArray(elements) || upload.elements.length + elements.length > upload.count) {
+				return fail('Invalid snapshot part.');
+			}
+			for (const elem of elements) {
+				if (!isPlainObject(elem) || !isElementId(elem.id) || typeof elem.name !== 'string' || !isFiniteNumber(elem.zIndex)) {
+					return fail('Invalid snapshot element.');
+				}
+				if (upload.ids.has(elem.id)) return fail('Two snapshot elements share an id.');
+				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
+				if (nodes < 0) return fail('Invalid snapshot element.');
+				const size = JSON.stringify(elem).length;
+				upload.cost += size + NODE_COST * nodes;
+				if (upload.cost > maxLogBytes) return fail('This session has reached its size limit; the snapshot is too large.');
+				upload.ids.add(elem.id);
+				upload.elements.push(elem);
+				upload.sizes.push(size);
+			}
+			reply(ack, { ok: true });
+		});
+
+		on('snapshotEnd', (...args) => {
+			// There is no payload: the ack is the first argument when the client sends none.
+			const ack = args.find((arg) => typeof arg === 'function');
+			const up = uploader(ack);
+			if (!up) return;
+			const { session, refuse } = up;
+			const upload = session.upload;
+			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
+			session.upload = null;
+			if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
+
+			// Everything is checked before anything changes. Nothing the hub already knows about an
+			// element is changed or forgotten: an id it has no entry for is the host's.
+			const base = session.snapshot?.uptoId ?? 0;
+			const dropped = upload.uptoId - base;
+			let cost = upload.cost;
+			for (let i = dropped; i < session.commandCosts.length; i++) cost += session.commandCosts[i];
+			let entries = 0;
+			for (const id of session.elements.keys()) entries += id.length + ENTRY_COST;
+			for (const id of upload.ids) if (!session.elements.has(id)) entries += id.length + ENTRY_COST;
+			cost += entries;
+			if (cost > maxLogBytes) {
+				return refuse('This session has reached its size limit; the snapshot is too large.');
+			}
+
+			session.commands.splice(0, dropped);
+			session.commandSizes.splice(0, dropped);
+			session.commandCosts.splice(0, dropped);
+			session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
+			session.logBytes = cost;
+			for (const id of upload.ids) {
+				if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
+			}
+			// The uploader learns from the answer, not from an event that can overtake it; the host's other tabs get the event.
+			const wanted = wantsSnapshot(session);
+			reply(ack, { ok: true, wanted });
+			if (wanted) tellHostSnapshotWanted(session, socket);
 		});
 
 		on('requestDiceRoll', (data) => {
@@ -1075,6 +1255,7 @@ export function createPortalServer(io, options = {}) {
 				delete socket.data.sessionId;
 				delete socket.data.playerId;
 				if (!session || !player) return;
+				if (session.upload?.socket === socket) session.upload = null;
 				player.connections = Math.max(0, player.connections - 1);
 				if (player.connections === 0) broadcastPlayers(session);
 				startEmptyTimerIfNeeded(session);

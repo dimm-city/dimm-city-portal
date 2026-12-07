@@ -62,7 +62,10 @@ in one process are independent.
 `options` (add one only when a work item's brief says so):
 - `diceRules` (default none): a dice ruleset, see 4.7.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
-- `maxCommands` (default 10000): command-log length at which new commands are refused.
+- `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
+  at which new commands are refused.
+- `compactAfterCommands` (default 2000): the number of retained commands above which the hub asks
+  the host for a snapshot (`snapshotWanted`, 4.3).
 - `allowedOrigins` (default none): an array of exact origins. Set: a connection whose handshake
   request carries an `Origin` header is accepted only if it equals an entry; a request with no
   `Origin` header is accepted (browsers send none on a same-origin GET, which is how polling starts;
@@ -79,8 +82,9 @@ in one process are independent.
   the connection with `connect_error` `Authentication failed`. Both options run in one `io.use`
   middleware, origin first, registered only when one of them is set. Neither handshake headers nor
   auth values are logged. See 4.1 for seats under a hook.
-- `maxLogBytes` (default 256 MB): total cost of a session's command log beyond which new
-  commands are refused. A command's cost is its JSON length plus 32 for every node (every array,
+- `maxLogBytes` (default 256 MB): total cost of a session's log (the snapshot, the retained
+  commands and the ownership entries, see 4.3) beyond which new commands are refused.
+  A command's cost is its JSON length plus 32 for every node (every array,
   object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
   memory than their JSON length. The JSON-safety walk already visits every node; count them
   there.
@@ -122,14 +126,16 @@ JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret,                                          // the recipient's rejoin secret
                  rejoined: boolean,
-                 limits: { maxCommandBytes }
+                 limits: { maxCommandBytes },
+                 snapshotWanted?: true                            // host only, present while a snapshot is wanted
                }
-Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each;
+Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
+                                                       // reused: after a compaction ids go on counting;
                                                        // seq: the sender's own number, see 4.3
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ```
 
-Secrets are only ever sent to their owner. The command log is never part of `JoinPayload`.
+Secrets are only ever sent to their owner. The command log and the snapshot are never part of `JoinPayload`.
 
 `limits.maxCommandBytes` = `(io.engine?.opts?.maxHttpBufferSize ?? 1e6) - 16384`, floor 0, for
 the host. For a non-host it is the smaller of that and 1,000,000, the non-host command cap, so a
@@ -148,7 +154,11 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
 | `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
-| `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. |
+| `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
+| `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). |
+| `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
+| `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
+| `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -161,7 +171,7 @@ else changes.
   valid `clientId` and `seq` is answered `{ ok: false, error }` and nothing else happens.
 - **Sequence numbers (exactly once, in order).** Each seat (player record, host included) remembers,
   per `clientId`, the last `seq` it processed and the answer it gave: `clientId -> { lastSeq,
-  lastAnswer }`, at most 16 entries, the least recently used dropped. The table is per seat
+  lastAnswer, lastCommandId }` (the id of the last command it accepted, for snapshots), at most 16 entries, the least recently used dropped. The table is per seat
   because client ids are public (every `newCommand` carries its sender's): one table per session
   would let any member post under the host's `clientId`, use up the host's next number, and have the
   host's next real command answered as a repeat and discarded. Two tabs of one player are two client
@@ -183,6 +193,37 @@ else changes.
 - Broadcast first, then append to the log, then ack. A command whose broadcast throws is refused
   and never stored.
 
+**Compaction (snapshots).** Once the log holds more than `compactAfterCommands` retained commands
+the hub emits `snapshotWanted` to the host's sockets (once, when the count passes the threshold;
+the join payload carries `snapshotWanted: true` for as long as it holds, and the hub asks again
+after a compaction that left it above the threshold). The host's client then uploads a snapshot:
+`comp.serialize()` of every component of its canvas, with their ids and z-indexes unchanged. It
+includes player tokens and excludes the backdrop and the backgrounds (local chrome); the grid is not
+a component. The hub never reads the elements as drawing, only as data.
+- `snapshotBegin` claims `uptoId` (the snapshot covers commands 1..`uptoId`), the sending editor
+  instance's `clientId`, the `seq` of its last command and the element `count`. The hub checks the
+  claim against its own records: a snapshot is wanted; the sender is the host and no other socket
+  of the host has an upload under way (a second upload is refused; the same socket starting again
+  discards its first); `uptoId` is an integer from the current snapshot's `uptoId` to the last
+  command's id; the host seat's table says that `clientId`'s `lastSeq` is exactly `seq` (nothing
+  of that editor instance is still in flight) and that the last command the hub accepted from it
+  has an id of at most `uptoId` (so the snapshot contains it); `count` is a non-negative integer.
+- `snapshotPart` elements must each be a plain object with a string `id` of 1 to 128 characters, a
+  string `name`, a finite `zIndex`, JSON-safe to 64 levels, with no duplicate id in the upload.
+  Their cost is charged as they arrive. Any failure (a bad element, more elements than announced,
+  a budget overrun) discards the upload and nothing changes. So does a disconnect of the
+  uploading socket.
+- `snapshotEnd` needs exactly `count` elements. The new cost is the snapshot, the commands
+  after `uptoId`, and 64 plus the id's length for every entry of the ownership table (see 4.6); if
+  it is above `maxLogBytes` the upload is refused. Otherwise the commands with id <= `uptoId` are
+  dropped, the snapshot replaces any earlier one, and ids the hub did not know are recorded as
+  the host's. Commands of other editor instances above `uptoId` are kept: a snapshot may be older
+  than the newest command.
+- A started upload is held by the hub until it ends or fails and may hold up to `maxLogBytes` in
+  addition to the log.
+- This is the one exception to "never drop old commands": commands are dropped only when a
+  validated snapshot replaces them.
+
 `requestDiceRoll` rules:
 - `expression` must match `^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$` (case-insensitive)
   with 1 <= count <= 50 and 2 <= sides <= 1000.
@@ -196,7 +237,7 @@ else changes.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId })`,
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `error({ message })`.
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
@@ -269,6 +310,11 @@ loop forever.
   `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
   host's command re-adds an id owned by a player who currently has no token, it becomes that
   player's `tokenComponentId` again.
+- A compaction never forgets or changes an entry (not for an erased element, not for a player who
+  left): the ids stay taken, so nobody can address a snapshot element they do not own. Ids in a
+  snapshot the hub had no entry for are recorded as the host's and live. The snapshot has no
+  owner of its own and holds the host's view of the canvas; a player's token is in it like any
+  other element.
 
 **Shape rules for non-hosts.** The reducer must reject anything js-draw would choke on, because
 every client replays the log:
@@ -466,9 +512,23 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
   this editor. It advances **only** when a command from the server's feed is processed, in id
   order: a live `newCommand`, or an entry of a fetched batch (applied, or skipped as this
   instance's own). **An ack for our own `postCommand` must not advance it** (after a reconnect,
-  buffered own commands are acked with higher ids before the missed commands of others arrive).
+  buffered own commands are acked with higher ids before the missed commands of others arrive),
+  with one exception: an accepted command of this editor instance (the client id it was sent with
+  is still the current one) whose id is exactly `lastCommandId + 1` moves it to that id, because
+  no command of anybody else lies between. Without this, a snapshot that ends with this editor's own
+  command would leave the watermark below it, and the next short reconnect would be told to start
+  over.
 - `beginCommandSync()`: called once per editor instance right after the editor exists. New
-  `clientId`, `lastCommandId = 0`, fetch `commandsSince(0)`, apply everything.
+  `clientId`, `lastCommandId = 0`, fetch `commandsSince(0)`, apply everything. If the answer
+  carries `snapshot: { uptoId }`, the fresh editor first reads the snapshot with `snapshotPage`,
+  page by page, and adds each element (`add-element`, applied locally and never posted), then
+  continues from `uptoId`. `canvasCurrent` stays false until the snapshot and the commands after
+  it are in. If `uptoId` changes between two pages (a newer snapshot replaced it), the load starts
+  over with an editor rebuild.
+- A live editor whose watermark is below a snapshot (it was away during a compaction: the
+  catch-up after a reconnect gets `snapshot`) cannot be fixed by applying commands. The editor is
+  rebuilt (a new instance and client id, as for `resync`) and the user gets a toast that the
+  canvas was reloaded because the session history was compacted.
 - A fetch is a loop: call `commandsSince(lastCommandId)`, process the page, and repeat while the
   ack says `hasMore`.
 - Live `newCommand`: if its id is at or below `lastCommandId` ignore it, otherwise apply it and
@@ -504,6 +564,44 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
   seat in between); (2) a command that the path to the hub drops every time (for example a proxy
   whose body limit is below the hub's `maxHttpBufferSize`) is resent at every reconnect and holds
   back what is queued behind it. No retry cap is added.
+- **Taking a snapshot (host).** While the hub wants one (`snapshotWanted` in the join payload or
+  as an event; the store keeps it as a flag), the host's editor checks every 500 ms for a quiet
+  moment and then calls `sendSnapshot`. A quiet moment is when all of these hold:
+  1. The outbox is empty and every answer has been dealt with (the post's `Promise.all` of the
+     editor has settled, no rebuild after a refused command is pending).
+  2. No catch-up fetch is in flight and no live command is queued.
+  3. No chunked apply (`asyncApplyOrUnapplyCommands`) is running.
+  4. No pointer is down and no text input is open (text input: `TextTool.textInputElem`, or a
+     removal still pending in it; pointer: js-draw's pointer table is not empty or a tool is
+     active). These are js-draw internals read by name, and the editor checks at start that they
+     are there; if not it logs an error and never takes a snapshot. A test (`js-draw state`) fails
+     when an upgrade moves them.
+  5. No scene load (5.6) is running.
+  In one synchronous step the client then serializes the canvas, computes `uptoId =
+  max(lastCommandId, the id of its own last accepted command)` and emits `snapshotBegin`, so
+  nothing can change in between. It sends the elements in `snapshotPart`s that each fit the command limit (at most 8 MB)
+  and ends with `snapshotEnd`. An element too large for one message means no snapshot. On success it raises `lastCommandId` to at least `uptoId` and
+  sets the flag from the `wanted` of the `snapshotEnd` answer. The client counts the `snapshotWanted`
+  events; an answer's `wanted` is applied only if no event has arrived since the upload began. Over HTTP
+  long-polling an event can arrive in the same task as an answer, behind it, and the answer's
+  continuation then runs after the event's handler: the event is the newer word and must not be undone.
+  (An event older than the answer, for example a refusal `wanted: false` after another tab compacted,
+  leaves the flag true for one more attempt, which the hub refuses with `wanted: false`.) The hub tells the
+  host's other sockets of a still-wanted snapshot by event after a compaction, and the uploader by the
+  answer. On a refusal it does not try again for 30 s, and stops for good when the answer
+  says `wanted: false` (under the same rule). The snapshot is exactly the canvas at that moment because in a quiet moment the canvas
+  equals the commands up to `uptoId`; the hub confirms the part it can see (4.3).
+  Known limits: a component the host's js-draw cannot deserialize was never on its canvas and is
+  not in the snapshot; backgrounds and commands that are not about components (none are sent by
+  this app) are not in a snapshot; a seat whose table of 16 client ids no longer knows the
+  uploading instance is refused at every attempt (the editor tries again every 30 s) until one of its
+  posts is answered `resync`, which rebuilds the editor under a new client id.
+- A text being edited: js-draw takes the text off the canvas while its input is open. Escape on an input that was
+  emptied cancels the edit and js-draw puts the text back (on an input that still has text, Escape commits it,
+  as js-draw does). When the edit ends with the input empty by any other way
+  (focus lost, a click elsewhere, Enter) the removal is shared like any command, one microtask after
+  a blur so that Escape, which blurs the input first, can cancel it. The canvas is not quiet until it
+  has been shared or undone.
 - There are no ack timeouts. A large map on a slow uplink took longer than any reasonable timeout
   and was uploaded again and again.
 - An answer `{ ok: false, resync: true }` means the hub no longer knows this editor instance. The

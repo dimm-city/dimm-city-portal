@@ -16,13 +16,23 @@ const DATA_IMAGE = /^data:image\//;
 const BATCH_BYTES = 256 * 1024;
 
 /**
- * Components that belong in a scene: not local chrome (grid, backdrop), not backgrounds, not player tokens.
+ * Everything on the canvas that is shared: not local chrome (the backdrop), not backgrounds. The grid is
+ * not a component. A snapshot is the serialized form of exactly these.
+ * @param {import('js-draw').Editor} editor
+ * @param {Set<import('js-draw').AbstractComponent>} chrome
+ */
+export function canvasComponents(editor, chrome) {
+	return editor.image.getAllElements().filter((comp) => !chrome.has(comp) && !comp.isBackground());
+}
+
+/**
+ * Components that belong in a scene: the canvas without player tokens.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
 function sceneComponents(editor, chrome) {
 	const tokenIds = new Set(get(players).map((p) => p.tokenComponentId));
-	return editor.image.getAllElements().filter((comp) => !chrome.has(comp) && !comp.isBackground() && !tokenIds.has(comp.getId()));
+	return canvasComponents(editor, chrome).filter((comp) => !tokenIds.has(comp.getId()));
 }
 
 /**
@@ -78,7 +88,9 @@ function isAcceptable(elemData) {
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
- * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void }} host
+ * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void }} host
+ *   `hold` is called when the first group is about to be posted and returns what to call when the last one has settled:
+ *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet).
  */
 export async function loadScene(editor, chrome, host) {
 	const file = await pickFile('.json,application/json');
@@ -151,20 +163,25 @@ export async function loadScene(editor, chrome, host) {
 	};
 	// Commands go to the hub one at a time, each waiting for the answer to the one before, so
 	// several elements share one `union` command. An element that is large by itself goes alone.
-	for (let start = 0; start < items.length && !host.isDestroyed(); ) {
-		let end = start + 1;
-		let bytes = items[start].size;
-		while (end < items.length && bytes + items[end].size < BATCH_BYTES) bytes += items[end++].size;
-		const group = items.slice(start, end);
-		start = end;
-		const result = await post(group);
-		if (!result.ok && group.length > 1 && !result.dropped && !result.resync) {
-			// The hub refused the union: one element may be the cause, so the rest still get their turn.
-			for (const item of group) {
-				if (host.isDestroyed()) break;
-				settle([item], await post([item]));
-			}
-		} else settle(group, result);
+	const release = host.hold();
+	try {
+		for (let start = 0; start < items.length && !host.isDestroyed(); ) {
+			let end = start + 1;
+			let bytes = items[start].size;
+			while (end < items.length && bytes + items[end].size < BATCH_BYTES) bytes += items[end++].size;
+			const group = items.slice(start, end);
+			start = end;
+			const result = await post(group);
+			if (!result.ok && group.length > 1 && !result.dropped && !result.resync) {
+				// The hub refused the union: one element may be the cause, so the rest still get their turn.
+				for (const item of group) {
+					if (host.isDestroyed()) break;
+					settle([item], await post([item]));
+				}
+			} else settle(group, result);
+		}
+	} finally {
+		release();
 	}
 
 	if (host.isDestroyed()) {
