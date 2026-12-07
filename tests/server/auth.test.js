@@ -358,9 +358,18 @@ describe('signed-in users', () => {
 		const back = await join(device, created.sessionId);
 		host.emit('requestDiceRoll', { expression: '1d6' });
 		await once(watcher, 'diceRollResult');
+		// The roster that goes out when someone loses their connection.
+		const other = 'another-user-id-that-must-stay-on-the-hub';
+		const second = await t.connect(as(other));
+		const seated = await join(second, created.sessionId, 'Second');
 		await settle();
-		for (const value of [created, watching, back, host.log, watcher.log, device.log]) {
-			assert.ok(!JSON.stringify(value).includes(id), 'the user id leaked');
+		const roster = once(watcher, 'playersUpdated');
+		second.disconnect();
+		assert.equal((await roster).players.find((p) => p.id === seated.player.id).connected, false);
+		await settle();
+		for (const value of [created, watching, back, seated, host.log, watcher.log, device.log]) {
+			const sent = JSON.stringify(value);
+			assert.ok(!sent.includes(id) && !sent.includes(other), 'a user id leaked');
 		}
 		assert.deepEqual(Object.keys(back.player).sort(), Object.keys(watching.player).sort());
 	});
