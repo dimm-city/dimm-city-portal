@@ -50,9 +50,17 @@ export const notice = writable('');
 export const rejoining = writable(false);
 
 /**
- * @type {import('svelte/store').Writable<'connected'|'offline'>}
+ * `offline`: the hub cannot be reached and the connection is retried. `refused`: the hub answered
+ * and said no (an origin or a sign-in it does not accept); it is not retried.
+ * @type {import('svelte/store').Writable<'connected'|'offline'|'refused'>}
  */
 export const connectionStatus = writable('connected');
+
+/** The hub's short message when it refused the connection (see `connectionStatus`). */
+export const refusal = writable('');
+
+/** True when the embedding site signs users in (`config.auth`): the form does not ask for a name. */
+export const signedIn = writable(false);
 
 /**
  * Dice choices offered by the toolbar.
@@ -177,11 +185,35 @@ function clearCredentials(id) {
 	}
 }
 
-/** What the socket sends in its handshake. */
+/** What the socket sends in its handshake for the hub's own purposes. */
 function currentAuth() {
 	if (seat) return { ...seat };
 	const stored = wantedId && !get(sessionId) ? loadCredentials(wantedId) : null;
 	return stored ? { sessionId: wantedId, ...stored } : {};
+}
+
+/**
+ * The handshake `auth`: the site's fields (`config.auth`) under the hub's own, which win a clash.
+ * @param {(data: object) => void} cb
+ */
+function handshakeAuth(cb) {
+	const site = portalConfig.auth;
+	if (!site) return cb(currentAuth());
+	Promise.resolve()
+		.then(() => (typeof site === 'function' ? site() : site))
+		.then(
+			(given) => {
+				// The hub's own names are the hub's, even when the hub has nothing to put under them.
+				const fields = given && typeof given === 'object' ? { ...given } : {};
+				for (const name of ['sessionId', 'playerId', 'secret']) delete fields[name];
+				cb({ ...fields, ...currentAuth() });
+			},
+			() => {
+				// Connect without the site's fields; the hub decides what that is worth.
+				console.warn('config.auth failed');
+				cb(currentAuth());
+			}
+		);
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +239,7 @@ export function connectPortal(config = {}) {
 	if (socket) disconnectPortal();
 	portalConfig = config ?? {};
 	wantedId = portalConfig.portalId ?? '';
+	signedIn.set(!!portalConfig.auth);
 
 	invitedPortalId.set(wantedId);
 	if (wantedId) sessionMode.set('join');
@@ -218,7 +251,7 @@ export function connectPortal(config = {}) {
 
 	const socketOptions = {
 		path: portalConfig.hubPath || DEFAULT_HUB_PATH,
-		auth: (/** @type {(data: object) => void} */ cb) => cb(currentAuth())
+		auth: handshakeAuth
 	};
 	const s = portalConfig.hubUrl ? io(portalConfig.hubUrl, socketOptions) : io(socketOptions);
 	socket = s;
@@ -247,23 +280,71 @@ export function disconnectPortal() {
 	clearTimeout(rejoinTimer);
 	rejoining.set(false);
 	connectionStatus.set('connected');
+	refusal.set('');
 	dropped = false;
 	seat = null;
 	leaving = false;
+	pending = null;
 	stopSync();
 	resetSession();
 }
 
 function onConnect() {
 	connectionStatus.set('connected');
+	refusal.set('');
+	// A seat the handshake takes back wins over a request made while there was no connection: the
+	// request stays until the hub says whether the seat is still there (onSessionStarted, onRejoinFailed).
+	if (pending && !seat && !(wantedId && loadCredentials(wantedId))) {
+		const request = pending;
+		pending = null;
+		request();
+	}
 	// In a session but nothing to rejoin with: the seat is lost.
 	const id = get(sessionId);
 	if (id && !seat) onRejoinFailed({ sessionId: id });
 }
 
-function onConnectError() {
+/**
+ * A create or join asked for while there is no connection. Socket.IO would buffer an emit and send
+ * it whenever the connection comes back, however many times the user had clicked; this keeps only
+ * the latest and drops it when the connection is refused.
+ * @type {(() => void) | null}
+ */
+let pending = null;
+
+/** @param {() => void} send */
+function sendWhenConnected(send) {
+	if (!socket) return;
+	if (socket.connected) return send();
+	pending = send;
+	connectAgain();
+}
+
+/** A refused connection is not retried by itself; the user's next request tries it again. */
+function connectAgain() {
+	if (socket && !socket.active) socket.connect();
+}
+
+/** @param {Error} [error] */
+function onConnectError(error) {
 	rejoining.set(false);
-	connectionStatus.set('offline');
+	// The hub's middleware refused: socket.io does not retry, so do not say it does.
+	if (socket && !socket.active) {
+		pending = null;
+		refusal.set(error?.message ?? '');
+		connectionStatus.set('refused');
+		const id = get(sessionId);
+		if (id) {
+			// Refused in the middle of a session: back to the form, which says so. The seat's stored
+			// details stay, so the next successful connection takes it back by the handshake.
+			afterLeave = null;
+			stopSync();
+			dropped = false;
+			resetSession();
+			invitedPortalId.set(id);
+			sessionMode.set('join');
+		}
+	} else connectionStatus.set('offline');
 }
 
 /** @param {string} reason */
@@ -342,6 +423,10 @@ function onSessionStarted(data) {
 		next?.();
 		return;
 	}
+	if (data.rejoined && pending) {
+		pending = null;
+		toast.push('You still have a seat in this session. Leave it to create or join another.', {});
+	}
 	notice.set('');
 	if (data.secret && data.player?.id) {
 		seat = { sessionId: data.sessionId, playerId: data.player.id, secret: data.secret };
@@ -386,10 +471,11 @@ function onRejoinFailed(data) {
 	const id = data?.sessionId;
 	// A saved seat that no longer works says nothing about the session itself.
 	const invited = !get(sessionId) && id === wantedId;
-	const next = afterLeave;
+	const next = afterLeave ?? pending;
 	afterLeave = null;
+	pending = null;
 	if (next) {
-		// The user had left and already asked for something else: the dead seat does not matter.
+		// The user had left, or asked for something while the seat was kept: the dead seat does not matter.
 		returnToForm(id, '');
 		next();
 	} else if (invited) {
@@ -431,8 +517,10 @@ function onSessionEnded(data) {
 /** @param {{ name: string, player: { name: string } }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
-	if (leaving) afterLeave = () => socket?.emit('createSession', sessionData);
-	else socket?.emit('createSession', sessionData);
+	if (leaving) {
+		afterLeave = () => socket?.emit('createSession', sessionData);
+		connectAgain();
+	} else sendWhenConnected(() => socket?.emit('createSession', sessionData));
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
@@ -440,6 +528,7 @@ export function handleJoinSession(sessionData) {
 	notice.set('');
 	if (leaving) {
 		afterLeave = () => handleJoinSession(sessionData);
+		connectAgain();
 		return;
 	}
 	if (loadCredentials(sessionData.sessionId)) {
@@ -449,7 +538,7 @@ export function handleJoinSession(sessionData) {
 		socket?.disconnect().connect();
 		return;
 	}
-	socket?.emit('joinSession', sessionData);
+	sendWhenConnected(() => socket?.emit('joinSession', sessionData));
 }
 
 export function leaveSession() {

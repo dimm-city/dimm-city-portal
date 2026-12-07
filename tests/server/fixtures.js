@@ -12,7 +12,14 @@ import { createPortalServer } from '../../src/lib/server/PortalServer.js';
 export async function startHub(options = {}, ioOptions = {}) {
 	const httpServer = http.createServer();
 	const io = new Server(httpServer, { path: '/portal-hub', ...ioOptions });
-	const hub = createPortalServer(io, options);
+	/** @type {ReturnType<typeof createPortalServer>} */
+	let hub;
+	try {
+		hub = createPortalServer(io, options);
+	} catch (e) {
+		await io.close(); // nothing is listening yet, but the Server must not be left behind
+		throw e;
+	}
 	await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
 	const url = `http://127.0.0.1:${/** @type {any} */ (httpServer.address()).port}`;
 	/** @type {import('socket.io-client').Socket[]} */

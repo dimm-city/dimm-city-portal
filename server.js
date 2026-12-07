@@ -20,7 +20,16 @@ const io = new Server(server, {
 	pingTimeout: 120000
 });
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
+// ALLOWED_ORIGINS: comma separated exact origins, e.g. https://dimm.city,https://play.dimm.city.
+// Unset, or no entry left after trimming: no origin check. A request with no Origin header (a
+// same-origin GET) is always accepted.
+const origins = (process.env.ALLOWED_ORIGINS ?? '')
+	.split(',')
+	.map((o) => o.trim())
+	.filter(Boolean);
+const allowedOrigins = origins.length ? origins : undefined;
+
+const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins });
 
 let stopping = false;
 function shutdown() {

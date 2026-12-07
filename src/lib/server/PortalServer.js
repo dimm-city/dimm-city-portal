@@ -13,6 +13,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string} name
  * @property {boolean} host
  * @property {string} secret
+ * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} tokenComponentId
  * @property {number} connections
  * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any> }>} sequences - per client id: the last `seq` processed and its answer, oldest use first
@@ -66,6 +67,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_MAX_COMMANDS = 10000;
 const MAX_NAME_LENGTH = 60;
+const MAX_USER_ID_LENGTH = 128;
 const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 const MAX_CLIENT_IDS_PER_SEAT = 16;
@@ -375,7 +377,7 @@ function parseDice(text) {
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -392,9 +394,78 @@ export function createPortalServer(io, options = {}) {
 			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
 		);
 	}
+	const allowedOrigins = options.allowedOrigins;
+	if (
+		allowedOrigins !== undefined &&
+		(!Array.isArray(allowedOrigins) || allowedOrigins.some((o) => typeof o !== 'string'))
+	) {
+		throw new TypeError('createPortalServer: allowedOrigins must be an array of origin strings');
+	}
+	const authenticate = options.authenticate;
+	if (authenticate !== undefined && typeof authenticate !== 'function') {
+		throw new TypeError('createPortalServer: authenticate must be a function');
+	}
+	// A connection recovered by Socket.IO skips `io.use` unless `skipMiddlewares` is false, so it would
+	// act without the hook having seen it. Socket.IO has no way to forget a stored session, so refuse
+	// the combination here instead of closing such sockets later.
+	if (authenticate && /** @type {any} */ (io)._opts?.connectionStateRecovery?.skipMiddlewares) {
+		throw new Error(
+			"createPortalServer: with authenticate, Socket.IO's connectionStateRecovery needs skipMiddlewares: false, because a recovered connection would skip the hook"
+		);
+	}
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
+
+	// Origin first, then the site's hook. Registered only when an option asks for it, so a hub
+	// with neither option behaves exactly as before. The messages are short and say nothing about why.
+	// What the hook said about each socket. Kept here, not on `socket.data`, which a site's own
+	// middleware may write to.
+	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean }>} */
+	const users = new WeakMap();
+
+	if (allowedOrigins || authenticate) {
+		io.use(async (socket, next) => {
+			try {
+				const handshake = socket.handshake;
+				const origin = handshake?.headers?.origin;
+				// No Origin header: a same-origin GET, or a client that is not a browser. Accepted.
+				// JSONP polling (`j` in the query) is not: a <script src> on any site sends a GET with no
+				// Origin and can read the answer, so the rule above would let that site in.
+				if (
+					allowedOrigins &&
+					((origin !== undefined && !allowedOrigins.includes(origin)) ||
+						handshake.query?.j !== undefined)
+				) {
+					return next(new Error('Origin not allowed'));
+				}
+				if (authenticate) {
+					const { headers, auth, query, address } = handshake;
+					const result = /** @type {any} */ (await authenticate({ headers, auth, query, address }));
+					const name = cleanName(result?.name);
+					const id = result?.id;
+					const canCreate = result?.canCreate === undefined ? true : result.canCreate;
+					if (
+						!result ||
+						typeof id !== 'string' ||
+						id.length < 1 ||
+						id.length > MAX_USER_ID_LENGTH ||
+						!name ||
+						typeof canCreate !== 'boolean'
+					) {
+						return next(new Error('Authentication failed'));
+					}
+					users.set(socket, { id, name, canCreate });
+				}
+				next();
+			} catch {
+				// Touch nothing about `e`: its text may carry a credential, and a hostile value can throw
+				// when read, which would escape this middleware and take the process down.
+				console.error('Portal connection check failed');
+				next(new Error('Authentication failed'));
+			}
+		});
+	}
 
 	/**
 	 * The ruleset's label for a state, '' when there is no ruleset or it misbehaves.
@@ -522,6 +593,9 @@ export function createPortalServer(io, options = {}) {
 	function bind(socket, session, player) {
 		socket.data.sessionId = session.sessionId;
 		socket.data.playerId = player.id;
+		const user = users.get(socket);
+		// The seat follows the name the site has for the user now.
+		if (user && player.userId === user.id) player.name = user.name;
 		player.connections += 1;
 		cancelEmptyTimer(session);
 		socket.join(session.sessionId);
@@ -563,14 +637,16 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * @param {string} name
 	 * @param {boolean} host
+	 * @param {string|null} [userId]
 	 * @returns {PlayerRecord}
 	 */
-	function newPlayer(name, host) {
+	function newPlayer(name, host, userId = null) {
 		return {
 			id: randomUUID(),
 			name,
 			host,
 			secret: randomBytes(24).toString('base64url'),
+			userId,
 			tokenComponentId: null,
 			diceState: '',
 			connections: 0,
@@ -591,14 +667,31 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
+	/**
+	 * The seat a site user has in a session, if any.
+	 * @param {SessionRecord} session
+	 * @param {string} userId
+	 */
+	function seatOf(session, userId) {
+		for (const p of session.players.values()) if (p.userId === userId) return p;
+		return undefined;
+	}
+
 	/** @param {import('socket.io').Socket} socket */
 	function tryRejoin(socket) {
 		const auth = socket.handshake?.auth;
 		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
 		const session = sessions.get(auth.sessionId);
-		const player =
-			session && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined;
-		if (!session || !player || !secretMatches(auth.secret, player.secret)) {
+		const user = users.get(socket);
+		// With a hook the seat belongs to the user; playerId and secret are not looked at.
+		const player = !session
+			? undefined
+			: user
+				? seatOf(session, user.id)
+				: typeof auth.playerId === 'string'
+					? session.players.get(auth.playerId)
+					: undefined;
+		if (!session || !player || (!user && !secretMatches(auth.secret, player.secret))) {
 			socket.emit('rejoinFailed', { sessionId: auth.sessionId });
 			return;
 		}
@@ -672,11 +765,13 @@ export function createPortalServer(io, options = {}) {
 
 		on('createSession', (data) => {
 			if (socket.data.sessionId) return sendError('Already in a session.');
-			const playerName = cleanName(data?.player?.name);
+			const user = users.get(socket);
+			if (user && !user.canCreate) return sendError('You are not allowed to create a portal.');
+			const playerName = user ? user.name : cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
 
-			const host = newPlayer(playerName, true);
+			const host = newPlayer(playerName, true, user?.id ?? null);
 			/** @type {SessionRecord} */
 			const session = {
 				sessionId: newSessionId(),
@@ -699,16 +794,20 @@ export function createPortalServer(io, options = {}) {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const session = typeof data?.sessionId === 'string' ? sessions.get(data.sessionId) : undefined;
 			if (!session) return sendError('Invalid portal ID');
-			let others = 0;
-			for (const p of session.players.values()) if (!p.host) others += 1;
-			if (others >= MAX_PLAYERS) return sendError('This session is full.');
-			const playerName = cleanName(data?.player?.name);
+			const user = users.get(socket);
+			const seat = user ? seatOf(session, user.id) : undefined;
+			if (!seat) {
+				let others = 0;
+				for (const p of session.players.values()) if (!p.host) others += 1;
+				if (others >= MAX_PLAYERS) return sendError('This session is full.');
+			}
+			const playerName = user ? user.name : cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 
-			const player = newPlayer(playerName, false);
-			session.players.set(player.id, player);
+			const player = seat ?? newPlayer(playerName, false, user?.id ?? null);
+			if (!seat) session.players.set(player.id, player);
 			bind(socket, session, player);
-			socket.emit('sessionJoined', joinPayload(session, player, false));
+			socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined));
 			socket.to(session.sessionId).emit('playersUpdated', {
 				sessionId: session.sessionId,
 				...playersView(session)
@@ -721,7 +820,8 @@ export function createPortalServer(io, options = {}) {
 			const { session, player } = ctx;
 			if (player.host) return destroySession(session);
 
-			session.players.delete(player.id);
+			// With a hook the seat stays, so the user finds it again; without one it is gone for good.
+			if (!users.has(socket)) session.players.delete(player.id);
 			for (const s of socketsInRoom(session.sessionId)) {
 				if (s.data.playerId !== player.id) continue;
 				// Other tabs of the leaver must not sit on a dead canvas.

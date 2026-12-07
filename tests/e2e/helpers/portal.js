@@ -110,7 +110,7 @@ export async function createSession(page, url, name, portal) {
 
 /** Create a session from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function createIn(page, name, portal) {
-	await page.getByLabel('Your Name').fill(name);
+	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByLabel('Portal Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
@@ -124,7 +124,7 @@ export async function joinSession(page, url, sessionId, name) {
 
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
-	await page.getByLabel('Your Name').fill(name);
+	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByRole('button', { name: 'Connect', exact: true }).click();
 	await editorReady(page);
 }
@@ -266,3 +266,20 @@ export const tokenScreenPoint = (page) =>
 		const box = ed.getRootElement().getBoundingClientRect();
 		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
 	});
+
+/**
+ * Reconnect the open page the way a site that signs users in would configure it: `config.auth`
+ * carries a token, so the form asks for no name. (The standalone page has no sign-in of its own.)
+ * @param {import('@playwright/test').Page} page
+ * @param {string} token
+ * @param {string} [portalId]
+ */
+export async function signIn(page, token, portalId = '') {
+	// The page's own connection is made when it mounts; reconnect after that, not before.
+	await expect.poll(() => inApp(page, ({ m }) => !!m.socket)).toBe(true);
+	await inApp(
+		page,
+		({ m }, a) => m.connectPortal({ hubUrl: '', auth: { token: a.token }, portalId: a.portalId }),
+		{ token, portalId }
+	);
+}

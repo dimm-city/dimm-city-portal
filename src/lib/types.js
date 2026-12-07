@@ -44,6 +44,7 @@
  * @typedef {Object} PortalConfig
  * @property {string} [hubUrl] - The URL of the portal hub server. Empty or missing means the same origin as the page.
  * @property {string} [hubPath] - The Socket.IO path of the hub. Defaults to `/portal-hub`.
+ * @property {object | (() => object | Promise<object>)} [auth] - Fields merged into the Socket.IO handshake `auth` on every connect and reconnect, for the hub's `authenticate` hook (a token, say). The hub's own fields win a clash. When set, the session form does not ask for a name.
  * @property {string | null} [portalId] - The session to join or rejoin, normally taken from the invite link.
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
  * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.

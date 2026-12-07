@@ -6,7 +6,9 @@
 		handleJoinSession,
 		invitedPortalId,
 		notice,
-		connectionStatus
+		connectionStatus,
+		refusal,
+		signedIn
 	} from './PortalStore.js';
 	import { toast } from '@zerodevx/svelte-toast';
 
@@ -19,7 +21,7 @@
 
 	function createSession() {
 		const playerName = ($player?.name ?? '').trim();
-		if (!playerName) {
+		if (!playerName && !$signedIn) {
 			toast.push(`You must provide your name to create a portal.`, { classes: ['error'] });
 			return;
 		}
@@ -36,7 +38,7 @@
 			toast.push(`You must provide an ID to enter a portal.`, { classes: ['error'] });
 			return;
 		}
-		if (!playerName) {
+		if (!playerName && !$signedIn) {
 			toast.push(`You must provide your name to enter a portal.`, { classes: ['error'] });
 			return;
 		}
@@ -63,21 +65,28 @@
 			</div>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
-			{:else if $connectionStatus === 'offline'}
+			{/if}
+			{#if $connectionStatus === 'refused'}
+				<p class="notice" role="status">
+					The portal hub refused the connection{$refusal ? `: ${$refusal}` : ''}.
+				</p>
+			{:else if !$notice && $connectionStatus === 'offline'}
 				<p class="notice" role="status">Cannot reach the portal hub. Retrying...</p>
 			{/if}
 			<form onsubmit={submit}>
-				<label>
-					Your Name
-					<input
-						name="player-name"
-						type="text"
-						bind:value={$player.name}
-						placeholder="Enter your name"
-						maxlength="60"
-						required
-					/>
-				</label>
+				{#if !$signedIn}
+					<label>
+						Your Name
+						<input
+							name="player-name"
+							type="text"
+							bind:value={$player.name}
+							placeholder="Enter your name"
+							maxlength="60"
+							required
+						/>
+					</label>
+				{/if}
 				{#if $sessionMode === 'join'}
 					<label>
 						Portal ID

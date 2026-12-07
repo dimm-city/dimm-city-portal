@@ -72,6 +72,7 @@ npm start
 - `PORT`: the port to listen on. Defaults to `3000`.
 - `HOST`: the address to bind to. Defaults to `0.0.0.0`.
 - `CORS_ORIGIN`: an origin allowed to make cross-origin requests to the hub. Only needed when the client is served from somewhere else. Without it no CORS headers are sent. This does not stop other origins from opening WebSocket connections.
+- `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city`. When set, the hub refuses a connection whose request carries an `Origin` header that is not listed; a request with no `Origin` header (a same-origin page) is accepted, and JSONP polling is refused. An entry must be exactly what the browser sends (scheme, host, port; no trailing slash; never with a default port, because a browser sends `https://dimm.city`, not `https://dimm.city:443`). Without it no check is made. Embedding sites with user accounts can also pass an `authenticate` hook: see [docs/server-example.md](docs/server-example.md).
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.

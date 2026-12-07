@@ -6,6 +6,9 @@ import { Server } from 'socket.io';
 import { createServer as createVite } from 'vite';
 import { createPortalServer, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
 
+/** In `allowedOrigins`: the app's own origin. */
+export const APP_ORIGIN = '<the app>';
+
 /** Vite's default dependency cache. */
 export const SHARED_CACHE = path.resolve('node_modules/.vite');
 
@@ -20,11 +23,14 @@ export const SHARED_CACHE = path.resolve('node_modules/.vite');
  * Each instance gets its own copy of Vite's dependency cache. Instances that share one rewrite it
  * under each other (a page then fails to load a module), and a cold cache makes Vite optimise and
  * reload pages mid-test. `warmCacheDir` is the shared cache itself, used only to warm it.
- * @param {Record<string, any>} [hubOptions] Options for createPortalServer.
+ * @param {Record<string, any>} [hubOptions] Options for createPortalServer. An `allowedOrigins`
+ *   entry equal to `APP_ORIGIN` stands for the app's own origin, whose port is known only once it listens.
  * @param {string} [warmCacheDir]
+ * @param {boolean} [publicHubUrl] Give the page `hubUrl` = the app's own 127.0.0.1 origin
+ *   (PUBLIC_PORTAL_HUB_URL), so a page opened under another host name reaches the hub cross-origin.
  * @returns {Promise<{ url: string, hub: ReturnType<typeof createPortalServer>, close: () => Promise<void> }>}
  */
-export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCacheDir) {
+export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCacheDir, publicHubUrl = false) {
 	let cacheDir = warmCacheDir;
 	if (!cacheDir) {
 		cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-vite-'));
@@ -38,6 +44,12 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 			res.end('Not found');
 		});
 	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+	const url = `http://127.0.0.1:${port}`;
+	// SvelteKit reads PUBLIC_* from the process environment when Vite starts. Put it back after.
+	const priorHubUrl = process.env.PUBLIC_PORTAL_HUB_URL;
+	if (publicHubUrl) process.env.PUBLIC_PORTAL_HUB_URL = url;
 	vite = await createVite({
 		cacheDir,
 		server: { middlewareMode: true, hmr: { server } },
@@ -54,17 +66,22 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 		appType: 'custom',
 		logLevel: 'error'
 	});
+	if (priorHubUrl === undefined) delete process.env.PUBLIC_PORTAL_HUB_URL;
+	else process.env.PUBLIC_PORTAL_HUB_URL = priorHubUrl;
 	const io = new Server(server, {
 		path: '/portal-hub',
 		cors: { origin: '*', methods: ['GET', 'POST'] },
 		maxHttpBufferSize: 10e6,
 		pingTimeout: 120000
 	});
-	const hub = createPortalServer(io, hubOptions);
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+	const hub = createPortalServer(io, {
+		...hubOptions,
+		...(hubOptions.allowedOrigins && {
+			allowedOrigins: hubOptions.allowedOrigins.map((o) => (o === APP_ORIGIN ? url : o))
+		})
+	});
 	return {
-		url: `http://127.0.0.1:${port}`,
+		url,
 		hub,
 		async close() {
 			server.closeAllConnections();

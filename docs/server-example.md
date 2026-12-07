@@ -23,7 +23,10 @@ It reads these environment variables:
 - `CORS_ORIGIN`: an origin that is allowed to make cross-origin requests to the hub, for example
   when the client is hosted as a static site somewhere else. Without it no CORS headers are sent.
   CORS does not apply to WebSockets, so this setting does not stop other origins from opening a
-  WebSocket connection to the hub.
+  WebSocket connection to the hub. Use `ALLOWED_ORIGINS` for that.
+- `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city,https://play.dimm.city`.
+  Becomes the `allowedOrigins` option (see below). Unset, or no entry left after trimming: no check. The standalone server sets
+  no `authenticate` hook.
 
 It stops cleanly on `SIGTERM` and `SIGINT`.
 
@@ -143,3 +146,113 @@ Notes:
     still ask for Lucid or Surreal themselves, for example from an ability, and asking for the opposite of a
     pending state cancels it. The Dream Master is exempt. `dimmCityDice` is exported next to `createPortalServer`:
     `createPortalServer(io, { diceRules: dimmCityDice })`. The standalone server uses it.
+  - `allowedOrigins`: an array of exact origins, for example `['https://dimm.city']`. Not set: no
+    check. Set: a connection whose request carries an `Origin` header is accepted only when the header
+    equals an entry (an exact string comparison, so an entry is what the browser sends: scheme, host and
+    port, no trailing slash, lower case; an entry with a default port never matches, because a browser sends `https://dimm.city`,
+    never `https://dimm.city:443`). **A request with no `Origin`
+    header is accepted.** Browsers send none on a same-origin GET, which is how Socket.IO's polling
+    transport starts, and always send one on a cross-origin request and on every WebSocket handshake.
+    The check stops another website using a visitor's ambient credentials; a client that is not a
+    browser can send any header it likes and was never what it stops. An empty array is a valid, strict
+    setting: it refuses every cross-origin browser and every WebSocket from a browser. A refused
+    connection gets `connect_error` with the message `Origin not allowed`. With this option set, a
+    JSONP polling request (one with a `j` query parameter) is refused too: a `<script src>` on any site
+    sends it with no `Origin` and can read the answer, so accepting it would let that site in. The
+    client never uses JSONP.
+  - `authenticate(handshake)`: see the next section.
+
+## Signed-in users: `authenticate`
+
+A site with user accounts passes `authenticate`, called once per connection with the handshake
+(`{ headers, auth, query, address }`; not the socket) and allowed to be async. It returns
+`{ id, name, canCreate }`, or a falsy value to refuse the connection.
+
+- `id`: the site's stable user id, a string of 1 to 128 characters. It is never sent to any client.
+- `name`: the display name, 1 to 60 characters after trimming. A longer name makes the whole result
+  invalid and the user is refused, so cut it to 60 characters in the hook.
+- `canCreate`: optional, `true` by default. `false` lets the user join sessions but not create one.
+
+A falsy or invalid result, a throw and a rejection each refuse the connection (`connect_error` with the
+message `Authentication failed`) and never affect other connections. The hub writes nothing about the
+handshake to its log: it carries credentials. The origin check runs first, then the hook. A hook that
+never settles leaves the connection waiting until Socket.IO's own connect timeout. With Socket.IO's
+connection state recovery, `skipMiddlewares: false` is required, because a recovered connection would
+skip the hook; `createPortalServer` throws if a hook is combined with recovery that skips middlewares.
+
+With the hook, a user has one seat per session, from any browser or tab. `joinSession` takes the user
+back to their seat if they have one (the join payload says `rejoined: true`); the name is always the
+hook's, whatever the client sends, and a seat takes the hook's current name each time it is bound. A
+connection whose handshake carries `auth.sessionId` is bound to the user's seat in that session or told
+`rejoinFailed`; it never creates a seat, and the per-seat secret is not used. A player who leaves keeps
+the seat, with its token and dice state, shown as not connected; their other tabs go back to the form,
+and joining again returns them to it. A host who leaves ends the session, as without the hook. A seat
+that stays keeps counting towards the session's limit of 64 players until the session ends.
+
+The client passes the site's credential through `config.auth`, an object or a function returning one
+(or a promise of one), merged into the handshake `auth` on every connect and reconnect. When it is set
+the form does not ask for a name. The fields `sessionId`, `playerId` and `secret` belong to the hub and
+are never sent from `config.auth`. If the hub refuses the connection, also in the middle of a session
+(a revoked token, say), the page goes back to the form, which says "The portal hub refused the
+connection: <the hub's message>." next to any other notice, and does not try again by itself. The seat's
+stored details are kept. The user's next Create or Connect tries the connection again, calling
+`config.auth` again so it can supply a fresh token; if that is refused too the form says so again, and a
+Connect for the session returns the user to their seat. While a seat from before the refusal is kept, the
+next connection takes that seat back whatever the user asked for, and they are told; if the seat is gone,
+what they asked for is sent. A hub that cannot be reached is still shown as
+"Cannot reach the portal hub. Retrying..." and retried.
+
+### Example: a site that signs users in with Google
+
+The page obtains a Google ID token (Google Identity Services) and hands it to the portal:
+
+```svelte
+<script>
+	import { Portal } from 'dimm-city-portal';
+	// `idToken` is the credential string Google Identity Services gave the page. A function lets
+	// the page return a fresh one on each reconnect.
+	const config = { auth: () => ({ idToken: getGoogleIdToken() }) };
+</script>
+
+<Portal {config} />
+```
+
+The hub's side verifies the token with Google's library, which your project installs (this package does
+not depend on it), and returns the Google account id (`sub`) and the profile name:
+
+```js
+import { OAuth2Client } from 'google-auth-library';
+import { createPortalServer } from 'dimm-city-portal/server';
+
+// Fail closed: without an audience a token issued to any other Google client would be accepted.
+if (!process.env.GOOGLE_CLIENT_ID) throw new Error('GOOGLE_CLIENT_ID is not set');
+const google = new OAuth2Client();
+
+createPortalServer(io, {
+	allowedOrigins: ['https://dimm.city'],
+	async authenticate({ auth }) {
+		if (typeof auth.idToken !== 'string') return null;
+		const ticket = await google.verifyIdToken({
+			idToken: auth.idToken,
+			audience: process.env.GOOGLE_CLIENT_ID
+		});
+		const payload = ticket.getPayload();
+		if (!payload?.sub) return null;
+		// The hub refuses a name over 60 characters, and an empty one: cut it, and fall back.
+		const name = (payload.name ?? '').trim().slice(0, 60) || 'Player';
+		return { id: payload.sub, name };
+	}
+});
+```
+
+A site that keeps its own session cookie instead, on the same origin as the hub, needs nothing on the
+client: the browser sends the cookie with the handshake and the hook reads it.
+
+```js
+authenticate: async ({ headers }) => {
+	const user = await mySessions.lookup(headers.cookie); // your own code
+	return user ? { id: String(user.id), name: user.displayName, canCreate: user.isMember } : null;
+}
+```
+
+Cross-origin cookies are not supported: a site on another origin passes a token through `config.auth`.

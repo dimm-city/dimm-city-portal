@@ -64,6 +64,22 @@ in one process are independent.
 - `diceRules` (default none): a dice ruleset, see 4.7.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `maxCommands` (default 10000): command-log length at which new commands are refused.
+- `allowedOrigins` (default none): an array of exact origins. Set: a connection whose handshake
+  request carries an `Origin` header is accepted only if it equals an entry; a request with no
+  `Origin` header is accepted (browsers send none on a same-origin GET, which is how polling starts;
+  a client that is not a browser can send anything and was never what this stops). An empty array is
+  valid and refuses every request that has an `Origin` header. Refused: `connect_error` with the
+  message `Origin not allowed`. An entry must be exactly what the browser sends (scheme, host, port;
+  no trailing slash; an entry with a default port never matches, because a browser sends
+  `https://dimm.city`, never `https://dimm.city:443`). A JSONP polling request (a `j` query parameter) is refused too: it carries no
+  `Origin` (a `<script src>` on any site sends it) and would let that site in.
+- `authenticate(handshake)` (default none): called once per connection with
+  `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }` or a falsy
+  value to refuse. `id` is the site's user id (string, 1 to 128 chars), `name` follows the name rule,
+  `canCreate` is optional (default `true`). A falsy or invalid result, a throw or a rejection refuses
+  the connection with `connect_error` `Authentication failed`. Both options run in one `io.use`
+  middleware, origin first, registered only when one of them is set. Neither handshake headers nor
+  auth values are logged. See 4.1 for seats under a hook.
 - `maxLogBytes` (default 256 MB): total cost of a session's command log beyond which new
   commands are refused. A command's cost is its JSON length plus 32 for every node (every array,
   object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
@@ -80,11 +96,20 @@ in one process are independent.
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secret, tokenComponentId, diceState, connections, sequences }`
+- The server stores only `{ id, name, host, secret, userId, tokenComponentId, diceState, connections, sequences }`
   per player (`diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
-  command numbering, see 4.3).
+  command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
   It never stores or echoes other client-supplied player fields.
 - There are no passwords. The unguessable session id in the invite link is the credential.
+- **With `authenticate` set** a seat records the site's user id (`userId`, never sent to any client;
+  the public `player.id` stays a random UUID) and a user has one seat per session from any browser.
+  The name is the hook's; a name in a payload is ignored. Whenever a socket is bound to an existing
+  seat the seat takes the hook's current name. A seat stays when its user leaves, so it keeps counting
+  towards the 64-player limit until the session ends. With Socket.IO's connection state recovery
+  `skipMiddlewares: false` is required (a recovered connection would skip the hook), and
+  `createPortalServer` throws otherwise. The hook's user is kept inside the hub, never on
+  `socket.data`, which a site's own middleware may write. The per-seat secret is still generated and sent but
+  the hub ignores it in this mode. Without it, none of this applies and nothing differs.
 
 ### 4.2 Shapes
 
@@ -119,9 +144,9 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 
 | Event | Payload | Result |
 |---|---|---|
-| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. |
-| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. |
-| `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. |
+| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. |
+| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
+| `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
 | `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. |
@@ -183,7 +208,9 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   can run: if `auth.sessionId` is a non-empty string, validate all three. Valid: bind the socket,
   join the room, emit `sessionJoined(JoinPayload)` with `rejoined: true` to it, and
   `playersUpdated` to the others. Invalid: emit `rejoinFailed({ sessionId })`. No `sessionId` in
-  auth: do nothing. This ordering matters because socket.io-client flushes buffered emits before
+  auth: do nothing. With `authenticate`: the seat is looked up by the user's id in that session
+  (found: bound as a rejoin; not found: `rejoinFailed`; a rejoin never creates a seat), and
+  `playerId` and `secret` are ignored. This ordering matters because socket.io-client flushes buffered emits before
   its `connect` listeners run.
 - On socket `disconnect`: decrement that player's connection count. At zero the player is
   `connected: false` and the room gets `playersUpdated`. The record stays, so they can rejoin.
@@ -361,7 +388,21 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 - `config` fields the library reads: `hubUrl` (empty or missing means same origin), `hubPath`
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
   standalone app), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
-  expression; default `[{ label: '1d20', value: '1d20' }]`).
+  expression; default `[{ label: '1d20', value: '1d20' }]`), `auth` (an object, or a function
+  returning an object or a promise of one: merged into the handshake `auth` on every connect and
+  reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
+  sent; when set the session form does not ask for a name).
+  A `connect_error` after which the socket is no longer `active` (the hub's middleware refused, and
+  socket.io-client does not retry) is shown as a refusal with the hub's message; any other
+  `connect_error` is "Cannot reach the portal hub. Retrying...". The refusal line is shown whenever the
+  connection is refused, together with any other notice. A refusal while in a session returns the page
+  to the form (join mode, the session id filled in) and keeps the seat's stored details; it is not
+  retried on a timer, the user's next Create or Connect connects again (`config.auth` runs again) and
+  a request made while there is no connection is sent only once connected (only the latest; it is
+  kept through failed retries and dropped if the connection is refused). While a seat from before the
+  refusal is kept, the next connection takes that seat back whatever was asked for, and the user is
+  told ("You still have a seat in this session. Leave it to create or join another."); if the hub says
+  the seat is gone, the form is reset without a notice and what the user asked for is sent.
 - `Portal.svelte` takes `config` and `player` props. If `player` is given it seeds the `player`
   store, so an embedding site passes its user in.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
@@ -444,9 +485,9 @@ The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
 
 ### 5.4 Session form
 
-- Fields: "Your Name"; in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
+- Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
   the invite link). No password anywhere.
-- The host's display name is what they typed as their name. The portal name is the session name.
+- The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
 - No dev-only prefills inside `src/lib`.
 
 ### 5.5 Dice
@@ -560,7 +601,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
 - Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
   Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
-  runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`) and `CORS_ORIGIN` come from the
+  runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`), `CORS_ORIGIN` and `ALLOWED_ORIGINS`
+  (comma separated, becomes `allowedOrigins`; no `authenticate`) come from the
   environment. After `npm run build && npm start` the whole app including the hub works on one
   port with no environment variables. It shuts down on SIGTERM and SIGINT.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
@@ -583,7 +625,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   hot-reload WebSocket lives on the instance's own server, its file watcher is switched off
   (another instance rewriting `.svelte-kit/generated` would otherwise reload pages mid-test),
   and it has its own copy of the dependency cache. A spec file sets the hub options with
-  `test.use({ hubOptions })` (default `{ diceRules: dimmCityDice }`). Each participant is a
+  `test.use({ hubOptions })` (default `{ diceRules: dimmCityDice }`; an `allowedOrigins` entry `APP_ORIGIN` stands for the app's own origin, and `test.use({ publicHubUrl: true })` gives the page `hubUrl` = that origin so a page opened as `localhost` is cross-origin to its hub). Each participant is a
   browser context from the `participant` fixture, which fails the test on any page error. Tests
   read the canvas through the app's live modules (`helpers/portal.js`) and drive the app with
   clicks and keys; js-draw selectors live only in `helpers/selectors.js`. A test never races a

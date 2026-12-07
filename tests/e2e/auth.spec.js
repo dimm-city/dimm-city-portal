@@ -1,0 +1,158 @@
+import { test, expect } from './helpers/fixtures.js';
+import { dimmCityDice } from '../../src/lib/server/PortalServer.js';
+import {
+	createIn,
+	drawStroke,
+	expectSameCanvas,
+	inApp,
+	joinIn,
+	placeToken,
+	signIn,
+	state,
+	toasts,
+	tokenInfo
+} from './helpers/portal.js';
+
+const STROKE = [
+	[450, 250],
+	[550, 300]
+];
+
+/** What the embedding site knows: a token in the handshake stands for a user. */
+const USERS = {
+	ada: { id: 'google-sub-ada-1001', name: 'Ada' },
+	bo: { id: 'google-sub-bo-2002', name: 'Bo' },
+	cy: { id: 'google-sub-cy-3003', name: 'Cy' },
+	nocreate: { id: 'google-sub-nc-4004', name: 'Visitor', canCreate: false }
+};
+
+test.use({
+	hubOptions: { diceRules: dimmCityDice, authenticate: (h) => USERS[h.auth?.token] }
+});
+
+test('a page with no sign-in is told the hub refused it; an unreachable hub is still "cannot reach"', async ({
+	participant,
+	app
+}) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	await expect(page.getByText('The portal hub refused the connection: Authentication failed.')).toBeVisible();
+	await expect(page.getByText('Cannot reach the portal hub')).toHaveCount(0);
+
+	// A hub that does not answer is retried, and the form says so.
+	await inApp(page, ({ m }) => m.connectPortal({ hubUrl: 'http://127.0.0.1:1' }));
+	await expect(page.getByText('Cannot reach the portal hub. Retrying...')).toBeVisible();
+	await expect(page.getByText('refused the connection')).toHaveCount(0);
+});
+
+test('the same token in two browsers is one seat, another token is another player, and no name is asked', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('ada');
+	await host.goto(app.url);
+	await signIn(host, 'ada');
+	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await expect(host.getByLabel('Your Name')).toHaveCount(0);
+	await createIn(host, null, 'Friday Game');
+	const { sessionId: id, host: hostPlayer } = await state(host);
+	expect(hostPlayer.name).toBe('Ada');
+
+	const join = async (name, token) => {
+		const page = await participant(name);
+		await page.goto(`${app.url}/?mode=join&session=${id}`);
+		await signIn(page, token, id);
+		await expect(page.getByLabel('Portal ID')).toHaveValue(id);
+		await expect(page.getByLabel('Your Name')).toHaveCount(0);
+		await joinIn(page, null);
+		return page;
+	};
+	const bo1 = await join('bo-laptop', 'bo');
+	const bo2 = await join('bo-phone', 'bo');
+	const cy = await join('cy', 'cy');
+
+	const seat = async (page) => (await state(page)).player;
+	expect((await seat(bo1)).id).toBe((await seat(bo2)).id);
+	expect((await seat(cy)).id).not.toBe((await seat(bo1)).id);
+	expect((await seat(bo1)).name).toBe('Bo');
+	expect((await seat(cy)).name).toBe('Cy');
+	for (const page of [host, bo1, bo2, cy]) {
+		await expect
+			.poll(async () => (await state(page)).players.map((p) => p.name).sort())
+			.toEqual(['Bo', 'Cy']);
+	}
+
+	// everyone is really in the session: what the host draws, every browser shows
+	await drawStroke(host, STROKE);
+	await expectSameCanvas([host, bo1, bo2, cy], 1);
+});
+
+test('a user who leaves and comes back has the same seat and the same token', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('ada');
+	await host.goto(app.url);
+	await signIn(host, 'ada');
+	await createIn(host, null, 'Friday Game');
+	const id = (await state(host)).sessionId;
+
+	const open = async (name) => {
+		const page = await participant(name);
+		await page.goto(`${app.url}/?mode=join&session=${id}`);
+		await signIn(page, 'bo', id);
+		await joinIn(page, null);
+		return page;
+	};
+	const bo = await open('bo-laptop');
+	const phone = await open('bo-phone');
+	await placeToken(bo);
+	const before = { id: (await state(bo)).player.id, token: (await tokenInfo(bo)).tokenComponentId };
+	expect(before.token).toBeTruthy();
+
+	await bo.getByRole('button', { name: 'Leave Session' }).click();
+	await expect(bo.getByLabel('Portal Name')).toBeVisible();
+	// the other browser of the same user goes back to the form too
+	await expect(phone.getByRole('button', { name: 'Leave Session' })).toHaveCount(0);
+	await expect(phone.getByLabel('Portal Name')).toBeVisible();
+	// the seat is still on the roster, not connected
+	await expect
+		.poll(async () => (await state(host)).players)
+		.toEqual([{ id: before.id, name: 'Bo', connected: false, tokenComponentId: before.token }]);
+
+	await bo.getByRole('button', { name: 'connect mode' }).click();
+	await bo.getByLabel('Portal ID').fill(id);
+	await joinIn(bo, null);
+	expect((await state(bo)).player.id).toBe(before.id);
+	await expect.poll(async () => (await tokenInfo(bo)).tokenComponentId).toBe(before.token);
+	await expect
+		.poll(async () => (await state(host)).players)
+		.toEqual([{ id: before.id, name: 'Bo', connected: true, tokenComponentId: before.token }]);
+	await expect.poll(async () => (await tokenInfo(host)).images.map((i) => i.id)).toContain(before.token);
+});
+
+test('a user who may not create sessions is refused and told, and can still join', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('ada');
+	await host.goto(app.url);
+	await signIn(host, 'ada');
+	await createIn(host, null, 'Friday Game');
+	const id = (await state(host)).sessionId;
+
+	const visitor = await participant('visitor');
+	await visitor.goto(app.url);
+	await signIn(visitor, 'nocreate');
+	await visitor.getByLabel('Portal Name').fill('My Own');
+	await visitor.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect
+		.poll(async () => (await toasts(visitor)).some((t) => /not allowed to create/.test(t)))
+		.toBe(true);
+	expect((await state(visitor)).inSession).toBe(false);
+
+	await visitor.getByRole('button', { name: 'connect mode' }).click();
+	await visitor.getByLabel('Portal ID').fill(id);
+	await joinIn(visitor, null);
+	expect((await state(visitor)).player.name).toBe('Visitor');
+});
