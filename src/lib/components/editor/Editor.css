@@ -45,6 +45,13 @@
     justify-content: flex-end;
 }
 
+/* The last button ends 1rem from the edge of the editor, and its hover label is centred under
+   it. A label wider than that reached past the edge, which made the page wider than the screen.
+   Move it back by the part that would stick out. */
+.toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row>.toolbar-toolContainer:last-child>.toolbar-button>label {
+    transform: translateX(min(0px, var(--toolbar-button-size) / 2 + 1rem - 50%));
+}
+
 .toolbar-button>.toolbar-icon i.bi {
     height: 100%;
     font-size: 2rem;
