@@ -77,7 +77,8 @@
 		box-shadow: var(--shadow-accent-one);
 	}
 	.status {
-		min-height: 1.2em; /* kept even when empty, so the list does not jump */
+		height: 1.25rem; /* the same with and without text, so nothing jumps */
+		line-height: 1.25rem;
 		margin: 0 0 0.25rem;
 		font-size: 0.8rem;
 		color: var(--color-primary-text-muted);
