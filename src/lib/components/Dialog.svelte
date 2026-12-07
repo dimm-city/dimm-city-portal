@@ -181,6 +181,28 @@
 
 	/* Animation keyframes */
 
+	/* The slide the dialog opens and closes with. These were used by name from animate.css, which
+	   only the standalone layout loads; the dialog now brings its own. */
+	@keyframes slideInDown {
+		from {
+			transform: translate3d(0, -100%, 0);
+			visibility: visible;
+		}
+		to {
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@keyframes slideOutUp {
+		from {
+			transform: translate3d(0, 0, 0);
+		}
+		to {
+			visibility: hidden;
+			transform: translate3d(0, -100%, 0);
+		}
+	}
+
 	@keyframes fade-in {
 		0% {
 			opacity: 0;
