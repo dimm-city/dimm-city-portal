@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
-import { createPortalServer } from './src/lib/server/PortalServer.js';
+import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
@@ -20,7 +20,7 @@ const io = new Server(server, {
 	pingTimeout: 120000
 });
 
-const portalServer = createPortalServer(io);
+const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
 
 let stopping = false;
 function shutdown() {

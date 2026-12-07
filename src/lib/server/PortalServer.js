@@ -3,6 +3,8 @@
  * All state lives inside `createPortalServer`, so two hubs in one process are independent.
  */
 
+export { dimmCityDice } from './dimmCityDice.js';
+
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 
 /**
@@ -13,6 +15,7 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string} secret
  * @property {string|null} tokenComponentId
  * @property {number} connections
+ * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
  */
 
 /**
@@ -32,6 +35,15 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {string} result
  * @property {Object|null} diceTheme
  * @property {number} at
+ * Ruleset only (see `diceRules`):
+ * @property {string} [asked]
+ * @property {string} [name]
+ * @property {number[]} [dice]
+ * @property {number} [kept]
+ * @property {string} [outcome]
+ * @property {string} [description]
+ * @property {string} [note]
+ * @property {string} [next]
  */
 
 /**
@@ -66,6 +78,8 @@ const MAX_UNION_COMMANDS = 8;
 const MAX_DESCRIPTION_LENGTH = 200;
 const MAX_LOAD_SAVE_DATA_JSON = 256;
 const NODE_COST = 32;
+const MAX_RULESET_TEXT = 200;
+const MAX_STATE_JSON = 1000;
 const TOKEN_KIND = 'image-component';
 const DICE_PATTERN = /^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$/i;
 
@@ -323,17 +337,57 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 }
 
 /**
+ * A dice ruleset: pure functions the hub calls on every roll. See `dimmCityDice`.
+ * @typedef {Object} DiceRules
+ * @property {string} id
+ * @property {(asked: string, state: any, who: { host: boolean }) => { expression: string, note?: string }} resolve
+ * @property {(result: string) => { name: string, dice: number[], kept: number, outcome?: string, description?: string }} read
+ * @property {(summary: any, state: any, who: { host: boolean }) => any} after
+ * @property {(state: any) => string} label
+ */
+
+/**
+ * Parse and cap-check a dice expression.
+ * @param {unknown} text
+ * @returns {{ expression: string, count: number, sides: number } | { error: string }}
+ */
+function parseDice(text) {
+	const match = typeof text === 'string' ? DICE_PATTERN.exec(text) : null;
+	if (!match) return { error: 'Invalid dice expression.' };
+	const count = parseInt(match[1], 10);
+	const sides = parseInt(match[2], 10);
+	if (count < 1 || count > 50 || sides < 2 || sides > 1000) {
+		return { error: 'Dice count must be 1 to 50 and sides 2 to 1000.' };
+	}
+	return { expression: `${count}d${sides}${match[3].toLowerCase()}`, count, sides };
+}
+
+/**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, diceRules?: DiceRules }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
+	const rules = isPlainObject(options.diceRules) ? options.diceRules : null;
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
+
+	/**
+	 * The ruleset's label for a state, '' when there is no ruleset or it misbehaves.
+	 * @param {unknown} state
+	 */
+	function safeLabel(state) {
+		try {
+			const text = rules?.label(structuredClone(state));
+			return typeof text === 'string' && text.length <= MAX_RULESET_TEXT ? text : '';
+		} catch {
+			return '';
+		}
+	}
 
 	/** @param {boolean} host */
 	function limits(host) {
@@ -377,7 +431,8 @@ export function createPortalServer(io, options = {}) {
 				id: player.id,
 				name: player.name,
 				host: player.host,
-				tokenComponentId: player.tokenComponentId
+				tokenComponentId: player.tokenComponentId,
+				...(rules ? { diceNext: safeLabel(player.diceState) } : {})
 			},
 			secret: player.secret,
 			rejoined,
@@ -492,6 +547,7 @@ export function createPortalServer(io, options = {}) {
 			host,
 			secret: randomBytes(24).toString('base64url'),
 			tokenComponentId: null,
+			diceState: '',
 			connections: 0
 		};
 	}
@@ -752,16 +808,78 @@ export function createPortalServer(io, options = {}) {
 			const ctx = context(socket);
 			if (!ctx) return sendError('Not in a session.');
 			const { session, player } = ctx;
-			const match = typeof data?.expression === 'string' ? DICE_PATTERN.exec(data.expression) : null;
-			if (!match) return sendError('Invalid dice expression.');
-			const count = parseInt(match[1], 10);
-			const sides = parseInt(match[2], 10);
-			if (count < 1 || count > 50 || sides < 2 || sides > 1000) {
-				return sendError('Dice count must be 1 to 50 and sides 2 to 1000.');
+			const asked = parseDice(data?.expression);
+			if ('error' in asked) return sendError(asked.error);
+
+			// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
+			// stored until all of them have succeeded, so a bad ruleset changes nothing.
+			let rolled = asked;
+			let note = '';
+			/** @type {any} */
+			let extra = null;
+			let nextState = player.diceState;
+			if (rules) {
+				try {
+					const who = { host: player.host };
+					const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
+					if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
+					if (resolved.note !== undefined && typeof resolved.note !== 'string') {
+						throw new Error('note is not a string');
+					}
+					note = resolved.note ?? '';
+					if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
+					const parsed = parseDice(resolved.expression);
+					if ('error' in parsed) throw new Error(parsed.error);
+					rolled = parsed;
+				} catch (e) {
+					console.error('Portal dice rules failed', e);
+					return sendError('The dice rules could not roll that.');
+				}
 			}
-			const expression = `${count}d${sides}${match[3].toLowerCase()}`;
 			const values = [];
-			for (let i = 0; i < count; i++) values.push(randomInt(1, sides + 1));
+			for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
+			const result = `${rolled.expression}@${values.join(',')}`;
+			if (rules) {
+				try {
+					const who = { host: player.host };
+					const summary = rules.read(result);
+					if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
+					if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
+						throw new Error('bad dice');
+					}
+					if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
+					for (const key of ['outcome', 'description']) {
+						if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
+							throw new Error(`bad ${key}`);
+						}
+					}
+					if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
+					const newState = rules.after(
+						{ ...summary, dice: [...summary.dice] },
+						structuredClone(player.diceState),
+						who
+					);
+					if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
+						throw new Error('bad state');
+					}
+					nextState = newState === undefined ? '' : structuredClone(newState);
+					const next = rules.label(structuredClone(nextState));
+					if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
+					extra = {
+						asked: asked.expression,
+						name: summary.name,
+						dice: [...summary.dice],
+						kept: summary.kept,
+						outcome: summary.outcome ?? '',
+						description: summary.description ?? '',
+						note,
+						next
+					};
+				} catch (e) {
+					console.error('Portal dice rules failed', e);
+					return sendError('The dice rules could not roll that.');
+				}
+			}
 
 			let diceTheme = null;
 			if (isPlainObject(data.diceTheme)) {
@@ -779,11 +897,13 @@ export function createPortalServer(io, options = {}) {
 				sessionId: session.sessionId,
 				playerId: player.id,
 				playerName: player.name,
-				expression,
-				result: `${expression}@${values.join(',')}`,
+				expression: rolled.expression,
+				result,
 				diceTheme,
-				at: Date.now()
+				at: Date.now(),
+				...(extra ?? {})
 			};
+			player.diceState = nextState;
 			session.diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
 			io.to(session.sessionId).emit('diceRollResult', roll);
 		});
