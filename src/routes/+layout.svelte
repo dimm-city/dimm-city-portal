@@ -42,12 +42,12 @@
 				</a>
 			{/if}
 			<a
-				title="Dimm City Subreddit"
-				aria-label="Dimm City Subreddit"
-				href="https://github.com/dimm-city/dimm-city-portal"
+				title="Dimm City"
+				aria-label="Dimm City"
+				href="https://dimm.city"
 				target="_blank"
 			>
-				<i class="bi bi-reddit"></i>
+				<i class="bi bi-house"></i>
 			</a>
 		</footer>
 	{/if}

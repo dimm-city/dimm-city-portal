@@ -17,7 +17,7 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 - **Stays with you:** Reloading the page, or losing your connection for a moment, puts you back in your seat. The host stays the host and the canvas comes back as everyone left it.
 - **Draw and annotate:** The host draws, writes and erases on a shared canvas. Players can pan and zoom, and move their own token.
 - **Tokens:** Every player gets one token. Players can choose their own image for it ("Choose image..." in the toolbar); the choice is remembered in the browser.
-- **3D dice:** Pick a roll from the dice control in the toolbar. Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable (the Dimm City 1d20, 2d20, Lucid and Surreal rolls are built in).
+- **3D dice:** Pick a roll from the dice control in the toolbar. Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable (the Dimm City check on the Triumph to Catastrophe ladder, a plain 2d20, and the Lucid and Surreal checks are the defaults, with Lucid and Surreal carrying over to a player's next check after a natural 20 or 1).
 - **Save and load scenes:** The host can save the canvas to a file and load it again later, so your prep survives between sessions.
 - **Simple to Use:** A simple and intuitive interface that makes it easy for users to focus on the fun and not the tech.
 - **Easy Configuration:** See the [Portal Configuration and Styling](docs/configuration.md) for more information on how to customize your portal's settings and appearance.

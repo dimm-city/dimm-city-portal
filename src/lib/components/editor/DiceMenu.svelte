@@ -1,5 +1,6 @@
 <script>
-	import { diceOptions, diceRolls, requestDiceRoll } from '../PortalStore.js';
+	import { diceOptions, diceRolls, isHost, myPending, requestDiceRoll } from '../PortalStore.js';
+	import { isCheck, resolveExpression } from '../dimmCityRules.js';
 	let { hideDropdown } = $props();
 
 	/** @param {string} value */
@@ -7,13 +8,42 @@
 		requestDiceRoll(value);
 		hideDropdown?.();
 	}
+
+	const modeName = { lucid: 'Lucid', surreal: 'Surreal' };
+
+	/**
+	 * What pressing this check will really roll, when something is pending.
+	 * @param {string} value
+	 * @param {'lucid' | 'surreal' | ''} pending
+	 */
+	function becomes(value, pending) {
+		if (!pending || !isCheck(value)) return '';
+		const sent = resolveExpression(value, pending);
+		if (sent === value) return '';
+		return sent.includes('{l}') ? 'Lucid' : sent.includes('{s}') ? 'Surreal' : 'plain';
+	}
 </script>
 
 <div class="dice-menu">
+	{#if $myPending}
+		<p class="pending" role="status">
+			Your next check is <strong>{modeName[$myPending]}</strong>.
+		</p>
+	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
+			{@const change = $isHost ? '' : becomes(option.value, $myPending)}
 			<li>
-				<button type="button" onclick={() => roll(option.value)}>{option.label}</button>
+				<button
+					type="button"
+					class:check={isCheck(option.value)}
+					class:tilted={change}
+					title={isCheck(option.value) ? 'A check, read on the outcome ladder' : 'A plain roll'}
+					onclick={() => roll(option.value)}
+				>
+					{option.label}
+					{#if change}<small>→ {change}</small>{/if}
+				</button>
 			</li>
 		{/each}
 	</ul>
@@ -21,10 +51,11 @@
 		{#each $diceRolls as r (r.key)}
 			<li>
 				<strong>{r.playerName}</strong>
-				{r.expression}:
-				{#if r.values?.length}[{r.values.join(', ')}]{/if}
+				{r.name}:
+				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
 				{#if r.outcome}<em>{r.outcome}</em>{/if}
-				<span class="number">({r.number})</span>
+				<span class="number">({r.kept})</span>
+				{#if r.next}<small class="next">next: {modeName[r.next]}</small>{/if}
 			</li>
 		{:else}
 			<li class="empty">No rolls yet.</li>
@@ -64,6 +95,26 @@
 	.choices button:hover {
 		opacity: 1;
 		box-shadow: var(--shadow-accent-one);
+	}
+	.pending {
+		margin: 0 0 0.5rem;
+		color: var(--color-accent-one);
+	}
+	.choices button.check {
+		outline: var(--outline-width) solid var(--color-accent-two);
+	}
+	.choices button small {
+		display: block;
+		font-size: 0.65rem;
+		text-transform: uppercase;
+	}
+	.choices button.tilted {
+		box-shadow: var(--shadow-accent-one);
+		opacity: 1;
+	}
+	.rolls .next {
+		color: var(--color-accent-one);
+		font-style: italic;
 	}
 	.rolls {
 		max-height: 12rem;

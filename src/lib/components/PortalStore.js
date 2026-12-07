@@ -1,17 +1,11 @@
-import {
-	roller,
-	processDiceResult,
-	selectedDiceTheme,
-	showDiceResultToast,
-	summarizeRoll,
-	rolling
-} from './DiceStore';
+import { roller, processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
+import { nextAfter, pendingState, resolveExpression, rollLine, rollName, summarizeRoll } from './dimmCityRules.js';
 import { toast } from '@zerodevx/svelte-toast';
 import { io } from 'socket.io-client';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
-const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
+const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20{success}' }];
 const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
@@ -97,6 +91,11 @@ export let inSession = derived([sessionId], ($sessionId) => {
 export const isHost = derived([sessionId, player, host], ([$sessionId, $player, $host]) => {
 	return $sessionId && $player?.id === $host?.id;
 });
+
+/** What the local player's next check will be, from the roll list; the host has none. */
+export const myPending = derived([diceRolls, player, isHost], ([$rolls, $player, $isHost]) =>
+	$isHost ? '' : pendingState($rolls, $player?.id)
+);
 
 export let diceRoller = get(roller);
 /**
@@ -332,7 +331,9 @@ function onSessionStarted(data) {
 	players.set([...(data.players ?? [])]);
 	// Server fields are merged in; the local profile (token, characters, dice themes) survives.
 	player.update((p) => ({ ...p, ...data.player }));
-	const seeded = [...(data.diceRolls ?? [])].slice(-MAX_DICE_ROLLS).map((roll) => describeRoll(roll));
+	const seeded = [...(data.diceRolls ?? [])]
+		.slice(-MAX_DICE_ROLLS)
+		.map((roll) => describeRoll(roll, data.host?.id));
 	diceRolls.set(seeded.reverse());
 	connectionStatus.set('connected');
 
@@ -610,10 +611,15 @@ export async function postSerializedCommand(data) {
 // ---------------------------------------------------------------------------
 // Dice
 
-/** @param {string} expression */
-export function requestDiceRoll(expression = '1d20') {
+/**
+ * Ask the hub for a roll. A player's check is combined with their pending Lucid or Surreal first;
+ * the host's is sent as asked.
+ * @param {string} expression
+ */
+export function requestDiceRoll(expression = '1d20{success}') {
 	if (!get(player) || !socket) return;
-	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
+	const sent = get(isHost) ? expression : resolveExpression(expression, get(myPending));
+	socket.emit('requestDiceRoll', { expression: sent, diceTheme: get(selectedDiceTheme) });
 }
 
 let rollSeq = 0;
@@ -621,20 +627,25 @@ let rollsShowing = 0;
 
 /**
  * Shape a hub roll for the list under the dice control. `seq` keeps hub order.
+ * `next` is what the roller's next check becomes; the host has none.
  * @param {any} roll
- * @param {{ number?: number, outcome?: string }} [known] - Values worked out by the 3D roller.
+ * @param {string} [hostId]
  */
-function describeRoll(roll, known) {
+function describeRoll(roll, hostId) {
 	const summary = summarizeRoll(roll?.result);
 	return {
 		key: `${roll?.playerId}:${roll?.at}:${roll?.result}`,
 		seq: ++rollSeq,
 		playerId: roll?.playerId,
 		playerName: roll?.playerName ?? 'Someone',
-		expression: roll?.expression ?? summary.expression,
-		values: summary.values,
-		number: known?.number ?? summary.number,
-		outcome: known?.outcome ?? summary.outcome,
+		result: roll?.result,
+		expression: summary.expression,
+		name: rollName(summary.expression),
+		dice: summary.dice,
+		kept: summary.kept,
+		mode: summary.mode,
+		outcome: summary.outcome,
+		next: roll?.playerId === hostId ? '' : nextAfter(summary),
 		at: roll?.at
 	};
 }
@@ -645,23 +656,22 @@ function describeRoll(roll, known) {
  * @param {any} roll
  */
 async function onDiceRollResult(roll) {
-	const arrival = describeRoll(roll);
-	/** @type {{ number?: number, outcome?: string }} */
-	let known = {};
+	const entry = describeRoll(roll, get(host)?.id);
 	rollsShowing++;
 	try {
-		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined)
-			.then((r) => (known = { number: r.resultNumber, outcome: r.outcome }))
-			.catch((e) => console.warn('3D roller failed; showing the result without it', e));
+		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined).catch((e) =>
+			console.warn('3D roller failed; showing the result without it', e)
+		);
 		await Promise.race([animation, new Promise((resolve) => setTimeout(resolve, ROLL_REVEAL_MS))]);
 	} finally {
 		if (--rollsShowing === 0) rolling.set(false);
 	}
 
-	const entry = { ...arrival, number: known.number ?? arrival.number, outcome: known.outcome ?? arrival.outcome };
 	if (get(showDiceResultToast)) {
-		const text = [entry.outcome, `(${entry.number})`].filter(Boolean).join(' ');
-		toast.push(`${entry.playerName} rolled ${entry.expression}: ${text}`, {});
+		toast.push(rollLine(entry.playerName, entry.expression, entry), {});
+		if (entry.next) {
+			toast.push(`${entry.playerName}'s next roll is ${entry.next === 'lucid' ? 'Lucid' : 'Surreal'}.`, {});
+		}
 	}
 	diceRolls.update((list) => {
 		if (list.some((r) => r.key === entry.key)) return list;

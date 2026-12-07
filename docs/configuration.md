@@ -14,7 +14,7 @@ The portal configuration defines various settings that control its behavior and 
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
-- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single `1d20` option is offered. See [Dice expressions](#dice-expressions).
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single `1d20` option (the check `1d20{success}`) is offered. See [Dice expressions](#dice-expressions).
 
 - **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
 
@@ -28,7 +28,7 @@ const portalConfig = {
   hubPath: '/portal-hub',
   backgroundImageUrl: '',
   diceOptions: [
-    { label: '1d20', value: '1d20' },
+    { label: '1d20', value: '1d20{success}' },
     { label: '2d20', value: '2d20' },
     { label: 'Lucid', value: '2d20{success}{l}' },
     { label: 'Surreal', value: '2d20{success}{s}' }
@@ -44,11 +44,21 @@ The hub only accepts dice expressions of the form `NdS` followed by up to four m
 - Each modifier is `{` followed by 1 to 16 lowercase letters and `}`.
 - Anything else is refused with an error.
 
-The hub does not interpret modifiers. The client does, and it implements the Dimm City system:
+The hub does not interpret modifiers. The client does, and it implements the Dimm City system (`src/lib/components/dimmCityRules.js`):
 
-- **`{success}`** judges the roll and shows an outcome: a result of 20 is a lucid success, 11 to 19 a success, 6 to 10 a success with cost, 2 to 5 a failure and 1 a surreal failure.
-- **`{l}`** (lucid) uses the highest die rather than the total of all dice. Use it with `2d20`.
-- **`{s}`** (surreal) uses the lowest die rather than the total of all dice. Use it with `2d20`.
+- **`{success}`** makes the roll a check: one kept d20 read on this ladder.
+
+  | Kept die | Outcome |
+  |---|---|
+  | 20 | Triumph |
+  | 11 to 19 | Success |
+  | 6 to 10 | Hard Choice |
+  | 2 to 5 | Failure |
+  | 1 | Catastrophe |
+
+- **`{l}`** (Lucid) keeps the higher die of a `2d20`. **`{s}`** (Surreal) keeps the lower. Without either, the roll is the total of its dice.
+- **Carry-over, players only.** After a player's check keeps a 20, that player's next check is Lucid; after a 1 it is Surreal. The next check uses the state up, whatever it comes up, and a kept 20 or 1 on it starts another. Lucid and Surreal do not stack: if a player is one and asks for the other, they cancel and the check is a plain `1d20{success}`. The host is not subject to the carry-over.
+- The client works the pending state out from the recent rolls (the hub keeps the last 50 and sends them to anyone who joins or rejoins), so nothing extra is stored and a reload keeps it. It also decides the expression sent: a player pressing `1d20{success}` sends `2d20{success}{l}` when Lucid is pending. Expressions other than `1d20{success}` and `2d20{success}{l}` / `2d20{success}{s}` are sent as written.
 
 Other dice and modifiers are rolled and shown, but without an outcome.
 

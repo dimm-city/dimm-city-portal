@@ -1,0 +1,164 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	LADDER,
+	judgeKept,
+	summarizeRoll,
+	pendingState,
+	resolveExpression,
+	rollName,
+	rollLine,
+	nextAfter
+} from '../../src/lib/components/dimmCityRules.js';
+
+/** A hub roll as the roll list holds it: newest first when put in an array. */
+const roll = (playerId, result) => ({ playerId, result });
+
+test('the ladder has the five outcomes, with their names and ranges', () => {
+	assert.deepEqual(
+		LADDER.map((s) => [s.name, s.min, s.max]),
+		[
+			['Triumph', 20, 20],
+			['Success', 11, 19],
+			['Hard Choice', 6, 10],
+			['Failure', 2, 5],
+			['Catastrophe', 1, 1]
+		]
+	);
+});
+
+test('every ladder boundary lands in the right outcome', () => {
+	const expected = {
+		1: 'Catastrophe',
+		2: 'Failure',
+		5: 'Failure',
+		6: 'Hard Choice',
+		10: 'Hard Choice',
+		11: 'Success',
+		19: 'Success',
+		20: 'Triumph'
+	};
+	for (const [die, name] of Object.entries(expected)) {
+		assert.equal(judgeKept(Number(die)), name, `die ${die}`);
+		assert.equal(summarizeRoll(`1d20{success}@${die}`).outcome, name, `roll ${die}`);
+	}
+	assert.equal(judgeKept(0), '');
+	assert.equal(judgeKept(21), '');
+});
+
+test('the old outcome names are gone', () => {
+	const names = [20, 15, 8, 3, 1].map((d) => summarizeRoll(`1d20{success}@${d}`).outcome);
+	for (const old of ['lucid success', 'success', 'success with cost', 'failure', 'surreal failure']) {
+		assert.ok(!names.includes(old), old);
+	}
+});
+
+test('Lucid keeps the higher die and Surreal the lower', () => {
+	const lucid = summarizeRoll('2d20{success}{l}@4,17');
+	assert.deepEqual([lucid.dice, lucid.kept, lucid.mode, lucid.outcome], [[4, 17], 17, 'lucid', 'Success']);
+	const surreal = summarizeRoll('2d20{success}{s}@4,17');
+	assert.deepEqual([surreal.dice, surreal.kept, surreal.mode, surreal.outcome], [[4, 17], 4, 'surreal', 'Failure']);
+	assert.equal(summarizeRoll('2d20{success}{l}@20,1').outcome, 'Triumph');
+	assert.equal(summarizeRoll('2d20{success}{s}@20,1').outcome, 'Catastrophe');
+});
+
+test('a roll that is not a check has no outcome and keeps its old reading', () => {
+	assert.deepEqual(summarizeRoll('2d20@13,3'), { expression: '2d20', dice: [13, 3], kept: 16, mode: '', check: false, outcome: '' });
+	assert.equal(summarizeRoll('2d20{l}@13,3').kept, 13);
+	assert.equal(summarizeRoll('2d20{s}@13,3').kept, 3);
+	assert.equal(summarizeRoll('2d20{s}@13,3').outcome, '');
+	assert.equal(summarizeRoll('4d6@1,2,3,4').kept, 10);
+});
+
+test('pending state: a kept 20 means Lucid, a kept 1 means Surreal, anything else nothing', () => {
+	assert.equal(pendingState([roll('a', '1d20{success}@20')], 'a'), 'lucid');
+	assert.equal(pendingState([roll('a', '1d20{success}@1')], 'a'), 'surreal');
+	assert.equal(pendingState([roll('a', '1d20{success}@12')], 'a'), '');
+	assert.equal(pendingState([roll('a', '2d20{success}{l}@20,3')], 'a'), 'lucid');
+	assert.equal(pendingState([roll('a', '2d20{success}{s}@20,1')], 'a'), 'surreal');
+});
+
+test('pending state uses only the most recent check by that player', () => {
+	const rolls = [roll('a', '1d20{success}@9'), roll('a', '1d20{success}@20')]; // newest first
+	assert.equal(pendingState(rolls, 'a'), '', 'the later ordinary check used it up');
+	assert.equal(pendingState([...rolls].reverse(), 'a'), 'lucid');
+});
+
+test('pending state ignores other players', () => {
+	const rolls = [roll('b', '1d20{success}@20'), roll('c', '1d20{success}@1')];
+	assert.equal(pendingState(rolls, 'a'), '');
+	assert.equal(pendingState(rolls, 'b'), 'lucid');
+	assert.equal(pendingState(rolls, 'c'), 'surreal');
+	assert.equal(pendingState([roll('b', '1d20{success}@20'), roll('a', '1d20{success}@7')], 'a'), '');
+});
+
+test('rolls that are not checks neither set nor use up the state', () => {
+	assert.equal(pendingState([roll('a', '2d20@20,20')], 'a'), '');
+	assert.equal(pendingState([roll('a', '2d20@3,4'), roll('a', '1d20{success}@20')], 'a'), 'lucid');
+	assert.equal(pendingState([roll('a', '1d20{success}@20'), roll('a', '1d6@2')], 'a'), 'lucid');
+});
+
+test('a consumed state is gone, and a kept 20 on a Lucid roll starts another', () => {
+	const used = [roll('a', '2d20{success}{l}@5,9'), roll('a', '1d20{success}@20')];
+	assert.equal(pendingState(used, 'a'), '');
+	const again = [roll('a', '2d20{success}{l}@20,9'), roll('a', '1d20{success}@20')];
+	assert.equal(pendingState(again, 'a'), 'lucid');
+	const flipped = [roll('a', '2d20{success}{l}@1,1'), roll('a', '1d20{success}@20')];
+	assert.equal(pendingState(flipped, 'a'), 'surreal');
+});
+
+test('the resolve matrix', () => {
+	const plain = '1d20{success}';
+	const lucid = '2d20{success}{l}';
+	const surreal = '2d20{success}{s}';
+	const cases = [
+		// asked, pending, sent
+		[plain, '', plain],
+		[lucid, '', lucid],
+		[surreal, '', surreal],
+		[plain, 'lucid', lucid],
+		[plain, 'surreal', surreal],
+		[lucid, 'lucid', lucid],
+		[surreal, 'surreal', surreal],
+		[lucid, 'surreal', plain],
+		[surreal, 'lucid', plain]
+	];
+	for (const [asked, pending, sent] of cases) {
+		assert.equal(resolveExpression(asked, pending), sent, `${asked} with ${pending || 'nothing'}`);
+	}
+});
+
+test('expressions that are not standard checks are sent untouched', () => {
+	for (const expression of ['2d20', '1d20', '4d6', '2d20{l}', '3d6{success}', '1d20{success}{l}', '2d20{success}{l}{s}', 'nonsense']) {
+		for (const pending of ['', 'lucid', 'surreal']) {
+			assert.equal(resolveExpression(expression, pending), expression, `${expression} / ${pending}`);
+		}
+	}
+});
+
+test('garbage input does not throw', () => {
+	for (const bad of [undefined, null, 42, {}, [], '', '@', '@@@', 'd@x,y', '1d20{success}@', '1d20{success}@a,b']) {
+		assert.doesNotThrow(() => summarizeRoll(bad));
+		assert.doesNotThrow(() => resolveExpression(bad, 'lucid'));
+		assert.doesNotThrow(() => rollName(bad));
+	}
+	for (const bad of [undefined, null, 'x', 7, [null, undefined, 5, {}], [{ playerId: 'a' }]]) {
+		assert.doesNotThrow(() => pendingState(bad, 'a'));
+		assert.equal(pendingState(bad, 'a'), '');
+	}
+	assert.equal(pendingState([roll('a', '1d20{success}@20')], undefined), '');
+	assert.equal(nextAfter(summarizeRoll(undefined)), '');
+});
+
+test('people see check names, not braces', () => {
+	assert.equal(rollName('1d20{success}'), '1d20');
+	assert.equal(rollName('2d20{success}{l}'), 'Lucid');
+	assert.equal(rollName('2d20{success}{s}'), 'Surreal');
+	assert.equal(rollName('2d20'), '2d20');
+	assert.equal(rollName('2d20{l}'), '2d20 Lucid');
+	const line = rollLine('Ari', '2d20{success}{l}', summarizeRoll('2d20{success}{l}@16,4'));
+	assert.equal(line, 'Ari rolled Lucid: Success (16), kept 16 of 16, 4');
+	assert.ok(!/[{}]/.test(line));
+	assert.equal(rollLine('Bo', '1d20{success}', summarizeRoll('1d20{success}@3')), 'Bo rolled 1d20: Failure (3)');
+	assert.equal(rollLine('Bo', '2d20', summarizeRoll('2d20@13,3')), 'Bo rolled 2d20: (16), from 13, 3');
+});

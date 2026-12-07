@@ -54,7 +54,7 @@ export const load = async () => {
 		diceOptions: [
 			{
 				label: '1d20',
-				value: '1d20'
+				value: '1d20{success}'
 			},
 			{
 				label: '2d20',

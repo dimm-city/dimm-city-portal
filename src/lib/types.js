@@ -47,7 +47,7 @@
  * @property {string | null} [portalId] - The session to join or rejoin, normally taken from the invite link.
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
  * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.
- * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}`). Defaults to a single 1d20.
+ * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Defaults to a single 1d20 check (`1d20{success}`).
  * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing configuration objects for available dice themes.
  */
 

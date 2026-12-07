@@ -10,7 +10,7 @@
 		"prepublishOnly": "npm run package",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --watch",
-		"test": "node --test tests/server/*.test.js",
+		"test": "node --test tests/server/*.test.js tests/client/*.test.js",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write ."
 	},
