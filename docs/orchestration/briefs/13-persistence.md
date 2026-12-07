@@ -106,7 +106,8 @@ not stored.
   stored map is empty and `ownersUptoId` is 0. On load, the hub starts from that map and runs the
   stored commands with ids above `ownersUptoId` through **the same function** that applies an
   accepted command's effects during play. Do not write a second interpretation of commands for
-  loading.
+  loading. A seat that has left since is still a seat while its commands are replayed: a host's
+  erase clears its token as it did during play.
 - Rate-limit state and the per-client sequence state are not stored (see "After a restart").
 
 ### Writing
@@ -115,16 +116,25 @@ not stored.
   background, in order, one chain per session. The ack does not wait for the write.
 - A storage call that fails is logged and the session carries on in memory. Storage must never
   take the hub down or stall a session.
-- `endSession` removes the session from storage.
+- Whenever the process stops, what storage holds loads as the session was at some earlier
+  moment: never a stored snapshot whose ownership map is ahead of the commands stored with it,
+  and never two commands with the same id. A crash may lose the last moments, nothing else.
+- `endSession` removes the session from storage. From that moment its id is no such session,
+  also while the removal is still being written or has failed; a failed removal is tried again.
 
 ### Loading
 
 - A session is loaded when a `joinSession` or a handshake rejoin names an id the hub does not
-  have in memory. Two requests for the same id share one load.
+  have in memory. Two requests for the same id share one load. A load that has not settled after
+  10 seconds is answered as a failed load, and the next request loads again. A page whose rejoin
+  could not be loaded gets back in by itself once storage works again.
 - A session id is used as a storage key and, in the file store, as a directory name. Before
   anything else, it must match `^[A-Za-z0-9_-]{16}$`. Anything else is "no such session"
   without touching storage.
-- With storage, `emptySessionTtlMs` unloads an empty session from memory instead of deleting it.
+- With storage, `emptySessionTtlMs` unloads an empty session from memory instead of deleting it,
+  and only once everything it has to write is stored; until then, each time the timer runs out, it
+  tries the writes again. There is never more than one writer for a session id. A load writes
+  nothing (a refused rejoin must not restart the retention clock).
 
 ### After a restart
 
@@ -189,12 +199,16 @@ goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, th
 
 - **The client's seat.** `PortalStore.js` sets its in-memory seat from the payload's `secret`.
   After a page reload it rejoins with stored credentials, and now the payload has no secret. It
-  must keep the credentials it used, or it loses the seat on the next reconnect.
+  must keep the credentials it used, or it loses the seat on the next reconnect. The same holds
+  for a seat found through `authenticate` (a second browser, a user who left and came back): it
+  is saved for the next page load as on the branch before this item.
 - Loading makes `joinSession` and the handshake rejoin asynchronous. The wrapper that stops a
   handler from throwing must also catch rejections. While a socket's rejoin is loading it is in
-  no session; a client sends nothing until it has `sessionJoined`, so that is fine. Do not queue
-  events on the hub.
-- After a load, command ids continue above the stored last command id (ids are never reused,
+  no session. A client sends nothing until it has `sessionJoined`, with one exception: the user
+  can press Leave Session while the page is reconnecting. A `leaveSession` that arrives during the
+  load wins: the socket is not bound when the load ends, and the seat is left as a leave leaves
+  it. Queue no other event on the hub.
+- After a load, command ids continue above every id storage holds (ids are never reused,
   item 12).
 - A write chain must not grow without bound when storage is slow: measure what happens when
   storage is slower than the host draws.
