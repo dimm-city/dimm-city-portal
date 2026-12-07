@@ -33,16 +33,23 @@ Keep it this small. Document it in `docs/server-example.md` for someone writing 
 
 Enough to rebuild the session exactly: its name; every seat (id, name, host flag, the hash of
 its secret, the user id from item 14 when there is one, dice state); recent rolls; fog and chat
-(items 20 and 21); the snapshot and the commands after it; and the next command id.
+(items 20 and 21, with the next chat id); the snapshot and the commands after it; the ownership
+map (below); and the last command id. What the hub derives (`logBytes`, each command's size and
+cost, `fogBytes`, whether a snapshot is wanted) is computed again on load by the same functions,
+not stored.
 
 - **Secrets are stored hashed** (SHA-256), and compared as hashes in constant time. The hub
   keeps only the hash in memory too. So the join payload can carry the secret only when the seat
   is created; on a rejoin it carries none.
-- **Ownership is rebuilt, not stored twice.** The ownership map and each seat's token are a
-  function of the snapshot and the commands after it. The snapshot the hub stores records each
-  element's owner. On load, the hub starts from that and runs the stored commands through **the
-  same function** that applies an accepted command's effects during play. Do not write a second
-  interpretation of commands for loading.
+- **Ownership.** Since item 12 the hub keeps its ownership map across a compaction and never
+  forgets an entry (erased elements keep their ids taken), so the map cannot be rebuilt from the
+  snapshot and the commands after it. Store it, with each seat's token, together with the
+  snapshot, as it stands when the snapshot is installed, and the last command id at that moment
+  (`ownersUptoId`, which can be above the snapshot's `uptoId`). Before the first compaction the
+  stored map is empty and `ownersUptoId` is 0. On load, the hub starts from that map and runs the
+  stored commands with ids above `ownersUptoId` through **the same function** that applies an
+  accepted command's effects during play. Do not write a second interpretation of commands for
+  loading.
 - Rate-limit state and the per-client sequence state are not stored (see "After a restart").
 
 ### Writing
@@ -96,8 +103,9 @@ kept and where. With `DATA_DIR` unset it keeps nothing, as now.
 ## Where
 
 `src/lib/server/PortalServer.js`; a new `src/lib/server/fileStorage.js`; `server.js`;
-`PortalStore.js` (the `epoch`, and the seat when a rejoin payload has no secret);
-`Editor.svelte` (the rebuild); `docs/`.
+`PortalStore.js` (the `epoch`, and the seat when a rejoin payload has no secret); the rebuild
+goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, the handler in
+`Editor.js`) with its own message; `docs/`.
 
 ## Acceptance
 
@@ -107,6 +115,7 @@ kept and where. With `DATA_DIR` unset it keeps nothing, as now.
   - all three rejoin with their old credentials and get their seats, the host still the host;
   - the log and snapshot they fetch are the same as before;
   - each player can still move their own token and nobody else's, and can undo removing it;
+  - an element erased before the compaction keeps its id taken: no player can add under it;
   - each seat's pending dice state is unchanged;
   - fog, chat and recent rolls are there.
 - File store tests: a snapshot plus commands it covers; a cut-off last line; a session id with
@@ -128,7 +137,8 @@ kept and where. With `DATA_DIR` unset it keeps nothing, as now.
   handler from throwing must also catch rejections. While a socket's rejoin is loading it is in
   no session; a client sends nothing until it has `sessionJoined`, so that is fine. Do not queue
   events on the hub.
-- After a load, command ids continue above the highest stored id.
+- After a load, command ids continue above the stored last command id (ids are never reused,
+  item 12).
 - A write chain must not grow without bound when storage is slow: measure what happens when
   storage is slower than the host draws.
 - Commands can be several megabytes each.

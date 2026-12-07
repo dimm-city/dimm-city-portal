@@ -32,19 +32,35 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   | total log cost across all sessions | 1 GB |
   | canvas commands, host seat | burst 600, then 100 per second |
   | canvas commands, player seat | burst 60, then 20 per second |
-  | reads (`commandsSince`, snapshot pages), per seat | burst 100, then 20 per second |
-  | dice rolls per seat | burst 10, then 60 per minute |
-  | chat messages per seat (item 21) | burst 10, then 30 per minute |
-  | fog events (item 20) | counted with the host's canvas commands |
-  | a player seat's share of a session's retained commands | a quarter of `maxCommands` |
+  | reads (`commandsSince`, `snapshotPage`), per seat | burst 100, then 20 per second |
+  | dice rolls (`requestDiceRoll`) per seat | burst 10, then 60 per minute |
+  | chat messages (`sendChat`) per seat | burst 10, then 30 per minute |
+  | fog events (`fogAdd`, `fogUndo`, `fogClear`), host seat | burst 1,001, then 20 per second |
+  | a player seat's share of a session's retained commands | a quarter of `maxCommands`, and a quarter of `maxLogBytes` |
+
+  Fog has its own bucket: a scene load sends one `fogClear` and up to 1,000 `fogAdd` at once
+  (spec 4.8) before its canvas commands, more than the host's canvas burst. Not counted: the
+  snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), which the hub takes only from
+  the host while a snapshot is wanted and bounds by `maxLogBytes`; `leaveSession`; `endSession`.
+- **The total.** Every session's `logBytes` (item 12: the snapshot, the retained commands and the
+  ownership entries) plus the cost of each snapshot upload under way, which can hold up to
+  `maxLogBytes` while it lasts. Over the total, a command is refused like one over `maxLogBytes`
+  and an upload part like an upload over `maxLogBytes` (`{ ok: false, error, wanted }`; the host
+  tries again later). Chat and fog are bounded per session (spec 4.8, 4.9)
+  and by the session cap; they are not part of the total.
 
 - **Nothing is dropped silently.**
   - An event with an ack is refused through the ack: `{ ok: false, error, retryAfterMs }`. For a
     canvas command that is an ordinary refusal: it uses its sequence number (item 11) and the
     sender's editor undoes it and says why.
   - An event without an ack gets `error({ message, action, retryAfterMs })`.
-- **The share** counts a seat's commands still in the retained log, so it is recounted when a
-  compaction (item 12) drops commands.
+  - A refused read answers `{ ok: false, error, retryAfterMs }`. Today the client takes an answer
+    without `commands` as the end of the log and an answer without `elements` as a compaction
+    (`catchUp` and `loadSnapshot` in `PortalStore.js`): it must instead wait `retryAfterMs` and
+    ask for the same page again.
+- **The share** counts a seat's commands still in the retained log, and their cost, so it is
+  recounted when a compaction (item 12) drops commands. Without it one player can fill a session:
+  a token placed again and again with a 1 MB image fills the default `maxLogBytes` in seconds.
 - **The memory charge.** A command's cost is its JSON length plus 32 per node, and the issue
   notes that this undercounts very small values. Measure the real heap cost per node for the
   small shapes (numbers, short strings, small arrays) with a script, set the constant from the
@@ -52,8 +68,9 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 
 ## Where
 
-`src/lib/server/PortalServer.js`; `server.js` (`ADDRESS_HEADER`); `PortalStore.js` only if the
-`error` handler needs the new fields; `docs/configuration.md` and `docs/server-example.md`.
+`src/lib/server/PortalServer.js`; `server.js` (`ADDRESS_HEADER`); `PortalStore.js` for refused
+reads, and the `error` handler only if it needs the new fields; `docs/configuration.md` and
+`docs/server-example.md`.
 
 ## Acceptance
 
@@ -64,8 +81,10 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   sequence.
 - With a session at a player's share, that player's commands are refused and the host's are not;
   after a compaction the player can post again.
-- **With the default limits on, the whole end-to-end suite passes and a 500-element scene loads
-  without a refusal.** Normal use must never meet a limit. If it does, the default is wrong.
+- A refused `commandsSince` or `snapshotPage` is asked again after `retryAfterMs`, and the
+  canvas ends up the same as the host's (an end-to-end test with a tiny read limit).
+- **With the default limits on, the whole end-to-end suite passes, and a scene with 500 elements
+  and 1,000 fog operations loads without a refusal.** Normal use must never meet a limit. If it does, the default is wrong.
 - Existing hub tests that fill a log on purpose pass `limits: false` or an override, and say why
   in a comment.
 - The memory measurement, with numbers.
@@ -86,4 +105,5 @@ Banning. Limits configured per session. Persisting rate-limit state.
 
 ## Spec
 
-Section 4 (the `limits` option and the cost constant) and 4.3 (the refusal shapes).
+Section 4 (the `limits` option and the cost constant), 4.3 (the refusal shapes), 4.8 and 4.9
+(replace their "Rate limits" sentences), 5.3 (a refused read is asked again).
