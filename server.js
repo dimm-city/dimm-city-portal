@@ -1,26 +1,23 @@
 import http from 'node:http';
-import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
-import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { attachPortalHub, dimmCityDice } from './src/lib/server/index.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
 const server = http.createServer(handler);
 
-const io = new Server(server, {
-	path: '/portal-hub',
+const portalServer = attachPortalHub(server, {
 	// With no CORS_ORIGIN, no CORS headers are sent, so browsers block cross-origin HTTP polling
 	// requests. This does not stop WebSocket connections from other origins (browsers do not apply
 	// CORS to WebSockets). Set CORS_ORIGIN to allow polling from another origin, e.g. a static client.
-	cors: process.env.CORS_ORIGIN
-		? { origin: process.env.CORS_ORIGIN, methods: ['GET', 'POST'] }
-		: false,
-	maxHttpBufferSize: 10e6,
-	pingTimeout: 120000
+	corsOrigin: process.env.CORS_ORIGIN,
+	diceRules: dimmCityDice,
+	// With no PORTAL_AUTH_SECRET everyone is a guest. Set it to the secret a site signs its users'
+	// tokens with (createPortalToken), and a signed-in user gets their seat back on any device.
+	authSecret: process.env.PORTAL_AUTH_SECRET
 });
-
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
+const { io } = portalServer;
 
 let stopping = false;
 function shutdown() {
