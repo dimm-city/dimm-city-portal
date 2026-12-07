@@ -3,7 +3,7 @@
 	 * @type {{ tokens: import('./tokens.js').TokenController, hideDropdown: () => void }}
 	 */
 	let { tokens, hideDropdown } = $props();
-	const preview = tokens.preview;
+	const preview = $derived(tokens.preview);
 
 	async function place() {
 		hideDropdown();

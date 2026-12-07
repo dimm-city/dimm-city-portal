@@ -2,15 +2,18 @@
 	import Portal from '$lib/components/Portal.svelte';
 	import { page } from '$app/stores';
 	import { SvelteToast } from '@zerodevx/svelte-toast';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
 
 	/** @type {{data: any}} */
 	let { data } = $props();
 
-	data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
-	sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
+	// Read once, at setup, on purpose: the invite link in the address bar at page load decides the session to join.
+	untrack(() => {
+		data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
+		sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
+	});
 	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions}*/
 	const options = {
 		classes: ['alert']

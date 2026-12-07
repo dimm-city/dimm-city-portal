@@ -1,5 +1,5 @@
 <script>
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import Dialog from './Dialog.svelte';
 	import SessionManager from './SessionManager.svelte';
@@ -28,7 +28,10 @@
 	let { config = {}, player = undefined } = $props();
 
 	// An embedding site passes its user in; a session already underway keeps its server fields.
-	if (player && !get(sessionId)) playerStore.set({ ...player });
+	// The prop is read once, at setup, on purpose: it seeds the store, which owns the player from then on.
+	untrack(() => {
+		if (player && !get(sessionId)) playerStore.set({ ...player });
+	});
 
 	onMount(() => connectPortal(config));
 	onDestroy(() => disconnectPortal());
