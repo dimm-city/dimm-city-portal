@@ -54,7 +54,9 @@ You are building one work item of a larger plan. Your brief in `briefs/` says wh
   rewrites `package-lock.json` even when nothing changed; if your item does not change
   dependencies, the lock file must come out byte-identical.
 - Use the dev-server port your task gives you. Saving a file under `src/lib/server/` restarts the
-  Vite dev server (the Vite config imports the hub), so expect that.
+  Vite dev server (the Vite config imports the hub), so expect that. Vite 8 allows one `vite dev`
+  per checkout: stop yours before you start another, and run one end-to-end run at a time.
+- There is no `$lib` alias (SvelteKit 3): the routes import `src/lib` by relative path.
 - Scratch files go in the scratch directory your task names, never in the repository. Remove
   build output you create (`dist`, `build`, `.svelte-kit/output`) before you finish.
 

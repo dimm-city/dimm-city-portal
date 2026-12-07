@@ -57,8 +57,16 @@ canvas can differ from the log; none may be skipped.
    So: no pointer is down on the canvas, and no text input is open. Read those three files in the
    installed js-draw, look for any other place that changes the image outside a dispatched
    command, and list each in your report with how the quiet moment excludes it.
+5. **No scene load is running.** `loadScene` in `editor/scene.js` (as item 11 left it) posts a
+   group of elements and puts it on the host's canvas only after the hub's answer (`settle`
+   calls `applyPosted`). Between the answer and that step the outbox is empty, the hub has
+   logged the elements, and the host's canvas does not hold them yet. This is the opposite
+   direction from point 1: a snapshot taken there claims to cover commands whose elements it
+   lacks. The whole time from a scene load's first post to its last `settle` is not quiet. It is
+   the only place where the host posts before it applies; check that this is still so
+   (`postSerializedCommand` has two callers) and say so in your report.
 
-When all four hold, the client, **in one synchronous step**, serializes the components, computes
+When all five hold, the client, **in one synchronous step**, serializes the components, computes
 `uptoId = max(lastCommandId, the id of its own last accepted command)`, and emits
 `snapshotBegin`. Because that is one tick, nothing can get in between. The upload that follows
 may take as long as it needs: commands made meanwhile get ids above `uptoId` and are kept.
@@ -129,6 +137,9 @@ may take as long as it needs: commands made meanwhile get ids above `uptoId` and
   answer: a fresh editor instance, in the user's current view, which then loads the snapshot.
   The user is told the canvas was reloaded. Unsent changes of the old instance are dropped, as
   on any rebuild. Do not add a second rebuild path.
+- `canvasCurrent` (item 17: true while the editor has applied everything the hub's log holds;
+  the host's question about a leaver's token waits for it) stays false while a snapshot is
+  loading, and becomes true only when the catch-up after it is done.
 - The host's client answers `snapshotWanted` at the next quiet moment. After a refusal that says
   a snapshot is still wanted it waits for another quiet moment, and tries no more often than
   every 30 seconds; after one that says none is wanted it stops. With several host tabs, the
@@ -139,10 +150,11 @@ may take as long as it needs: commands made meanwhile get ids above `uptoId` and
 ## Where
 
 `src/lib/server/PortalServer.js` (session record, `postCommand`, `commandsSince`, new handlers,
-the join payload); `PortalStore.js` (catch-up, the outbox's idle state, the id of the last
-accepted command); `Editor.svelte` and `editor/Editor.js` (the quiet moment, taking the
-snapshot, the rebuild); possibly a small new module for serializing the canvas, shared with
-`scene.js`.
+the join payload; item 11's table is `sequences` on the player record); `PortalStore.js` and
+`commandOutbox.js` (catch-up, the outbox's idle state, the id of the last accepted command);
+`Editor.svelte` and `editor/Editor.js` (the quiet moment, taking the snapshot, the rebuild);
+`editor/scene.js` (a scene load in progress); possibly a small new module for serializing the
+canvas, shared with `scene.js`.
 
 ## Acceptance
 
@@ -175,7 +187,11 @@ snapshot, the rebuild); possibly a small new module for serializing the canvas, 
     host then cancels the edit: a late joiner has that text. It must fail if the snapshot is
     taken while the input is open;
   - a compaction falls due while the host is dragging a selection: no snapshot is taken until
-    the pointer is released, and a late joiner then matches the host.
+    the pointer is released, and a late joiner then matches the host;
+  - a compaction falls due while the host loads a scene that goes out in several groups (hold
+    back the hub's answers so the groups are apart): no snapshot is taken until the load has
+    finished, and a late joiner then has every element of the scene. It must fail if a snapshot
+    is taken between two groups.
 - Joining a compacted session transfers far less than joining the same session uncompacted. Show
   the two sizes.
 - Every existing test passes.
@@ -206,7 +222,7 @@ snapshot, the rebuild); possibly a small new module for serializing the canvas, 
 `uptoId`." In your report, give the argument for it, covering: answers arriving during a
 catch-up; a command sent again after a reconnect; two host tabs; a refused change that has not
 been rolled back yet; a command js-draw is still applying; a drag, an erase and a text edit in
-progress. Then try to break it yourself before the reviewers do.
+progress; a scene load in progress. Then try to break it yourself before the reviewers do.
 
 ## Out of scope
 
