@@ -269,6 +269,30 @@ describe('signed-in users', () => {
 		);
 	});
 
+	test("a browser's saved seat is not given to a different signed-in user", async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		const joined = await join(await t.connect(as('u-first')), created.sessionId, 'First');
+		await settle();
+
+		// Someone else signs in on the same browser: its saved seat is refused.
+		const other = await t.connect(as('u-second', creds(joined)));
+		await settle();
+		assert.equal(received(other, 'sessionJoined').length, 0);
+		assert.deepEqual(received(other, 'rejoinFailed')[0][0], { sessionId: created.sessionId });
+		const own = await join(other, created.sessionId, 'Second');
+		assert.equal(own.rejoined, false);
+		assert.notEqual(own.player.id, joined.player.id);
+
+		// The same user, and the same browser signed out, still get it back by its secret.
+		for (const auth of [as('u-first', creds(joined)), creds(joined)]) {
+			const back = await t.connect(auth);
+			await settle();
+			assert.equal(received(back, 'sessionJoined')[0][0].player.id, joined.player.id);
+			back.disconnect();
+		}
+	});
+
 	test('a user who left has no seat to come back to', async () => {
 		const host = await t.connect();
 		const created = await createSession(host);
@@ -302,7 +326,7 @@ describe('signed-in users', () => {
 		assert.equal(back.players.length, 64);
 	});
 
-	test('seat credentials keep working whoever the connection is signed in as', async () => {
+	test('seat credentials keep working signed out, but not for somebody else signed in', async () => {
 		const host = await t.connect(as('u-owner'));
 		const created = await createSession(host);
 		const player = await t.connect(as('u-seated'));
@@ -310,17 +334,21 @@ describe('signed-in users', () => {
 		player.disconnect();
 		await once(host, 'playersUpdated');
 
-		// Signed out (or the token expired), and signed in as somebody else: the secret is the proof.
-		for (const auth of [
-			creds(joined),
-			as('u-owner', creds(joined)),
-			as('u-stranger', creds(joined))
-		]) {
+		// Signed out (or the token expired), or the same user: the secret is the proof.
+		for (const auth of [creds(joined), as('u-seated', creds(joined))]) {
 			const back = await t.connect(auth);
 			await settle(40);
 			const payload = received(back, 'sessionJoined')[0][0];
 			assert.equal(payload.rejoined, true);
 			assert.equal(payload.player.id, joined.player.id);
+			back.disconnect();
+		}
+		// Signed in as somebody else, the host included: refused.
+		for (const auth of [as('u-owner', creds(joined)), as('u-stranger', creds(joined))]) {
+			const back = await t.connect(auth);
+			await settle(40);
+			assert.equal(received(back, 'sessionJoined').length, 0);
+			assert.equal(received(back, 'rejoinFailed').length, 1);
 			back.disconnect();
 		}
 		// None of that changed whose seat it is.

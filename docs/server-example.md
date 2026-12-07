@@ -209,7 +209,10 @@ What the hub does with a user:
 - The player's name comes from the form, as for a guest. Fill it in for your user with the
   `player` prop.
 - A browser's saved seat keeps working when the person is signed out or the token has expired: the
-  seat's secret is enough. A person who leaves a session gives up their seat, signed in or not.
+  seat's secret is enough. It is not given to a different signed-in user, so someone who signs in
+  on a browser another user has signed out of does not land in that user's seat: they get
+  `rejoinFailed` and join as themselves. A person who leaves a session gives up their seat,
+  signed in or not.
 - A connection without a token, or with one that does not verify, is a guest.
 
 `authSecret` is a shorthand. `createPortalServer(io, { authenticate })` (and `attachPortalHub`,

@@ -614,14 +614,19 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
-	/** @param {import('socket.io').Socket} socket */
-	function tryRejoin(socket) {
+	/**
+	 * @param {import('socket.io').Socket} socket
+	 * @param {string|null} userId - the connection's signed-in user, null for a guest
+	 */
+	function tryRejoin(socket, userId) {
 		const auth = socket.handshake?.auth;
 		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
 		const session = sessions.get(auth.sessionId);
 		const player =
 			session && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined;
-		if (!session || !player || !secretMatches(auth.secret, player.secret)) {
+		// A seat saved in a browser that someone else has since signed in to is not theirs.
+		const otherUser = player && player.userId !== null && userId !== null && player.userId !== userId;
+		if (!session || !player || !secretMatches(auth.secret, player.secret) || otherUser) {
 			socket.emit('rejoinFailed', { sessionId: auth.sessionId });
 			return;
 		}
@@ -693,7 +698,7 @@ export function createPortalServer(io, options = {}) {
 		const userId = userOf(socket);
 
 		try {
-			tryRejoin(socket);
+			tryRejoin(socket, userId);
 		} catch (e) {
 			console.error('Portal rejoin failed', e);
 		}
