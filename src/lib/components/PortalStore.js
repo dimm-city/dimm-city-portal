@@ -157,11 +157,13 @@ function clearCredentials(id) {
 	}
 }
 
-/** What the socket sends in its handshake. */
+/** What the socket sends in its handshake: who the host site says this is, and the seat. */
 function currentAuth() {
-	if (seat) return { ...seat };
+	const token = portalConfig.authToken;
+	const user = typeof token === 'string' && token ? { token } : {};
+	if (seat) return { ...user, ...seat };
 	const stored = wantedId && !get(sessionId) ? loadCredentials(wantedId) : null;
-	return stored ? { sessionId: wantedId, ...stored } : {};
+	return stored ? { ...user, sessionId: wantedId, ...stored } : user;
 }
 
 // ---------------------------------------------------------------------------
