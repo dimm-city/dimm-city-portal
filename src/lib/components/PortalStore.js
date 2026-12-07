@@ -1,11 +1,10 @@
 import { roller, processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
-import { buildMemory, isCheck, nextAfter, pendingFor, remember, resolveExpression, rollLine, rollName, summarizeRoll } from './dimmCityRules.js';
 import { toast } from '@zerodevx/svelte-toast';
 import { io } from 'socket.io-client';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
-const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20{success}' }];
+const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
 const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
@@ -92,16 +91,8 @@ export const isHost = derived([sessionId, player, host], ([$sessionId, $player, 
 	return $sessionId && $player?.id === $host?.id;
 });
 
-/** Each player's state after their most recent check, kept as long as the page is open. */
-const pendingMemory = writable(/** @type {import('./dimmCityRules.js').Memory} */ ({}));
-
-/** What the local player's next check will be; the host has none. */
-export const myPending = derived([pendingMemory, player, host], ([$memory, $player, $host]) =>
-	pendingFor($memory, $player?.id, $host?.id)
-);
-
-/** True while the local player has a roll that is in flight or whose dice are still rolling. */
-export const rollLocked = writable(false);
+/** What the hub says the local player's next roll will be (for example "Lucid"), '' when nothing. */
+export const diceNext = writable('');
 
 export let diceRoller = get(roller);
 /**
@@ -266,7 +257,6 @@ function onDisconnect(reason) {
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
 	toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
-	unlockRoll();
 }
 
 // ---------------------------------------------------------------------------
@@ -279,8 +269,7 @@ function resetSession() {
 	players.set([]);
 	host.set(null);
 	diceRolls.set([]);
-	pendingMemory.set({});
-	unlockRoll();
+	diceNext.set('');
 	showPlayerList.set(false);
 	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
@@ -342,10 +331,10 @@ function onSessionStarted(data) {
 	player.update((p) => ({ ...p, ...data.player }));
 	const seeded = [...(data.diceRolls ?? [])]
 		.slice(-MAX_DICE_ROLLS)
-		.map((roll) => describeRoll(roll, data.host?.id));
+		.map((roll) => describeRoll(roll));
 	diceRolls.set(seeded.reverse());
-	// Rebuilt from the table's recent rolls; what is already remembered about older ones stays.
-	pendingMemory.update((memory) => buildMemory(get(diceRolls), data.host?.id, memory));
+	diceNext.set(data.player?.diceNext ?? '');
+	diceNextSeq = rollSeq;
 	connectionStatus.set('connected');
 
 	if (data.rejoined) {
@@ -620,105 +609,76 @@ export async function postSerializedCommand(data) {
 }
 
 // ---------------------------------------------------------------------------
-// Dice
-
-const ROLL_LOCK_MAX_MS = 8000;
-let lockTimer = /** @type {any} */ (null);
-/** My check rolls requested here that have not come back from the hub yet. */
-let sentHere = 0;
-/** My check rolls that are in flight or whose dice are still rolling (this includes `sentHere`). */
-let unrevealed = 0;
-
-function showLock() {
-	rollLocked.set(unrevealed > 0);
-	clearTimeout(lockTimer);
-	if (unrevealed > 0) lockTimer = setTimeout(unlockRoll, ROLL_LOCK_MAX_MS); // it can never stick
-}
-
-/** Count one of my check rolls that is on its way (`here`) or has arrived from another tab. */
-function lockRoll(here = true) {
-	unrevealed++;
-	if (here) sentHere++;
-	showLock();
-}
-
-/** One of my check rolls was revealed; the lock holds until none is left. */
-function revealOne() {
-	unrevealed = Math.max(0, unrevealed - 1);
-	showLock();
-}
-
-function unlockRoll() {
-	sentHere = 0;
-	unrevealed = 0;
-	showLock();
-}
+// Dice. The hub applies any game rules; the client asks for what the player picked and renders
+// what the hub reports.
 
 /**
- * Ask the hub for a roll. A player's check is combined with their pending Lucid or Surreal first;
- * the host's is sent as asked. A player has one check at a time: nothing is sent while the last one
- * is still in flight or rolling, so a pending state reflects every check they have made. Other rolls
- * are not held up. Nothing is queued while offline: the roll is not sent and the user is told.
+ * Ask the hub for a roll. Nothing is queued while offline: the roll is not sent and the user is told.
  * @param {string} expression
  */
-export function requestDiceRoll(expression = '1d20{success}') {
+export function requestDiceRoll(expression = '1d20') {
 	if (!get(player) || !socket) return;
 	if (!socket.connected) {
 		toast.push('You are offline, so that roll was not sent.', { classes: ['warning'] });
 		return;
 	}
-	const host = get(isHost);
-	const sent = host ? expression : resolveExpression(expression, get(myPending));
-	if (!host && isCheck(sent)) {
-		if (get(rollLocked)) return;
-		lockRoll();
-	}
-	socket.emit('requestDiceRoll', { expression: sent, diceTheme: get(selectedDiceTheme) });
+	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
 }
 
 let rollSeq = 0;
+/** Hub order of the newest own roll that set `diceNext`. */
+let diceNextSeq = 0;
 let rollsShowing = 0;
 
 /**
- * Shape a hub roll for the list under the dice control. `seq` keeps hub order.
- * `next` is what the roller's next check becomes; the host has none.
+ * Shape a hub roll for the toast and the list. A hub without a ruleset sends only the expression
+ * and the result, so the dice and their total are read from the result string.
  * @param {any} roll
- * @param {string} [hostId]
  */
-function describeRoll(roll, hostId) {
-	const summary = summarizeRoll(roll?.result);
+function describeRoll(roll) {
+	const [expression = '', values = ''] = String(roll?.result ?? '').split('@');
+	const dice = Array.isArray(roll?.dice)
+		? roll.dice
+		: values.split(',').map(Number).filter((v) => Number.isFinite(v));
 	return {
 		key: `${roll?.playerId}:${roll?.at}:${roll?.result}`,
 		seq: ++rollSeq,
 		playerId: roll?.playerId,
 		playerName: roll?.playerName ?? 'Someone',
-		result: roll?.result,
-		expression: summary.expression,
-		name: rollName(summary.expression),
-		dice: summary.dice,
-		kept: summary.kept,
-		check: summary.check,
-		mode: summary.mode,
-		outcome: summary.outcome,
-		description: summary.description,
-		next: nextAfter(summary, roll?.playerId, hostId),
+		name: roll?.name ?? (roll?.expression ?? expression).replace(/\{[^}]*\}/g, ''),
+		note: roll?.note ?? '',
+		dice,
+		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((sum, v) => sum + v, 0),
+		outcome: roll?.outcome ?? '',
+		description: roll?.description ?? '',
+		next: roll?.next ?? '',
 		at: roll?.at
 	};
 }
 
 /**
+ * The line shown for a roll, for example `Ari rolled Lucid: Success (15), kept 15 of 15, 6. You do it.`
+ * @param {ReturnType<typeof describeRoll>} r
+ */
+function rollText(r) {
+	const sum = r.dice.reduce((total, v) => total + v, 0);
+	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: `;
+	text += [r.outcome, `(${r.kept})`].filter(Boolean).join(' ');
+	if (r.dice.length > 1) text += r.kept === sum ? `, from ${r.dice.join(', ')}` : `, kept ${r.kept} of ${r.dice.join(', ')}`;
+	if (r.description) text += `. ${r.description}.`;
+	if (r.next) text += `${r.description ? ' ' : '. '}Next roll is ${r.next}.`;
+	return text;
+}
+
+/**
  * Every roll runs on its own: the dice start rolling at once and the result is shown when they
- * settle, or after a few seconds if they do not (or cannot).
+ * settle, or after a few seconds if they do not (or cannot). A roll from a session that has ended
+ * in the meantime is dropped.
  * @param {any} roll
  */
 async function onDiceRollResult(roll) {
-	const entry = describeRoll(roll, get(host)?.id);
-	// One of my own rolls (maybe from another tab): no new roll until its dice have landed.
-	const mine = entry.check && !get(isHost) && entry.playerId === get(player)?.id;
-	if (mine) {
-		if (sentHere > 0) sentHere--; // already counted when it was requested here
-		else lockRoll(false);
-	}
+	const entry = describeRoll(roll);
+	const inSessionId = get(sessionId);
 	rollsShowing++;
 	try {
 		const animation = processDiceResult(roll.result, roll.diceTheme ? { ...roll.diceTheme } : undefined).catch((e) =>
@@ -728,10 +688,13 @@ async function onDiceRollResult(roll) {
 	} finally {
 		if (--rollsShowing === 0) rolling.set(false);
 	}
+	if (get(sessionId) !== inSessionId) return;
 
-	if (get(showDiceResultToast)) toast.push(rollLine(entry.playerName, entry.expression, entry, entry.next), {});
-	pendingMemory.update((memory) => remember(memory, entry, get(host)?.id));
-	if (mine) revealOne();
+	if (get(showDiceResultToast)) toast.push(rollText(entry), {});
+	if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
+		diceNextSeq = entry.seq;
+		diceNext.set(entry.next);
+	}
 	diceRolls.update((list) => {
 		if (list.some((r) => r.key === entry.key)) return list;
 		return [entry, ...list].sort((a, b) => b.seq - a.seq).slice(0, MAX_DICE_ROLLS);

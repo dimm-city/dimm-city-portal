@@ -1,6 +1,5 @@
 <script>
-	import { diceOptions, diceRolls, isHost, myPending, requestDiceRoll, rollLocked } from '../PortalStore.js';
-	import { isCheck, resolveExpression } from '../dimmCityRules.js';
+	import { diceNext, diceOptions, diceRolls, requestDiceRoll } from '../PortalStore.js';
 	let { hideDropdown } = $props();
 
 	/** @param {string} value */
@@ -8,43 +7,16 @@
 		requestDiceRoll(value);
 		hideDropdown?.();
 	}
-
-	const modeName = { lucid: 'Lucid', surreal: 'Surreal' };
-
-	/**
-	 * What pressing this check will really roll, when something is pending.
-	 * @param {string} value
-	 * @param {'lucid' | 'surreal' | ''} pending
-	 */
-	function becomes(value, pending) {
-		if (!pending || !isCheck(value)) return '';
-		const sent = resolveExpression(value, pending);
-		if (sent === value) return '';
-		return sent.includes('{l}') ? 'Lucid' : sent.includes('{s}') ? 'Surreal' : '1d20';
-	}
 </script>
 
 <div class="dice-menu">
-	{#if $myPending}
-		<p class="pending" role="status">
-			Your next check is <strong>{modeName[$myPending]}</strong>.
-		</p>
+	{#if $diceNext}
+		<p class="pending" role="status">Your next check is <strong>{$diceNext}</strong>.</p>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
-			{@const change = $isHost ? '' : becomes(option.value, $myPending)}
 			<li>
-				<button
-					type="button"
-					class:check={isCheck(option.value)}
-					class:tilted={change}
-					disabled={$rollLocked}
-					title={isCheck(option.value) ? 'A check, read on the outcome ladder' : 'A plain roll'}
-					onclick={() => roll(option.value)}
-				>
-					{option.label}
-					{#if change}<small>→ {change}</small>{/if}
-				</button>
+				<button type="button" onclick={() => roll(option.value)}>{option.label}</button>
 			</li>
 		{/each}
 	</ul>
@@ -52,11 +24,11 @@
 		{#each $diceRolls as r (r.key)}
 			<li>
 				<strong>{r.playerName}</strong>
-				{r.name}:
+				{r.name}{#if r.note}{' '}<small>({r.note})</small>{/if}:
 				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
 				{#if r.outcome}<em>{r.outcome}</em>{/if}
 				<span class="number">({r.kept})</span>
-				{#if r.next}<small class="next">next: {modeName[r.next]}</small>{/if}
+				{#if r.next}<small class="next">next: {r.next}</small>{/if}
 				{#if r.description}<small class="description">{r.description}</small>{/if}
 			</li>
 		{:else}
@@ -94,30 +66,13 @@
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
 	}
-	.choices button:disabled {
-		opacity: 0.4;
-		cursor: wait;
-		box-shadow: none;
-	}
-	.choices button:hover:not(:disabled) {
+	.choices button:hover {
 		opacity: 1;
 		box-shadow: var(--shadow-accent-one);
 	}
 	.pending {
 		margin: 0 0 0.5rem;
 		color: var(--color-accent-one);
-	}
-	.choices button.check {
-		outline: var(--outline-width) solid var(--color-accent-two);
-	}
-	.choices button small {
-		display: block;
-		font-size: 0.65rem;
-		text-transform: uppercase;
-	}
-	.choices button.tilted {
-		box-shadow: var(--shadow-accent-one);
-		opacity: 1;
 	}
 	.rolls .description {
 		display: block;

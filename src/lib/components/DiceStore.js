@@ -1,7 +1,6 @@
 import { getDiceThemes } from './getDiceThemes';
 import { getLocalValue, setLocalValue } from './StoreUtils';
 import { get, writable } from 'svelte/store';
-import { summarizeRoll } from './dimmCityRules.js';
 export let showDiceConfig = writable(false);
 
 /** @type {import("svelte/store").Writable<DiceTheme[]>} */
@@ -49,7 +48,6 @@ export let showDiceResultToast = writable(true);
  * Rejects if the roller is missing or fails; the caller still has the numbers from the hub.
  * @param {string} diceString
  * @param {DiceTheme} [theme]
- * @returns {Promise<{ outcome: string, resultNumber: number }>}
  */
 export async function processDiceResult(diceString, theme) {
 	rolling.set(true);
@@ -63,10 +61,7 @@ export async function processDiceResult(diceString, theme) {
 	}
 	console.log('Result', result);
 
-	const { kept, outcome } = summarizeRoll(diceString);
 	await new Promise((resolve) => setTimeout(resolve, get(clearDiceDelay)));
-	lastRollNumber.set(kept);
-	lastRoll.set(`${outcome} (${kept})`);
+	lastRoll.set(diceString);
 	rolling.set(false);
-	return { outcome, resultNumber: kept };
 }
