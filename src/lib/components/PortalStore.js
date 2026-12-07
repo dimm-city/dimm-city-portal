@@ -732,6 +732,17 @@ function rollText(r) {
 	return text;
 }
 
+const HTML_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+/**
+ * The toast container renders its message as HTML, so text that comes from other people (a
+ * player's name) is escaped before it goes there.
+ * @param {string} text
+ */
+function escapeHtml(text) {
+	return String(text).replace(/[&<>"']/g, (c) => HTML_ENTITIES[/** @type {keyof typeof HTML_ENTITIES} */ (c)]);
+}
+
 /** Show every settled roll at the front of the queue, so toasts follow the order the hub rolled them. */
 function flushReveals() {
 	for (const [seq, entry] of reveals) {
@@ -739,7 +750,7 @@ function flushReveals() {
 		reveals.delete(seq);
 		releaseShowing(seq);
 		if (!entry) continue;
-		if (get(showDiceResultToast)) toast.push(rollText(entry), {});
+		if (get(showDiceResultToast)) toast.push(escapeHtml(rollText(entry)), {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
 			diceNext.set(entry.next);
