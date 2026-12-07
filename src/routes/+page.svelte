@@ -1,7 +1,6 @@
 <script>
 	import Portal from '$lib/components/Portal.svelte';
 	import { page } from '$app/stores';
-	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
@@ -14,11 +13,6 @@
 		data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
 		sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
 	});
-	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions}*/
-	const options = {
-		classes: ['alert']
-	};
-
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
@@ -45,8 +39,6 @@
 	});
 
 	import '$lib/components/styles.css';
-	import DiceRoller from '$lib/components/DiceRoller.svelte';
-	import { roller } from '$lib/components/DiceStore.js';
 </script>
 
 <svelte:head>
@@ -58,8 +50,6 @@
 	{/if}
 	<Portal config={data.portalConfig} player={data.player} />
 </section>
-<DiceRoller bind:this={$roller} />
-<SvelteToast {options} />
 
 <style>
 	small {
@@ -71,10 +61,10 @@
 		margin-block: 1.5rem;
 	}
 
-	section {
-		position: relative;
-	}
+	/* Positioned only in a session: the portal's dice layer fills its nearest positioned ancestor,
+	   and on the form that has to stay the page, as it was when the dice were mounted beside it. */
 	section.in-session {
+		position: relative;
 		min-height: 100dvh;
 	}
 	section.in-session::before {

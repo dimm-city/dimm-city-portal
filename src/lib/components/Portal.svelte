@@ -1,8 +1,11 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
+	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import Dialog from './Dialog.svelte';
+	import DiceRoller from './DiceRoller.svelte';
 	import SessionManager from './SessionManager.svelte';
+	import { roller } from './DiceStore.js';
 
 	import {
 		connectPortal,
@@ -34,6 +37,11 @@
 	untrack(() => {
 		if (player && !get(sessionId)) playerStore.set({ ...player });
 	});
+
+	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions} */
+	const toastOptions = {
+		classes: ['alert']
+	};
 
 	onMount(() => connectPortal(config));
 	onDestroy(() => disconnectPortal());
@@ -76,6 +84,9 @@
 		<Editor backgroundImageUrl={config.backgroundImageUrl} />
 	{/if}
 </div>
+<!-- The 3D dice and the messages. The dice layer covers the nearest positioned ancestor. -->
+<DiceRoller bind:this={$roller} />
+<SvelteToast options={toastOptions} />
 
 <style>
 	.portal-container {

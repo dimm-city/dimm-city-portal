@@ -80,6 +80,19 @@
 		//diceBox.DiceFactory.updateConfig({baseScale: scale, scale: true});
 		await diceBox.loadTheme(diceTheme);
 		await diceBox.resizeWorld();
+		// The dice box sizes its canvas when it is set up, and after that only when the window is
+		// resized. Inside another page's layout the container can change size without that (the form
+		// is smaller than a session), so follow it before rolling.
+		const box = diceBox.container;
+		const canvas = diceBox.renderer?.domElement;
+		if (
+			canvas &&
+			box?.clientWidth > 0 &&
+			box.clientHeight > 0 &&
+			(canvas.width !== box.clientWidth || canvas.height !== box.clientHeight)
+		) {
+			diceBox.setDimensions({ x: box.clientWidth, y: box.clientHeight });
+		}
 		// Roll the dice
 		const output = await diceBox.roll(result);
 		rolling = false;
