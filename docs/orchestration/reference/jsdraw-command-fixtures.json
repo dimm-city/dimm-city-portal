@@ -1,0 +1,691 @@
+{
+ "direct": {
+  "jsDrawModuleUrl": "http://127.0.0.1:5173/node_modules/.vite/deps/js-draw.js?v=3e332a0f",
+  "addElement_image": {
+   "data": {
+    "elemData": {
+     "name": "image-component",
+     "zIndex": 362,
+     "id": "1796590158947-0.1911235572537051",
+     "loadSaveData": {},
+     "data": {
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "label": "",
+      "width": 1,
+      "height": 1,
+      "transform": [
+       1,
+       0,
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       1
+      ]
+     }
+    }
+   },
+   "commandType": "add-element"
+  },
+  "transformBy": {
+   "data": {
+    "id": "1796590158947-0.1911235572537051",
+    "transfm": [
+     1,
+     0,
+     10,
+     0,
+     1,
+     20,
+     0,
+     0,
+     1
+    ],
+    "targetZIndex": 463,
+    "origZIndex": 362
+   },
+   "commandType": "transform-element"
+  },
+  "setZIndex": {
+   "data": {
+    "id": "1796590158947-0.1911235572537051",
+    "transfm": [
+     1,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     1
+    ],
+    "targetZIndex": 7,
+    "origZIndex": 362
+   },
+   "commandType": "transform-element"
+  },
+  "erase": {
+   "data": [
+    {
+     "name": "image-component",
+     "zIndex": 362,
+     "id": "1796590158947-0.1911235572537051",
+     "loadSaveData": {},
+     "data": {
+      "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "label": "",
+      "width": 1,
+      "height": 1,
+      "transform": [
+       1,
+       0,
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "commandType": "erase"
+  },
+  "inverse_of_add": {
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 362,
+      "id": "1796590158947-0.1911235572537051",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "commandType": "inverse"
+  },
+  "inverse_of_erase": {
+   "data": {
+    "data": [
+     {
+      "name": "image-component",
+      "zIndex": 362,
+      "id": "1796590158947-0.1911235572537051",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    ],
+    "commandType": "erase"
+   },
+   "commandType": "inverse"
+  },
+  "union_of_two": {
+   "data": {
+    "data": [
+     {
+      "data": {
+       "id": "1796590158947-0.1911235572537051",
+       "transfm": [
+        1,
+        0,
+        10,
+        0,
+        1,
+        20,
+        0,
+        0,
+        1
+       ],
+       "targetZIndex": 463,
+       "origZIndex": 362
+      },
+      "commandType": "transform-element"
+     },
+     {
+      "data": [
+       {
+        "name": "image-component",
+        "zIndex": 362,
+        "id": "1796590158947-0.1911235572537051",
+        "loadSaveData": {},
+        "data": {
+         "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+         "label": "",
+         "width": 1,
+         "height": 1,
+         "transform": [
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1
+         ]
+        }
+       }
+      ],
+      "commandType": "erase"
+     }
+    ]
+   },
+   "commandType": "union"
+  },
+  "componentSerialize": {
+   "name": "image-component",
+   "zIndex": 362,
+   "id": "1796590158947-0.1911235572537051",
+   "loadSaveData": {},
+   "data": {
+    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "label": "",
+    "width": 1,
+    "height": 1,
+    "transform": [
+     1,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  },
+  "setBackgroundStyle": {
+   "data": {
+    "data": [
+     {
+      "data": {
+       "elemData": {
+        "name": "image-background",
+        "zIndex": 0,
+        "id": "1796590158949-0.3017217965728153",
+        "loadSaveData": {},
+        "data": {
+         "mainColor": "#ff0000",
+         "backgroundType": 0,
+         "gridSize": 25,
+         "gridStrokeWidth": 0.7
+        }
+       }
+      },
+      "commandType": "add-element"
+     }
+    ]
+   },
+   "commandType": "union"
+  },
+  "componentKinds": [
+   "image-component",
+   "image-background"
+  ],
+  "apis": {
+   "toolController_methods": [
+    "constructor",
+    "setTools",
+    "addPrimaryTool",
+    "getPrimaryTools",
+    "addTool",
+    "removeAndDestroyTools",
+    "insertTools",
+    "insertToolsAfter",
+    "insertToolsBefore",
+    "onEventInternal",
+    "onEvent",
+    "dispatchInputEvent",
+    "addInputMapper",
+    "getMatchingTools",
+    "onEditorDestroyed"
+   ],
+   "editor_methods": [
+    "showLoadingWarning",
+    "hideLoadingWarning",
+    "dispatch",
+    "dispatchNoAnnounce",
+    "addAndCenterComponents",
+    "toSVG",
+    "toSVGAsync",
+    "loadFrom",
+    "loadFromSVG",
+    "remove"
+   ],
+   "image_methods": [
+    "constructor",
+    "getBackgroundComponents",
+    "findParent",
+    "queueRerenderOf",
+    "renderWithCache",
+    "render",
+    "renderAllAsync",
+    "renderAll",
+    "getAllElements",
+    "estimateNumElements",
+    "getElementsIntersectingRegion",
+    "onDestroyElement",
+    "onElementAdded",
+    "lookupElement",
+    "addElementDirectly",
+    "removeElementDirectly",
+    "addElement",
+    "getImportExportViewport",
+    "getImportExportRect",
+    "setImportExportRect",
+    "getAutoresizeEnabled",
+    "setAutoresizeEnabled",
+    "setAutoresizeEnabledDirectly",
+    "autoresizeExportViewport",
+    "setExportRectDirectly",
+    "onExportViewportChanged"
+   ],
+   "exports_matching": [
+    "AbstractComponent",
+    "Duplicate",
+    "EditorImage",
+    "Erase",
+    "EraserMode",
+    "EraserTool",
+    "EraserToolWidget",
+    "SVGLoader",
+    "SerializableCommand",
+    "invertCommand",
+    "uniteCommands"
+   ]
+  }
+ },
+ "wireInOrder": [
+  {
+   "clientId": "BRq0d0yiRADU5SK-AAAD",
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-background",
+      "zIndex": 0,
+      "id": "1796590156427-0.9363749306275309",
+      "loadSaveData": {},
+      "data": {
+       "mainColor": "#00000000",
+       "backgroundType": 1,
+       "gridSize": 25,
+       "gridStrokeWidth": 0.7
+      }
+     }
+    },
+    "commandType": "add-element"
+   }
+  },
+  {
+   "__marker": "host: pen stroke (real mouse)"
+  },
+  {
+   "clientId": "BRq0d0yiRADU5SK-AAAD",
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "stroke",
+      "zIndex": 161,
+      "id": "1796590157806-0.2468253702405626",
+      "loadSaveData": {},
+      "data": [
+       {
+        "style": {
+         "fill": "#00000000",
+         "stroke": {
+          "color": "#803380",
+          "width": 4
+         }
+        },
+        "path": "M450,201q20,10 100,50"
+       }
+      ]
+     }
+    },
+    "commandType": "add-element"
+   }
+  },
+  {
+   "__marker": "host: undo button"
+  },
+  {
+   "clientId": "BRq0d0yiRADU5SK-AAAD",
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "data": {
+      "elemData": {
+       "name": "stroke",
+       "zIndex": 161,
+       "id": "1796590157806-0.2468253702405626",
+       "loadSaveData": {},
+       "data": [
+        {
+         "style": {
+          "fill": "#00000000",
+          "stroke": {
+           "color": "#803380",
+           "width": 4
+          }
+         },
+         "path": "M450,201q20,10 100,50"
+        }
+       ]
+      }
+     },
+     "commandType": "add-element"
+    },
+    "commandType": "inverse"
+   }
+  },
+  {
+   "clientId": "BRq0d0yiRADU5SK-AAAD",
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 362,
+      "id": "1796590158947-0.1911235572537051",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   }
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-background",
+      "zIndex": 0,
+      "id": "1796590159759-0.3429818033551385",
+      "loadSaveData": {},
+      "data": {
+       "mainColor": "#00000000",
+       "backgroundType": 1,
+       "gridSize": 25,
+       "gridStrokeWidth": 0.7
+      }
+     }
+    },
+    "commandType": "add-element"
+   }
+  },
+  {
+   "__marker": "player: place token via toolbar (addAndCenterComponents)"
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "applyChunkSize": 100,
+     "data": [
+      {
+       "data": {
+        "elemData": {
+         "name": "image-component",
+         "zIndex": 363,
+         "id": "1796590161582-0.5378884161410314",
+         "loadSaveData": {
+          "player-id": [
+           [
+            null
+           ]
+          ]
+         },
+         "data": {
+          "src": "<669806 chars>",
+          "label": "",
+          "width": 1777,
+          "height": 3000,
+          "transform": [
+           1,
+           0,
+           0,
+           0,
+           1,
+           0,
+           0,
+           0,
+           1
+          ]
+         }
+        }
+       },
+       "commandType": "add-element"
+      },
+      {
+       "data": {
+        "id": "1796590161582-0.5378884161410314",
+        "transfm": [
+         0.15000000000000002,
+         0,
+         416.725,
+         0,
+         0.15000000000000002,
+         125.5,
+         0,
+         0,
+         1
+        ],
+        "targetZIndex": 364,
+        "origZIndex": 363
+       },
+       "commandType": "transform-element"
+      }
+     ],
+     "description": "Player token added"
+    },
+    "commandType": "union"
+   }
+  },
+  {
+   "__marker": "player: drag the selected token with the mouse"
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "elems": [
+      "1796590161582-0.5378884161410314"
+     ],
+     "transform": [
+      1,
+      0,
+      120,
+      0,
+      1,
+      60,
+      0,
+      0,
+      1
+     ],
+     "deltaZIndex": 401
+    },
+    "commandType": "selection-tool-transform"
+   }
+  },
+  {
+   "__marker": "player: Ctrl+Z after the drag"
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "data": {
+      "elems": [
+       "1796590161582-0.5378884161410314"
+      ],
+      "transform": [
+       1,
+       0,
+       120,
+       0,
+       1,
+       60,
+       0,
+       0,
+       1
+      ],
+      "deltaZIndex": 401
+     },
+     "commandType": "selection-tool-transform"
+    },
+    "commandType": "inverse"
+   }
+  },
+  {
+   "__marker": "player: Delete key with token selected"
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": [
+     {
+      "name": "image-component",
+      "zIndex": 364,
+      "id": "1796590161582-0.5378884161410314",
+      "loadSaveData": {
+       "player-id": [
+        [
+         null
+        ]
+       ]
+      },
+      "data": {
+       "src": "<669806 chars>",
+       "label": "",
+       "width": 1777,
+       "height": 3000,
+       "transform": [
+        0.15000000000000002,
+        0,
+        416.725,
+        0,
+        0.15000000000000002,
+        125.5,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    ],
+    "commandType": "erase"
+   }
+  },
+  {
+   "__marker": "player: Ctrl+D duplicate attempt"
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": {
+     "data": [
+      {
+       "name": "image-component",
+       "zIndex": 364,
+       "id": "1796590161582-0.5378884161410314",
+       "loadSaveData": {
+        "player-id": [
+         [
+          null
+         ]
+        ]
+       },
+       "data": {
+        "src": "<669806 chars>",
+        "label": "",
+        "width": 1777,
+        "height": 3000,
+        "transform": [
+         0.15000000000000002,
+         0,
+         416.725,
+         0,
+         0.15000000000000002,
+         125.5,
+         0,
+         0,
+         1
+        ]
+       }
+      }
+     ],
+     "commandType": "erase"
+    },
+    "commandType": "inverse"
+   }
+  },
+  {
+   "sessionId": "NTjJfL8kM2Ng",
+   "data": {
+    "data": [
+     "1796590161582-0.5378884161410314"
+    ],
+    "commandType": "duplicate"
+   }
+  }
+ ]
+}
