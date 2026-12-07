@@ -24,6 +24,12 @@ This file maps the portal CSS properties to the properties for other libraries/c
     margin-bottom: 1rem;
 }
 
+/* A player's name in a roll message can be 60 characters with no space */
+._toastMsg {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
 ._toastContainer li.warning {
     --color-alert-accent: var(--color-warning-accent);
     --toastBarBackground: var(--color-warning-accent);
