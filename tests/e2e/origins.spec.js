@@ -15,18 +15,17 @@ test('the app at its own origin connects with the default transports: create, jo
 }) => {
 	const host = await participant('host');
 	// The first request of the connection is a same-origin GET: the browser sends no Origin on it.
-	const firstOrigins = [];
-	host.on('request', async (r) => {
-		if (r.url().includes('/portal-hub') && firstOrigins.length === 0) {
-			firstOrigins.push((await r.allHeaders()).origin);
-		}
+	// The request is taken at once; its headers are read after the connection is made.
+	let firstRequest;
+	host.on('request', (r) => {
+		if (r.url().includes('/portal-hub')) firstRequest ??= r;
 	});
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await drawStroke(host, STROKE);
 	await expectSameCanvas([host, ari], 1);
-	expect(firstOrigins).toEqual([undefined]);
+	expect((await firstRequest.allHeaders()).origin).toBeUndefined();
 });
 
 test('the app opened as localhost with no hubUrl is same-origin to its hub and connects', async ({
