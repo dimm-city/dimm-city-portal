@@ -178,17 +178,17 @@ There are no separate joined and left events: `playersUpdated` carries the whole
 
 The host may post any well-formed command. A non-host may only place, move and remove **one**
 token: an image component. The server reads js-draw's serialized commands. Real captured examples
-are in `reference/jsdraw-command-fixtures.json` (captured from js-draw 1.23.1; long strings are
+are in `reference/jsdraw-command-fixtures.json` (captured from js-draw 1.33.0; long strings are
 shortened there). The shapes:
 
 ```
 add-element              { commandType, data: { elemData: { name, id, zIndex, loadSaveData, data } } }
 erase                    { commandType, data: [ elemData, ... ] }
 transform-element        { commandType, data: { id, transfm, targetZIndex, origZIndex } }
-selection-tool-transform { commandType, data: { elems: [id, ...], transform, deltaZIndex } }
+selection-tool-transform { commandType, data: { elems: [id, ...], transform, deltaZIndex, selectionCenter? } }
 inverse                  { commandType, data: <command> }
 union                    { commandType, data: { data: [<command>, ...], applyChunkSize?, description? } }
-duplicate                { commandType, data: [id, ...] }
+duplicate                { commandType, data: { originalIds: [id, ...], cloneIds: [id, ...] } }  (never sent by this app)
 ```
 
 Placing a token is a `union` of `add-element` (name `image-component`) then `transform-element`
@@ -203,7 +203,10 @@ Reduce a command to an ordered list of effects:
 - `union`: the concatenation of its inner commands' effects, in order
 - `inverse`: the inner command's effects **in reverse order** with `add` and `erase` swapped
   (an inverse of an erase re-adds; its kinds come from the erase's `elemData`)
-- anything else, including `duplicate`, or any malformed shape: not reducible, refuse
+- anything else, including `duplicate`, or any malformed shape: not reducible, refuse. js-draw 1.33's
+  `duplicate` names the copies' ids (`{ originalIds, cloneIds }`) but carries no content, and no client
+  of this project sends it: the host's copies reach the hub as `add-element` (5.6). A host's `duplicate`,
+  in either form, is accepted and not tracked; a player's is refused.
 
 **Element ownership.** js-draw applies `add-element` and `erase` by looking the id up first and
 only falling back to the supplied element data when the id is unknown. So an "add" of an id that
@@ -234,7 +237,9 @@ every client replays the log:
 - `transform-element`: `transfm` an array of 9 finite numbers; z-index fields finite, absolute
   value at most 1e9.
 - `selection-tool-transform`: `elems` has exactly one id; `transform` an array of 9 finite
-  numbers; `deltaZIndex` finite, absolute value at most 1e9.
+  numbers; `deltaZIndex` finite, absolute value at most 1e9; `selectionCenter` absent or null (js-draw reads
+  both as absent; older js-draw did not write it) or an array of at most 3 finite numbers (js-draw 1.33 writes `[x, y, 0]` and throws
+  on anything that is not an array of numbers).
 - `elemData.loadSaveData` (on add and erase): absent, or a plain object whose JSON is at most 256
   characters. js-draw ignores it, so it must not become a way to carry bulk data.
 - `union`: 1 to 8 inner commands; `applyChunkSize` absent or a positive integer (js-draw loops
@@ -481,10 +486,15 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   others.
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
-- **Host duplicate.** js-draw 1.23.1 serializes a `duplicate` command as the ids of the originals
-  only, so every client would invent its own ids for the copies. The host's editor therefore
-  posts one `add-element` per copy (and one `erase` of the copies on undo) instead of the
-  `duplicate` command. The hub still accepts `duplicate` from a host without tracking it.
+- **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
+  on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
+  of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,
+  so each client builds a copy from its own copy of the original when it applies the command. A copy is
+  skipped where the original has been deleted meanwhile and made from the moved element where it has
+  moved, so the canvases disagree (the host, which applies it with the copies it already built, does
+  not). Its inverse also removes nothing on a client that only deserialized the command, because
+  `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
+  accepts a host's `duplicate` without tracking it.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`). A player's toolbar is short and keeps every button at every width.
 - **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
@@ -497,6 +507,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   cannot sink the rest; components over the size limit are skipped and the host is told how many.
   Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
+  Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with
+  js-draw 1.23.1 (a stroke, a text element and an image), which a test loads.
 
 ## 6. Deploy, packaging, tooling
 

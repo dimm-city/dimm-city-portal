@@ -6,3 +6,5 @@ export const editorSelector = '.imageEditorContainer';
 export const canvasSelector = '.imageEditorContainer canvas.dryInkCanvas';
 /** The pointer-transparent grid layer the app adds over the canvas. */
 export const gridSelector = '.dc-grid-overlay';
+/** The body of the selection box: dragging it moves what is selected. */
+export const selectionBodySelector = '.imageEditorContainer .selection-tool-selection-background';

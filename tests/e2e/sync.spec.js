@@ -8,6 +8,7 @@ import {
 	elementsOfKind,
 	expectSameCanvas,
 	hubLog,
+	inApp,
 	joinSession,
 	placeImage,
 	placeToken,
@@ -16,7 +17,7 @@ import {
 	toasts,
 	tokenInfo
 } from './helpers/portal.js';
-import { gridSelector } from './helpers/selectors.js';
+import { gridSelector, selectionBodySelector } from './helpers/selectors.js';
 
 const STROKE = [
 	[450, 250],
@@ -48,6 +49,26 @@ test('a host stroke and a player token appear everywhere with the same ids and p
 	const { tokenComponentId } = await tokenInfo(ari);
 	expect(onHost.some((e) => e.id === tokenComponentId)).toBe(true);
 	expect((await tokenInfo(host)).images.map((i) => i.id)).toContain(tokenComponentId);
+});
+
+test('a player drags their token and it moves on every canvas', async ({ participant, app }) => {
+	const { host, ari, bo } = await table(participant, app);
+	await placeToken(ari);
+	await expectSameCanvas([host, ari, bo], 1);
+	const [before] = await elements(host);
+
+	// A new token is selected: its selection box is what a drag grabs.
+	const box = await ari.locator(selectionBodySelector).boundingBox();
+	const from = [box.x + box.width / 2, box.y + box.height / 2];
+	await drag(ari, [from, [from[0] + 120, from[1] + 60]]);
+
+	await expect.poll(async () => (await elements(host))[0].x).toBeCloseTo(before.x + 120, 0);
+	await expectSameCanvas([host, ari, bo], 1);
+	const [after] = await elements(bo);
+	expect(after.id).toBe(before.id);
+	expect(after.y).toBeCloseTo(before.y + 60, 0);
+	expect((await hubLog(host)).at(-1).data.commandType).toBe('selection-tool-transform');
+	expect((await toasts(ari)).filter((t) => /not accepted/.test(t))).toEqual([]);
 });
 
 test('a player who duplicates their token is refused and told', async ({ participant, app }) => {
@@ -97,20 +118,131 @@ test('a player cannot draw: the pen shortcut and a drag add nothing anywhere', a
 	expect((await toasts(bo)).filter((t) => /not accepted/.test(t))).toEqual([]);
 });
 
-test('the host duplicates a selection and the copies have the same ids everywhere', async ({
+test('the host duplicates a selection; undo and redo take the copies away and bring them back with the same ids everywhere', async ({
 	participant,
 	app
 }) => {
-	const { host, ari, bo } = await table(participant, app);
+	const { host, ari, bo, id } = await table(participant, app);
 	await drawStroke(host, STROKE);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 2);
+	const originals = (await elements(host)).map((e) => e.id);
 
 	await host.keyboard.press('Control+a');
 	await host.keyboard.press('Control+d');
 	await expectSameCanvas([host, ari, bo], 4);
-	const ids = (await elements(bo)).map((e) => e.id);
-	expect(new Set(ids).size).toBe(4);
+	const withCopies = (await elements(bo)).map((e) => e.id);
+	expect(new Set(withCopies).size).toBe(4);
+
+	// The hub got one add per copy, not js-draw's `duplicate`, which carries no content.
+	const log = await hubLog(host);
+	expect(log.map((c) => c.data.commandType)).not.toContain('duplicate');
+	const posted = log.slice(-2).map((c) => c.data);
+	expect(posted.map((c) => c.commandType)).toEqual(['add-element', 'add-element']);
+	const copies = withCopies.filter((copy) => !originals.includes(copy));
+	expect(posted.map((c) => c.data.elemData.id).sort()).toEqual(copies);
+
+	// A player cannot take a copy for a token (bo has none yet).
+	const claim = await rawPost(bo, placeImage(copies[0], 'data:image/png;base64,AAAA', 10, 10));
+	expect(claim.ok).toBe(false);
+
+	await host.keyboard.press('Control+z');
+	await expectSameCanvas([host, ari, bo], 2);
+	expect((await elements(bo)).map((e) => e.id)).toEqual(originals);
+	expect((await hubLog(host)).at(-1).data.commandType).toBe('erase');
+
+	await host.keyboard.press('Control+Shift+z');
+	await expectSameCanvas([host, ari, bo], 4);
+	expect((await elements(bo)).map((e) => e.id)).toEqual(withCopies);
+
+	const late = await participant('late');
+	await joinSession(late, app.url, id, 'Cy');
+	await expectSameCanvas([host, late], 4);
+	expect((await elements(late)).map((e) => e.id)).toEqual(withCopies);
+});
+
+test('the host redoes a duplicate of a token the player has deleted meanwhile: everyone has the copy', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	await placeToken(ari);
+	await expectSameCanvas([host, ari, bo], 1);
+	const token = (await elements(host))[0];
+
+	await inApp(host, ({ ed }) => ed.focus());
+	await host.keyboard.press('Control+a');
+	await host.keyboard.press('Control+d');
+	await expectSameCanvas([host, ari, bo], 2);
+	const copy = (await elements(host)).find((e) => e.id !== token.id);
+	await host.keyboard.press('Control+z');
+	await expectSameCanvas([host, ari, bo], 1);
+
+	// The player removes their token (it is still selected after placing it).
+	await inApp(ari, ({ ed }) => ed.focus());
+	await ari.keyboard.press('Delete');
+	await expectSameCanvas([host, ari, bo], 0);
+
+	await inApp(host, ({ ed }) => ed.focus());
+	await host.keyboard.press('Control+Shift+z');
+	await expectSameCanvas([host, ari, bo], 1);
+	expect(await elements(bo)).toEqual([copy]);
+
+	const late = await participant('late');
+	await joinSession(late, app.url, id, 'Cy');
+	await expectSameCanvas([host, ari, bo, late], 1);
+	expect(await elements(late)).toEqual([copy]);
+});
+
+/** Hold back what the hub pushes to this page, as latency would, until `releaseIncoming`. */
+function holdIncoming(page) {
+	return inApp(page, ({ m }) => {
+		const handlers = m.socket.listeners('newCommand');
+		const held = [];
+		m.socket.off('newCommand');
+		m.socket.on('newCommand', (command) => held.push(command));
+		window.__releaseIncoming = () => {
+			m.socket.off('newCommand');
+			for (const handler of handlers) m.socket.on('newCommand', handler);
+			for (const command of held) for (const handler of handlers) handler(command);
+		};
+	});
+}
+const releaseIncoming = (page) => page.evaluate(() => window.__releaseIncoming());
+
+test('a player moves their token while the host duplicates it: the copy is where the host made it, everywhere', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	await placeToken(ari);
+	await expectSameCanvas([host, ari, bo], 1);
+	const [before] = await elements(host);
+	await holdIncoming(host);
+
+	const box = await ari.locator(selectionBodySelector).boundingBox();
+	const from = [box.x + box.width / 2, box.y + box.height / 2];
+	await drag(ari, [from, [from[0] + 120, from[1] + 60]]);
+	// The hub has the move (2 commands: the placing and the move); the host has not heard of it.
+	await expect.poll(async () => (await hubLog(bo)).length).toBe(2);
+	expect((await elements(host))[0].x).toBe(before.x);
+
+	await inApp(host, ({ ed }) => ed.focus());
+	await host.keyboard.press('Control+a');
+	await host.keyboard.press('Control+d');
+	await expect.poll(async () => (await hubLog(bo)).length).toBeGreaterThan(2);
+	await releaseIncoming(host);
+
+	await expectSameCanvas([host, ari, bo], 2);
+	const all = await elements(host);
+	const copy = all.find((e) => e.id !== before.id);
+	expect(all.find((e) => e.id === before.id).x).toBe(before.x + 120);
+	expect(copy.x).toBe(before.x);
+
+	const late = await participant('late');
+	await joinSession(late, app.url, id, 'Cy');
+	await expectSameCanvas([host, ari, bo, late], 2);
+	expect(await elements(late)).toEqual(all);
 });
 
 test('an image that cannot be decoded blanks nobody and a late joiner draws normally', async ({

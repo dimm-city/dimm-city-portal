@@ -15,6 +15,7 @@ import {
 	inverse,
 	union,
 	duplicate,
+	duplicateOf,
 	placeToken,
 	imageElem,
 	strokeElem,
@@ -93,9 +94,22 @@ describe('element ownership (a player cannot claim what already exists)', () => 
 	test('the host\'s commands that cannot be reduced are still accepted', async () => {
 		const s = await playerSetup(t);
 		await s.accept(s.host, duplicate('a'), 'duplicate');
+		await s.accept(s.host, duplicateOf(['a'], ['a2']), 'duplicate, the form js-draw 1.33 writes');
 		await s.accept(s.host, { commandType: 'something-new', data: { a: 1 } }, 'unknown');
 		await s.accept(s.host, union(addElement(imageElem('m1')), { commandType: 'duplicate', data: [] }), 'union with duplicate');
 		await s.refuse(s.player, addElement(imageElem('m1')), 'the host element inside a union with duplicate is still the host\'s');
+	});
+
+	test('a player cannot post duplicate, in either form', async () => {
+		const s = await playerSetup(t);
+		await s.accept(s.host, addElement(imageElem('b')), 'host image');
+		await s.refuse(s.player, duplicateOf(['b'], ['b2']), 'new form, unknown copy id');
+		await s.refuse(s.player, duplicateOf([], ['z']), 'new form, a copy of nothing');
+		await s.refuse(s.player, duplicate('b'), 'old form');
+		await s.refuse(s.player, union(duplicateOf(['b'], ['b3'])), 'in a union');
+		await s.refuse(s.player, inverse(duplicateOf(['b'], ['b4'])), 'inverted');
+		assert.equal(await s.playerToken(), null);
+		await s.accept(s.player, placeToken('b2'), 'the refused copy id was never taken');
 	});
 });
 

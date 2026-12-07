@@ -134,8 +134,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	/**
 	 * The commands to post for something the user just did or undid.
-	 * js-draw's Duplicate serializes only the ids of the originals, and every client would then invent its own
-	 * ids for the copies. So post the copies themselves: an add for each, and an erase of them on undo.
+	 * js-draw's `duplicate` command names the copies' ids but carries no content: a client that receives it builds
+	 * each copy from its own copy of the original, so a copy is skipped where the original is gone and made from
+	 * the moved element where it has moved. Its inverse removes nothing on a client that only deserialized it
+	 * (the copies are new objects there). So post the copies themselves: an add for each, and an erase of them on undo.
 	 * @param {import('js-draw').Command} command
 	 * @param {boolean} undone
 	 * @returns {Record<string, any>[]}

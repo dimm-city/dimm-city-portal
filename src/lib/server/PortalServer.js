@@ -248,6 +248,11 @@ function collectEffects(cmd, depth, out, strict) {
 				if (!data.elems.every(isElementId)) return false;
 				if (data.elems.length !== 1) return false;
 				if (!isMatrix(data.transform) || !isZIndex(data.deltaZIndex)) return false;
+				const center = data.selectionCenter;
+				// js-draw reads null as absent.
+				if (center != null && !(Array.isArray(center) && center.length <= 3 && center.every(isFiniteNumber))) {
+					return false;
+				}
 			}
 			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
 			return true;

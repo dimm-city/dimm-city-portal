@@ -257,6 +257,17 @@ describe('permission policy for non-hosts', () => {
 		await s.refuse(selectionTransform('hostImage'), 'host image');
 		await s.refuse(selectionTransform('tok1', 'hostImage'), 'mixed selection');
 		await s.refuse(selectionTransform(), 'empty selection');
+		// js-draw 1.33 adds `selectionCenter`; it throws on anything but numbers, so a player may not send more.
+		const centered = (selectionCenter) => {
+			const cmd = selectionTransform('tok1');
+			return { ...cmd, data: { ...cmd.data, selectionCenter } };
+		};
+		await s.accept(centered(undefined), 'no selectionCenter, as older editors send it');
+		await s.accept(centered(null), 'a null selectionCenter, which js-draw reads as absent');
+		await s.refuse(centered('middle'), 'selectionCenter is a string');
+		await s.refuse(centered([1, 'x']), 'selectionCenter holds a string');
+		await s.accept(centered([5, 6, 0]), 'selectionCenter as js-draw writes it: x, y and 0');
+		await s.refuse(centered(Array(1000).fill(0)), 'selectionCenter is bulk');
 		await s.refuse(transformElement('hostImage'), 'transform-element of host image');
 		await s.refuse(union(transformElement('tok1'), transformElement('hostImage')), 'union with one foreign');
 	});

@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { test, expect } from './helpers/fixtures.js';
 import {
 	createIn,
@@ -5,8 +7,10 @@ import {
 	drawStroke,
 	elements,
 	expectSameCanvas,
+	inApp,
 	joinSession,
-	state
+	state,
+	toasts
 } from './helpers/portal.js';
 
 test('create and join: names, no password, address bar', async ({ participant, app }) => {
@@ -123,4 +127,44 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 			.map(({ x, y, w, h }) => [x, y, w, h])
 			.sort((a, b) => a[0] - b[0]);
 	expect(places(await elements(bo))).toEqual(places(strokes));
+});
+
+test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image reach everyone', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Old scene');
+	const [chooser] = await Promise.all([
+		host.waitForEvent('filechooser'),
+		host.getByRole('button', { name: 'Load scene' }).click()
+	]);
+	await chooser.setFiles(path.join(import.meta.dirname, 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
+	await expect.poll(async () => (await elements(host)).length).toBe(3);
+	expect((await toasts(host)).some((t) => /Loaded 3 items/.test(t))).toBe(true);
+
+	const bo = await participant('bo');
+	await joinSession(bo, app.url, (await state(host)).sessionId, 'Bo');
+	await expectSameCanvas([host, bo], 3);
+	const seen = await elements(bo);
+	expect(seen.map((e) => e.kind).sort()).toEqual(['ImageComponent', 'Stroke', 'TextComponent']);
+	const of = (kind) => seen.find((e) => e.kind === kind);
+	expect(of('Stroke')).toMatchObject({ x: 448, y: 199 });
+	expect(of('ImageComponent')).toMatchObject({ x: 100, y: 100, w: 40, h: 30 });
+	expect(of('TextComponent').w).toBeGreaterThan(0);
+	// Everything the file holds, as the others serialize it: the text and its style (size, font, colour),
+	// the image's pixels and the stroke's path. Ids and z-indexes are new on load; the order is kept.
+	const saved = JSON.parse(await fs.readFile(path.join(import.meta.dirname, 'assets', 'scene-js-draw-1.23.1.dcscene.json'), 'utf8'));
+	expect(saved.elements.map((e) => e.name)).toEqual(['stroke', 'text', 'image-component']);
+	expect(saved.elements[1].data.style).toEqual({ size: 32, fontFamily: 'sans-serif', renderingStyle: { fill: '#803380' } });
+	for (const page of [host, bo]) {
+		const arrived = await inApp(page, ({ ed }) =>
+			ed.image
+				.getAllElements()
+				.map((e) => e.serialize())
+				.sort((a, b) => a.zIndex - b.zIndex)
+		);
+		expect(arrived.map((e) => e.name)).toEqual(saved.elements.map((e) => e.name));
+		arrived.forEach((e, i) => expect(e.data).toEqual(saved.elements[i].data));
+	}
 });

@@ -1,12 +1,13 @@
 {
+ "jsDrawVersion": "1.33.0",
  "direct": {
-  "jsDrawModuleUrl": "http://127.0.0.1:5173/node_modules/.vite/deps/js-draw.js?v=3e332a0f",
+  "jsDrawModuleUrl": "/node_modules/.vite/deps/js-draw.js?v=18577cc7",
   "addElement_image": {
    "data": {
     "elemData": {
      "name": "image-component",
-     "zIndex": 362,
-     "id": "1796590158947-0.1911235572537051",
+     "zIndex": 61,
+     "id": "1796639513472-0.7979673775504995",
      "loadSaveData": {},
      "data": {
       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -31,7 +32,7 @@
   },
   "transformBy": {
    "data": {
-    "id": "1796590158947-0.1911235572537051",
+    "id": "1796639513472-0.7979673775504995",
     "transfm": [
      1,
      0,
@@ -43,14 +44,14 @@
      0,
      1
     ],
-    "targetZIndex": 463,
-    "origZIndex": 362
+    "targetZIndex": 62,
+    "origZIndex": 61
    },
    "commandType": "transform-element"
   },
   "setZIndex": {
    "data": {
-    "id": "1796590158947-0.1911235572537051",
+    "id": "1796639513472-0.7979673775504995",
     "transfm": [
      1,
      0,
@@ -63,7 +64,7 @@
      1
     ],
     "targetZIndex": 7,
-    "origZIndex": 362
+    "origZIndex": 61
    },
    "commandType": "transform-element"
   },
@@ -71,8 +72,8 @@
    "data": [
     {
      "name": "image-component",
-     "zIndex": 362,
-     "id": "1796590158947-0.1911235572537051",
+     "zIndex": 61,
+     "id": "1796639513472-0.7979673775504995",
      "loadSaveData": {},
      "data": {
       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -100,8 +101,8 @@
     "data": {
      "elemData": {
       "name": "image-component",
-      "zIndex": 362,
-      "id": "1796590158947-0.1911235572537051",
+      "zIndex": 61,
+      "id": "1796639513472-0.7979673775504995",
       "loadSaveData": {},
       "data": {
        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -131,8 +132,8 @@
     "data": [
      {
       "name": "image-component",
-      "zIndex": 362,
-      "id": "1796590158947-0.1911235572537051",
+      "zIndex": 61,
+      "id": "1796639513472-0.7979673775504995",
       "loadSaveData": {},
       "data": {
        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -162,7 +163,7 @@
     "data": [
      {
       "data": {
-       "id": "1796590158947-0.1911235572537051",
+       "id": "1796639513472-0.7979673775504995",
        "transfm": [
         1,
         0,
@@ -174,8 +175,8 @@
         0,
         1
        ],
-       "targetZIndex": 463,
-       "origZIndex": 362
+       "targetZIndex": 62,
+       "origZIndex": 61
       },
       "commandType": "transform-element"
      },
@@ -183,8 +184,8 @@
       "data": [
        {
         "name": "image-component",
-        "zIndex": 362,
-        "id": "1796590158947-0.1911235572537051",
+        "zIndex": 61,
+        "id": "1796639513472-0.7979673775504995",
         "loadSaveData": {},
         "data": {
          "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -213,8 +214,8 @@
   },
   "componentSerialize": {
    "name": "image-component",
-   "zIndex": 362,
-   "id": "1796590158947-0.1911235572537051",
+   "zIndex": 61,
+   "id": "1796639513472-0.7979673775504995",
    "loadSaveData": {},
    "data": {
     "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -234,6 +235,31 @@
     ]
    }
   },
+  "duplicate": {
+   "data": {
+    "originalIds": [
+     "1796639513472-0.7979673775504995"
+    ],
+    "cloneIds": [
+     "1796639513475-0.3324923932548871"
+    ]
+   },
+   "commandType": "duplicate"
+  },
+  "inverse_of_duplicate": {
+   "data": {
+    "data": {
+     "originalIds": [
+      "1796639513472-0.7979673775504995"
+     ],
+     "cloneIds": [
+      "1796639513475-0.3324923932548871"
+     ]
+    },
+    "commandType": "duplicate"
+   },
+   "commandType": "inverse"
+  },
   "setBackgroundStyle": {
    "data": {
     "data": [
@@ -242,7 +268,7 @@
        "elemData": {
         "name": "image-background",
         "zIndex": 0,
-        "id": "1796590158949-0.3017217965728153",
+        "id": "1796639513475-0.02997022260256388",
         "loadSaveData": {},
         "data": {
          "mainColor": "#ff0000",
@@ -259,8 +285,7 @@
    "commandType": "union"
   },
   "componentKinds": [
-   "image-component",
-   "image-background"
+   "image-component"
   ],
   "apis": {
    "toolController_methods": [
@@ -301,14 +326,17 @@
     "render",
     "renderAllAsync",
     "renderAll",
+    "getAllComponents",
     "getAllElements",
     "estimateNumElements",
     "getElementsIntersectingRegion",
+    "getComponentsIntersecting",
     "onDestroyElement",
     "onElementAdded",
     "lookupElement",
-    "addElementDirectly",
+    "addComponentDirectly",
     "removeElementDirectly",
+    "addComponent",
     "addElement",
     "getImportExportViewport",
     "getImportExportRect",
@@ -333,42 +361,33 @@
     "invertCommand",
     "uniteCommands"
    ]
-  }
+  },
+  "commandTypes": [
+   "Command",
+   "Duplicate",
+   "Erase",
+   "EraserMode",
+   "EraserTool",
+   "EraserToolWidget",
+   "PathCommandType",
+   "SerializableCommand",
+   "createRestyleComponentCommand",
+   "invertCommand",
+   "uniteCommands"
+  ]
  },
  "wireInOrder": [
-  {
-   "clientId": "BRq0d0yiRADU5SK-AAAD",
-   "sessionId": "NTjJfL8kM2Ng",
-   "data": {
-    "data": {
-     "elemData": {
-      "name": "image-background",
-      "zIndex": 0,
-      "id": "1796590156427-0.9363749306275309",
-      "loadSaveData": {},
-      "data": {
-       "mainColor": "#00000000",
-       "backgroundType": 1,
-       "gridSize": 25,
-       "gridStrokeWidth": 0.7
-      }
-     }
-    },
-    "commandType": "add-element"
-   }
-  },
   {
    "__marker": "host: pen stroke (real mouse)"
   },
   {
-   "clientId": "BRq0d0yiRADU5SK-AAAD",
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "host",
    "data": {
     "data": {
      "elemData": {
       "name": "stroke",
-      "zIndex": 161,
-      "id": "1796590157806-0.2468253702405626",
+      "zIndex": 60,
+      "id": "1796639511960-0.7486009888620272",
       "loadSaveData": {},
       "data": [
        {
@@ -385,21 +404,21 @@
      }
     },
     "commandType": "add-element"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "host: undo button"
   },
   {
-   "clientId": "BRq0d0yiRADU5SK-AAAD",
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "host",
    "data": {
     "data": {
      "data": {
       "elemData": {
        "name": "stroke",
-       "zIndex": 161,
-       "id": "1796590157806-0.2468253702405626",
+       "zIndex": 60,
+       "id": "1796639511960-0.7486009888620272",
        "loadSaveData": {},
        "data": [
         {
@@ -418,17 +437,20 @@
      "commandType": "add-element"
     },
     "commandType": "inverse"
-   }
+   },
+   "ok": true
   },
   {
-   "clientId": "BRq0d0yiRADU5SK-AAAD",
-   "sessionId": "NTjJfL8kM2Ng",
+   "__marker": "host: image component added from code (ImageComponent.fromImage, addElement)"
+  },
+  {
+   "by": "host",
    "data": {
     "data": {
      "elemData": {
       "name": "image-component",
-      "zIndex": 362,
-      "id": "1796590158947-0.1911235572537051",
+      "zIndex": 61,
+      "id": "1796639513472-0.7979673775504995",
       "loadSaveData": {},
       "data": {
        "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -450,55 +472,29 @@
      }
     },
     "commandType": "add-element"
-   }
-  },
-  {
-   "sessionId": "NTjJfL8kM2Ng",
-   "data": {
-    "data": {
-     "elemData": {
-      "name": "image-background",
-      "zIndex": 0,
-      "id": "1796590159759-0.3429818033551385",
-      "loadSaveData": {},
-      "data": {
-       "mainColor": "#00000000",
-       "backgroundType": 1,
-       "gridSize": 25,
-       "gridStrokeWidth": 0.7
-      }
-     }
-    },
-    "commandType": "add-element"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "player: place token via toolbar (addAndCenterComponents)"
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
    "data": {
     "data": {
-     "applyChunkSize": 100,
      "data": [
       {
        "data": {
         "elemData": {
          "name": "image-component",
-         "zIndex": 363,
-         "id": "1796590161582-0.5378884161410314",
-         "loadSaveData": {
-          "player-id": [
-           [
-            null
-           ]
-          ]
-         },
+         "zIndex": 63,
+         "id": "1796639518524-0.267025624084385",
+         "loadSaveData": {},
          "data": {
-          "src": "<669806 chars>",
-          "label": "",
-          "width": 1777,
-          "height": 3000,
+          "src": "<15854 chars>",
+          "label": "Token: Ari",
+          "width": 152,
+          "height": 256,
           "transform": [
            1,
            0,
@@ -517,20 +513,20 @@
       },
       {
        "data": {
-        "id": "1796590161582-0.5378884161410314",
+        "id": "1796639518524-0.267025624084385",
         "transfm": [
-         0.15000000000000002,
+         0.4563802083333333,
          0,
-         416.725,
+         515.3151041666666,
          0,
-         0.15000000000000002,
-         125.5,
+         0.4563802083333333,
+         292.08333333333337,
          0,
          0,
          1
         ],
-        "targetZIndex": 364,
-        "origZIndex": 363
+        "targetZIndex": 64,
+        "origZIndex": 63
        },
        "commandType": "transform-element"
       }
@@ -538,17 +534,18 @@
      "description": "Player token added"
     },
     "commandType": "union"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "player: drag the selected token with the mouse"
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
    "data": {
     "data": {
      "elems": [
-      "1796590161582-0.5378884161410314"
+      "1796639518524-0.267025624084385"
      ],
      "transform": [
       1,
@@ -561,21 +558,27 @@
       0,
       1
      ],
-     "deltaZIndex": 401
+     "deltaZIndex": 1,
+     "selectionCenter": [
+      670,
+      410.5,
+      0
+     ]
     },
     "commandType": "selection-tool-transform"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "player: Ctrl+Z after the drag"
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
    "data": {
     "data": {
      "data": {
       "elems": [
-       "1796590161582-0.5378884161410314"
+       "1796639518524-0.267025624084385"
       ],
       "transform": [
        1,
@@ -588,43 +591,43 @@
        0,
        1
       ],
-      "deltaZIndex": 401
+      "deltaZIndex": 1,
+      "selectionCenter": [
+       670,
+       410.5,
+       0
+      ]
      },
      "commandType": "selection-tool-transform"
     },
     "commandType": "inverse"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "player: Delete key with token selected"
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
    "data": {
     "data": [
      {
       "name": "image-component",
-      "zIndex": 364,
-      "id": "1796590161582-0.5378884161410314",
-      "loadSaveData": {
-       "player-id": [
-        [
-         null
-        ]
-       ]
-      },
+      "zIndex": 64,
+      "id": "1796639518524-0.267025624084385",
+      "loadSaveData": {},
       "data": {
-       "src": "<669806 chars>",
-       "label": "",
-       "width": 1777,
-       "height": 3000,
+       "src": "<15854 chars>",
+       "label": "Token: Ari",
+       "width": 152,
+       "height": 256,
        "transform": [
-        0.15000000000000002,
+        0.4563802083333333,
         0,
-        416.725,
+        515.3151041666666,
         0,
-        0.15000000000000002,
-        125.5,
+        0.4563802083333333,
+        292.08333333333337,
         0,
         0,
         1
@@ -633,39 +636,34 @@
      }
     ],
     "commandType": "erase"
-   }
+   },
+   "ok": true
   },
   {
    "__marker": "player: Ctrl+D duplicate attempt"
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
    "data": {
     "data": {
      "data": [
       {
        "name": "image-component",
-       "zIndex": 364,
-       "id": "1796590161582-0.5378884161410314",
-       "loadSaveData": {
-        "player-id": [
-         [
-          null
-         ]
-        ]
-       },
+       "zIndex": 64,
+       "id": "1796639518524-0.267025624084385",
+       "loadSaveData": {},
        "data": {
-        "src": "<669806 chars>",
-        "label": "",
-        "width": 1777,
-        "height": 3000,
+        "src": "<15854 chars>",
+        "label": "Token: Ari",
+        "width": 152,
+        "height": 256,
         "transform": [
-         0.15000000000000002,
+         0.4563802083333333,
          0,
-         416.725,
+         515.3151041666666,
          0,
-         0.15000000000000002,
-         125.5,
+         0.4563802083333333,
+         292.08333333333337,
          0,
          0,
          1
@@ -676,16 +674,233 @@
      "commandType": "erase"
     },
     "commandType": "inverse"
-   }
+   },
+   "ok": true
   },
   {
-   "sessionId": "NTjJfL8kM2Ng",
+   "by": "player",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 66,
+      "id": "1796639523130-0.31696153526758064",
+      "loadSaveData": {},
+      "data": {
+       "src": "<15854 chars>",
+       "label": "Token: Ari",
+       "width": 152,
+       "height": 256,
+       "transform": [
+        0.4563802083333333,
+        0,
+        515.3151041666666,
+        0,
+        0.4563802083333333,
+        292.08333333333337,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "ok": false,
+   "error": "You already have a token."
+  },
+  {
+   "__marker": "host: Ctrl+A then Ctrl+D (duplicate)"
+  },
+  {
+   "by": "host",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 68,
+      "id": "1796639523938-0.19034474741132623",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "ok": true
+  },
+  {
+   "by": "host",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 69,
+      "id": "1796639523938-0.862617936001348",
+      "loadSaveData": {},
+      "data": {
+       "src": "<15854 chars>",
+       "label": "Token: Ari",
+       "width": 152,
+       "height": 256,
+       "transform": [
+        0.4563802083333333,
+        0,
+        515.3151041666666,
+        0,
+        0.4563802083333333,
+        292.08333333333337,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "ok": true
+  },
+  {
+   "__marker": "host: Ctrl+Z (undo the duplicate)"
+  },
+  {
+   "by": "host",
    "data": {
     "data": [
-     "1796590161582-0.5378884161410314"
+     {
+      "name": "image-component",
+      "zIndex": 68,
+      "id": "1796639523938-0.19034474741132623",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     },
+     {
+      "name": "image-component",
+      "zIndex": 69,
+      "id": "1796639523938-0.862617936001348",
+      "loadSaveData": {},
+      "data": {
+       "src": "<15854 chars>",
+       "label": "Token: Ari",
+       "width": 152,
+       "height": 256,
+       "transform": [
+        0.4563802083333333,
+        0,
+        515.3151041666666,
+        0,
+        0.4563802083333333,
+        292.08333333333337,
+        0,
+        0,
+        1
+       ]
+      }
+     }
     ],
-    "commandType": "duplicate"
-   }
+    "commandType": "erase"
+   },
+   "ok": true
+  },
+  {
+   "__marker": "host: Ctrl+Shift+Z (redo it)"
+  },
+  {
+   "by": "host",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 68,
+      "id": "1796639523938-0.19034474741132623",
+      "loadSaveData": {},
+      "data": {
+       "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+       "label": "",
+       "width": 1,
+       "height": 1,
+       "transform": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "ok": true
+  },
+  {
+   "by": "host",
+   "data": {
+    "data": {
+     "elemData": {
+      "name": "image-component",
+      "zIndex": 69,
+      "id": "1796639523938-0.862617936001348",
+      "loadSaveData": {},
+      "data": {
+       "src": "<15854 chars>",
+       "label": "Token: Ari",
+       "width": 152,
+       "height": 256,
+       "transform": [
+        0.4563802083333333,
+        0,
+        515.3151041666666,
+        0,
+        0.4563802083333333,
+        292.08333333333337,
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    "commandType": "add-element"
+   },
+   "ok": true
   }
  ]
 }

@@ -159,7 +159,7 @@ export const transformElement = (id, tx = 10, ty = 20) => ({
 });
 export const selectionTransform = (...ids) => ({
 	commandType: 'selection-tool-transform',
-	data: { elems: ids, transform: [1, 0, 120, 0, 1, 60, 0, 0, 1], deltaZIndex: 401 }
+	data: { elems: ids, selectionCenter: [50, 40, 0], transform: [1, 0, 120, 0, 1, 60, 0, 0, 1], deltaZIndex: 401 }
 });
 export const inverse = (cmd) => ({ commandType: 'inverse', data: cmd });
 export const union = (...cmds) => ({
@@ -167,6 +167,8 @@ export const union = (...cmds) => ({
 	data: { applyChunkSize: 100, data: cmds, description: 'Player token added' }
 });
 export const duplicate = (...ids) => ({ commandType: 'duplicate', data: ids });
+/** js-draw 1.33's form: the originals and the ids the copies get on every client. */
+export const duplicateOf = (originalIds, cloneIds) => ({ commandType: 'duplicate', data: { originalIds, cloneIds } });
 /** Placement as the real client sends it: add the image, then transform it. */
 export const placeToken = (id) => union(addElement(imageElem(id)), transformElement(id));
 
