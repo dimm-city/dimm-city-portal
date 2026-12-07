@@ -30,7 +30,10 @@ recognises a repeat. The "canvas was reloaded" path disappears.
     for a limit has still used its number;
   - `seq === lastSeq`: a repeat. Change nothing, broadcast nothing, and give the recorded answer
     again;
-  - anything else: `{ ok: false, error: 'Out of sequence.' }`, and nothing is recorded.
+  - anything else: `{ ok: false, error: 'Out of sequence.', resync: true }`, and nothing is
+    recorded. This editor instance and the hub no longer agree on what was sent, and no later
+    number from this client id can be accepted either, so the only way back is a new editor
+    instance with a new client id (see Client).
 - A non-host's answer carries `tokenComponentId` as today. On a repeat that field is read from
   the seat **now**, not from the recorded answer: another tab of the same player may have changed
   it since.
@@ -57,9 +60,12 @@ recognises a repeat. The "canvas was reloaded" path disappears.
 - **Delete** what this replaces: `resyncNeeded`, the `lost` result, the `resyncRequests` store
   and its subscription in `Editor.svelte`, the "canvas was reloaded from the session" toast, and
   the `!r.lost` filter in `Editor.js`.
-- Any `{ ok: false }` answer, "Out of sequence." included, goes through the refusal handling
-  that `Editor.js` already has: undo that one step if nothing has happened since, otherwise
-  rebuild the editor from the hub.
+- An `{ ok: false }` answer goes through the refusal handling that `Editor.js` already has: undo
+  that one step if nothing has happened since, otherwise rebuild the editor from the hub. The
+  exception is an answer with `resync: true`: it always takes the rebuild path, never the
+  one-step undo. An undo would leave the instance on a client id the hub will refuse from then
+  on, and every later change would be refused and undone in turn.
+- Leaving the session (`stopSync`) drops the queue the same way `reset` does.
 - No acknowledgement timeouts, as now. A large map on a slow uplink took longer than any
   reasonable timeout and was uploaded again and again.
 
@@ -87,8 +93,8 @@ meaning.
   - a gap and a first `seq` other than 1 are refused;
   - a refused command uses its number;
   - a second player posting under the host's `clientId` does not disturb the host's sequence;
-  - the seventeenth client id of a seat evicts the oldest, and the evicted one is refused when
-    it continues;
+  - the seventeenth client id of a seat evicts the least recently used, and the evicted one is
+    answered `resync: true` when it continues;
   - a repeat's `tokenComponentId` is the current one.
 - Outbox tests against a real hub:
   - the hub received a command and the answer was lost: after `resume()` the log has it once
@@ -103,6 +109,10 @@ meaning.
   - the connection is closed in the same tick as an action (`socket.io.engine.close()` right
     after the action, as `reference/e2e.cjs.txt` does for the outage test): after the reconnect the
     element exists exactly once on every client.
+  - an editor whose client id the hub has forgotten (use sixteen other client ids on the same
+    seat through raw sockets, then draw): the editor is rebuilt once, the user is told, the next
+    stroke is accepted, and every canvas matches. It must fail if `resync` answers take the
+    one-step undo.
 - The scene-loading measurement, with numbers.
 - Every existing test passes.
 

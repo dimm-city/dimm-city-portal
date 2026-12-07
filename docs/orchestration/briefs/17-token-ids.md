@@ -18,10 +18,12 @@ leave an ownerless token behind unnoticed.
   `tokenComponentId`: a player places or removes their token, a player undoes a removal, the host
   erases a player's token, the host undoes that. Compare before and after the command. **Moving a
   token sends nothing.** Tokens move constantly; a roster broadcast per move would be noise.
-- When a non-host leaves for good (`leaveSession`, the seat is deleted) and their token element
-  is still live, the element's owner in the session's ownership map becomes the host. This has no
-  effect a client can see today. It keeps one invariant true, that every owner is a current
-  seat, which log compaction (item 12) relies on.
+- When a non-host leaves for good (`leaveSession`, the seat is deleted), every entry they own in
+  the session's ownership map becomes the host's, live or not: their token if it is still on the
+  board, and the ids of tokens they removed earlier. This has no effect a client can see today.
+  It keeps one invariant true, that every owner is a current seat, which log compaction
+  (item 12) relies on. An entry left behind under a seat that no longer exists would never be
+  cleaned up.
 
 **Client**
 
@@ -49,6 +51,10 @@ leave an ownerless token behind unnoticed.
 - Hub tests: the roster in the join payload and in `playersUpdated` carries token ids; an update
   is sent on place, remove, undo of remove, host erase and host undo of erase; none is sent on a
   move or on a host command that touches no token.
+- Hub test: after a player with a token on the board leaves, no entry of the ownership map names
+  their seat. Shown through the protocol: a second player cannot place a token under the id of
+  the leaver's token or of a token the leaver removed earlier, and the host can still erase and
+  restore the leaver's token.
 - End-to-end: with a player's token on the board and a host image whose label starts with
   "Token: ", the saved scene contains the host image and not the token.
 - End-to-end: a player leaves, the host accepts the prompt, the token is gone on every client;
