@@ -68,7 +68,6 @@ test('the host reloads and keeps the seat and the canvas', async ({ participant,
 	await host.reload();
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
-	await expectSameCanvas([host]);
 	await expect.poll(async () => await elements(host)).toEqual(before);
 	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
 });

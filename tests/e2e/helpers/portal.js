@@ -149,10 +149,9 @@ export async function drawStroke(page, points) {
 }
 
 /**
- * Every page shows the same elements (ids and positions), and there are `count` of them
- * when it is given.
+ * Every page shows the same elements (ids and positions), and there are `count` of them.
  * @param {import('@playwright/test').Page[]} pages
- * @param {number} [count]
+ * @param {number} count
  */
 export async function expectSameCanvas(pages, count) {
 	await expect
@@ -161,8 +160,7 @@ export async function expectSameCanvas(pages, count) {
 			const first = JSON.stringify(all[0]);
 			return all.every((e) => JSON.stringify(e) === first) ? all[0].length : -1;
 		})
-		.toBe(count ?? (await elements(pages[0])).length);
-	if (count === undefined) return;
+		.toBe(count);
 	// Same length is not same content: compare the content too.
 	const all = await Promise.all(pages.map(elements));
 	for (const e of all) expect(e).toEqual(all[0]);
