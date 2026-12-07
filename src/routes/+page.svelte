@@ -1,18 +1,18 @@
 <script>
-	import Portal from '$lib/components/Portal.svelte';
-	import { page } from '$app/stores';
+	import Portal from '../lib/components/Portal.svelte';
+	import { page } from '$app/state';
 	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
-	import { inSession, invitedPortalId, sessionId, sessionMode } from '$lib/components/PortalStore';
+	import { inSession, invitedPortalId, sessionId, sessionMode } from '../lib/components/PortalStore.js';
 
 	/** @type {{data: any}} */
 	let { data } = $props();
 
 	// Read once, at setup, on purpose: the invite link in the address bar at page load decides the session to join.
 	untrack(() => {
-		data.portalConfig.portalId = $page.url.searchParams?.get('session') ?? null;
-		sessionMode.set($page.url.searchParams?.get('mode') ?? 'create');
+		data.portalConfig.portalId = page.url.searchParams?.get('session') ?? null;
+		sessionMode.set(page.url.searchParams?.get('mode') ?? 'create');
 	});
 	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions}*/
 	const options = {
@@ -31,22 +31,22 @@
 		if (!ready) return;
 		const id = $sessionId;
 		const invited = $invitedPortalId;
-		// $page.url does not follow replaceState, so read the real address.
+		// page.url does not follow replaceState, so read the real address.
 		const current = window.location.pathname + window.location.search;
 		let target = current;
 		if (id) {
-			target = `${$page.url.pathname}?mode=join&session=${id}`;
+			target = `${page.url.pathname}?mode=join&session=${id}`;
 			wasInSession = true;
 		} else if (wasInSession && !invited) {
-			target = $page.url.pathname; // left or ended: back to the bare path
+			target = page.url.pathname; // left or ended: back to the bare path
 			wasInSession = false;
 		}
-		if (target !== current) replaceState(target, $page.state);
+		if (target !== current) replaceState(target, page.state);
 	});
 
-	import '$lib/components/styles.css';
-	import DiceRoller from '$lib/components/DiceRoller.svelte';
-	import { roller } from '$lib/components/DiceStore.js';
+	import '../lib/components/styles.css';
+	import DiceRoller from '../lib/components/DiceRoller.svelte';
+	import { roller } from '../lib/components/DiceStore.js';
 </script>
 
 <svelte:head>

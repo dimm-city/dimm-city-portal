@@ -1,4 +1,5 @@
 import { sveltekit } from '@sveltejs/kit/vite';
+import adapter from '@sveltejs/adapter-node';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
@@ -27,5 +28,5 @@ const webSocketServer = {
 };
 
 export default defineConfig({
-	plugins: [sveltekit(), webSocketServer]
+	plugins: [sveltekit({ adapter: adapter() }), webSocketServer]
 });

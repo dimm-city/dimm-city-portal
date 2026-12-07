@@ -1,8 +1,8 @@
 <script>
-	import { page } from '$app/stores';
-	import { inSession } from '$lib/components/PortalStore';
+	import { page } from '$app/state';
+	import { inSession } from '../lib/components/PortalStore.js';
 
-	import '$lib/components/styles.css';
+	import '../lib/components/styles.css';
 	let { children } = $props();
 </script>
 
@@ -32,7 +32,7 @@
 			>
 				<i class="bi bi-github"></i>
 			</a>
-			{#if $page.url.pathname === '/'}
+			{#if page.url.pathname === '/'}
 				<a aria-label="About Dimm City Portal" title="About Dimm City Portal" href="/about">
 					<i class="bi bi-patch-question"></i>
 				</a>

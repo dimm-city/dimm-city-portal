@@ -500,7 +500,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 ## 6. Deploy, packaging, tooling
 
-- `svelte.config.js`: the adapter is `@sveltejs/adapter-node`. There is no other deployment
+- SvelteKit 3 reads its configuration only from the `sveltekit(...)` plugin in `vite.config.js`;
+  there is no `svelte.config.js`. The adapter is `@sveltejs/adapter-node`. Toolchain: SvelteKit 3,
+  Vite 8, `@sveltejs/vite-plugin-svelte` 7, adapter-node 6, TypeScript 6 (`@sveltejs/package` 2 and `svelte-check` 4 are unchanged).
+  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` (public, read at run time); SvelteKit 3 exposes only
+  declared variables. The routes import `src/lib` by relative path (the `$lib` alias was
+  removed in SvelteKit 3). There is no other deployment
   target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
 - Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
   Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
@@ -514,9 +519,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   URLs answered 500 instead of 404.
 - `package.json`: packages imported at runtime by `src/lib` are in `dependencies`.
   `import { createPortalServer, dimmCityDice } from 'dimm-city-portal/server'` resolves.
-  `npm run package` finishes with no warning about SvelteKit-specific imports. Two `overrides`
-  pin patched versions of `ws` (under `engine.io-client`) and `cookie` (under `@sveltejs/kit`).
-  `engines.node` is `>=22` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
+  `npm run package` finishes with no warning about SvelteKit-specific imports. One `override`
+  pins a patched version of `ws` (under `engine.io-client`); SvelteKit 3 uses `cookie` 2, so the `cookie`
+  override is gone. `engines.node` is `>=22.17` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
 - `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
   runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.

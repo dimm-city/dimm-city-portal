@@ -32,7 +32,7 @@ export async function loadAvailableDiceThemes() {
 }
 
 /**
- * @type {import('svelte/store').Writable<import('$lib/components/DiceRoller.svelte').default>}
+ * @type {import('svelte/store').Writable<import('./DiceRoller.svelte').default>}
  */
 export let roller = writable();
 export let rolling = writable(false);
