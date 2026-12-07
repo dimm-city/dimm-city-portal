@@ -73,7 +73,10 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 - **No new dependency.** A token bucket is a few lines.
 - **Who is counted.** Events inside a session are counted per **seat**, not per socket: a new
   socket must not reset the count. `createSession` and `joinSession` are counted per client
-  address.
+  address. What is shared by the whole process (live sessions, the total log cost, read answers
+  not yet sent) is capped, and one address may hold at most a share of each cap
+  (`addressShare`), so that one address alone cannot use a cap up. A session counts for the
+  address that created it.
 - **The client address** is `limits.address(handshake)`, default `handshake.address`. Behind a
   proxy every connection has the proxy's address, so the embedder supplies the function.
   `server.js` reads `ADDRESS_HEADER`: when set, the address is the last comma-separated value of
@@ -84,27 +87,41 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   | Limit | Default |
   |---|---|
   | live sessions in the process | 200 |
+  | an address's part of each process-wide cap (`addressShare`) | a quarter |
   | sessions created per address per hour | 10 |
   | joins per address per minute | 30 |
   | total log cost across all sessions | 1 GB |
+  | read answers not yet sent, across the process | 256 MB |
   | canvas commands, host seat | burst 600, then 100 per second |
   | canvas commands, player seat | burst 60, then 20 per second |
   | reads (`commandsSince`, `snapshotPage`), per seat | burst 100, then 20 per second |
   | dice rolls (`requestDiceRoll`) per seat | burst 10, then 60 per minute |
   | chat messages (`sendChat`) per seat | burst 10, then 30 per minute |
-  | fog events (`fogAdd`, `fogUndo`, `fogClear`), host seat | burst 1,001, then 20 per second |
+  | fog events (`fogAdd`, `fogUndo`, `fogClear`), host seat | burst 2,002, then 100 per second |
   | a player seat's share of a session's retained commands | a quarter of `maxCommands`, and a quarter of `maxLogBytes` |
 
   Fog has its own bucket: a scene load sends one `fogClear` and up to 1,000 `fogAdd` at once
-  (spec 4.8) before its canvas commands, more than the host's canvas burst. Not counted: the
+  (spec 4.8) before its canvas commands, more than the host's canvas burst. Two scenes loaded one
+  after the other are normal use (the host picked the wrong one), so the burst holds two loads
+  and refills one load in ten seconds. Not counted: the
   snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), which the hub takes only from
   the host while a snapshot is wanted and bounds by `maxLogBytes`; `leaveSession`; `endSession`.
 - **The total.** Every session's `logBytes` (item 12: the snapshot, the retained commands and the
-  ownership entries) plus the cost of each snapshot upload under way, which can hold up to
-  `maxLogBytes` while it lasts. Over the total, a command is refused like one over `maxLogBytes`
-  and an upload part like an upload over `maxLogBytes` (`{ ok: false, error, wanted }`; the host
-  tries again later). Chat and fog are bounded per session (spec 4.8, 4.9)
-  and by the session cap; they are not part of the total.
+  ownership entries) plus, for each snapshot upload under way, how far it would take its session
+  above that session's `logBytes` now. A snapshot replaces what it covers, so it normally costs
+  no more than the log it replaces, and a session at the total can still compact; only a snapshot
+  bigger than its log counts, by the difference, checked on every part and at `snapshotEnd`.
+  Over the total, or over the creating address's share of it, a command is refused like one over
+  `maxLogBytes` and an upload like an upload over `maxLogBytes` (`{ ok: false, error, wanted }`).
+  Chat and fog are bounded per session (spec 4.8, 4.9) and by the session cap; they are not part
+  of the total.
+- **Read answers not yet sent.** A read answer can be 8 MB, and Socket.IO queues what it sends a
+  connection without any cap: a client that asks and stops reading leaves every answer in the
+  hub's memory, so counting requests cannot bound it. The hub counts each read answer's size
+  until that socket has handed everything queued before and with it to the network
+  (`socket.conn.writeBuffer` empty and `socket.conn.transport.writable`) or has closed. A read
+  that would take the count past the cap, or the address's part of it past its share, is refused
+  like a read over its rate (`retryAfterMs`), and the client asks again.
 
 - **Nothing is dropped silently.**
   - An event with an ack is refused through the ack: `{ ok: false, error, retryAfterMs }`. For a
@@ -118,6 +135,10 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 - **The share** counts a seat's commands still in the retained log, and their cost, so it is
   recounted when a compaction (item 12) drops commands. Without it one player can fill a session:
   a token placed again and again with a 1 MB image fills the default `maxLogBytes` in seconds.
+  A share per seat does not stop several seats doing it together, so a snapshot is also wanted
+  (item 12) once the retained commands cost more than half of `maxLogBytes`, not only past
+  `compactAfterCommands` commands: churn (a token placed and removed again and again) is folded
+  into a snapshot instead of filling the session for good.
 - **The memory charge.** A command's cost is its JSON length plus 32 per node, and the issue
   notes that this undercounts very small values. Measure the real heap cost per node for the
   small shapes (numbers, short strings, small arrays) with a script, set the constant from the
@@ -141,10 +162,15 @@ reads, and the `error` handler only if it needs the new fields; `docs/configurat
 - A refused `commandsSince` or `snapshotPage` is asked again after `retryAfterMs`, and the
   canvas ends up the same as the host's (an end-to-end test with a tiny read limit).
 - **With the default limits on, the whole end-to-end suite passes, and a scene with 500 elements
-  and 1,000 fog operations loads without a refusal.** Normal use must never meet a limit. If it does, the default is wrong.
+  and 1,000 fog operations loads without a refusal, twice in a row.** Normal use must never meet a limit. If it does, the default is wrong.
 - Existing hub tests that fill a log on purpose pass `limits: false` or an override, and say why
   in a comment.
 - The memory measurement, with numbers.
+- Hub tests: a player that asks for reads and stops reading its socket does not take the hub's
+  unsent read answers past the cap; one address cannot hold more than its share of the live
+  sessions or of the total; a session at the total can still compact; a log filled by several
+  seats placing and removing a large token asks for a snapshot, and after it the host can post
+  again.
 
 ## Traps
 
@@ -162,5 +188,5 @@ Banning. Limits configured per session. Persisting rate-limit state.
 
 ## Spec
 
-Section 4 (the `limits` option and the cost constant), 4.3 (the refusal shapes), 4.8 and 4.9
+Section 4 (the `limits` option and the cost constant), 4.3 (the refusal shapes and when a snapshot is wanted), 4.8 and 4.9
 (replace their "Rate limits" sentences), 5.3 (a refused read is asked again). Remove the #15 row from section 2 ("Not built yet").
