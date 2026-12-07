@@ -33,10 +33,16 @@ js-draw's serialized forms, so the version should be settled first.
    `{ originalIds, cloneIds }` and the deserializer builds each copy with `cloneWithId`, so the
    serialized command fixes the copies' ids on every client. It still reads the old form, a
    bare array of ids, and then invents the ids. Confirm this in the version you install. Then:
-   - Remove the workaround from `Editor.js`: the host posts the `duplicate` command itself, and
-     its inverse on undo.
+   - Remove the add-per-copy half of the workaround from `Editor.js`: the host posts the
+     `duplicate` command itself when it is done and when it is redone.
+   - **Undoing it is still posted as an `erase` of the copies.** `Duplicate` keeps its copies as
+     objects and its undo erases those objects (`Erase.apply` looks them up with `findParent`,
+     by identity). A client that only deserialized the command built objects of its own, so the
+     plain `inverse` removes nothing there, and a redo would then add a second element under
+     the same id. A serialized `erase` finds its elements by id.
    - Teach the hub to reduce a host's `duplicate` in the new form to an `add` effect for
-     `cloneIds` (and so its `inverse` to an erase of them). Both or neither. The hub lets a
+     `cloneIds` (its `inverse` then reduces to an erase of them through the existing `inverse`
+     case, though no client of this project sends that). Both or neither. The hub lets a
      player place a token under any element id it has never seen, and js-draw resolves an add
      of an existing id to the existing element. A copy the hub did not track could therefore be
      claimed by a player as their token, then moved or erased. That is the hole the ownership
@@ -45,6 +51,10 @@ js-draw's serialized forms, so the version should be settled first.
      tracked, like every command the hub cannot reduce. No client of this project sends one.
    - Players still may not post `duplicate`, in either form.
    If the installed version does not behave as described, keep the workaround and say why.
+   - **A new field.** In 1.33.0 the command a drag produces (`selection-tool-transform`) carries
+     `selectionCenter`, written as `[x, y, 0]`, and js-draw's deserializer throws on anything
+     that is not an array of numbers. For players the hub holds it to the same standard as the
+     rest of that command: absent, or an array of at most three finite numbers.
 5. **The leak.** No workaround in this repository. Write the upstream report as
    `docs/orchestration/upstream/js-draw-listener-leak.md`: a minimal reproduction (create an
    editor, call `remove()`, count what is left on `document`), the listeners concerned with file
@@ -73,10 +83,12 @@ Check each of these still holds on the new version:
 - The fixture comparison, in your report.
 - Hub tests pass. With the workaround removed, new tests: the host duplicates an element and a
   player then tries to place a token under a copy's id, and is refused; the host undoes the
-  duplicate (the `inverse`), and the copies' entries are no longer live; a player posting
-  `duplicate` in the new form is refused.
+  duplicate and redoes it, and the hub follows both (the copies are erased for it, then live
+  again); a player posting `duplicate` in any form is refused; a player's drag with a
+  malformed `selectionCenter` is refused and a well-formed one is accepted.
 - The end-to-end duplicate test also undoes the duplicate and redoes it: the copies go and come
-  back on every client with the same ids.
+  back on every client, and for someone who joins afterwards, with the same ids, each once.
+- An end-to-end test in which a player drags their token on the new version.
 - The end-to-end suite passes, in particular: token place and move, the player restrictions,
   host duplicate with identical ids everywhere, scene save and load, the grid overlay, the
   undecodable image.
