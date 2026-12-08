@@ -35,8 +35,8 @@ container.
   small Node script (`socket.io-client`) that creates a session and joins it as a player. Then it
   restarts the container, waits for healthy again, and the same script rejoins as the host and as
   the player with the credentials it kept, the way a page does after a reload (spec 4.5). It shows
-  the session is still there: the player's seat and the join payload's commands are as before the
-  restart.
+  the session is still there: the player's seat, and the commands `commandsSince(0)` returns, are
+  as before the restart (the join payload carries no commands).
 
 ## Acceptance
 
