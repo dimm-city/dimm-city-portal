@@ -118,7 +118,9 @@ not stored.
   take the hub down or stall a session.
 - Whenever the process stops, what storage holds loads as the session was at some earlier
   moment: never a stored snapshot whose ownership map is ahead of the commands stored with it,
-  and never two commands with the same id. A crash may lose the last moments, nothing else.
+  never a command, token or ownership entry of a seat the stored metadata does not have (unless
+  that seat has left), and never two commands with the same id. A crash may lose the last
+  moments, nothing else.
 - `endSession` removes the session from storage. From that moment its id is no such session,
   also while the removal is still being written or has failed; a failed removal is tried again.
 
@@ -126,8 +128,11 @@ not stored.
 
 - A session is loaded when a `joinSession` or a handshake rejoin names an id the hub does not
   have in memory. Two requests for the same id share one load. A load that has not settled after
-  10 seconds is answered as a failed load, and the next request loads again. A page whose rejoin
-  could not be loaded gets back in by itself once storage works again.
+  10 seconds is answered as a failed load, and the next request loads again. A page that was in
+  the session (its editor live) and whose rejoin could not be loaded shows offline and tries
+  again every 2 seconds, one try at a time, until it is back in. A page that is only rejoining
+  from stored credentials (a reload, or an invite opened again) shows the form as it did before
+  this item, with the message once, and keeps its stored credentials for the next reload.
 - A session id is used as a storage key and, in the file store, as a directory name. Before
   anything else, it must match `^[A-Za-z0-9_-]{16}$`. Anything else is "no such session"
   without touching storage.
@@ -204,10 +209,13 @@ goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, th
   is saved for the next page load as on the branch before this item.
 - Loading makes `joinSession` and the handshake rejoin asynchronous. The wrapper that stops a
   handler from throwing must also catch rejections. While a socket's rejoin is loading it is in
-  no session. A client sends nothing until it has `sessionJoined`, with one exception: the user
-  can press Leave Session while the page is reconnecting. A `leaveSession` that arrives during the
-  load wins: the socket is not bound when the load ends, and the seat is left as a leave leaves
-  it. Queue no other event on the hub.
+  no session. A client sends nothing until it has `sessionJoined` (it looks offline until then),
+  with one exception: the user can press Leave Session while the page is reconnecting or its
+  rejoin could not be loaded. A `leaveSession` that arrives during a load, or after a load that
+  failed, wins once the session is loaded in this process: the socket is not bound, and the seat
+  is left as a leave leaves it, if its credentials check out. The page shows the form at once and
+  can create or join straight away. Queue no other event on the hub; the page holds End Session
+  until it is back in.
 - After a load, command ids continue above every id storage holds (ids are never reused,
   item 12).
 - A write chain must not grow without bound when storage is slow: measure what happens when
