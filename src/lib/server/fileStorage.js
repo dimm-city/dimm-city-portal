@@ -1,0 +1,129 @@
+/**
+ * A `storage` for the hub (see `createPortalServer`) that keeps each session in a directory of its own:
+ * `meta.json`, `snapshot.json` and `commands.ndjson`.
+ */
+
+import { createReadStream, mkdirSync } from 'node:fs';
+import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import path from 'node:path';
+
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
+const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
+const DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * @param {string} directory - where the sessions are kept; made if it does not exist
+ * @param {{ retentionMs?: number }} [options] - `retentionMs`: how long a session may sit unchanged before it is deleted (30 days)
+ */
+export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_MS } = {}) {
+	mkdirSync(directory, { recursive: true });
+
+	/** The session's directory. An id that is not a plain 16 character id never gets a path. @param {string} id */
+	const dirOf = (id) => {
+		if (typeof id !== 'string' || !SESSION_ID_PATTERN.test(id)) throw new Error('Invalid session id');
+		return path.join(directory, id);
+	};
+
+	/** Replace a file in one step: write a temporary file next to it, then rename it over. */
+	async function replace(/** @type {string} */ file, /** @type {unknown} */ value) {
+		await writeFile(file + '.tmp', JSON.stringify(value));
+		await rename(file + '.tmp', file);
+	}
+
+	/** @param {string} file */
+	async function readJson(file) {
+		try {
+			return JSON.parse(await readFile(file, 'utf8'));
+		} catch (e) {
+			if (/** @type {any} */ (e)?.code === 'ENOENT') return null;
+			throw e;
+		}
+	}
+
+	/**
+	 * The commands in a log. A line that does not parse (a write cut off by a crash) is skipped.
+	 * @param {string} file
+	 */
+	async function readCommands(file) {
+		/** @type {Record<string, any>[]} */
+		const commands = [];
+		try {
+			const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+			for await (const line of lines) {
+				try {
+					const command = JSON.parse(line);
+					if (command && Number.isSafeInteger(command.id)) commands.push(command);
+				} catch {
+					// A cut-off line, or an empty one.
+				}
+			}
+		} catch (e) {
+			if (/** @type {any} */ (e)?.code !== 'ENOENT') throw e;
+		}
+		return commands;
+	}
+
+	/** Delete every session nobody has changed for `retentionMs`. */
+	async function sweep() {
+		for (const name of await readdir(directory).catch(() => /** @type {string[]} */ ([]))) {
+			if (!SESSION_ID_PATTERN.test(name)) continue;
+			try {
+				let newest = (await stat(path.join(directory, name))).mtimeMs;
+				for (const file of FILES) {
+					const info = await stat(path.join(directory, name, file)).catch(() => null);
+					if (info) newest = Math.max(newest, info.mtimeMs);
+				}
+				if (Date.now() - newest > retentionMs) await rm(path.join(directory, name), { recursive: true, force: true });
+			} catch (e) {
+				console.error('Portal storage sweep failed', e);
+			}
+		}
+	}
+
+	sweep();
+	setInterval(() => sweep(), SWEEP_EVERY_MS).unref();
+
+	return {
+		/** @param {string} id */
+		async load(id) {
+			const dir = dirOf(id);
+			const meta = await readJson(path.join(dir, 'meta.json'));
+			if (!meta) return null;
+			return {
+				meta,
+				snapshot: await readJson(path.join(dir, 'snapshot.json')),
+				commands: await readCommands(path.join(dir, 'commands.ndjson'))
+			};
+		},
+		/** @param {string} id @param {Record<string, any>} meta */
+		async saveMeta(id, meta) {
+			const dir = dirOf(id);
+			await mkdir(dir, { recursive: true });
+			await replace(path.join(dir, 'meta.json'), meta);
+		},
+		/** Each command starts a new line, so a line cut off by a crash cannot swallow the next one. @param {string} id @param {Record<string, any>} command */
+		async appendCommand(id, command) {
+			const dir = dirOf(id);
+			await mkdir(dir, { recursive: true });
+			await appendFile(path.join(dir, 'commands.ndjson'), '\n' + JSON.stringify(command));
+		},
+		/** @param {string} id @param {Record<string, any>} snapshot */
+		async saveSnapshot(id, snapshot) {
+			const dir = dirOf(id);
+			await mkdir(dir, { recursive: true });
+			await replace(path.join(dir, 'snapshot.json'), snapshot);
+			// What the snapshot covers can go. If this part fails or is cut short, loading ignores those commands anyway.
+			const log = path.join(dir, 'commands.ndjson');
+			const kept = (await readCommands(log)).filter((c) => c.id > snapshot.uptoId);
+			await writeFile(log + '.tmp', kept.map((c) => '\n' + JSON.stringify(c)).join(''));
+			await rename(log + '.tmp', log);
+		},
+		/** @param {string} id */
+		async remove(id) {
+			await rm(dirOf(id), { recursive: true, force: true });
+		},
+		sweep
+	};
+}

@@ -330,9 +330,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	// rebuilt like after a refusal; only the host takes them.
 
 	listeners.push({
-		remove: setRebuildHandler(() => {
+		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
-			showWarning('The canvas was reloaded: the session history was compacted while you were away.');
+			showWarning(message ?? 'The canvas was reloaded: the session history was compacted while you were away.');
 			rebuild(_editor.viewport.transform);
 		})
 	});

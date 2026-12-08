@@ -296,7 +296,7 @@ describe('presence, rejoin and cleanup', () => {
 		assert.equal(joined.rejoined, true);
 		assert.equal(joined.player.host, true);
 		assert.equal(joined.player.id, created.player.id);
-		assert.equal(joined.secret, created.secret);
+		assert.equal(joined.secret, undefined, 'the hub keeps only a hash, so a rejoin carries no secret');
 		assert.equal(joined.host.connected, true);
 
 		const ended = once(player, 'sessionEnded');

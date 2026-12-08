@@ -363,6 +363,7 @@ test('a player who was offline across a compaction comes back, is rebuilt and ma
 	await expect.poll(() => connectedOf(host, 'Ari'), { timeout: 20_000 }).toBe(true);
 	await expectSameStack([host, ari, bo]);
 	expect(await toasts(ari)).toContainEqual(expect.stringMatching(/reloaded/));
+	expect(await toasts(ari)).toContain('The canvas was reloaded: the session history was compacted while you were away.');
 	expect(await toasts(bo)).not.toContainEqual(expect.stringMatching(/reloaded/));
 	expect(await stack(ari)).toHaveLength(29);
 	// The seat still works: Ari moves their token and everyone sees it.

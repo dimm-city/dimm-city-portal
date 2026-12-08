@@ -4,8 +4,9 @@
  */
 
 export { dimmCityDice } from './dimmCityDice.js';
+export { createFileStorage } from './fileStorage.js';
 
-import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -16,7 +17,7 @@ import { takeToken, forgetFull } from './rateLimit.js';
  * @property {string} id
  * @property {string} name
  * @property {boolean} host
- * @property {string} secret
+ * @property {string} secretHash - SHA-256 of the seat's secret, hex; the secret itself is never kept
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} tokenComponentId
  * @property {number} connections
@@ -68,6 +69,7 @@ import { takeToken, forgetFull } from './rateLimit.js';
 /**
  * @typedef {Object} SessionRecord
  * @property {string} sessionId
+ * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
@@ -88,11 +90,17 @@ import { takeToken, forgetFull } from './rateLimit.js';
  * @property {string} [address] - the client address that created the session (see `limits.address`); absent for a session made some other way, which counts for no address
  */
 
+/** What a session id must look like; it is a storage key and a directory name. */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_MAX_COMMANDS = 10000;
 const DEFAULT_COMPACT_AFTER_COMMANDS = 2000;
 /** Charged against `maxLogBytes` for every element id the hub remembers, on top of the id's length. */
 const ENTRY_COST = 64;
+/** A load that has not settled after this long is answered as failed, and the next request loads again. */
+const LOAD_TIMEOUT_MS = 10000;
+/** How long after a failed removal from storage it is tried again. */
+const REMOVE_RETRY_MS = 30000;
 const MAX_NAME_LENGTH = 60;
 const MAX_USER_ID_LENGTH = 128;
 const MAX_CLIENT_ID_LENGTH = 64;
@@ -166,13 +174,27 @@ function cleanName(value) {
 }
 
 /**
- * @param {unknown} given
- * @param {string} expected
+ * What a command or a snapshot element costs against `maxLogBytes`: its JSON length and a charge per node.
+ * @param {number} size
+ * @param {number} nodes
  */
-function secretMatches(given, expected) {
+const costOf = (size, nodes) => size + NODE_COST * nodes;
+/** What an ownership entry costs against `maxLogBytes`. @param {string} id */
+const entryCost = (id) => id.length + ENTRY_COST;
+/** What a fog operation of JSON length `size` adds to `fogBytes`: its length and a comma. @param {number} size */
+const fogCost = (size) => size + 1;
+
+/** @param {string} secret */
+const hashSecret = (secret) => createHash('sha256').update(secret).digest('hex');
+
+/**
+ * @param {unknown} given
+ * @param {string} expectedHash
+ */
+function secretMatches(given, expectedHash) {
 	if (typeof given !== 'string') return false;
-	const a = Buffer.from(given);
-	const b = Buffer.from(expected);
+	const a = createHash('sha256').update(given).digest();
+	const b = Buffer.from(expectedHash, 'hex');
 	return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -483,9 +505,21 @@ const slowDown = (ms) => `Too many requests. Try again in ${Math.ceil(ms / 1000)
 const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 
 /**
+ * Where sessions are kept so they survive a restart (see docs/server-example.md). `meta` is everything
+ * about a session but its canvas; `snapshot` also carries the ownership map as it stood when the
+ * snapshot was installed (`owners`, `ownersUptoId`, `tokens`); `commands` are the accepted commands.
+ * @typedef {Object} Storage
+ * @property {(sessionId: string) => Promise<{ meta: Record<string, any>, snapshot: Record<string, any>|null, commands: Command[] }|null>} load
+ * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - replaces the whole metadata object
+ * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
+ * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
+ * @property {(sessionId: string) => Promise<void>} remove
+ */
+
+/**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, limits?: false | Record<string, any> }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -501,6 +535,15 @@ export function createPortalServer(io, options = {}) {
 	) {
 		throw new TypeError(
 			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
+		);
+	}
+	const storage = options.storage;
+	if (
+		storage !== undefined &&
+		(!storage || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof storage[k] !== 'function'))
+	) {
+		throw new TypeError(
+			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
 		);
 	}
 	const allowedOrigins = options.allowedOrigins;
@@ -637,10 +680,12 @@ export function createPortalServer(io, options = {}) {
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} player
 	 * @param {boolean} rejoined
+	 * @param {string} [secret] - only when the seat was just made
 	 */
-	function joinPayload(session, player, rejoined) {
+	function joinPayload(session, player, rejoined, secret) {
 		return {
 			...sessionState(session),
+			epoch: session.epoch,
 			player: {
 				id: player.id,
 				name: player.name,
@@ -648,7 +693,7 @@ export function createPortalServer(io, options = {}) {
 				tokenComponentId: player.tokenComponentId,
 				...(rules ? { diceNext: safeLabel(player.diceState) } : {})
 			},
-			secret: player.secret,
+			...(secret ? { secret } : {}),
 			rejoined,
 			limits: limits(player.host),
 			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {})
@@ -716,8 +761,17 @@ export function createPortalServer(io, options = {}) {
 	function startEmptyTimerIfNeeded(session) {
 		if (session.emptyTimer || hasBoundSockets(session)) return;
 		session.emptyTimer = setTimeout(() => {
-			if (sessions.get(session.sessionId) === session) sessions.delete(session.sessionId);
 			session.emptyTimer = null;
+			if (sessions.get(session.sessionId) !== session) return;
+			// With storage the session is only unloaded, and only once everything it has is stored.
+			const w = writers.get(session.sessionId);
+			if (w && (w.running || w.meta || w.snapshot || w.stored < session.lastId)) {
+				persist(session);
+				startEmptyTimerIfNeeded(session);
+				return;
+			}
+			sessions.delete(session.sessionId);
+			writers.delete(session.sessionId);
 		}, emptySessionTtlMs);
 		session.emptyTimer.unref();
 	}
@@ -751,7 +805,10 @@ export function createPortalServer(io, options = {}) {
 		socket.data.playerId = player.id;
 		const user = users.get(socket);
 		// The seat follows the name the site has for the user now.
-		if (user && player.userId === user.id) player.name = user.name;
+		if (user && player.userId === user.id && player.name !== user.name) {
+			player.name = user.name;
+			persistMeta(session);
+		}
 		player.connections += 1;
 		cancelEmptyTimer(session);
 		socket.join(session.sessionId);
@@ -765,6 +822,7 @@ export function createPortalServer(io, options = {}) {
 		io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
 		for (const s of socketsInRoom(session.sessionId)) unbind(s);
 		sessions.delete(session.sessionId);
+		persistRemoval(session);
 	}
 
 	/**
@@ -790,18 +848,21 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
+	const newSecret = () => randomBytes(24).toString('base64url');
+
 	/**
 	 * @param {string} name
 	 * @param {boolean} host
-	 * @param {string|null} [userId]
+	 * @param {string|null} userId
+	 * @param {string} secret - given to the client once; only its hash is kept
 	 * @returns {PlayerRecord}
 	 */
-	function newPlayer(name, host, userId = null) {
+	function newPlayer(name, host, userId, secret) {
 		return {
 			id: randomUUID(),
 			name,
 			host,
-			secret: randomBytes(24).toString('base64url'),
+			secretHash: hashSecret(secret),
 			userId,
 			tokenComponentId: null,
 			diceState: '',
@@ -917,30 +978,107 @@ export function createPortalServer(io, options = {}) {
 		return undefined;
 	}
 
+	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
+	const rejoining = new WeakSet();
+	/** @type {WeakSet<object>} */
+	const leftWhileLoading = new WeakSet();
+
+	/**
+	 * Leaves pressed by a page that was not in the session (the load failed, or had not ended), kept until
+	 * the session is next loaded: who left, and what they can show for the seat.
+	 * @type {Map<string, { playerId?: string, secret?: string, userId?: string }[]>}
+	 */
+	const pendingLeaves = new Map();
+
+	/**
+	 * A leave from a socket that is in no session: it is applied to the seat its handshake names when the
+	 * session is there and the credentials check out, else when it is next loaded.
+	 * @param {import('socket.io').Socket} socket
+	 */
+	function leaveLater(socket) {
+		const auth = socket.handshake?.auth;
+		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || !SESSION_ID_PATTERN.test(auth.sessionId)) return;
+		const intent = { playerId: auth.playerId, secret: auth.secret, userId: users.get(socket)?.id };
+		const live = sessions.get(auth.sessionId);
+		if (live) return applyLeave(live, intent);
+		// With no storage no load will come to apply it.
+		if (!storage || ended.has(auth.sessionId)) return;
+		const list = pendingLeaves.get(auth.sessionId) ?? [];
+		if (list.length < MAX_PLAYERS) list.push(intent);
+		pendingLeaves.set(auth.sessionId, list);
+		// Few and short-lived, but not unbounded: the oldest session's go first.
+		if (pendingLeaves.size > 500) pendingLeaves.delete(pendingLeaves.keys().next().value);
+	}
+
+	/**
+	 * @param {SessionRecord} session
+	 * @param {{ playerId?: string, secret?: string, userId?: string }} intent
+	 */
+	function applyLeave(session, intent) {
+		const player = intent.userId
+			? seatOf(session, intent.userId)
+			: typeof intent.playerId === 'string'
+				? session.players.get(intent.playerId)
+				: undefined;
+		if (player && (intent.userId || secretMatches(intent.secret, player.secretHash))) leave(null, session, player, !!intent.userId);
+	}
+
+	/**
+	 * A seat is left: a player's goes for good (with a hook it stays), the host's ends the session.
+	 * @param {import('socket.io').Socket|null} socket - null: a leave told to the hub by a socket that is gone
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} player
+	 * @param {boolean} [keepSeat] - with a hook the seat stays
+	 */
+	function leave(socket, session, player, keepSeat = !!socket && users.has(socket)) {
+		if (player.host) return destroySession(session);
+
+		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
+		if (!keepSeat) {
+			session.players.delete(player.id);
+			persistMeta(session);
+		}
+		for (const s of socketsInRoom(session.sessionId)) {
+			if (s.data.playerId !== player.id) continue;
+			// Other tabs of the leaver must not sit on a dead canvas.
+			if (s !== socket) s.emit('rejoinFailed', { sessionId: session.sessionId });
+			unbind(s);
+		}
+		player.connections = 0;
+		broadcastPlayers(session);
+		startEmptyTimerIfNeeded(session);
+	}
+
 	/** @param {import('socket.io').Socket} socket */
 	function tryRejoin(socket) {
 		const auth = socket.handshake?.auth;
 		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
-		const session = sessions.get(auth.sessionId);
-		const user = users.get(socket);
-		// With a hook the seat belongs to the user; playerId and secret are not looked at.
-		const player = !session
-			? undefined
-			: user
-				? seatOf(session, user.id)
-				: typeof auth.playerId === 'string'
-					? session.players.get(auth.playerId)
-					: undefined;
-		if (!session || !player || (!user && !secretMatches(auth.secret, player.secret))) {
-			socket.emit('rejoinFailed', { sessionId: auth.sessionId });
-			return;
-		}
-		bind(socket, session, player);
-		socket.emit('sessionJoined', joinPayload(session, player, true));
-		socket.to(session.sessionId).emit('playersUpdated', {
-			sessionId: session.sessionId,
-			...playersView(session)
-		});
+		rejoining.add(socket);
+		whenLoaded(socket, auth.sessionId, (session) => {
+			rejoining.delete(socket);
+			// A Leave pressed meanwhile was kept (`leaveLater`) and is applied with the load: nothing is sent.
+			if (leftWhileLoading.delete(socket)) return;
+			if (socket.data.sessionId) return;
+			const user = users.get(socket);
+			// With a hook the seat belongs to the user; playerId and secret are not looked at.
+			const player = !session
+				? undefined
+				: user
+					? seatOf(session, user.id)
+					: typeof auth.playerId === 'string'
+						? session.players.get(auth.playerId)
+						: undefined;
+			if (!session || !player || (!user && !secretMatches(auth.secret, player.secretHash))) {
+				socket.emit('rejoinFailed', { sessionId: auth.sessionId });
+				return;
+			}
+			bind(socket, session, player);
+			socket.emit('sessionJoined', joinPayload(session, player, true));
+			socket.to(session.sessionId).emit('playersUpdated', {
+				sessionId: session.sessionId,
+				...playersView(session)
+			});
+		}, true);
 	}
 
 	/**
@@ -970,11 +1108,371 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
+	 * Decide what a command does to element ownership and to the seats' tokens, without changing
+	 * anything. Playing and loading from storage both ask this.
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} player - who posted it
+	 * @param {Record<string, any>} data
+	 * @returns {{ ok: true, effects: Effect[], verdict: Extract<ReturnType<typeof checkPlayerCommand>, { ok: true }>|null } | { ok: false, error: string }}
+	 */
+	function interpret(session, player, data) {
+		/** @type {Effect[] & { bad?: boolean }} */
+		const effects = [];
+		if (player.host) {
+			// Host commands are never refused for their content, but are tracked when readable.
+			collectEffects(data, 0, effects, false);
+			if (effects.bad) return { ok: false, error: 'Invalid command.' };
+			return { ok: true, effects, verdict: null };
+		}
+		const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
+		return verdict.ok ? { ok: true, effects, verdict } : verdict;
+	}
+
+	/**
+	 * Apply what `interpret` said about an accepted command. Playing and loading from storage both call this.
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} player
+	 * @param {Extract<ReturnType<typeof interpret>, { ok: true }>} judged
+	 */
+	function applyAccepted(session, player, { effects, verdict }) {
+		if (!verdict) return trackHostEffects(session, effects);
+		for (const [id, state] of verdict.changes) {
+			const prior = session.elements.get(id);
+			session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
+		}
+		player.tokenComponentId = verdict.tokenComponentId;
+	}
+
+	/**
 	 * Every non-host's token id, as one comparable string.
 	 * @param {SessionRecord} session
 	 */
 	function tokenKey(session) {
 		return JSON.stringify([...session.players.values()].map((p) => (p.host ? null : p.tokenComponentId)));
+	}
+
+	// ---- Storage. Everything below is inert without the `storage` option. ----
+
+	/**
+	 * What still has to reach storage for a session, and the one loop that writes it. Handlers only
+	 * mark what changed; the loop takes the latest state when it gets to it, so a slow store costs
+	 * a bounded amount of memory: one snapshot, one metadata flag, and the commands the session
+	 * holds anyway. A failed call stops the loop and keeps everything pending; the next change retries.
+	 * A session has one writer from the moment it is in memory until it is unloaded or ended.
+	 * @typedef {{ session: SessionRecord, meta: boolean, snapshot: Record<string, any>|null, stored: number, removed: boolean, failed: boolean, running: Promise<void>|null }} Writer
+	 */
+	/** @type {Map<string, Writer>} */
+	const writers = new Map();
+	/** Ended sessions whose removal from storage is not done yet: no such session meanwhile. @type {Set<string>} */
+	const ended = new Set();
+
+	/** Start writing for a session the hub has just made or loaded. @param {SessionRecord} session */
+	function trackWriter(session) {
+		if (!storage) return;
+		writers.set(session.sessionId, {
+			session,
+			meta: false,
+			snapshot: null,
+			stored: session.lastId,
+			removed: false,
+			failed: false,
+			running: null
+		});
+	}
+
+	/**
+	 * What is stored apart from the canvas.
+	 * @param {SessionRecord} session
+	 */
+	function metaOf(session) {
+		return {
+			name: session.name,
+			hostId: session.host.id,
+			players: [...session.players.values()].map((p) => ({
+				id: p.id,
+				name: p.name,
+				host: p.host,
+				secretHash: p.secretHash,
+				userId: p.userId,
+				diceState: p.diceState
+			})),
+			diceRolls: session.diceRolls,
+			chat: session.chat,
+			fog: session.fog.map((entry) => entry.op)
+		};
+	}
+
+	/** @param {Writer} w */
+	async function drain(w) {
+		const { session } = w;
+		const id = session.sessionId;
+		try {
+			for (;;) {
+				if (w.removed) {
+					await storage?.remove(id);
+					writers.delete(id);
+					ended.delete(id);
+					return;
+				}
+				// The metadata first: a stored snapshot names seats, which the stored metadata must have.
+				if (w.meta) {
+					w.meta = false;
+					try {
+						await storage?.saveMeta(id, metaOf(session));
+					} catch (e) {
+						w.meta = true;
+						throw e;
+					}
+				} else if (w.snapshot) {
+					const snapshot = w.snapshot;
+					await storage?.saveSnapshot(id, snapshot);
+					if (w.snapshot === snapshot) w.snapshot = null;
+					// It holds the commands up to `ownersUptoId` too.
+					w.stored = Math.max(w.stored, snapshot.ownersUptoId);
+				} else if (w.stored < session.lastId) {
+					const command = session.commands[w.stored - (session.snapshot?.uptoId ?? 0)];
+					if (!command) break;
+					await storage?.appendCommand(id, command);
+					w.stored = command.id;
+				} else break;
+			}
+			w.failed = false;
+		} catch (e) {
+			if (!w.failed) console.error('Portal storage failed; the session carries on in memory', e);
+			w.failed = true;
+			if (w.removed) setTimeout(() => persist(session), REMOVE_RETRY_MS).unref();
+		}
+	}
+
+	/** Write what is pending, in the background. @param {SessionRecord} session */
+	function persist(session) {
+		const w = writers.get(session.sessionId);
+		if (!w || w.running) return;
+		// Not in this call: the handler's answer must not wait for the store, not even to start.
+		w.running = Promise.resolve()
+			.then(() => drain(w))
+			.finally(() => {
+				w.running = null;
+			});
+	}
+
+	/** The metadata changed. @param {SessionRecord} session */
+	function persistMeta(session) {
+		const w = writers.get(session.sessionId);
+		if (w) w.meta = true;
+		persist(session);
+	}
+
+	/** Forget the session in storage too, and from now on answer "no such session" for its id. @param {SessionRecord} session */
+	function persistRemoval(session) {
+		const w = writers.get(session.sessionId);
+		if (w) {
+			w.removed = true;
+			ended.add(session.sessionId);
+		}
+		persist(session);
+	}
+
+	/**
+	 * A snapshot has just been installed: store it with the ownership as it stands now, and the
+	 * retained commands that ownership reflects, so one call holds a map and everything it is made of.
+	 * @param {SessionRecord} session
+	 */
+	function persistSnapshot(session) {
+		const w = writers.get(session.sessionId);
+		if (!w || !session.snapshot) return;
+		/** @type {Record<string, string>} */
+		const tokens = {};
+		for (const p of session.players.values()) if (p.tokenComponentId !== null) tokens[p.id] = p.tokenComponentId;
+		w.snapshot = {
+			uptoId: session.snapshot.uptoId,
+			elements: session.snapshot.elements,
+			owners: [...session.elements].map(([id, e]) => [id, e.owner, e.live]),
+			ownersUptoId: session.lastId,
+			tokens,
+			commands: [...session.commands]
+		};
+		persist(session);
+	}
+
+	/** Resolves when everything pending has been written, or has failed. */
+	async function flush() {
+		await Promise.all([...writers.values()].map((w) => w.running));
+	}
+
+	/**
+	 * Build a session from what storage holds. Its derived numbers are worked out again here, and the
+	 * commands after the stored ownership go through `interpret` and `applyAccepted`, as during play.
+	 * @param {string} sessionId
+	 * @param {{ meta: Record<string, any>, snapshot?: Record<string, any>|null, commands?: Command[] }} stored
+	 * @returns {SessionRecord}
+	 */
+	function restore(sessionId, { meta, snapshot: snap = null, commands = [] }) {
+		const tokens = snap?.tokens ?? {};
+		/** @type {Map<string, PlayerRecord>} */
+		const players = new Map();
+		for (const p of meta.players) {
+			players.set(p.id, {
+				id: p.id,
+				name: p.name,
+				host: p.host === true,
+				secretHash: p.secretHash,
+				userId: p.userId ?? null,
+				tokenComponentId: tokens[p.id] ?? null,
+				diceState: p.diceState ?? '',
+				connections: 0,
+				sequences: new Map()
+			});
+		}
+		const host = players.get(meta.hostId);
+		if (!host) throw new Error('The stored session has no host');
+		const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
+			const size = JSON.stringify(op).length;
+			return { op, size };
+		});
+		/** @type {SessionRecord} */
+		const session = {
+			sessionId,
+			epoch: randomBytes(12).toString('base64url'),
+			name: meta.name,
+			host,
+			players,
+			diceRolls: meta.diceRolls,
+			chat: meta.chat,
+			commands: [],
+			commandSizes: [],
+			commandCosts: [],
+			lastId: 0,
+			logBytes: 0,
+			snapshot: null,
+			upload: null,
+			elements: new Map(),
+			fog,
+			fogBytes: fog.reduce((/** @type {number} */ n, /** @type {{ size: number }} */ e) => n + fogCost(e.size), 0),
+			emptyTimer: null,
+			wanted: false
+		};
+		const base = snap?.uptoId ?? 0;
+		const ownersUptoId = snap?.ownersUptoId ?? 0;
+		if (snap) {
+			const sizes = snap.elements.map((/** @type {Record<string, any>} */ e) => JSON.stringify(e).length);
+			session.snapshot = { uptoId: base, elements: snap.elements, sizes };
+			let cost = 0;
+			snap.elements.forEach((/** @type {Record<string, any>} */ e, /** @type {number} */ i) => {
+				cost += costOf(sizes[i], countJsonNodes(e, MAX_JSON_DEPTH));
+			});
+			for (const [id, owner, live] of snap.owners) {
+				session.elements.set(id, { owner, live });
+				cost += entryCost(id);
+			}
+			session.logBytes = cost;
+		}
+		// A seat that has left since is still a seat while its commands are replayed: a host's erase clears its token as it did during play.
+		/** @type {Set<string>} */
+		const departed = new Set();
+		const seatFor = (/** @type {string} */ id) => {
+			let seat = players.get(id);
+			if (!seat) {
+				seat = /** @type {PlayerRecord} */ ({ id, host: false, tokenComponentId: tokens[id] ?? null });
+				players.set(id, seat);
+				departed.add(id);
+			}
+			return seat;
+		};
+		for (const id of Object.keys(tokens)) seatFor(id);
+		let next = base + 1;
+		// The commands the snapshot holds come first; the stored log may repeat them, and may repeat ones the snapshot covers.
+		for (const command of [...(snap?.commands ?? []), ...commands]) {
+			if (command.id < next) continue;
+			if (command.id > next) throw new Error('The stored log has a gap');
+			next += 1;
+			const author = seatFor(command.playerId);
+			const size = JSON.stringify(command).length;
+			const cost = costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
+			session.commands.push(command);
+			session.commandSizes.push(size);
+			session.commandCosts.push(cost);
+			session.logBytes += cost;
+			if (command.id > ownersUptoId) {
+				const judged = interpret(session, author, command.data);
+				if (judged.ok) applyAccepted(session, author, judged);
+			}
+		}
+		for (const id of departed) players.delete(id);
+		session.lastId = Math.max(base, ownersUptoId, next - 1);
+		return session;
+	}
+
+	/** @type {Map<string, Promise<SessionRecord|null>>} */
+	const loads = new Map();
+
+	/**
+	 * Read a session from storage into memory. Resolves null when storage has none, rejects when it
+	 * cannot be read. Writes nothing.
+	 * @param {string} sessionId
+	 * @param {{ abandoned: boolean }} attempt - set when nobody waits for this load any more
+	 * @returns {Promise<SessionRecord|null>}
+	 */
+	async function load(sessionId, attempt) {
+		const stored = await storage?.load(sessionId);
+		if (!stored || attempt.abandoned) return null;
+		const session = restore(sessionId, stored);
+		sessions.set(sessionId, session);
+		trackWriter(session);
+		for (const intent of pendingLeaves.get(sessionId) ?? []) applyLeave(session, intent);
+		pendingLeaves.delete(sessionId);
+		if (!sessions.has(sessionId)) return null; // its host left
+		startEmptyTimerIfNeeded(session);
+		return session;
+	}
+
+	/**
+	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
+	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
+	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
+	 * page answers by trying again) or as a request (`error`).
+	 * @param {import('socket.io').Socket} socket
+	 * @param {string} sessionId
+	 * @param {(session: SessionRecord|undefined) => void} then
+	 * @param {boolean} [rejoin]
+	 */
+	function whenLoaded(socket, sessionId, then, rejoin = false) {
+		const live = sessions.get(sessionId);
+		if (live || !storage || !SESSION_ID_PATTERN.test(sessionId) || ended.has(sessionId)) return then(live);
+		let loading = loads.get(sessionId);
+		if (!loading) {
+			const attempt = { abandoned: false };
+			const started = new Promise((resolve, reject) => {
+				const timer = setTimeout(() => {
+					attempt.abandoned = true;
+					reject(new Error('The load did not finish in time'));
+				}, LOAD_TIMEOUT_MS);
+				timer.unref();
+				load(sessionId, attempt).then(resolve, reject).finally(() => clearTimeout(timer));
+			}).finally(() => {
+				if (loads.get(sessionId) === started) loads.delete(sessionId);
+			});
+			loads.set(sessionId, started);
+			loading = started;
+		}
+		loading
+			.then(
+				(session) => {
+					if (socket.connected) then(session ?? undefined);
+				},
+				(e) => {
+					console.error('Portal could not load a session', e);
+					const message = 'This portal could not be loaded right now. Try again in a moment.';
+					if (rejoin) rejoining.delete(socket);
+					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
+					if (rejoin && leftWhileLoading.delete(socket)) return;
+					if (socket.connected) {
+						if (rejoin) socket.emit('rejoinUnavailable', { sessionId, message });
+						else socket.emit('error', { message });
+					}
+				}
+			)
+			.catch((e) => console.error('Portal handler failed', e));
 	}
 
 	io.on('connection', (socket) => {
@@ -1021,10 +1519,12 @@ export function createPortalServer(io, options = {}) {
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
 
-			const host = newPlayer(playerName, true, user?.id ?? null);
+			const secret = newSecret();
+			const host = newPlayer(playerName, true, user?.id ?? null, secret);
 			/** @type {SessionRecord} */
 			const session = {
 				sessionId: newSessionId(),
+				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				host,
 				players: new Map([[host.id, host]]),
@@ -1045,53 +1545,52 @@ export function createPortalServer(io, options = {}) {
 				address: address()
 			};
 			sessions.set(session.sessionId, session);
+			trackWriter(session);
+			persistMeta(session);
 			bind(socket, session, host);
-			socket.emit('sessionCreated', joinPayload(session, host, false));
+			socket.emit('sessionCreated', joinPayload(session, host, false, secret));
 		});
 
 		on('joinSession', (data) => {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const wait = addressWait(joinBuckets, lim.joinSession, address());
 			if (wait) return tooFast('joinSession', wait);
-			const session = typeof data?.sessionId === 'string' ? sessions.get(data.sessionId) : undefined;
-			if (!session) return sendError('Invalid portal ID');
-			const user = users.get(socket);
-			const seat = user ? seatOf(session, user.id) : undefined;
-			if (!seat) {
-				let others = 0;
-				for (const p of session.players.values()) if (!p.host) others += 1;
-				if (others >= MAX_PLAYERS) return sendError('This session is full.');
-			}
-			const playerName = user ? user.name : cleanName(data?.player?.name);
-			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
+			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
+			whenLoaded(socket, sessionId, (session) => {
+				if (socket.data.sessionId) return sendError('Already in a session.');
+				if (!session) return sendError('Invalid portal ID');
+				const user = users.get(socket);
+				const seat = user ? seatOf(session, user.id) : undefined;
+				if (!seat) {
+					let others = 0;
+					for (const p of session.players.values()) if (!p.host) others += 1;
+					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+				}
+				const playerName = user ? user.name : cleanName(data?.player?.name);
+				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 
-			const player = seat ?? newPlayer(playerName, false, user?.id ?? null);
-			if (!seat) session.players.set(player.id, player);
-			bind(socket, session, player);
-			socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined));
-			socket.to(session.sessionId).emit('playersUpdated', {
-				sessionId: session.sessionId,
-				...playersView(session)
+				const secret = seat ? undefined : newSecret();
+				const player = seat ?? newPlayer(playerName, false, user?.id ?? null, /** @type {string} */ (secret));
+				if (!seat) {
+					session.players.set(player.id, player);
+					persistMeta(session);
+				}
+				bind(socket, session, player);
+				socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined, secret));
+				socket.to(session.sessionId).emit('playersUpdated', {
+					sessionId: session.sessionId,
+					...playersView(session)
+				});
 			});
 		});
 
-		on('leaveSession', () => {
+		on('leaveSession', (ack) => {
 			const ctx = context(socket);
-			if (!ctx) return;
-			const { session, player } = ctx;
-			if (player.host) return destroySession(session);
-
-			// With a hook the seat stays, so the user finds it again; without one it is gone for good.
-			if (!users.has(socket)) session.players.delete(player.id);
-			for (const s of socketsInRoom(session.sessionId)) {
-				if (s.data.playerId !== player.id) continue;
-				// Other tabs of the leaver must not sit on a dead canvas.
-				if (s !== socket) s.emit('rejoinFailed', { sessionId: session.sessionId });
-				unbind(s);
-			}
-			player.connections = 0;
-			broadcastPlayers(session);
-			startEmptyTimerIfNeeded(session);
+			if (!ctx) {
+				if (rejoining.has(socket)) leftWhileLoading.add(socket);
+				leaveLater(socket);
+			} else leave(socket, ctx.session, ctx.player);
+			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
 		});
 
 		on('endSession', () => {
@@ -1153,27 +1652,14 @@ export function createPortalServer(io, options = {}) {
 				return answer({ ok: false, error: 'That command is too large.' });
 			}
 
-			/** @type {Effect[]} */
-			const effects = [];
-			let nextToken = player.tokenComponentId;
-			/** @type {Map<string, { owner: string, live: boolean }>|null} */
-			let changes = null;
-			if (!player.host) {
-				const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
-				if (!verdict.ok) return answer({ ok: false, error: verdict.error });
-				nextToken = verdict.tokenComponentId;
-				changes = verdict.changes;
-			} else {
-				// Host commands are never refused for their content, but are tracked when readable.
-				collectEffects(data, 0, effects, false);
-				if (effects.bad) return answer({ ok: false, error: 'Invalid command.' });
-			}
+			const judged = interpret(session, player, data);
+			if (!judged.ok) return answer({ ok: false, error: judged.error });
 
 			/** @type {Command} */
 			const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
 			const size = JSON.stringify(command).length;
 			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
-			const cost = size + NODE_COST * nodes;
+			const cost = costOf(size, nodes);
 			if (session.commands.length >= maxCommands) {
 				wantCompaction([session], cost);
 				return answer({
@@ -1220,16 +1706,9 @@ export function createPortalServer(io, options = {}) {
 				share.cost += cost;
 			}
 
-			if (changes) {
-				for (const [id, state] of changes) {
-					const prior = session.elements.get(id);
-					session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
-				}
-				player.tokenComponentId = nextToken;
-			} else {
-				trackHostEffects(session, effects);
-			}
+			applyAccepted(session, player, judged);
 			answer({ ok: true, id: command.id });
+			persist(session);
 			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
 			if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
 		});
@@ -1249,6 +1728,7 @@ export function createPortalServer(io, options = {}) {
 				if (wait) return reply(ack, refusal(wait));
 				const result = apply(ctx.session, args[0]);
 				if ('error' in result) return reply(ack, { ok: false, error: result.error });
+				persistMeta(ctx.session);
 				io.to(ctx.session.sessionId).emit('fogChanged', result.change);
 				reply(ack, { ok: true });
 			});
@@ -1257,18 +1737,18 @@ export function createPortalServer(io, options = {}) {
 			const op = cleanFogOp(payload);
 			if (!op) return { error: 'That is not a fog operation.' };
 			const size = JSON.stringify(op).length;
-			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + size + 1 > MAX_FOG_JSON) {
+			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
 				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
 			}
 			session.fog.push({ op, size });
-			session.fogBytes += size + 1;
+			session.fogBytes += fogCost(size);
 			return { change: { type: 'add', op } };
 		});
 
 		onFog('fogUndo', (session) => {
 			const last = session.fog.pop();
 			if (!last) return { error: 'There is no fog to undo.' };
-			session.fogBytes -= last.size + 1;
+			session.fogBytes -= fogCost(last.size);
 			return { change: { type: 'undo' } };
 		});
 
@@ -1392,7 +1872,7 @@ export function createPortalServer(io, options = {}) {
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = JSON.stringify(elem).length;
-				upload.cost += size + NODE_COST * nodes;
+				upload.cost += costOf(size, nodes);
 				if (upload.cost > maxLogBytes) return fail('This session has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
 				upload.elements.push(elem);
@@ -1420,8 +1900,8 @@ export function createPortalServer(io, options = {}) {
 			let cost = upload.cost;
 			for (let i = dropped; i < session.commandCosts.length; i++) cost += session.commandCosts[i];
 			let entries = 0;
-			for (const id of session.elements.keys()) entries += id.length + ENTRY_COST;
-			for (const id of upload.ids) if (!session.elements.has(id)) entries += id.length + ENTRY_COST;
+			for (const id of session.elements.keys()) entries += entryCost(id);
+			for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
 			cost += entries;
 			if (cost > maxLogBytes) {
 				return refuse('This session has reached its size limit; the snapshot is too large.');
@@ -1441,6 +1921,7 @@ export function createPortalServer(io, options = {}) {
 			for (const id of upload.ids) {
 				if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
 			}
+			persistSnapshot(session);
 			// The uploader learns from the answer, not from an event that can overtake it; the host's other tabs get the event.
 			const wanted = wantsSnapshot(session);
 			reply(ack, { ok: true, wanted });
@@ -1552,6 +2033,7 @@ export function createPortalServer(io, options = {}) {
 			};
 			player.diceState = nextState;
 			session.diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
+			persistMeta(session);
 			io.to(session.sessionId).emit('diceRollResult', roll);
 		});
 
@@ -1574,6 +2056,7 @@ export function createPortalServer(io, options = {}) {
 				at: Date.now()
 			};
 			session.chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
+			persistMeta(session);
 			io.to(session.sessionId).emit('chatMessage', message);
 		});
 
@@ -1597,6 +2080,7 @@ export function createPortalServer(io, options = {}) {
 
 	return {
 		version: '0.1.0',
-		io
+		io,
+		flush
 	};
 }

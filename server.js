@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
-import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
@@ -29,6 +29,12 @@ const origins = (process.env.ALLOWED_ORIGINS ?? '')
 	.filter(Boolean);
 const allowedOrigins = origins.length ? origins : undefined;
 
+// DATA_DIR: where sessions are kept so they survive a restart (30 days after their last change).
+// Unset: nothing is kept.
+const dataDir = process.env.DATA_DIR?.trim();
+const storage = dataDir ? createFileStorage(dataDir) : undefined;
+console.log(dataDir ? `Sessions are kept in ${dataDir}` : 'Sessions are not kept: DATA_DIR is not set');
+
 // ADDRESS_HEADER: the request header that carries the client's address behind a proxy, for example
 // X-Forwarded-For. The last comma separated value is used, the one the nearest proxy added. Unset, or the
 // header absent: the connection's own address. Only set it when a proxy you control always sets the header.
@@ -38,7 +44,7 @@ const address = (handshake) => {
 	return value.split(',').at(-1).trim() || handshake.address;
 };
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address } });
+const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage });
 
 let stopping = false;
 function shutdown() {
@@ -46,7 +52,8 @@ function shutdown() {
 	stopping = true;
 	// Fallback so a stuck connection cannot block shutdown.
 	setTimeout(() => process.exit(0), 3000).unref();
-	io.close(() => process.exit(0)); // also closes the HTTP server
+	// also closes the HTTP server; what is still being written to DATA_DIR goes first
+	io.close(() => portalServer.flush().then(() => process.exit(0)));
 	server.closeAllConnections?.();
 }
 process.on('SIGTERM', shutdown);

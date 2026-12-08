@@ -28,7 +28,9 @@ export const SHARED_CACHE = path.resolve('node_modules/.vite');
  * @param {string} [warmCacheDir]
  * @param {boolean} [publicHubUrl] Give the page `hubUrl` = the app's own 127.0.0.1 origin
  *   (PUBLIC_PORTAL_HUB_URL), so a page opened under another host name reaches the hub cross-origin.
- * @returns {Promise<{ url: string, hub: ReturnType<typeof createPortalServer>, close: () => Promise<void> }>}
+ * @returns {Promise<{ url: string, hub: ReturnType<typeof createPortalServer>, restartHub: () => Promise<void>, close: () => Promise<void> }>}
+ *   `restartHub()` stands for a server restart: what the old hub still has to write is written, every
+ *   socket is dropped, and a new hub with the same options (so the same `storage`) takes its place as `hub`.
  */
 export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCacheDir, publicHubUrl = false) {
 	let cacheDir = warmCacheDir;
@@ -77,16 +79,24 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 	// Every test of a worker uses this hub from one address, and the suite creates far more than 10 sessions an
 	// hour that way: that one limit is off here. Every other limit is the default unless a spec sets it.
 	const limits = hubOptions.limits === false ? false : { createSession: Infinity, ...hubOptions.limits };
-	const hub = createPortalServer(io, {
-		...hubOptions,
-		limits,
-		...(hubOptions.allowedOrigins && {
-			allowedOrigins: hubOptions.allowedOrigins.map((o) => (o === APP_ORIGIN ? url : o))
-		})
-	});
-	return {
+	const makeHub = () =>
+		createPortalServer(io, {
+			...hubOptions,
+			limits,
+			...(hubOptions.allowedOrigins && {
+				allowedOrigins: hubOptions.allowedOrigins.map((o) => (o === APP_ORIGIN ? url : o))
+			})
+		});
+	const app = {
 		url,
-		hub,
+		hub: makeHub(),
+		async restartHub() {
+			await app.hub.flush();
+			io.removeAllListeners('connection');
+			io.of('/')._fns.length = 0; // a new process has none of the old hub's middleware
+			app.hub = makeHub();
+			io.disconnectSockets(true);
+		},
 		async close() {
 			server.closeAllConnections();
 			await new Promise((resolve) => io.close(resolve));
@@ -94,4 +104,5 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 			if (!warmCacheDir) await fs.rm(cacheDir, { recursive: true, force: true });
 		}
 	};
+	return app;
 }

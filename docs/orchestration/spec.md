@@ -39,7 +39,6 @@ describes the behaviour without it.
 
 | Issue | What |
 |---|---|
-| #13 | Sessions that survive a server restart |
 | #22 | Docker image |
 
 ## 3. Rules for anyone editing
@@ -49,12 +48,17 @@ Moved to `developer-rules.md`.
 ## 4. Hub protocol
 
 `src/lib/server/PortalServer.js` exports `createPortalServer(io, options = {})` and returns
-`{ version, io }`. All session state lives inside that call (no module-level state), so two hubs
+`{ version, io, flush }` (`flush()` resolves when what is pending for `storage` has been written or has failed).
+All session state lives inside that call (no module-level state), so two hubs
 in one process are independent.
 
 `options` (add one only when a work item's brief says so):
 - `diceRules` (default none): a dice ruleset, see 4.7.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
+- `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
+  functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
+  `createPortalServer` throw. Without it the hub is in memory only. `createFileStorage(directory, { retentionMs })`
+  is exported next to `createPortalServer`.
 - `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
   at which new commands are refused.
 - `compactAfterCommands` (default 2000): the number of retained commands above which the hub asks
@@ -159,10 +163,13 @@ in one process are independent.
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secret, userId, tokenComponentId, diceState, connections, sequences }`
+- The server stores only `{ id, name, host, secretHash, userId, tokenComponentId, diceState, connections, sequences }`
   per player (`diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
   command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
   It never stores or echoes other client-supplied player fields.
+- **The secret is kept only as its SHA-256 hash** (`secretHash`, hex) and compared as hashes in constant
+  time. The hub sends the secret once, in the join payload of the call that makes the seat
+  (`sessionCreated`, or `sessionJoined` with `rejoined: false`); a payload with `rejoined: true` carries none.
 - There are no passwords. The unguessable session id in the invite link is the credential.
 - **With `authenticate` set** a seat records the site's user id (`userId`, never sent to any client;
   the public `player.id` stays a random UUID) and a user has one seat per session from any browser.
@@ -171,7 +178,7 @@ in one process are independent.
   towards the 64-player limit until the session ends. With Socket.IO's connection state recovery
   `skipMiddlewares: false` is required (a recovered connection would skip the hook), and
   `createPortalServer` throws otherwise. The hook's user is kept inside the hub, never on
-  `socket.data`, which a site's own middleware may write. The per-seat secret is still generated and sent but
+  `socket.data`, which a site's own middleware may write. The per-seat secret is still generated and sent when the seat is made but
   the hub ignores it in this mode. Without it, none of this applies and nothing differs.
 
 ### 4.2 Shapes
@@ -186,7 +193,8 @@ SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], d
                                                   // fog = the whole fog list in order (4.8)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
-                 secret,                                          // the recipient's rejoin secret
+                 secret?,                                         // the recipient's rejoin secret: only when the seat was just made
+                 epoch,                                           // random; new each time the session is created or loaded into memory
                  rejoined: boolean,
                  limits: { maxCommandBytes },
                  snapshotWanted?: true                            // host only, present while a snapshot is wanted
@@ -199,7 +207,7 @@ ChatMessage  = { id, playerId, playerName, text, at }   // see 4.9
 FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
 ```
 
-Secrets are only ever sent to their owner. The command log and the snapshot are never part of `JoinPayload`.
+Secrets are only ever sent to their owner, once. The command log and the snapshot are never part of `JoinPayload`.
 
 `limits.maxCommandBytes` = `(io.engine?.opts?.maxHttpBufferSize ?? 1e6) - 16384`, floor 0, for
 the host. For a non-host it is the smaller of that and 1,000,000, the non-host command cap, so a
@@ -343,10 +351,45 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   (found: bound as a rejoin; not found: `rejoinFailed`; a rejoin never creates a seat), and
   `playerId` and `secret` are ignored. This ordering matters because socket.io-client flushes buffered emits before
   its `connect` listeners run.
+- **With `storage`** a session the hub does not hold in memory is loaded from storage when a `joinSession` or
+  a handshake rejoin names it; two requests for one id share one load. The id must match
+  `^[A-Za-z0-9_-]{16}$` first, else it is "no such session" (`Invalid portal ID`, or `rejoinFailed`) and
+  storage is not called. Loading is asynchronous: until it ends the socket is in no session, and a socket
+  that has gone by then is not bound; so is one that pressed Leave meanwhile (the seat is left, nothing is
+  bound). A load that fails (storage rejects, the data is unreadable, a stored command is missing from the
+  log, or it has not settled after `LOAD_TIMEOUT_MS`, 10 s) is answered, for a join, with an `error` event
+  ("could not be loaded right now") and, for a handshake rejoin, with `rejoinUnavailable({ sessionId, message })`;
+  never with `rejoinFailed`, so a client keeps its seat. A `leaveSession` from a socket that is in no session
+  (its load failed or is under way) is kept, with the credentials of its handshake, and applied to the seat
+  they name (the secret must match, or the user) when the session is next loaded in this process, whatever
+  the socket does next (creates, joins, goes away); up to `MAX_PLAYERS` per session and 500 sessions, and none
+  without `storage`. Nothing else a socket in no session sends is kept. A page that pressed Leave with no
+  connection sends it as soon as the connection is back, and creates or joins straight after. `leaveSession` takes an optional ack, called once the leave is handled (bound, loading or not bound); until the page has it, it does not take a `sessionJoined` with `rejoined` for the portal it left. The next request loads again. A load writes nothing to
+  storage (a refused rejoin does not restart the retention clock). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
+  the snapshot and the commands after it; the derived numbers (`logBytes`, command sizes and costs,
+  `fogBytes`, whether a snapshot is wanted) are worked out again. Ownership starts from the map stored with
+  the snapshot (and each seat's token then, `ownersUptoId` = the last command id when the snapshot was
+  installed; both empty or 0 before the first compaction) and the stored commands with an id above
+  `ownersUptoId` go through the same functions as a command accepted in play (`interpret`, `applyAccepted`).
+  The snapshot also holds the commands `uptoId+1..ownersUptoId` (so storage is consistent whatever was
+  appended after it was saved); stored commands the snapshot covers and duplicates are ignored, a missing id in
+  the log fails the load. A seat whose player had left stays a stand-in during the replay, so its tokens keep
+  their owner. Command ids go on above every stored id. The loaded session has a new `epoch`. A session loaded after a restart counts for no address (its address is not stored) and does not want a snapshot until a refused command makes it want one.
+- **Writing.** Handlers decide without waiting for storage. Per session one writer works through what
+  is pending, one call at a time: a new snapshot (with the ownership map, `ownersUptoId` and the tokens, as
+  they are when it is installed), then the metadata (everything about the session but its canvas, written
+  whole; changes made meanwhile are written together afterwards, before any snapshot, so a stored snapshot never
+  names a seat the stored metadata lacks), then the commands in order. Commands a
+  snapshot covers that were not yet written are never written. A call that fails is logged once, the session
+  carries on in memory, nothing pending is dropped, and the next change tries again. `endSession` (and the host
+  leaving) removes the session from storage; its id is "no such session" at once, also while the removal is
+  being written or has failed, and a failed removal is tried again (every `REMOVE_RETRY_MS`, 30 s). With
+  `storage`, the empty-session timer only takes the session out of memory, and only when everything is
+  stored; otherwise it writes again and re-arms. The writer of an unloaded session is released.
 - On socket `disconnect`: decrement that player's connection count. At zero the player is
   `connected: false` and the room gets `playersUpdated`. The record stays, so they can rejoin.
 - When a session has no bound sockets at all, start a timer for `emptySessionTtlMs`
-  (`timer.unref()`); any rejoin cancels it; on expiry delete the session.
+  (`timer.unref()`); any rejoin cancels it; on expiry delete the session (with `storage`: unload it, see above).
 - A host who reconnects is still the host.
 
 ### 4.6 Permission policy for non-hosts
@@ -648,6 +691,20 @@ entry that is not a pair of finite numbers.
 
 ### 5.3 Command sync
 
+- **Seat and restarts.** The join payload carries no `secret` on a rejoin, so the page keeps the secret it
+  joined with (this page's seat, or the stored credentials the handshake used) and goes on sending it.
+  With the site's `authenticate` hook there is none to keep and the seat has an empty secret. The page
+  remembers the payload's `epoch`; a rejoin of the same session with a live editor and another `epoch` means the
+  hub restarted (or unloaded the session): the editor is rebuilt from the hub in the user's current view, with
+  the warning "The server restarted and the canvas was reloaded. The last few changes before it may be missing.",
+  instead of catching up with the old watermark. Credentials are saved from every join and rejoin payload
+  that carries a seat (with `authenticate` too). A page that is in the session when its rejoin gets `rejoinUnavailable`
+  shows itself offline and rejoins every 2 s (one retry pending at a time) until the hub can load the session,
+  then is rebuilt and told; a page only rejoining from stored credentials (a reload) shows the form as it
+  does when the rejoin is refused, with the message once, and keeps the credentials. While the hub has not
+  answered a rejoin the page is offline (chat and dice as offline); Leave pressed then shows the form at once
+  and is told to the hub, End Session is held until the page is back in.
+
 - `clientId`: a random string regenerated every time a fresh editor instance starts syncing. It
   identifies "commands this editor instance already applied locally".
 - `postSerializedCommand(data)` returns a Promise of the hub's ack object, passed through
@@ -945,6 +1002,15 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (comma separated, becomes `allowedOrigins`; no `authenticate`) come from the
   environment. After `npm run build && npm start` the whole app including the hub works on one
   port with no environment variables. It shuts down on SIGTERM and SIGINT.
+- `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
+  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`
+  and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
+  (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
+  commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
+  Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
+  hours on an unreferenced timer. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
+  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
+  directory are not supported.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
   the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
   server.

@@ -31,6 +31,10 @@ It reads these environment variables:
   `limits.address` (see "Limits" below). The last comma separated value is used, the one the nearest proxy added.
   Unset, or the header absent: the connection's own address. Behind a proxy every connection has the proxy's address, so
   without it all clients share the per-address limits. Set it only when a proxy you control always sets the header.
+- `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Made if it
+  does not exist. Unset: nothing is kept, as before. Sessions nobody has changed for 30 days are deleted.
+  The server says at startup whether sessions are kept and where. It becomes the `storage` option
+  (`createFileStorage(DATA_DIR)`, see below). What is stored holds no secret in the clear.
 
 It stops cleanly on `SIGTERM` and `SIGINT`.
 
@@ -128,7 +132,8 @@ Notes:
   applies to it. If you omit `maxHttpBufferSize`, Socket.IO's default is 1 MB.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
-    Defaults to 2 hours. A person reconnecting in that time returns to their seat.
+    Defaults to 2 hours. A person reconnecting in that time returns to their seat. With `storage`
+    the session is only taken out of memory, and loaded again when someone returns to it.
   - `maxCommands`: the number of retained commands (those not covered by a snapshot) a session
     accepts before it refuses more. Defaults to 10000. Commands are dropped only when the host's
     snapshot replaces them.
@@ -170,6 +175,50 @@ Notes:
     client never uses JSONP.
   - `limits`: caps and rate limits, see "Limits" below. Not set: the defaults. `false`: none.
   - `authenticate(handshake)`: see the next section.
+  - `storage`: where sessions are kept; see "Keeping sessions across restarts" below. Without it the
+    hub keeps everything in memory only.
+
+## Keeping sessions across restarts: `storage`
+
+With `storage`, a session is written as it changes and loaded again the first time someone joins it or
+rejoins it with a seat after a restart. `createFileStorage(directory, { retentionMs })` is exported next to
+`createPortalServer`: one directory per session holding `meta.json`, `snapshot.json` and `commands.ndjson`.
+Sessions unchanged for `retentionMs` (default 30 days) are deleted, at startup and every six hours.
+It also has `sweep()`, which does that once.
+
+```js
+import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
+createPortalServer(io, { storage: createFileStorage('/var/lib/portal') });
+```
+
+To keep sessions in your own database, pass an object with these five functions, each returning a promise:
+
+```
+load(sessionId)                    -> { meta, snapshot, commands } | null
+saveMeta(sessionId, meta)          -> void   // replaces the whole metadata object
+appendCommand(sessionId, command)  -> void
+saveSnapshot(sessionId, snapshot)  -> void   // replaces the snapshot; stored commands with ids up to snapshot.uptoId may go
+remove(sessionId)                  -> void
+```
+
+- Store `meta` and `snapshot` as the JSON the hub gives you, and give back exactly that. `load` returns
+  `snapshot: null` when there is none (before the first compaction) and the commands in the order they were
+  appended; the hub ignores any with an id the snapshot covers, and a duplicate. `load` returns `null` for a
+  session you do not have, and rejects when it cannot tell: the client is then told to try again and keeps its seat.
+- `saveSnapshot` is given the commands between `uptoId` and the last id it covers too (`snapshot.commands`);
+  keep them with it. A `load` whose commands have a gap in their ids fails in the hub, and the client tries again.
+- `sessionId` is 16 characters of `A-Za-z0-9_-`; the hub checks that before it calls you. Treat it as a key.
+- The hub does not wait for storage. Calls for one session never overlap and arrive in order; changes to the
+  metadata made while a call is under way are written together afterwards. A call that rejects is logged,
+  the session carries on in memory, and what failed is tried again with the next change. A session leaves
+  memory only once everything is written. `remove` that fails is tried again every 30 s; the session is gone
+  for clients meanwhile. A `load` that takes over 10 s counts as failed. A Leave from a page whose session could not be loaded is kept by the hub until the session loads.
+- `meta` holds each seat's `secretHash` (SHA-256 of its secret), not the secret. Nothing else needs protecting
+  from storage, but all of it is the players' content and is stored unencrypted.
+- `hub.flush()` resolves once what is pending has been written (or has failed); call it before you exit.
+- A hub that restarts may have lost the last moments before it stopped. Every client that reconnects to a
+  restarted hub rebuilds its canvas from it and tells the user. Running several hub processes against one store
+  is not supported.
 
 ## Limits
 

@@ -239,6 +239,10 @@ function handshakeAuth(cb) {
 // Connection
 
 let rejoinTimer = /** @type {any} */ (null);
+/** The one pending try again after the hub could not load the session. */
+let retryTimer = /** @type {any} */ (null);
+/** End Session pressed while not back in: sent once the hub has answered the rejoin. */
+let endWhenBack = false;
 /** True when the connection dropped while in a session and has not come back yet. */
 let dropped = false;
 
@@ -285,6 +289,7 @@ export function connectPortal(config = {}) {
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
 	s.on('rejoinFailed', onRejoinFailed);
+	s.on('rejoinUnavailable', onRejoinUnavailable);
 	s.on('playersUpdated', onPlayersUpdated);
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('fogChanged', onFogChanged);
@@ -301,6 +306,8 @@ export function disconnectPortal() {
 		s.disconnect();
 	}
 	clearTimeout(rejoinTimer);
+	clearTimeout(retryTimer);
+	endWhenBack = false;
 	rejoining.set(false);
 	connectionStatus.set('connected');
 	refusal.set('');
@@ -308,13 +315,37 @@ export function disconnectPortal() {
 	seat = null;
 	leaving = false;
 	pending = null;
+	leftId = '';
 	stopSync();
 	resetSession();
 }
 
+/** The session this page left, until the hub acknowledges the Leave: a rejoin answer for it is not wanted. */
+let leftId = '';
+
+/** Tell the hub this page leaves `id`; until it acknowledges, a rejoin answer for `id` is not taken. @param {string} id */
+function tellLeave(id) {
+	leftId = id;
+	socket?.emit('leaveSession', () => {
+		if (leftId === id) leftId = '';
+	});
+}
+
+/** The Leave pressed while the connection was out goes now, and what waited for it goes straight after. */
+function sendLeave() {
+	tellLeave(leftId);
+	seat = null;
+	leaving = false;
+	const next = afterLeave;
+	afterLeave = null;
+	next?.();
+}
+
 function onConnect() {
-	connectionStatus.set('connected');
+	// In a session but not yet answered by the hub: the page is not back in, so it does not look connected.
+	connectionStatus.set(dropped && get(sessionId) ? 'offline' : 'connected');
 	refusal.set('');
+	if (leaving) return sendLeave();
 	// A seat the handshake takes back wins over a request made while there was no connection: the
 	// request stays until the hub says whether the seat is still there (onSessionStarted, onRejoinFailed).
 	if (pending && !seat && !(wantedId && loadCredentials(wantedId))) {
@@ -373,10 +404,12 @@ function onConnectError(error) {
 /** @param {string} reason */
 function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
+	leftId = ''; // an acknowledgement lost with the connection
 	if (get(sessionId)) {
+		if (!dropped) toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 		dropped = true;
+		clearTimeout(retryTimer); // the reconnect that follows is answered, and that answer sets the next one
 		connectionStatus.set('offline'); // the chat box waits for the connection
-		toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 	}
 	// The server closed the socket on purpose: socket.io will not retry by itself.
 	if (reason === 'io server disconnect') socket?.connect();
@@ -395,6 +428,7 @@ function onPortalError(error) {
 
 /** Forget everything about the current session. Local profile fields stay. */
 function resetSession() {
+	epoch = '';
 	sessionId.set(null);
 	sessionName.set(null);
 	players.set([]);
@@ -426,10 +460,13 @@ function resetSession() {
  */
 function returnToForm(id, message, keepInvite = false) {
 	clearCredentials(id);
+	clearTimeout(retryTimer);
+	endWhenBack = false;
 	seat = null;
 	leaving = false;
 	stopSync();
 	dropped = false;
+	if (socket?.connected && get(connectionStatus) === 'offline') connectionStatus.set('connected');
 	resetSession();
 	invitedPortalId.set(keepInvite && id ? id : '');
 	sessionMode.set(keepInvite ? 'join' : 'create');
@@ -440,8 +477,10 @@ function returnToForm(id, message, keepInvite = false) {
 function onSessionStarted(data) {
 	if (!data || typeof data.sessionId !== 'string') return;
 	clearTimeout(rejoinTimer);
+	clearTimeout(retryTimer);
 	rejoining.set(false);
 
+	if (data.rejoined && leftId && data.sessionId === leftId) return; // the rejoin that raced the Leave, until the hub acknowledges it
 	if (leaving && data.rejoined) {
 		// The user left while offline: the rejoin only exists so the hub can be told.
 		socket?.emit('leaveSession');
@@ -457,10 +496,17 @@ function onSessionStarted(data) {
 		toast.push('You still have a seat in this session. Leave it to create or join another.', {});
 	}
 	notice.set('');
-	if (data.secret && data.player?.id) {
-		seat = { sessionId: data.sessionId, playerId: data.player.id, secret: data.secret };
-		saveCredentials(data.sessionId, { playerId: seat.playerId, secret: seat.secret });
+	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
+	// (this page's, or the stored one); with the site's user hook there is none to keep.
+	const secret = data.secret ?? (data.rejoined ? (currentAuth().secret ?? '') : '');
+	if (data.player?.id && (secret || data.rejoined)) {
+		seat = { sessionId: data.sessionId, playerId: data.player.id, secret };
+		saveCredentials(data.sessionId, { playerId: seat.playerId, secret });
 	}
+	// The hub has restarted (or unloaded the session) since this editor was built from it.
+	const restarted =
+		data.rejoined && data.sessionId === get(sessionId) && epoch !== '' && data.epoch !== epoch;
+	epoch = typeof data.epoch === 'string' ? data.epoch : '';
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;
@@ -495,8 +541,15 @@ function onSessionStarted(data) {
 		dropped = false;
 		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up and then
 		// sends again what was not answered.
-		if (clientId && get(editor)) catchUp(lastCommandId);
+		if (clientId && get(editor)) {
+			if (restarted && rebuildEditor) rebuildEditor(RESTARTED);
+			else catchUp(lastCommandId);
+		}
 		outbox.resume();
+		if (endWhenBack) {
+			endWhenBack = false;
+			socket?.emit('endSession');
+		}
 	}
 	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
 	if (left.length) departures.update((d) => [...d, ...left]);
@@ -512,6 +565,42 @@ function onChatMessage(message) {
 /** @param {string} text */
 export function sendChat(text) {
 	socket?.emit('sendChat', { text });
+}
+
+/** How long after the hub could not load the session the page tries to rejoin again. */
+const REJOIN_RETRY_MS = 2000;
+
+/**
+ * The hub could not load the session from its storage. The seat is not lost: say so, do not look connected,
+ * and rejoin again until the hub can.
+ * @param {{ sessionId: string, message?: string }} data
+ */
+function onRejoinUnavailable(data) {
+	clearTimeout(rejoinTimer);
+	clearTimeout(retryTimer);
+	rejoining.set(false);
+	const s = socket;
+	const id = data?.sessionId;
+	const inIt = !!id && get(sessionId) === id;
+	if (leaving) {
+		// Left while the connection was out: the hub is told now, and keeps it until it can load the session.
+		s?.emit('leaveSession');
+		seat = null;
+		leaving = false;
+		const next = afterLeave;
+		afterLeave = null;
+		next?.();
+		return;
+	}
+	if (data?.message && !(inIt && dropped)) toast.push(data.message, { classes: ['warning'] });
+	// Only a page that is in the session tries again; one that is reloading to its stored seat shows
+	// the form (when its wait ends), keeps the credentials, and tries again when it is reloaded.
+	if (!s || !inIt) return;
+	dropped = true;
+	connectionStatus.set('offline');
+	retryTimer = setTimeout(() => {
+		if (socket === s && dropped) s.disconnect().connect();
+	}, REJOIN_RETRY_MS);
 }
 
 /** @param {{ sessionId: string }} data */
@@ -603,12 +692,16 @@ export function handleJoinSession(sessionData) {
 
 export function leaveSession() {
 	clearCredentials(get(sessionId));
+	clearTimeout(retryTimer);
+	endWhenBack = false;
 	if (socket?.connected) {
-		// The hub sends nothing back to a player who leaves, so the reset is local.
-		socket.emit('leaveSession');
+		connectionStatus.set('connected');
+		// The reset is local: it does not wait for the hub's acknowledgement.
+		tellLeave(get(sessionId) ?? '');
 		seat = null;
 	} else if (seat) {
 		leaving = true; // told to the hub as soon as the connection is back
+		leftId = get(sessionId) ?? '';
 	}
 	stopSync();
 	dropped = false;
@@ -619,7 +712,9 @@ export function leaveSession() {
 
 /** Host only: end the session for everyone. The hub answers with `sessionEnded`. */
 export function endSession() {
-	socket?.emit('endSession');
+	// Not back in: the hub would drop it, so it goes once the rejoin is answered.
+	if (dropped) endWhenBack = true;
+	else socket?.emit('endSession');
 }
 
 /** @param {string | null} [id] */
@@ -658,13 +753,17 @@ let queued = [];
 let run = 0;
 /** @type {typeof import('js-draw').SerializableCommand | null} */
 let SerializableCommand = null;
-/** Called when this editor cannot catch up (the hub compacted past it) and has to be rebuilt. @type {(() => void) | null} */
+/** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
+/** What the user is told when the hub restarted. */
+const RESTARTED = 'The server restarted and the canvas was reloaded. The last few changes before it may be missing.';
+/** The hub's `epoch` for the session this page is in; another one on a rejoin means the hub restarted. */
+let epoch = '';
 
 /**
  * The editor registers how it is rebuilt from the hub's log, for the store to ask for when the editor
  * is behind a snapshot. Returns a function that takes the registration back.
- * @param {() => void} rebuild
+ * @param {(message?: string) => void} rebuild - `message` says why; the editor has its own for a compaction
  */
 export function setRebuildHandler(rebuild) {
 	rebuildEditor = rebuild;
@@ -997,7 +1096,7 @@ function clearBusy() {
  */
 export function requestDiceRoll(expression = '1d20') {
 	if (!get(player) || !socket) return false;
-	if (!socket.connected) {
+	if (!socket.connected || dropped) {
 		toast.push('You are offline, so that roll was not sent.', { classes: ['warning'] });
 		return false;
 	}
@@ -1140,7 +1239,7 @@ function onFogChanged(change) {
 export async function changeFog(event, op, quiet = false) {
 	/** @type {{ ok: boolean, error?: string, lost?: boolean }} */
 	let result;
-	if (!socket?.connected) result = { ok: false, error: 'You are offline, so the fog was not changed.' };
+	if (!socket?.connected || dropped) result = { ok: false, error: 'You are offline, so the fog was not changed.' };
 	else {
 		try {
 			result = await (op ? socket.emitWithAck(event, op) : socket.emitWithAck(event));
