@@ -195,6 +195,7 @@ JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret?,                                         // the recipient's rejoin secret: only when the seat was just made
                  epoch,                                           // random; new each time the session is created or loaded into memory
+                 now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
                  rejoined: boolean,
                  limits: { maxCommandBytes },
                  snapshotWanted?: true                            // host only, present while a snapshot is wanted
@@ -829,7 +830,11 @@ entry that is not a pair of finite numbers.
 - Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
   and what a Dimm City check adds.
 - A short list of recent rolls (seeded from `JoinPayload.diceRolls`, newest first, max 50) is
-  visible from the same dice control.
+  visible from the same dice control. A roll in the join payload whose age (`JoinPayload.now`
+  minus its `at`) is under the reveal time (6 seconds) is held back from the list until that time
+  has passed, so a tab that reloads while dice are rolling does not show the result before the
+  dice have landed for the others. Older rolls are listed at once, and so is a roll the page already
+  lists when it rejoins: only rolls the page has not yet listed are held back.
 - The Dimm City rules live in their own module (5.5.1).
 - A failure in the 3D roller must not stop the toast and the roll list from updating.
 
@@ -933,7 +938,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
-  (`.host`). A player's toolbar is short and keeps every button at every width.
+  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
+  row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
+  page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
 - **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
   element is on the host's canvas, the host is asked with `window.confirm`: "<name> left the session. Remove their
   token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it

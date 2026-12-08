@@ -34,6 +34,16 @@ describe('identity and payload shapes', () => {
 		assert.match(created.sessionId, /^[A-Za-z0-9_-]{16}$/);
 	});
 
+	test('the join payload carries the hub clock, for the age of its rolls', async () => {
+		const before = Date.now();
+		const created = await createSession(await t.connect(), 'Clock');
+		const joined = await joinSession(await t.connect(), created.sessionId, 'B');
+		for (const payload of [created, joined]) {
+			assert.equal(typeof payload.now, 'number');
+			assert.ok(payload.now >= before && payload.now <= Date.now());
+		}
+	});
+
 	test('createSession can never overwrite an existing session', async () => {
 		const host = await t.connect();
 		const created = await createSession(host, 'Original');

@@ -50,6 +50,10 @@
 <style>
 	.editor-container {
 		display: grid;
+		/* The toolbar's width must not set the track's: the editor is as wide as the window. */
+		grid-template-columns: minmax(0, 1fr);
+		/* js-draw's hover label of the last button hangs past the right edge; clip it, so the page does not widen. */
+		overflow-x: clip;
 		width: 100%;
 		height: 100%;
 		position: relative;

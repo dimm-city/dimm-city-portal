@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from './helpers/fixtures.js';
-import { toasts } from './helpers/portal.js';
+import { layoutProblems, toasts } from './helpers/portal.js';
 
 /** A free port: ask the system for one and give it back. */
 function freePort() {
@@ -83,6 +83,32 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 		await expect
 			.poll(async () => (await toasts(page)).some((t) => /^Ari rolled /.test(t)), { timeout: 15_000 })
 			.toBe(true);
+	}
+});
+
+test('the built app: shrinking the window from 1280 to 375 px keeps every toolbar button inside it and uncovered', async ({
+	participant,
+	built
+}) => {
+	const host = await participant('host');
+	await host.goto(built);
+	await host.getByLabel('Your Name').fill('Dana');
+	await host.getByLabel('Portal Name').fill('Friday Game');
+	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	const ari = await participant('ari');
+	await ari.goto(host.url());
+	await ari.getByLabel('Your Name').fill('Ari');
+	await ari.getByRole('button', { name: 'Connect', exact: true }).click();
+	await expect(ari.getByRole('button', { name: 'Leave Session' })).toBeVisible();
+
+	for (let width = 1280; width >= 375; width -= 10) {
+		for (const page of [host, ari]) {
+			await page.setViewportSize({ width, height: 700 });
+			await expect
+				.poll(async () => (await layoutProblems(page)).problems, { message: `at ${width} px`, timeout: 3000 })
+				.toEqual([]);
+		}
 	}
 });
 

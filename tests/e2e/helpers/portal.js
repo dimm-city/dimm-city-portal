@@ -283,3 +283,31 @@ export async function signIn(page, token, portalId = '') {
 		{ token, portalId }
 	);
 }
+
+/**
+ * What is wrong with the page's layout right now: sideways scroll, a toolbar button (a tool, selected or not)
+ * partly outside the window, or one covered by another element. `buttons` counts the visible toolbar buttons.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ problems: string[], buttons: number }>}
+ */
+export const layoutProblems = (page) =>
+	page.evaluate(() => {
+		const problems = [];
+		const width = document.documentElement.clientWidth;
+		if (document.documentElement.scrollWidth !== width) {
+			problems.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} in ${width}`);
+		}
+		const buttons = [...document.querySelectorAll('.toolbar-edge-toolbar [role="button"], .toolbar-edge-toolbar [role="switch"]')].filter(
+			(e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'
+		);
+		for (const b of buttons) {
+			const r = b.getBoundingClientRect();
+			const name = b.getAttribute('aria-label') || b.textContent?.trim() || b.className;
+			if (r.left < 0 || r.right > width) problems.push(`${name} is outside the window: ${Math.round(r.left)} to ${Math.round(r.right)}`);
+			else {
+				const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+				if (!top || !b.contains(top)) problems.push(`${name} is covered by ${top?.tagName}.${top?.className}`);
+			}
+		}
+		return { problems, buttons: buttons.length };
+	});

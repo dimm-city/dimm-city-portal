@@ -45,6 +45,13 @@
     justify-content: flex-end;
 }
 
+/* The toolbar takes a second line when its buttons do not fit, instead of running past the window. */
+/* Not under :where(): js-draw's own nowrap above 540 px is injected after this file in a build. */
+.portal-container .toolbar-edge-toolbar,
+:where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    flex-wrap: wrap;
+}
+
 @container (max-width: 800px) {
 
     :where(.portal-container).host div.toolbar-element.toolbar-tool-row>div:nth-child(4),
@@ -61,11 +68,6 @@
 
     :where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
         justify-content: flex-end;
-    }
-
-    :where(.portal-container).host div.toolbar-element.toolbar-tool-row>div:nth-child(6),
-    :where(.portal-container).host div.toolbar-element.toolbar-tool-row>div:nth-child(8) {
-        display: none;
     }
 
 }

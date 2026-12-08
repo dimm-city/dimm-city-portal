@@ -686,6 +686,7 @@ export function createPortalServer(io, options = {}) {
 		return {
 			...sessionState(session),
 			epoch: session.epoch,
+			now: Date.now(),
 			player: {
 				id: player.id,
 				name: player.name,

@@ -189,6 +189,12 @@
 		gap: 0.5rem;
 		padding: 2rem;
 	}
+	@media (max-width: 480px) {
+		/* The heading "Portal Connection" needs the room at 375 px. */
+		.session-form {
+			padding-inline: 1rem;
+		}
+	}
 	.session-form > * {
 		margin: auto;
 		width: 100%;

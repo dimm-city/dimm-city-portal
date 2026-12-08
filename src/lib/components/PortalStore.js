@@ -1,6 +1,6 @@
 import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
 import { toast } from './toast.js';
-import { assetUrl, setAssetsBase } from './assets.js';
+import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { createOutbox } from './commandOutbox.js';
 import { derived, get, writable } from 'svelte/store';
@@ -14,8 +14,6 @@ const MAX_DICE_ROLLS = 50;
 const MAX_CHAT_MESSAGES = 100;
 /** A roll is shown when its dice settle, or after this long if they do not. */
 const ROLL_REVEAL_MS = 6000;
-
-export let backgroundUrl = '/assets/dc-banner-yellow.png';
 
 /**
  * The live connection to the hub. `null` until `connectPortal` has run.
@@ -129,8 +127,6 @@ function departed(next) {
 }
 
 export let showPlayerList = writable(false);
-export let showPlayerSettings = writable(false);
-export let showSceneSettings = writable(false);
 
 export let inSession = derived([sessionId], ($sessionId) => {
 	return $sessionId != null && $sessionId.toString() > '';
@@ -150,14 +146,6 @@ export const rollBusy = writable(false);
  * @type {import('svelte/store').Writable<import('js-draw').Editor|null>}
  */
 export let editor = writable(null);
-
-export function getPlayerToken() {
-	const p = get(player);
-	return {
-		id: p.id,
-		src: p.token?.src ?? assetUrl('/assets/missing-image.png')
-	};
-}
 
 
 // ---------------------------------------------------------------------------
@@ -530,7 +518,20 @@ function onSessionStarted(data) {
 	const seeded = [...(data.diceRolls ?? [])]
 		.slice(-MAX_DICE_ROLLS)
 		.map((roll) => describeRoll(roll));
-	diceRolls.set(seeded.reverse());
+	// A roll the others' dice are still settling for is listed when they have had the full reveal time,
+	// unless this page already lists it.
+	const listed = new Set(get(diceRolls).map((r) => r.key));
+	const wait = (/** @type {any} */ r) =>
+		listed.has(r.key) || !Number.isFinite(data.now) || !Number.isFinite(r.at) ? 0 : ROLL_REVEAL_MS - (data.now - r.at);
+	for (const r of seeded.filter((r) => wait(r) > 0)) {
+		setTimeout(() => {
+			if (get(sessionId) !== data.sessionId) return;
+			diceRolls.update((list) =>
+				list.some((x) => x.key === r.key) ? list : [r, ...list].sort(newestFirst).slice(0, MAX_DICE_ROLLS)
+			);
+		}, wait(r));
+	}
+	diceRolls.set(seeded.filter((r) => !(wait(r) > 0)).reverse());
 	diceNext.set(data.player?.diceNext ?? '');
 	diceNextSeq = rollSeq;
 	snapshotWanted.set(data.snapshotWanted === true);
@@ -1162,6 +1163,9 @@ function rollText(r) {
 	return text;
 }
 
+/** The hub's order, which a page's own numbering loses when it rejoins while a roll is being shown. */
+const newestFirst = (/** @type {any} */ a, /** @type {any} */ b) => (b.at ?? 0) - (a.at ?? 0) || b.seq - a.seq;
+
 /** Show every settled roll at the front of the queue, so toasts follow the order the hub rolled them. */
 function flushReveals() {
 	for (const [seq, entry] of reveals) {
@@ -1176,7 +1180,7 @@ function flushReveals() {
 		}
 		diceRolls.update((list) => {
 			if (list.some((r) => r.key === entry.key)) return list;
-			return [entry, ...list].sort((a, b) => b.seq - a.seq).slice(0, MAX_DICE_ROLLS);
+			return [entry, ...list].sort(newestFirst).slice(0, MAX_DICE_ROLLS);
 		});
 	}
 }
