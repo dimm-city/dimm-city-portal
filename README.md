@@ -81,6 +81,24 @@ npm start
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
 
+### Run with Docker
+
+```sh
+docker compose up -d
+```
+
+builds the image and serves the app and the hub on `http://localhost:3000`. [compose.yaml](compose.yaml) lists the environment variables the server reads (the ones above, apart from `PUBLIC_PORTAL_HUB_URL`, which a page served together with its hub does not need), the port mapping and a named volume, `portal-data`, mounted on `/data`. `DATA_DIR` is `/data`, so sessions survive `docker compose restart` and a rebuilt image. Without Compose:
+
+```sh
+docker build -t dimm-city-portal .
+docker run -d -p 3000:3000 -v portal-data:/data dimm-city-portal
+```
+
+- The container runs as the non-root user `node`. A new named volume takes the owner of `/data` from the image and is writable. A bind mount (`-v /srv/portal:/data`) keeps the owner of the host directory: make it writable by uid 1000 (`chown 1000 /srv/portal`).
+- The image has a `HEALTHCHECK` that calls `/healthz`, which answers `200` with `ok` from the server itself. `docker ps` shows the state.
+- Behind a reverse proxy, pass WebSocket upgrades on `/portal-hub` through (for nginx: `proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection "upgrade"`), and set `ADDRESS_HEADER` to the header your proxy sets to the client's address (for example `X-Forwarded-For`); otherwise every client shares the proxy's address and one set of per-address limits. Terminating TLS is the proxy's job.
+- `docker stop` sends `SIGTERM`; the server finishes writing sessions and exits within seconds.
+
 ### Use the client in your own site
 
 Another Svelte or SvelteKit site can render `<Portal>` from this package and gets the canvas, dice, toasts, styles and icons with it. See [Embedding the client in another site](docs/configuration.md#embedding-the-client-in-another-site) for the asset copy step, the `assetsBase` setting and what the portal does to your page.

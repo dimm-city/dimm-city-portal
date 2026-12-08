@@ -86,6 +86,15 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	}
 });
 
+test('/healthz answers 200 before the app, and the front page still comes from the app', async ({ built }) => {
+	const health = await fetch(`${built}/healthz`);
+	expect(health.status).toBe(200);
+	expect(await health.text()).toBe('ok');
+	const front = await fetch(built);
+	expect(front.status).toBe(200);
+	expect(await front.text()).toContain('<html');
+});
+
 test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session lives there', async ({
 	participant,
 	extraServers

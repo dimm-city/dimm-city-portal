@@ -35,3 +35,39 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: docker build -t dimm-city-portal .
+      - run: docker run -d --name portal -p 3000:3000 -v portal-data:/data dimm-city-portal
+      - name: Wait until healthy
+        run: |
+          for i in $(seq 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' portal)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs portal
+          exit 1
+      - run: curl -fsS "$URL/healthz"
+      - run: curl -fsS "$URL/" | grep -q '<html'
+      - run: node .github/scripts/session-survives-restart.mjs create "$URL" "$RUNNER_TEMP/session.json"
+      - run: docker restart portal
+      - name: Wait until healthy again
+        run: |
+          for i in $(seq 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' portal)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs portal
+          exit 1
+      - run: node .github/scripts/session-survives-restart.mjs rejoin "$URL" "$RUNNER_TEMP/session.json"
+      - run: docker logs portal
+        if: always()

@@ -1011,6 +1011,16 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   hours on an unreferenced timer. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
   directory are not supported.
+- `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
+  handler (no hub involved). The image's `HEALTHCHECK` calls it with Node.
+- `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci` and `npm run build`; the run stage holds
+  `build/`, `server.js`, `src/lib/server/`, `package.json`, `package-lock.json` and `npm ci --omit=dev`
+  (adapter-node leaves `dependencies` external), runs as `node`, with `DATA_DIR=/data` (created and owned by `node` before
+  `VOLUME /data`), `PORT=3000` and `CMD ["node", "server.js"]`. `compose.yaml` maps the port, mounts the named volume
+  `portal-data` on `/data` and lists the variables `server.js` reads. The CI job `docker` builds the image, runs it with a
+  named volume, checks `/healthz` and the front page, creates a session and a player seat
+  (`.github/scripts/session-survives-restart.mjs`), restarts the container and rejoins both with the kept credentials
+  (4.5), comparing the seats and `commandsSince(0)`.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
   the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
   server.

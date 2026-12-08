@@ -6,7 +6,14 @@ import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/s
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
-const server = http.createServer(handler);
+// /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK.
+const server = http.createServer((req, res) => {
+	if (req.url === '/healthz') {
+		res.writeHead(200, { 'content-type': 'text/plain' });
+		return res.end('ok');
+	}
+	handler(req, res);
+});
 
 const io = new Server(server, {
 	path: '/portal-hub',
