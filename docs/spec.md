@@ -1,13 +1,6 @@
-# Dimm City Portal: behaviour contract
+# Dimm City Portal: behaviour reference
 
-This file describes what the hub, the client and the editor do **as merged in `main` at commit
-`374b40a` (pull request #10)**, plus the removal of the Azure deployment that follows it on this
-branch. It is the contract every work item builds against, and it is kept current: a work item
-that changes behaviour changes this file in the same commit.
-
-If something here turns out to be wrong or impossible, say so in your report instead of silently
-doing something else. Where this file and the code disagree, that is a finding: report it, then fix
-whichever one is wrong.
+This file describes what the hub, the client and the editor do.
 
 ## 1. What the product is for
 
@@ -34,16 +27,12 @@ Three goals constrain every change:
 
 ## 2. Not built yet
 
-Each of these has an open issue and a brief in `briefs/`. Until its work item is merged, this file
-describes the behaviour without it.
-
-| Issue | What |
-|---|---|
-| #22 | Docker image |
+Nothing is listed.
 
 ## 3. Rules for anyone editing
 
-Moved to `developer-rules.md`.
+A change in behaviour changes this file in the same commit. Where this file and the code disagree, one of them is
+wrong, and it is fixed.
 
 ## 4. Hub protocol
 
@@ -52,7 +41,7 @@ Moved to `developer-rules.md`.
 All session state lives inside that call (no module-level state), so two hubs
 in one process are independent.
 
-`options` (add one only when a work item's brief says so):
+`options`:
 - `diceRules` (default none): a dice ruleset, see 4.7.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
@@ -867,7 +856,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - The dice control shows the local player "Your next roll is <label>." (the rulebook's wording;
   the toast uses the same word) from the server: the
   `player.diceNext` value in the join payload, then the `next` of their own most recent roll
-  once it has been revealed. While a roll of the player's own is held back after a join (5.5), the join
+  (the one the hub made last) once it has been revealed. While a roll of the player's own is held back after a join (5.5), the join
   payload's value is not used (it is what that roll made): the control keeps what it showed before the
   join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
 - Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
