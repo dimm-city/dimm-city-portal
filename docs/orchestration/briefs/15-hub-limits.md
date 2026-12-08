@@ -119,13 +119,19 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   any cap. A connection that stops reading leaves all of it in the hub's memory: read answers,
   join answers, and every broadcast to its session (commands, fog, chat, rolls, the roster).
   Counting requests cannot bound that.
-  - **What is counted.** For each connection the hub counts the size of everything it hands
-    Socket.IO for that connection, from the last moment the connection had nothing unsent
-    (`socket.conn.writeBuffer` empty and `socket.conn.transport.writable`) until it has nothing
-    unsent again or closes.
+  - **What is counted.** For each connection, what the hub has handed Socket.IO for it and the
+    network has not yet taken:
+    - the bytes in its write buffer, counted as engine.io creates each packet and no longer
+      counted once it hands them to the transport (the `packetCreate` and `flush` events on
+      `socket.conn`);
+    - plus what the transport holds and has not yet written (WebSocket: its `bufferedAmount`).
+    A connection closed is counted as nothing. Do not count "everything since the connection was
+    last idle": a reader that keeps up but is never idle at the moment of a send would be counted
+    without end and dropped.
   - **The caps.** `unsentBytes` caps these counts across the process, and an address's
     connections together by its share of it.
-  - **Measuring.** Measure a payload by the size the hub already has for it where it has one (a
+  - **Measuring.** What is counted is real bytes, as above. To decide before sending a read or a
+    join answer, estimate the answer by the size the hub already has for it where it has one (a
     command's cost, `fogCost`), otherwise by its JSON length.
   - **Broadcasts are overcounted, on purpose.** A broadcast is encoded once and shared by every
     connection it goes to, so counting it once per connection overstates the memory. That is
@@ -139,8 +145,11 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
       page tries again as after any drop.
   - **Everything else.** Anything else that would pass either cap is not sent: the connection it
     was for is disconnected. Its page reconnects as after any drop and catches up with reads.
-  - **Cost of checking.** Checking one send must not walk every connection. Recount the
-    connections a cap counts only when that cap would be passed.
+  - **Cost of checking.** Checking one send must not walk every connection, nor every packet a
+    connection holds. Keep each connection's count, and its address's and the process's, as
+    running totals. The transport's part changes without an event: refresh it when sending to
+    that connection, and recount the connections a cap counts only when that cap would be
+    passed.
 
 - **Nothing is dropped silently.**
   - An event with an ack is refused through the ack: `{ ok: false, error, retryAfterMs }`. For a
