@@ -63,9 +63,12 @@ in one process are independent.
   `https://dimm.city`, never `https://dimm.city:443`). A JSONP polling request (a `j` query parameter) is refused too: it carries no
   `Origin` (a `<script src>` on any site sends it) and would let that site in.
 - `authenticate(handshake)` (default none): called once per connection with
-  `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }` or a falsy
-  value to refuse. `id` is the site's user id (string, 1 to 128 chars), `name` follows the name rule,
-  `canCreate` is optional (default `true`). A falsy or invalid result, a throw or a rejection refuses
+  `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }`, `{ guest: true }`
+  or a falsy value to refuse. `id` is the site's user id (string, 1 to 128 chars), `name` follows the name rule,
+  `canCreate` is optional (default `true`) and applies to users: a guest may create a session. `{ guest: true }` (exactly `true`) says the connection has no user:
+  the hub handles it as on a hub without the hook (the name is the one in the payload, the seat is found by its
+  id and secret, Leave removes the seat, it may create a session). A falsy or invalid result (`{ guest: false }`
+  included), a throw or a rejection refuses
   the connection with `connect_error` `Authentication failed`. Both options run in one `io.use`
   middleware, origin first, registered only when one of them is set. Neither handshake headers nor
   auth values are logged. See 4.1 for seats under a hook.
@@ -164,7 +167,16 @@ in one process are independent.
   the public `player.id` stays a random UUID) and a user has one seat per session from any browser.
   The name is the hook's; a name in a payload is ignored. Whenever a socket is bound to an existing
   seat the seat takes the hook's current name. A seat stays when its user leaves, so it keeps counting
-  towards the 64-player limit until the session ends. With Socket.IO's connection state recovery
+  towards the 64-player limit until the session ends. **A seat that belongs to a user is given only to that
+  user.** A connection with no user (a guest) that presents such a seat's id and secret is answered as for
+  a wrong secret: `rejoinFailed` at the handshake, and a Leave kept for later (applied at once or when the session is
+  next loaded) does nothing to it. So a browser left signed out is not the person who was signed in. This is a rule of
+  a hub with the hook: a hub without it finds a seat by its id and secret whether or not the stored seat carries a
+  user id. Seats of guests work as on a hub without the hook, and a user's seat and a guest's can sit in one
+  session. What Socket.IO stores for a lost connection never contains a session (the hub takes the connection out of the
+  session's room on `disconnecting`, before the rooms are stored), so a recovered connection is sent none of a session's
+  traffic, nor what was said while it was away, until its handshake binds it to a seat; rooms a site joined itself are
+  recovered as Socket.IO does it. With Socket.IO's connection state recovery
   `skipMiddlewares: false` is required (a recovered connection would skip the hook), and
   `createPortalServer` throws otherwise. The hook's user is kept inside the hub, never on
   `socket.data`, which a site's own middleware may write. The per-seat secret is still generated and sent when the seat is made but
@@ -339,7 +351,8 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   `playersUpdated` to the others. Invalid: emit `rejoinFailed({ sessionId })`. No `sessionId` in
   auth: do nothing. With `authenticate`: the seat is looked up by the user's id in that session
   (found: bound as a rejoin; not found: `rejoinFailed`; a rejoin never creates a seat), and
-  `playerId` and `secret` are ignored. This ordering matters because socket.io-client flushes buffered emits before
+  `playerId` and `secret` are ignored. A connection the hook answered `{ guest: true }` for is a guest: it is
+  validated by `playerId` and `secret` as above, and a seat that belongs to a user fails that check whatever the secret. This ordering matters because socket.io-client flushes buffered emits before
   its `connect` listeners run.
 - **With `storage`** a session the hub does not hold in memory is loaded from storage when a `joinSession` or
   a handshake rejoin names it; two requests for one id share one load. The id must match
@@ -823,6 +836,18 @@ entry that is not a pair of finite numbers.
 - Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
   the invite link). No password anywhere.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
+- `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that
+  fails (see 4.1), so the page is told the hub refused it and keeps its seat. If a hook does answer guest for a page that
+  has it, the client does nothing special: the page leaves the session and shows the form in create mode (no name
+  field), the session id is no longer in the address and the saved seat is forgotten. Create makes a session as a guest
+  under the name the page still holds; the user's seat stays and they return to it by opening the session's link again
+  while signed in. The same happens when `config.auth` is a function that throws or rejects: the client connects without
+  the site's fields and warns "config.auth failed" in the console, so with such a hook the connection is a guest; a
+  site's function returns a token the hook refuses (the empty string) when its request fails. A refused page keeps its
+  seat's details, and its next Connect calls `config.auth` again: that returns the person to the seat only when
+  `config.auth` is a function that now gives a valid token (with an object, after a reload with a valid token the person
+  opens the session's link again). A site leaves `config.auth` unset for a guest, and gives a function so each
+  connection gets a fresh credential.
 - No dev-only prefills inside `src/lib`.
 
 ### 5.5 Dice

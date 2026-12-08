@@ -311,12 +311,20 @@ a cap (Socket.IO's queue, and the HTTP long-polling answers the client has not r
 
 A site with user accounts passes `authenticate`, called once per connection with the handshake
 (`{ headers, auth, query, address }`; not the socket) and allowed to be async. It returns
-`{ id, name, canCreate }`, or a falsy value to refuse the connection.
+`{ id, name, canCreate }`, `{ guest: true }`, or a falsy value to refuse the connection.
 
 - `id`: the site's stable user id, a string of 1 to 128 characters. It is never sent to any client.
 - `name`: the display name, 1 to 60 characters after trimming. A longer name makes the whole result
   invalid and the user is refused, so cut it to 60 characters in the hook.
-- `canCreate`: optional, `true` by default. `false` lets the user join sessions but not create one.
+- `canCreate`: optional, `true` by default. `false` lets the user join sessions but not create one. It applies to users: a guest (below) may create a session.
+
+`{ guest: true }` says that this connection has no user. Answer it for a connection that has no credential at all;
+refuse a credential that fails (a falsy answer), so that a person whose token has expired is told so and can sign
+in again, instead of being turned into a guest in the middle of a session. The hub then
+treats it exactly as on a hub without the hook: the name is the one typed in the form, the seat is found by its
+id and secret, Leave removes the seat, and it may create a session. Return it for a visitor who is not signed
+in, so that guests and signed-in people can share a page. Only `true` counts: `{ guest: false }` and a falsy
+value still refuse the connection.
 
 A falsy or invalid result, a throw and a rejection each refuse the connection (`connect_error` with the
 message `Authentication failed`) and never affect other connections. The hub writes nothing about the
@@ -334,18 +342,43 @@ the seat, with its token and dice state, shown as not connected; their other tab
 and joining again returns them to it. A host who leaves ends the session, as without the hook. A seat
 that stays keeps counting towards the session's limit of 64 players until the session ends.
 
+**A seat that belongs to a user is given only to that user.** A guest connection that presents such a seat's
+id and secret (a browser with no token, signed out, that still holds the credentials it saved) is answered as for a wrong secret: `rejoinFailed` at the handshake, and a Leave it sends does nothing to
+the seat. This holds only on a hub with the hook: a hub without it gives a seat back to its id and secret whether
+or not the stored seat carries a user id (sessions kept by a hub with the hook and loaded by one without). A
+user's seat and a guest's seat can sit in one session; the roster shows both and the user id is in no payload.
+What Socket.IO keeps for a lost connection (connection state recovery) never contains a session: the hub takes the
+connection out of the session's room before Socket.IO stores its rooms. A recovered connection gets none of the
+session's traffic, not even what was said while it was away, until its handshake binds it to a seat; it then catches
+up as any reconnecting player does. Rooms a site joined itself are recovered as Socket.IO does it.
+
 The client passes the site's credential through `config.auth`, an object or a function returning one
 (or a promise of one), merged into the handshake `auth` on every connect and reconnect. When it is set
-the form does not ask for a name. The fields `sessionId`, `playerId` and `secret` belong to the hub and
-are never sent from `config.auth`. If the hub refuses the connection, also in the middle of a session
-(a revoked token, say), the page goes back to the form, which says "The portal hub refused the
-connection: <the hub's message>." next to any other notice, and does not try again by itself. The seat's
-stored details are kept. The user's next Create or Connect tries the connection again, calling
-`config.auth` again so it can supply a fresh token; if that is refused too the form says so again, and a
-Connect for the session returns the user to their seat. While a seat from before the refusal is kept, the
-next connection takes that seat back whatever the user asked for, and they are told; if the seat is gone,
-what they asked for is sent. A hub that cannot be reached is still shown as
-"Cannot reach the portal hub. Retrying..." and retried.
+the form does not ask for a name, so leave `config.auth` unset for a guest: the form then asks for one. The
+fields `sessionId`, `playerId` and `secret` belong to the hub and are never sent from `config.auth`. A hub that
+cannot be reached is shown as "Cannot reach the portal hub. Retrying..." and retried. For a signed-in person
+there are three outcomes when the connection drops in the middle of a session. What a function that throws or
+rejects leads to depends on what the hook answers for a connection with no credential: the page then connects
+without the site's fields and warns "config.auth failed" in the console, and the second or third item below applies.
+
+- **A function that returns a valid token at each connect.** The person stays in the session.
+- **A credential that fails, with a hook that refuses it; or a function that throws or rejects, with a hook that
+  refuses a connection with no credential.** The credential that fails is an object, a function that returns an
+  old token, or the empty token that the `portalAuth` function above returns when its request fails. The hub
+  refuses the connection. The page goes back to the form, which says "The portal hub refused the connection:
+  <the hub's message>." next to any other notice, and does not try again by itself. The seat's stored details are
+  kept; the next Create or Connect tries again and is refused again until the token is valid (with `portalAuth`,
+  once its request works again, one Connect returns the person to the seat). With an object, after a reload with
+  a valid token the person opens the session's link again and is back in the seat (a Connect for the session
+  returns them to it; while a seat from before is kept, the next connection takes it back whatever they asked
+  for, and they are told).
+- **A hook that answers guest for a credential that fails, or for a connection with no credential after a function
+  that throws or rejects.** The person is out of the session as a guest: the form is in create mode with no name
+  field, the session id is no longer in the address and the saved seat is forgotten. (For a credential that fails
+  the page did send its fields and warns nothing; after a function that throws it warns "config.auth failed".)
+  Create makes a session as a guest under the name the page still holds. The user's own seat stays: they return
+  to it by opening the session's link while signed in with a valid token, which shows the connect form, and
+  pressing Connect.
 
 ### Example: a site that signs users in with Google
 

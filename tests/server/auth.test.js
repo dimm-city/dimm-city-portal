@@ -1,9 +1,10 @@
-import { test, describe, mock } from 'node:test';
+import { test, describe, mock, after } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
 import { io as connectClient } from 'socket.io-client';
-import { createPortalServer } from '../../src/lib/server/PortalServer.js';
+import { SessionAwareAdapter } from 'socket.io-adapter';
+import { createPortalServer, createFileStorage } from '../../src/lib/server/PortalServer.js';
 import {
 	startHub,
 	createSession,
@@ -15,6 +16,7 @@ import {
 	post,
 	placeToken
 } from './fixtures.js';
+import { tmpDir, removeTmpDirs, until } from './storeFixtures.js';
 
 /** What the site knows: a token in the handshake stands for a user. */
 const USERS = {
@@ -878,6 +880,438 @@ describe('connection state recovery with a hook', { timeout: 30000 }, () => {
 			assert.match((await refused).message, /not allowed to create/, 'still the hook user, who cannot create');
 		} finally {
 			c.close();
+			await t.close();
+		}
+	});
+});
+
+after(removeTmpDirs);
+
+describe('authenticate: guests', () => {
+	/** A token is a user, anything else is a guest. */
+	const withGuests = (handshake) => USERS[handshake.auth?.token] ?? { guest: true };
+	const credentials = (payload) => ({ sessionId: payload.sessionId, playerId: payload.player.id, secret: payload.secret });
+
+	test('a guest creates, joins and rolls under the name typed in the form; a reload resumes the seat; Leave removes it', async () => {
+		const t = await startHub({ authenticate: withGuests, diceRules: counting });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host, 'Table', 'Hana');
+			assert.equal(created.player.name, 'Hana');
+			assert.equal(typeof created.secret, 'string');
+			const pip = await t.connect();
+			const joined = await joinSession(pip, created.sessionId, 'Pip');
+			assert.equal(joined.player.name, 'Pip');
+			assert.equal(joined.rejoined, false);
+			assert.equal(typeof joined.secret, 'string');
+
+			const rolled = once(host, 'diceRollResult');
+			pip.emit('requestDiceRoll', { expression: '1d6' });
+			assert.equal((await rolled).next, 'n=1');
+
+			// a reload: a new socket with the saved id and secret is the same seat
+			pip.close();
+			const reloaded = await t.connect(credentials(joined));
+			await settle();
+			const [again] = received(reloaded, 'sessionJoined')[0];
+			assert.equal(again.rejoined, true);
+			assert.equal(again.player.id, joined.player.id);
+			assert.equal(again.player.diceNext, 'n=1');
+			// a wrong secret is refused
+			const wrong = await t.connect({ ...credentials(joined), secret: 'wrong' });
+			await settle();
+			assert.equal(received(wrong, 'rejoinFailed').length, 1);
+
+			// Leave removes the seat for good
+			reloaded.emit('leaveSession');
+			await settle();
+			assert.deepEqual(received(host, 'playersUpdated').at(-1)[0].players, []);
+			const gone = await t.connect(credentials(joined));
+			await settle();
+			assert.equal(received(gone, 'rejoinFailed').length, 1);
+			assert.equal(received(gone, 'sessionJoined').length, 0);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a guest on a hub with the hook may create a session too, and a joined user is named by the hook', async () => {
+		const t = await startHub({ authenticate: withGuests });
+		try {
+			const ada = await connectAs(t, 'ada');
+			const created = await createSession(ada, 'Ada table', 'ignored');
+			assert.equal(created.player.name, 'Ada');
+			const guest = await t.connect({ token: 'expired-or-missing' });
+			const joined = await joinSession(guest, created.sessionId, 'Gus');
+			assert.equal(joined.player.name, 'Gus');
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a user and a guest sit in one session: each roster shows both and no payload carries the user id', async () => {
+		const t = await startHub({ authenticate: withGuests, diceRules: counting });
+		try {
+			const ada = await connectAs(t, 'ada');
+			const created = await createSession(ada);
+			const bo = await connectAs(t, 'bo');
+			const boSeat = await joinSession(bo, created.sessionId);
+			const gus = await t.connect();
+			const gusSeat = await joinSession(gus, created.sessionId, 'Gus');
+			await settle();
+			const roster = (socket) => received(socket, 'playersUpdated').at(-1)[0];
+			for (const socket of [ada, bo]) {
+				assert.deepEqual(roster(socket).players.map((p) => p.name).sort(), ['Bo', 'Gus']);
+			}
+			assert.deepEqual(roster(ada).host.name, 'Ada');
+			assert.deepEqual(gusSeat.players.map((p) => p.name).sort(), ['Bo', 'Gus'], 'the guest sees the user in the join payload');
+			assert.notEqual(boSeat.player.id, gusSeat.player.id);
+
+			const rolled = once(ada, 'diceRollResult');
+			gus.emit('requestDiceRoll', { expression: '1d6' });
+			await rolled;
+			bo.emit('requestDiceRoll', { expression: '1d6' });
+			await post(bo, placeToken('bo-t'));
+			await post(gus, placeToken('gus-t'));
+			await emitAck(ada, 'commandsSince', 0);
+			await settle();
+
+			let total = 0;
+			for (const s of [ada, bo, gus]) {
+				for (const e of /** @type {any} */ (s).log) {
+					total++;
+					const text = JSON.stringify(e);
+					for (const u of Object.values(USERS)) {
+						assert.ok(!text.includes(u.id), `a user id was sent in ${e.event}`);
+					}
+					assert.ok(!/"?userId"?/.test(text), `a userId field was sent in ${e.event}`);
+				}
+			}
+			assert.ok(total > 10, 'the check looked at real traffic');
+		} finally {
+			await t.close();
+		}
+	});
+
+	test("a guest with a user's seat id and secret is refused at the handshake and through a kept Leave; the user keeps the seat", async () => {
+		const t = await startHub({ authenticate: withGuests });
+		try {
+			const ada = await connectAs(t, 'ada');
+			const created = await createSession(ada);
+			const bo = await connectAs(t, 'bo');
+			const boSeat = await joinSession(bo, created.sessionId);
+			assert.equal(typeof boSeat.secret, 'string');
+			bo.close();
+			await settle();
+
+			// a browser left signed out presents what the signed-in one saved
+			const guest = await t.connect(credentials(boSeat));
+			await settle();
+			assert.deepEqual(received(guest, 'rejoinFailed'), [[{ sessionId: created.sessionId }]]);
+			assert.equal(received(guest, 'sessionJoined').length, 0);
+			assert.equal((await post(guest, placeToken('x'))).ok, false);
+			// its Leave does not remove the seat
+			guest.emit('leaveSession');
+			await settle();
+			assert.equal(received(ada, 'playersUpdated').at(-1)[0].players.length, 1);
+
+			// the user still gets the seat back, by user, with nothing but the token
+			const back = await connectAs(t, 'bo', { sessionId: created.sessionId });
+			await settle();
+			const [again] = received(back, 'sessionJoined')[0];
+			assert.equal(again.rejoined, true);
+			assert.equal(again.player.id, boSeat.player.id);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test("a guest's Leave kept until the session is loaded does not remove a user's seat", async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		const first = await startHub({ authenticate: withGuests, storage: real });
+		const ada = await connectAs(first, 'ada');
+		const created = await createSession(ada);
+		const bo = await connectAs(first, 'bo');
+		const boSeat = await joinSession(bo, created.sessionId);
+		const gusSeat = await joinSession(await first.connect(), created.sessionId, 'Gus');
+		await first.hub.flush();
+		await first.close();
+
+		let down = true;
+		const storage = { ...real, load: async (id) => (down ? Promise.reject(new Error('down (test)')) : real.load(id)) };
+		const second = await startHub({ authenticate: withGuests, storage });
+		try {
+			// two guests press Leave while the session cannot be loaded: one with the user's seat, one with their own
+			const imposter = await second.connect(credentials(boSeat));
+			await until(() => received(imposter, 'rejoinUnavailable').length, 'the failed load');
+			imposter.emit('leaveSession');
+			const gus = await second.connect(credentials(gusSeat));
+			await until(() => received(gus, 'rejoinUnavailable').length, 'the failed load');
+			gus.emit('leaveSession');
+			await settle(100);
+			down = false;
+
+			const host = await connectAs(second, 'ada', { sessionId: created.sessionId });
+			await until(() => received(host, 'sessionJoined').length, 'the host back');
+			const [hostBack] = received(host, 'sessionJoined')[0];
+			assert.deepEqual(hostBack.players.map((p) => p.id), [boSeat.player.id], "the guest's own seat left, the user's did not");
+			const back = await connectAs(second, 'bo', { sessionId: created.sessionId });
+			await until(() => received(back, 'sessionJoined').length, 'the user back');
+			assert.equal(received(back, 'sessionJoined')[0][0].player.id, boSeat.player.id);
+		} finally {
+			await second.close();
+		}
+	});
+
+	/** A client that reconnects by itself and keeps what it receives; `auth` is read at each connect. */
+	const recovering = (t, auth) => {
+		const c = connectClient(t.url, {
+			path: '/portal-hub',
+			forceNew: true,
+			transports: ['websocket'],
+			reconnection: true,
+			reconnectionDelay: 20,
+			auth: (cb) => cb(auth())
+		});
+		/** @type {string[]} */
+		const log = [];
+		/** @type {{ event: string, args: any[] }[]} */
+		const events = [];
+		c.onAny((event, ...args) => {
+			log.push(event);
+			events.push({ event, args });
+		});
+		return Object.assign(c, { names: log, events });
+	};
+
+	/** Ada hosts, `c` (token bo) and Cy sit in her session, then the hook stops knowing Bo's token and `c` drops. */
+	async function dropAfterExpiry(t, c, valid, extraAuth) {
+		const ada = await connectAs(t, 'ada');
+		const created = await createSession(ada);
+		if (!c.connected) await once(c, 'connect');
+		const joined = await joinSession(c, created.sessionId);
+		const cy = await connectAs(t, 'cy');
+		const seen = once(c, 'playersUpdated');
+		await joinSession(cy, created.sessionId);
+		await seen;
+		extraAuth.sessionId = created.sessionId;
+		extraAuth.playerId = joined.player.id;
+		extraAuth.secret = joined.secret;
+		return { ada, cy, created, joined, drop: (expire) => {
+			if (expire) valid.delete('bo');
+			const back = once(c, 'connect', 5000);
+			c.io.engine.close();
+			return back;
+		} };
+	}
+
+	test('a recovered connection that is not bound to a seat gets none of the session\'s traffic; one that is bound again does', async () => {
+		for (const stillValid of [false, true]) {
+			const valid = new Set(['ada', 'bo', 'cy']);
+			const hook = (h) => (valid.has(h.auth?.token) ? USERS[h.auth.token] : { guest: true });
+			const t = await startHub({ authenticate: hook }, { connectionStateRecovery: { skipMiddlewares: false } });
+			const extra = {};
+			const c = recovering(t, () => ({ token: 'bo', ...extra }));
+			try {
+				const { ada, drop } = await dropAfterExpiry(t, c, valid, extra);
+				const packets = [];
+				c.io.on('packet', (p) => packets.push(p.data?.[0]));
+				await drop(!stillValid);
+				await settle(150);
+				assert.equal(c.recovered, true);
+				assert.equal(c.names.includes('rejoinFailed'), !stillValid);
+				c.names.length = 0;
+				ada.emit('sendChat', { text: 'for the table only' });
+				await settle(200);
+				// a refused seat is not in the room, the user's own seat is
+				assert.deepEqual(
+					c.names.filter((e) => e === 'chatMessage'),
+					stillValid ? ['chatMessage'] : [],
+					stillValid ? 'a user bound again gets the chat' : 'a connection with no seat got the chat'
+				);
+				if (!stillValid) {
+					// its seat shows as not connected
+					assert.equal(received(ada, 'playersUpdated').at(-1)[0].players.find((p) => p.name === 'Bo').connected, false);
+				}
+			} finally {
+				c.close();
+				await t.close();
+			}
+		}
+	});
+
+	test('a recovered connection that presents a wrong secret is not given the seat, with a hook that answers guest and on a hub without the hook', async () => {
+		for (const hook of [undefined, () => ({ guest: true })]) {
+			const t = await startHub({ authenticate: hook }, { connectionStateRecovery: { skipMiddlewares: false } });
+			const extra = {};
+			const c = recovering(t, () => extra);
+			try {
+				const host = await t.connect();
+				const created = await createSession(host);
+				if (!c.connected) await once(c, 'connect');
+				const joined = await joinSession(c, created.sessionId, 'Pip');
+				const other = await t.connect();
+				const seen = once(c, 'playersUpdated');
+				await joinSession(other, created.sessionId, 'Bo');
+				await seen;
+				// the client holds a wrong secret: its seat is not given back
+				Object.assign(extra, { sessionId: created.sessionId, playerId: joined.player.id, secret: 'wrong' });
+				const back = once(c, 'connect', 5000);
+				c.io.engine.close();
+				await back;
+				await settle(150);
+				assert.equal(c.recovered, true);
+				c.names.length = 0;
+				host.emit('sendChat', { text: 'for the table only' });
+				await settle(200);
+				assert.deepEqual(c.names.filter((e) => e === 'chatMessage'), [], 'a connection with no seat got the chat');
+			} finally {
+				c.close();
+				await t.close();
+			}
+		}
+	});
+
+	test('a room the site itself joined survives the recovery of a connection, with what it missed there', async () => {
+		const t = await startHub({ authenticate: withGuests }, { connectionStateRecovery: { skipMiddlewares: false } });
+		t.io.on('connection', (s) => {
+			if (!s.recovered) s.join('site-lobby');
+		});
+		const extra = {};
+		const c = recovering(t, () => extra);
+		const news = [];
+		c.on('site-news', (n) => news.push(n));
+		try {
+			await once(c, 'connect');
+			t.io.to('site-lobby').emit('site-news', 1);
+			await settle(100);
+			c.io.reconnectionDelay(600);
+			const back = once(c, 'connect', 5000);
+			c.io.engine.close();
+			await settle(100);
+			t.io.to('site-lobby').emit('site-news', 2); // while the connection is away
+			await back;
+			await settle(100);
+			t.io.to('site-lobby').emit('site-news', 3);
+			await settle(150);
+			assert.equal(c.recovered, true);
+			assert.deepEqual(news, [1, 2, 3]);
+		} finally {
+			c.close();
+			await t.close();
+		}
+	});
+
+	/** An adapter that copies the session data when it stores it, as one that keeps sessions elsewhere does. */
+	class Copying extends SessionAwareAdapter {
+		persistSession(stored) {
+			super.persistSession({ ...stored, data: structuredClone(stored.data) });
+		}
+	}
+
+	test('what a connection missed while it was away is not replayed to it unless its handshake binds it to a seat, and it never acts as the seat', async () => {
+		for (const answer of ['guest', 'refuse', 'user']) {
+			const valid = new Set(['ada', 'bo', 'cy']);
+			const hook = (h) => (valid.has(h.auth?.token) ? USERS[h.auth.token] : answer === 'refuse' ? null : { guest: true });
+			// a copying adapter: the data a recovered connection gets back still names its old seat
+			const t = await startHub({ authenticate: hook }, { connectionStateRecovery: { skipMiddlewares: false }, adapter: Copying });
+			const extra = {};
+			const c = recovering(t, () => ({ token: 'bo', ...extra }));
+			c.io.reconnectionDelay(600);
+			const wire = [];
+			c.io.on('packet', (p) => wire.push(p.data?.[0]));
+			try {
+				const { ada } = await dropAfterExpiry(t, c, valid, extra);
+				if (answer === 'user') valid.add('bo');
+				else valid.delete('bo');
+				c.names.length = 0;
+				wire.length = 0;
+				const settled = once(c, answer === 'refuse' ? 'connect_error' : 'connect', 8000);
+				c.io.engine.close();
+				await settle(150);
+				ada.emit('sendChat', { text: 'said while Bo was away' });
+				await settled;
+				await settle(250);
+				const chats = (names) => names.filter((e) => e === 'chatMessage').length;
+				if (answer === 'user') {
+					// bound again: it has the chat once, in what the hub sends it on joining or as the message, not both
+					const joined = c.events.filter((e) => e.event === 'sessionJoined');
+					const inPayload = joined.length ? joined.at(-1).args[0].chat.filter((m) => m.text === 'said while Bo was away').length : 0;
+					assert.equal(inPayload + chats(c.names), 1, 'the chat said while it was away arrives exactly once');
+					const roster = received(ada, 'playersUpdated').at(-1)[0].players.find((p) => p.name === 'Bo');
+					assert.equal(roster.connected, true);
+					c.close();
+					await settle(150);
+					assert.equal(received(ada, 'playersUpdated').at(-1)[0].players.find((p) => p.name === 'Bo').connected, false, 'one connection of the seat');
+					continue;
+				}
+				assert.equal(chats(c.names), 0, `${answer}: no chat on the page`);
+				assert.deepEqual(wire.filter((e) => e === 'chatMessage'), [], `${answer}: no chat on the wire`);
+				assert.deepEqual(wire.filter((e) => e === 'playersUpdated'), [], `${answer}: no roster on the wire`);
+				if (answer === 'guest') {
+					const posted = await post(c, placeToken('guest-thing'));
+					c.emit('sendChat', { text: 'I am Bo' });
+					await settle(200);
+					assert.equal(posted.ok, false, 'a guest connection acted as the seat of the user');
+					assert.deepEqual(received(ada, 'chatMessage').map((a) => a[0].text), ['said while Bo was away']);
+				}
+			} finally {
+				c.close();
+				await t.close();
+			}
+		}
+	});
+
+	test('a hub without the hook gives a stored seat back by id and secret, also one a user had, and a Leave removes it', async () => {
+		const dir = await tmpDir();
+		const first = await startHub({ authenticate: withGuests, storage: createFileStorage(dir) });
+		const ada = await connectAs(first, 'ada');
+		const created = await createSession(ada);
+		const boSeat = await joinSession(await connectAs(first, 'bo'), created.sessionId);
+		const boSeat2 = await joinSession(await connectAs(first, 'cy'), created.sessionId);
+		await first.hub.flush();
+		await first.close();
+
+		const real = createFileStorage(dir);
+		const slow = { ...real, load: async (id) => (await settle(300), real.load(id)) };
+		const second = await startHub({ storage: slow });
+		try {
+			const outcome = async (p) => {
+				const s = await second.connect(credentials(p));
+				await until(() => received(s, 'sessionJoined').length || received(s, 'rejoinFailed').length, 'an answer');
+				return received(s, 'sessionJoined').length ? 'sessionJoined' : received(s, 'rejoinFailed').length ? 'rejoinFailed' : 'nothing';
+			};
+			// a Leave kept for later removes the seat it names, as it always did
+			const leaver = await second.connect(credentials(boSeat2));
+			leaver.emit('leaveSession'); // before the session is loaded from storage
+			await settle(100);
+			assert.equal(await outcome(created), 'sessionJoined', 'the host');
+			assert.equal(await outcome(boSeat), 'sessionJoined', 'a player');
+			assert.equal(await outcome(boSeat2), 'rejoinFailed', 'Cy left');
+			assert.equal(await outcome(boSeat), 'sessionJoined', 'Bo did not');
+		} finally {
+			await second.close();
+		}
+	});
+
+	test('a falsy answer, { guest: false } and { guest: "yes" } still refuse the connection', async () => {
+		for (const answer of [null, undefined, false, 0, '', { guest: false }, { guest: 'yes' }, { guest: 1 }, { guest: false, id: 'a' }]) {
+			const t = await startHub({ authenticate: () => answer });
+			try {
+				const r = /** @type {any} */ (await tryConnect(t.url));
+				assert.equal(r.error?.message, 'Authentication failed', JSON.stringify(answer) ?? String(answer));
+			} finally {
+				await t.close();
+			}
+		}
+		// positive control: { guest: true } is let in
+		const t = await startHub({ authenticate: () => ({ guest: true }) });
+		try {
+			const r = /** @type {any} */ (await tryConnect(t.url));
+			assert.ok(r.socket);
+			r.socket.close();
+		} finally {
 			await t.close();
 		}
 	});

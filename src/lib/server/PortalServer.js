@@ -601,6 +601,8 @@ export function createPortalServer(io, options = {}) {
 				if (authenticate) {
 					const { headers, auth, query, address } = handshake;
 					const result = /** @type {any} */ (await authenticate({ headers, auth, query, address }));
+					// `{ guest: true }`: no user. The connection is handled as on a hub without the hook.
+					if (result?.guest === true) return next();
 					const name = cleanName(result?.name);
 					const id = result?.id;
 					const canCreate = result?.canCreate === undefined ? true : result.canCreate;
@@ -1021,7 +1023,8 @@ export function createPortalServer(io, options = {}) {
 			: typeof intent.playerId === 'string'
 				? session.players.get(intent.playerId)
 				: undefined;
-		if (player && (intent.userId || secretMatches(intent.secret, player.secretHash))) leave(null, session, player, !!intent.userId);
+		// With the hook, a seat that belongs to a user is only given to that user.
+		if (player && (intent.userId || ((!authenticate || !player.userId) && secretMatches(intent.secret, player.secretHash)))) leave(null, session, player, !!intent.userId);
 	}
 
 	/**
@@ -1069,7 +1072,8 @@ export function createPortalServer(io, options = {}) {
 					: typeof auth.playerId === 'string'
 						? session.players.get(auth.playerId)
 						: undefined;
-			if (!session || !player || (!user && !secretMatches(auth.secret, player.secretHash))) {
+			// With the hook, a connection with no user is not given a seat that belongs to a user.
+			if (!session || !player || (!user && ((authenticate && player.userId) || !secretMatches(auth.secret, player.secretHash)))) {
 				socket.emit('rejoinFailed', { sessionId: auth.sessionId });
 				return;
 			}
@@ -1478,6 +1482,12 @@ export function createPortalServer(io, options = {}) {
 
 	io.on('connection', (socket) => {
 		socket.data ??= {};
+		// A recovered connection is bound to no seat until its handshake binds it (below). With an adapter that
+		// copies the stored session data, `socket.data` still names the seat it had.
+		if (socket.recovered) {
+			delete socket.data.sessionId;
+			delete socket.data.playerId;
+		}
 
 		/**
 		 * Register a handler that can never throw out into the process.
@@ -2059,6 +2069,18 @@ export function createPortalServer(io, options = {}) {
 			session.chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
 			persistMeta(session);
 			io.to(session.sessionId).emit('chatMessage', message);
+		});
+
+		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one
+		// what was sent to them meanwhile. A session is never part of that: it leaves the room first, and the
+		// handshake binds the connection to its seat again (and sends what it missed) or does not.
+		socket.on('disconnecting', () => {
+			try {
+				const sessionId = socket.data.sessionId;
+				if (typeof sessionId === 'string') socket.leave(sessionId);
+			} catch (e) {
+				console.error('Portal disconnect failed', e);
+			}
 		});
 
 		socket.on('disconnect', () => {
