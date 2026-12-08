@@ -1,9 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from './helpers/fixtures.js';
 import { layoutProblems, toasts } from './helpers/portal.js';
+import { createPortalToken } from '../../src/lib/server/token.js';
+
+/** The secret the built server is started with (PORTAL_AUTH_SECRET). The pages of the tests below carry no token: they are guests. */
+const AUTH_SECRET = 'the secret of the production tests';
 
 /** A free port: ask the system for one and give it back. */
 function freePort() {
@@ -40,7 +45,7 @@ const test = base.extend({
 		// eslint-disable-next-line no-empty-pattern
 		async ({}, use) => {
 			execFileSync('npx', ['vite', 'build'], { stdio: 'ignore', timeout: 120_000 });
-			const server = await startServer(await freePort());
+			const server = await startServer(await freePort(), { PORTAL_AUTH_SECRET: AUTH_SECRET });
 			await use(server.url);
 			await server.stop();
 			// What the build left behind.
@@ -191,4 +196,98 @@ test('ADDRESS_HEADER: the client address is the last value of that header, and t
 	// Without the variable the header is not read: all of these are the connection's own address.
 	for (let i = 0; i < 10; i++) expect(await create(without, `10.0.0.${i}`)).toBe('created');
 	expect(await create(without, '10.0.0.99')).toMatchObject({ action: 'createSession' });
+});
+
+test('PORTAL_AUTH_SECRET: a token makes a signed-in user, no token is a guest, a token that fails is refused, and a page joins as a guest', async ({
+	participant,
+	built
+}) => {
+	/** A raw client; resolves once connected. */
+	const connect = async (auth) => {
+		const socket = connectClient(built, { path: '/portal-hub', forceNew: true, transports: ['websocket'], auth });
+		await new Promise((resolve, reject) => {
+			socket.once('connect', resolve);
+			socket.once('connect_error', reject);
+		});
+		return socket;
+	};
+	const answer = (socket, event, ...also) =>
+		new Promise((resolve) => {
+			socket.once(event, resolve);
+			for (const other of also) socket.once(other, resolve);
+		});
+	const adaToken = createPortalToken({ id: 'site-user-ada', name: 'Ada' }, AUTH_SECRET);
+	const sockets = [];
+	try {
+		// A connection whose handshake carries a token for Ada creates a session and is named "Ada", whatever the form said.
+		const ada = await connect({ token: adaToken });
+		sockets.push(ada);
+		const rosters = [];
+		ada.on('playersUpdated', (roster) => rosters.push(roster));
+		const created = answer(ada, 'sessionCreated');
+		ada.emit('createSession', { name: 'Friday Game', player: { name: 'not Ada' } });
+		const host = await created;
+		expect(host.player).toMatchObject({ name: 'Ada', host: true });
+
+		// A second connection with a token for the same id has the same seat.
+		const second = await connect({ token: createPortalToken({ id: 'site-user-ada', name: 'Ada' }, AUTH_SECRET) });
+		sockets.push(second);
+		const rejoined = answer(second, 'sessionJoined');
+		second.emit('joinSession', { sessionId: host.sessionId, player: { name: 'someone else' } });
+		expect(await rejoined).toMatchObject({ rejoined: true, player: { id: host.player.id, name: 'Ada', host: true } });
+
+		// A connection with no token, or with `token: null`, is a guest, under the name it sends.
+		const guests = [];
+		for (const [label, auth] of [
+			['no token', undefined],
+			['null token', { token: null }]
+		]) {
+			const socket = await connect(auth);
+			sockets.push(socket);
+			const joined = answer(socket, 'sessionJoined');
+			socket.emit('joinSession', { sessionId: host.sessionId, player: { name: `Guest ${label}` } });
+			const payload = await joined;
+			expect(payload.player.name).toBe(`Guest ${label}`);
+			expect(payload.player.id).not.toBe(host.player.id);
+			expect(payload.rejoined).toBe(false);
+			guests.push(payload.player.name);
+		}
+
+		// A token that fails is refused, not turned into a guest: another secret, a damaged token, an expired one, and values that are no token.
+		const now = Math.floor(Date.now() / 1000);
+		const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+		const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'site-user-ada', name: 'Ada', iat: now - 7200, exp: now - 3600 })}`;
+		const expired = `${body}.${createHmac('sha256', AUTH_SECRET).update(body).digest('base64url')}`;
+		for (const [label, token] of [
+			['another secret', createPortalToken({ id: 'site-user-ada', name: 'Ada' }, 'another secret')],
+			['a damaged token', adaToken.slice(0, -2) + 'xx'],
+			['an expired token', expired],
+			['an empty token', ''],
+			['a number', 5]
+		]) {
+			await expect(connect({ token }), label).rejects.toMatchObject({ message: 'Authentication failed' });
+		}
+		// Positive control: a fresh token is accepted.
+		sockets.push(await connect({ token: adaToken }));
+
+		// A browser page is a guest too: it is asked for a name, joins under it, and what the hub sends it names the user and the other guests.
+		const page = await participant('pia');
+		const received = [];
+		page.on('websocket', (ws) => ws.on('framereceived', (frame) => received.push(String(frame.payload))));
+		await page.goto(`${built}/?mode=join&session=${host.sessionId}`);
+		await page.getByLabel('Your Name').fill('Pia');
+		await page.getByRole('button', { name: 'Connect', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Leave Session' })).toBeVisible();
+		const joinedFrame = received.find((f) => f.startsWith('42["sessionJoined"'));
+		const view = JSON.parse(joinedFrame.slice(2))[1];
+		expect(view.player.name).toBe('Pia');
+		expect(view.host.name).toBe('Ada');
+		expect(view.players.map((p) => p.name).sort()).toEqual([...guests, 'Pia'].sort());
+		// and the others are told about the page
+		await expect
+			.poll(() => rosters.at(-1)?.players.map((p) => p.name).sort())
+			.toEqual([...guests, 'Pia'].sort());
+	} finally {
+		for (const socket of sockets) socket.close();
+	}
 });

@@ -1034,9 +1034,20 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
   Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
   runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`), `CORS_ORIGIN` and `ALLOWED_ORIGINS`
-  (comma separated, becomes `allowedOrigins`; no `authenticate`) come from the
+  (comma separated, becomes `allowedOrigins`; `authenticate` only with `PORTAL_AUTH_SECRET`, below) come from the
   environment. After `npm run build && npm start` the whole app including the hub works on one
   port with no environment variables. It shuts down on SIGTERM and SIGINT.
+- `PORTAL_AUTH_SECRET`: when set (not empty), `server.js` passes
+  an `authenticate` hook to the hub: a handshake with no `auth.token` (`undefined`, `null`, or no `auth`) is a guest, any
+  other `auth.token` goes to `verifyPortalToken(auth.token, secret)`: valid, it is that user; not valid (expired, damaged,
+  another secret, not a string, empty) the answer is `null`, which refuses the connection (`Authentication failed`), so a
+  signed-in person whose token expires keeps their seat (a refused page keeps its seat's details, see 5.4 and docs/server-example.md) instead of becoming a guest.
+  Unset: no hook, as before. `src/lib/server/token.js` holds `createPortalToken(user, secret, { expiresInSeconds })` and
+  `verifyPortalToken(token, secret)`: HS256, claims `sub`, `name`, `iat`, `exp`, 12 hours by default, at most 4096
+  characters, imports only `node:crypto`; `user.id` is 1 to 128 characters and `user.name` 1 to 60 after trimming (the
+  hub's limits; the token carries the trimmed name), `createPortalToken` throws without them and `verifyPortalToken`
+  answers `null` for a token without them. The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
+  import it. A site passes the token as `config.auth = { token }` or `() => ({ token })`.
 - `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
   sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`
   and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to

@@ -26,8 +26,10 @@ It reads these environment variables:
   CORS does not apply to WebSockets, so this setting does not stop other origins from opening a
   WebSocket connection to the hub. Use `ALLOWED_ORIGINS` for that.
 - `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city,https://play.dimm.city`.
-  Becomes the `allowedOrigins` option (see below). Unset, or no entry left after trimming: no check. The standalone server sets
-  no `authenticate` hook.
+  Becomes the `allowedOrigins` option (see below). Unset, or no entry left after trimming: no check.
+- `PORTAL_AUTH_SECRET`: a secret shared with your site's server. When set (not empty), the standalone server
+  passes an `authenticate` hook that reads `auth.token` (see "Example: the portal token" below): no token is a
+  guest, a valid token is that user, any other token refuses the connection. Unset: no hook.
 - `ADDRESS_HEADER`: the request header that holds the client's address, for example `X-Forwarded-For`. Becomes
   `limits.address` (see "Limits" below). The last comma separated value is used, the one the nearest proxy added.
   Unset, or the header absent: the connection's own address. Behind a proxy every connection has the proxy's address, so
@@ -436,3 +438,68 @@ authenticate: async ({ headers }) => {
 ```
 
 Cross-origin cookies are not supported: a site on another origin passes a token through `config.auth`.
+
+### Example: the portal token
+
+A site that has its own sign-in does not need a third party's token. The package makes and checks its own:
+`dimm-city-portal/token` exports `createPortalToken(user, secret, { expiresInSeconds })` and
+`verifyPortalToken(token, secret)`, a plain HS256 JWT valid for 12 hours by default. The module imports nothing
+but `node:crypto`. The same secret is on both sides: the site's server makes the token, the page passes it on,
+the hub checks it. Never ship the secret to a browser.
+
+```js
+// The site's server. An endpoint that makes a token for the person who is signed in to the site
+// (never in code the browser gets; the secret stays here):
+import { createPortalToken } from 'dimm-city-portal/token';
+app.get('/portal-token', (req, res) => {
+	const user = req.user; // your own sign-in
+	if (!user) return res.status(401).end();
+	res.json({
+		token: createPortalToken({ id: String(user.id), name: user.displayName }, process.env.PORTAL_AUTH_SECRET)
+	});
+});
+```
+
+```svelte
+<script>
+	import { Portal } from 'dimm-city-portal';
+	// A function, so each connection gets a fresh token. A token made when the page was rendered would expire
+	// while the page is open (12 hours by default), and the next reconnect would be refused. For a guest leave
+	// config.auth unset. The function never throws, and when the request fails for any reason it returns the
+	// empty string, which the hook refuses: a failure must not look like "no token", which is a guest.
+	async function portalAuth() {
+		try {
+			const response = await fetch('/portal-token');
+			const { token } = response.ok ? await response.json() : {};
+			return { token: typeof token === 'string' ? token : '' };
+		} catch {
+			return { token: '' };
+		}
+	}
+	const config = { auth: portalAuth };
+</script>
+
+<Portal {config} />
+```
+
+```js
+// The hub, with the same secret. With the standalone server.js, set PORTAL_AUTH_SECRET instead of writing this:
+import { verifyPortalToken } from 'dimm-city-portal/token';
+createPortalServer(io, {
+	authenticate: ({ auth }) =>
+		auth?.token === undefined || auth.token === null
+			? { guest: true } // no credential: a visitor who is not signed in
+			: verifyPortalToken(auth.token, secret) // a token that fails is `null`: the connection is refused
+});
+```
+
+`user.id` is 1 to 128 characters and `user.name` is required, 1 to 60 characters after trimming: they are the
+hub's own limits, so a token never carries a user the hub would refuse. `createPortalToken` throws without
+them, and `verifyPortalToken` answers `null` for a token that lacks them, for one that has expired, was changed,
+or was made with another secret or another algorithm. In the hook above that `null` refuses the connection
+(`Authentication failed`): a person whose token has expired is told so and keeps their seat, and the page's next
+Connect, which calls the function again, returns them to it. Only a connection with no token is a guest, which is
+why the page's function above returns the empty string, not nothing, when its request fails.
+
+The standalone `server.js` does this when `PORTAL_AUTH_SECRET` is set (see the README). The hub itself,
+`PortalServer.js`, does not import the token module: the `authenticate` hook stays its one way to know a user.

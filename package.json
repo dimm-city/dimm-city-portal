@@ -24,6 +24,10 @@
 		"./server": {
 			"types": "./dist/server/PortalServer.d.ts",
 			"default": "./dist/server/PortalServer.js"
+		},
+		"./token": {
+			"types": "./dist/server/token.d.ts",
+			"default": "./dist/server/token.js"
 		}
 	},
 	"files": [
