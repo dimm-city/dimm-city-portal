@@ -84,8 +84,9 @@ export default defineConfig({
 
 ## Your own Node server
 
-The package is not published to npm yet, and it cannot be installed straight from git (the built
-`dist` folder is not committed). Until it is published, build it and install the tarball:
+The package is not published to npm yet. It can be installed straight from git: npm builds the
+`dist` folder on install (the `prepare` script), so a site can depend on
+`git+https://github.com/dimm-city/dimm-city-portal.git`. Or build the tarball yourself and install that:
 
 ```sh
 # in a checkout of this repository

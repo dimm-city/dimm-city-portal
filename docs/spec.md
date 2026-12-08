@@ -1041,6 +1041,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `npm run package` finishes with no warning about SvelteKit-specific imports. One `override`
   pins a patched version of `ws` (under `engine.io-client`); SvelteKit 3 uses `cookie` 2, so the `cookie`
   override is gone. `engines.node` is `>=22.17` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
+- The package builds itself when it is installed from git: the `prepare` script runs
+  `svelte-kit sync && svelte-package` when `@sveltejs/package` is installed and `src/lib` exists, and does
+  nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
+  only `package.json` and the lock file). It adds no dependency.
 - The main entry exports `Portal`, `player`, `sessionId` (read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
   lixdu.woff,missing-image.png}`; files only the standalone page uses (the banner images) stay out.

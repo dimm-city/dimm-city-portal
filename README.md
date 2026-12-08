@@ -65,6 +65,7 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 ### Production
 
 ```sh
+npm ci
 npm run build
 npm start
 ```
@@ -78,6 +79,8 @@ npm start
 - `ADDRESS_HEADER`: the request header that carries the client's address when a proxy sits in front of the server, for example `X-Forwarded-For`. The hub counts sessions created and joins per address, and behind a proxy every connection has the proxy's address, so without this the whole site shares one limit. The last comma separated value of the header is used (the one your nearest proxy added). Unset, or the header absent: the connection's own address. Set it only when a proxy you control always sets the header; a client can send any header it likes. The limits themselves are in [docs/server-example.md](docs/server-example.md).
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Unset, nothing is kept. Sessions nobody has changed for 30 days are deleted. See [docs/server-example.md](docs/server-example.md).
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
+
+`npm ci` comes first because the build needs the dev dependencies; `npm ci --omit=dev` is for a runtime image that only runs `server.js` (see Docker below).
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
 
@@ -98,6 +101,10 @@ docker run -d -p 3000:3000 -v portal-data:/data dimm-city-portal
 - The image has a `HEALTHCHECK` that calls `/healthz`, which answers `200` with `ok` from the server itself. `docker ps` shows the state.
 - Behind a reverse proxy, pass WebSocket upgrades on `/portal-hub` through (for nginx: `proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection "upgrade"`), and set `ADDRESS_HEADER` to the header your proxy sets to the client's address (for example `X-Forwarded-For`); otherwise every client shares the proxy's address and one set of per-address limits. Terminating TLS is the proxy's job.
 - `docker stop` sends `SIGTERM`; the server finishes writing sessions and exits within seconds.
+
+### Install the package from a git URL
+
+The package is not published to npm yet, but a site can install it straight from git, for example `npm install git+https://github.com/dimm-city/dimm-city-portal.git`. npm builds `dist` on install (the `prepare` script runs `svelte-kit sync && svelte-package`); it does nothing when the development dependencies or the sources are not there, so `npm ci --omit=dev` and the Docker build are not affected.
 
 ### Use the client in your own site
 

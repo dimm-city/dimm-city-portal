@@ -7,6 +7,7 @@
 		"preview": "vite preview",
 		"start": "node server.js",
 		"package": "svelte-kit sync && svelte-package && publint",
+		"prepare": "node -e \"const { existsSync } = require('fs'); try { require.resolve('@sveltejs/package/package.json') } catch { process.exit(0) } if (!existsSync('src/lib')) process.exit(0); require('child_process').execSync('svelte-kit sync && svelte-package', { stdio: 'inherit' })\"",
 		"prepublishOnly": "npm run package",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json --watch",

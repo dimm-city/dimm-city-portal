@@ -115,6 +115,7 @@ A Svelte or SvelteKit site installs the package, renders `<Portal>` and gets the
 
 ```sh
 npm install /path/to/dimm-city-portal-<version>.tgz   # the package is not published yet: build the tarball as described in server-example.md
+# or, built on install: npm install git+https://github.com/dimm-city/dimm-city-portal.git
 ```
 
 The package entry exports `Portal` (the component), the `player` and `sessionId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.
