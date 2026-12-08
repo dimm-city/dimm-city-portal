@@ -8,6 +8,7 @@
 
     /* Typography */
     --spacing-letter: 1.5px;
+    /* A length or a percentage, not a bare number: headings use it inside max() */
     --line-height-header: 2rem;
 
     /* Base Colors */

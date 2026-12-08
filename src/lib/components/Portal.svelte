@@ -132,6 +132,10 @@
 		text-align: center;
 		margin-block: 2rem;
 	}
+	/* A name can be 60 characters with no space */
+	.roster li {
+		overflow-wrap: break-word;
+	}
 	.roster li.offline {
 		opacity: 0.6;
 	}

@@ -1,5 +1,5 @@
 import { test, expect } from './helpers/fixtures.js';
-import { createSession, joinIn, joinSession, layoutProblems } from './helpers/portal.js';
+import { createSession, inApp, joinIn, joinSession, layoutProblems } from './helpers/portal.js';
 
 test('at 375 px wide a player still has a visible Roll Dice button', async ({ participant, app }) => {
 	const host = await participant('host');
@@ -43,3 +43,119 @@ for (const width of [375, 700, 1100, 1280]) {
 		await expectFits(ari);
 	});
 }
+
+test('a name of 60 characters without a space wraps in the roll message, the player list and the recent rolls', async ({
+	participant,
+	app
+}) => {
+	const name = 'Abcdefghij'.repeat(6);
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
+	await joinSession(ari, app.url, id, name);
+
+	// The player list: the entry is inside its box, and the whole name is in it.
+	// The toolbar button has no name at this width, so the store opens the list.
+	await inApp(ari, ({ m }) => m.showPlayerList.set(true));
+	const entry = ari.locator('.roster li', { hasText: name });
+	await expect(entry).toBeVisible();
+	const listed = await entry.evaluate((li) => ({
+		over: li.scrollWidth - li.clientWidth,
+		right: Math.round(li.getBoundingClientRect().right),
+		box: Math.round(li.parentElement.getBoundingClientRect().right)
+	}));
+	expect(listed.over, JSON.stringify(listed)).toBe(0);
+	expect(listed.right, JSON.stringify(listed)).toBeLessThanOrEqual(listed.box);
+	await ari.keyboard.press('Escape');
+
+	// A roll: the message is inside the window and carries the whole name, and so does the list of rolls.
+	await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
+	const toastFit = () =>
+		ari.evaluate((n) => {
+			const msg = [...document.querySelectorAll('[class*="toastMsg"]')].find((e) => e.textContent.includes(n));
+			if (!msg) return null;
+			const box = msg.closest('li').getBoundingClientRect();
+			return {
+				messageRight: Math.round(msg.getBoundingClientRect().right),
+				boxRight: Math.round(box.right),
+				overflow: msg.scrollWidth - msg.clientWidth,
+				window: document.documentElement.clientWidth
+			};
+		}, name);
+	// The message slides in, so it is read until it has settled: it is inside its box and the window, and the whole name shows.
+	let seen = 'no message';
+	await expect
+		.poll(
+			async () => {
+				const t = await toastFit();
+				if (t) seen = JSON.stringify(t);
+				return t && t.overflow === 0 && t.messageRight <= Math.min(t.boxRight, t.window) ? 'fits' : seen;
+			},
+			{ timeout: 45_000 }
+		)
+		.toBe('fits');
+
+	await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	const rolls = ari.getByRole('list', { name: 'Recent rolls' });
+	const row = rolls.locator('li', { hasText: name });
+	await expect(row).toBeVisible();
+	const fit = await row.evaluate((li) => ({
+		over: li.scrollWidth - li.clientWidth,
+		right: Math.round(li.getBoundingClientRect().right),
+		box: Math.round(li.parentElement.getBoundingClientRect().right)
+	}));
+	expect(fit.over, JSON.stringify(fit)).toBe(0);
+	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.box);
+});
+
+test('the dialog brings its own slide animation, and the page asks for no animation stylesheet', async ({ participant, app }) => {
+	const requested = [];
+	const host = await participant('host');
+	host.on('request', (r) => /animate(\.min)?\.css/.test(r.url()) && requested.push(r.url()));
+	await host.route(/animate(\.min)?\.css/, (route) => route.abort());
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	// Svelte renames the keyframes it scopes, so the name is read as it ends. Read the moment the dialog opens.
+	await host.evaluate(() => {
+		window.__dialogAnimations = [];
+		new MutationObserver((records) => {
+			for (const r of records) {
+				const d = /** @type {HTMLDialogElement} */ (r.target);
+				if (d.open) window.__dialogAnimations.push(...d.getAnimations().map((a) => a.animationName));
+			}
+		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
+	});
+	await host.getByRole('button', { name: 'players', exact: true }).click();
+	await expect(host.locator('dialog[open]')).toBeVisible();
+	const animations = await host.evaluate(() => window.__dialogAnimations);
+	expect(animations.some((n) => /slideInDown$/.test(n)), JSON.stringify(animations)).toBe(true);
+	expect(requested).toEqual([]);
+});
+
+test('at 320 px wide the create form and the join form fit the window', async ({ participant, app }) => {
+	const viewport = { width: 320, height: 700 };
+	const host = await participant('host', { viewport });
+	await host.goto(app.url);
+	await expectFormFits(host, 'Portal Creation');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari', { viewport });
+	await ari.goto(`${app.url}/?mode=join&session=${id}`);
+	await expectFormFits(ari, 'Portal Connection');
+});
+
+test('a wrapped heading has room, and the title at 1280 px keeps its height', async ({ participant, app }) => {
+	const h1 = (page) =>
+		page.locator('h1').first().evaluate((e) => {
+			const s = getComputedStyle(e);
+			return { lineHeight: parseFloat(s.lineHeight), fontSize: parseFloat(s.fontSize), height: e.getBoundingClientRect().height };
+		});
+	const narrow = await participant('narrow', { viewport: { width: 375, height: 700 } });
+	await narrow.goto(app.url);
+	const small = await h1(narrow);
+	expect(small.lineHeight / small.fontSize, JSON.stringify(small)).toBeGreaterThanOrEqual(1.1);
+
+	const wide = await participant('wide', { viewport: { width: 1280, height: 700 } });
+	await wide.goto(app.url);
+	// 64 px is the height the title has on 75d86f0: a small line above a large one, 32 px each.
+	expect((await h1(wide)).height).toBe(64);
+});

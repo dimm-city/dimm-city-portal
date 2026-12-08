@@ -12,10 +12,6 @@
 
 	<link
 		rel="stylesheet"
-		href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"
-	/>
-	<link
-		rel="stylesheet"
 		href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
 	/>
 </svelte:head>
@@ -59,6 +55,14 @@
 		display: grid;
 		min-height: 100svh;
 		container-type: inline-size;
+	}
+
+	/* The pages' title, "Dimm City Portal", is on one line from this width: there it keeps the
+	   fixed line height, so that it looks as it did before a wrapped title got more room. */
+	@container (min-width: 42rem) {
+		.layout-container :global(h1) {
+			line-height: var(--line-height-header);
+		}
 	}
 
 	footer {

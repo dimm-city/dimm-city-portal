@@ -185,6 +185,28 @@
 
 	/* Animation keyframes */
 
+	/* The slide the dialog opens and closes with. The dialog brings its own, so a page that embeds
+	   the portal needs no animation stylesheet. */
+	@keyframes slideInDown {
+		from {
+			transform: translate3d(0, -100%, 0);
+			visibility: visible;
+		}
+		to {
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@keyframes slideOutUp {
+		from {
+			transform: translate3d(0, 0, 0);
+		}
+		to {
+			visibility: hidden;
+			transform: translate3d(0, -100%, 0);
+		}
+	}
+
 	@keyframes fade-in {
 		0% {
 			opacity: 0;

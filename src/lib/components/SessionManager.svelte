@@ -140,6 +140,13 @@
 	[data-augmented-ui] {
 		--aug-border-bg: var(--color-accent-one);
 	}
+	/* The form cannot be narrower than the longest word of its heading, "Connection": about 13.9
+	   times the font size wide, inside 98px of margin, padding and border at a phone's width. Below
+	   360px that is more than the screen, so the heading takes the size that fits; from 362px it is
+	   the usual size. cqi is the width of the page's container, or of the screen when the page has none. */
+	h3 {
+		font-size: clamp(0.8rem, (100cqi - 100px) / 14, 1.17em);
+	}
 	label {
 		width: 100%;
 	}

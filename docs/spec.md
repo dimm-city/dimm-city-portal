@@ -657,6 +657,17 @@ entry that is not a pair of finite numbers.
   `body`, the Google font import, the `lixdu` `@font-face` for pages without a portal such as
   `/about`) are in `src/routes/page.css`; `src/app.html` gives `<body>` the class `portal-container` so the
   standalone page gets the theme. The dice container's element id is unique per page.
+  The standalone page's own stylesheets are the Google font and the icon font of its footer, both from a CDN;
+  nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and
+  closes with (`slideInDown`, `slideOutUp`), so a host that embeds the portal gets the animation too.
+- Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
+  wraps (`overflow-wrap`) in the roll message, the player list and the recent rolls, so none of them is wider than
+  its box or the window at 375 px. The heading of the create and join form takes the size that fits, `clamp(0.8rem,
+  (100cqi - 100px) / 14, 1.17em)`: the usual 1.17em from 362 px, smaller below, and the form is not wider than the window
+  at 320 px in either mode. A heading's line height is the larger of `--line-height-header` and 1.1em, so the
+  lines of a wrapped `h1` do not overlap (that variable takes a length or a percentage). The standalone layout keeps
+  the fixed line height for its `h1` from a container width of 42rem, where the title "Dimm City Portal" is on
+  one line, so the title is 64 px high from there up, as it was.
 - The module state is a singleton: one `Portal` per page.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
 - Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.
