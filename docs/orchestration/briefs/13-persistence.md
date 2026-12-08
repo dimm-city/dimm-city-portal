@@ -216,6 +216,12 @@ goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, th
   is left as a leave leaves it, if its credentials check out. The page shows the form at once and
   can create or join straight away. Queue no other event on the hub; the page holds End Session
   until it is back in.
+- A rejoin the hub bound before it read the Leave is answered with `sessionJoined` (`rejoined`)
+  for the portal just left, and that answer can look exactly like the answer to the user joining
+  the same portal again (with `authenticate` the seat stays). The page cannot tell them apart by
+  their content: the hub acknowledges `leaveSession` (an ack, called once the leave is handled),
+  and until that ack the page does not take a `sessionJoined` with `rejoined` for the portal it
+  left. Everything the hub sends after the ack is an answer to what the page did after the Leave.
 - After a load, command ids continue above every id storage holds (ids are never reused,
   item 12).
 - A write chain must not grow without bound when storage is slow: measure what happens when
