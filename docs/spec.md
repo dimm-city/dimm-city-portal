@@ -647,7 +647,8 @@ entry that is not a pair of finite numbers.
   renders, so the portal's toasts and a host site's own container never show each other's. The
   container sits in a zero-height `position: sticky; top: 0` wrapper at the start of the portal, so
   it stays inside the portal's box and, when the portal's top has scrolled out of the window,
-  inside the window; host chrome outside the portal cannot cover it.
+  inside the window; host chrome outside the portal cannot cover it. `push` shows a message as text,
+  by escaping `&`, `<` and `>`, because the library renders a message as HTML (a player's name is in a roll's toast).
   The toast store is shared with the host's, so a host `toast.pop()` or `toast.pop(0)` also clears them.
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules

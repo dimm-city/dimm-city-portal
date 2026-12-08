@@ -51,6 +51,31 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
 });
 
+test('a roll shows the roller\'s name as text: a name with markup runs nothing', async ({ participant, app }) => {
+	const name = 'A&amp;<img src=x onerror="window.__ran=1">';
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const mark = await participant('mark');
+	const bo = await participant('bo');
+	await joinSession(mark, app.url, id, name);
+	await joinSession(bo, app.url, id, 'Bo');
+
+	await mark.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await mark.getByRole('button', { name: 'Lucid', exact: true }).click();
+
+	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
+	for (const page of [host, mark, bo]) {
+		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
+	}
+	// A script from the message would run when the toast is made; look again after a wait.
+	await mark.waitForTimeout(1000);
+	for (const page of [host, mark, bo]) {
+		expect(await page.evaluate(() => window.__ran ?? null)).toBeNull();
+		expect(await page.locator('[class*="toastMsg"] img').count()).toBe(0);
+		expect((await rolled(page))[0].startsWith(`${name} rolled`)).toBe(true);
+	}
+});
+
 test('a tab that reloads while dice are rolling lists the roll only when the others see it', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
