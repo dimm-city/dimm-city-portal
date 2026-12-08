@@ -65,6 +65,9 @@ You will be told when something lands in a file you touch. Do not rebase unless 
 One client, or one address, cannot exhaust a public hub: not by creating sessions, not by
 flooding events, not by filling a shared log. Normal play never meets a limit.
 
+What the hub holds for a connection that does not read what it is sent is not bounded by this
+item (Out of scope).
+
 ## Contract
 
 - One option on `createPortalServer`: `limits`, an object. Every field has a default; a field set
@@ -73,8 +76,7 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 - **No new dependency.** A token bucket is a few lines.
 - **Who is counted.** Events inside a session are counted per **seat**, not per socket: a new
   socket must not reset the count. `createSession` and `joinSession` are counted per client
-  address. What is shared by the whole process (live sessions, the total log cost, what the hub
-  has not yet sent) is capped, and one address may hold at most a share of each cap
+  address. What is shared by the whole process (live sessions and the total log cost) is capped, and one address may hold at most a share of each cap
   (`addressShare`), so that one address alone cannot use a cap up. A session counts for the
   address that created it.
 - **The client address** is `limits.address(handshake)`, default `handshake.address`. Behind a
@@ -91,7 +93,6 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   | sessions created per address per hour | 10 |
   | joins per address per minute | 30 |
   | total log cost across all sessions | 1 GB |
-  | what the hub has not yet sent, across the process (`unsentBytes`) | 256 MB |
   | canvas commands, host seat | burst 600, then 100 per second |
   | canvas commands, player seat | burst 60, then 20 per second |
   | reads (`commandsSince`, `snapshotPage`), per seat | burst 100, then 20 per second |
@@ -115,42 +116,6 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   `maxLogBytes` and an upload like an upload over `maxLogBytes` (`{ ok: false, error, wanted }`).
   Chat and fog are bounded per session (spec 4.8, 4.9) and by the session cap; they are not part
   of the total.
-- **What the hub has not yet sent.** Socket.IO queues what the hub sends a connection without
-  any cap. A connection that stops reading leaves all of it in the hub's memory: read answers,
-  join answers, and every broadcast to its session (commands, fog, chat, rolls, the roster).
-  Counting requests cannot bound that.
-  - **What is counted.** For each connection, what the hub has handed Socket.IO for it and the
-    network has not yet taken:
-    - the bytes in its write buffer, counted as engine.io creates each packet and no longer
-      counted once it hands them to the transport (the `packetCreate` and `flush` events on
-      `socket.conn`);
-    - plus what the transport holds and has not yet written (WebSocket: its `bufferedAmount`).
-    A connection closed is counted as nothing. Do not count "everything since the connection was
-    last idle": a reader that keeps up but is never idle at the moment of a send would be counted
-    without end and dropped.
-  - **The caps.** `unsentBytes` caps these counts across the process, and an address's
-    connections together by its share of it.
-  - **Measuring.** What is counted is real bytes, as above. To decide before sending a read or a
-    join answer, estimate the answer by the size the hub already has for it where it has one (a
-    command's cost, `fogCost`), otherwise by its JSON length.
-  - **Broadcasts are overcounted, on purpose.** A broadcast is encoded once and shared by every
-    connection it goes to, so counting it once per connection overstates the memory. That is
-    accepted: it keeps the rule simple and errs on the safe side.
-  - **Reads.** A read (`commandsSince`, `snapshotPage`) whose answer would pass either cap is
-    refused like a read over its rate (`retryAfterMs`), and the client asks again.
-  - **Joins.** A join (`createSession`, `joinSession`, the rejoin at connection) whose answer
-    would pass either cap is refused before anything changes.
-    - `createSession` and `joinSession` answer with the error shape and `retryAfterMs`.
-    - A rejoin at connection is refused by disconnecting the connection before it is bound. Its
-      page tries again as after any drop.
-  - **Everything else.** Anything else that would pass either cap is not sent: the connection it
-    was for is disconnected. Its page reconnects as after any drop and catches up with reads.
-  - **Cost of checking.** Checking one send must not walk every connection, nor every packet a
-    connection holds. Keep each connection's count, and its address's and the process's, as
-    running totals. The transport's part changes without an event: refresh it when sending to
-    that connection, and recount the connections a cap counts only when that cap would be
-    passed.
-
 - **Nothing is dropped silently.**
   - An event with an ack is refused through the ack: `{ ok: false, error, retryAfterMs }`. For a
     canvas command that is an ordinary refusal: it uses its sequence number (item 11) and the
@@ -207,12 +172,6 @@ reads, and the `error` handler only if it needs the new fields; `docs/configurat
   in a comment.
 - The memory measurement, with numbers.
 - Hub tests, each with limits small enough to run in well under a second:
-  - **Reads:** a player that asks for reads and stops reading its socket does not take the hub's
-    unsent data past either cap.
-  - **Broadcasts:** a connection that stops reading while its session receives commands, or fog,
-    is disconnected before its address passes its part of `unsentBytes`.
-  - **Rejoins:** connections that rejoin a session and never read are refused once the address's
-    part is used, and the seat is unchanged.
   - **Shares:** one address cannot hold more than its share of the live sessions or of the total.
   - **Compacting when full:**
     - a session at the total can still compact;
@@ -223,8 +182,9 @@ reads, and the `error` handler only if it needs the new fields; `docs/configurat
       refused command makes its sessions want a snapshot, and after the host compacts, it can
       post again;
     - the same for the process-wide total.
-  - **Pins:** the address's part of the unsent cap; `snapshotPage` answers counted; fog refills
-    one scene load in ten seconds; every default in the table.
+  - **Pins:** fog refills one scene load in ten seconds; a refused command makes a session want
+    a snapshot when its retained commands cost exactly the refused command's cost; the host is
+    told once while a snapshot is wanted; every default in the table.
 
 ## Traps
 
@@ -235,10 +195,19 @@ reads, and the `error` handler only if it needs the new fields; `docs/configurat
 - Bucket state must not grow without bound: forget an address once its bucket is full again, and
   a seat's buckets go with the seat.
 - `authenticate` (item 14) already decides who may create a session. Do not duplicate that here.
+- Do not count or cap what the hub has handed Socket.IO and the network has not yet taken. Three
+  rounds of this item tried; each way of counting it from the hub missed a transport path (long
+  polling, a connection being closed, a namespace joined again) or closed a reader in normal play.
 
 ## Out of scope
 
 Banning. Limits configured per session. Persisting rate-limit state.
+
+Bounding what the hub holds for a connection that does not read: Socket.IO puts no bound on what
+it queues for a connection, and a client that asks for reads, or sits in a session receiving
+broadcasts, without reading them makes the hub hold all of it. Reads are limited here by rate
+only. Bounding that memory is work in the transport, not a limit on events, and is a separate
+issue.
 
 ## Spec
 
