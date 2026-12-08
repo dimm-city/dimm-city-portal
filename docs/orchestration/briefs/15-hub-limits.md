@@ -73,8 +73,8 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 - **No new dependency.** A token bucket is a few lines.
 - **Who is counted.** Events inside a session are counted per **seat**, not per socket: a new
   socket must not reset the count. `createSession` and `joinSession` are counted per client
-  address. What is shared by the whole process (live sessions, the total log cost, read answers
-  not yet sent) is capped, and one address may hold at most a share of each cap
+  address. What is shared by the whole process (live sessions, the total log cost, what the hub
+  has not yet sent) is capped, and one address may hold at most a share of each cap
   (`addressShare`), so that one address alone cannot use a cap up. A session counts for the
   address that created it.
 - **The client address** is `limits.address(handshake)`, default `handshake.address`. Behind a
@@ -91,7 +91,7 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   | sessions created per address per hour | 10 |
   | joins per address per minute | 30 |
   | total log cost across all sessions | 1 GB |
-  | read answers not yet sent, across the process | 256 MB |
+  | what the hub has not yet sent, across the process (`unsentBytes`) | 256 MB |
   | canvas commands, host seat | burst 600, then 100 per second |
   | canvas commands, player seat | burst 60, then 20 per second |
   | reads (`commandsSince`, `snapshotPage`), per seat | burst 100, then 20 per second |
@@ -115,13 +115,32 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
   `maxLogBytes` and an upload like an upload over `maxLogBytes` (`{ ok: false, error, wanted }`).
   Chat and fog are bounded per session (spec 4.8, 4.9) and by the session cap; they are not part
   of the total.
-- **Read answers not yet sent.** A read answer can be 8 MB, and Socket.IO queues what it sends a
-  connection without any cap: a client that asks and stops reading leaves every answer in the
-  hub's memory, so counting requests cannot bound it. The hub counts each read answer's size
-  until that socket has handed everything queued before and with it to the network
-  (`socket.conn.writeBuffer` empty and `socket.conn.transport.writable`) or has closed. A read
-  that would take the count past the cap, or the address's part of it past its share, is refused
-  like a read over its rate (`retryAfterMs`), and the client asks again.
+- **What the hub has not yet sent.** Socket.IO queues what the hub sends a connection without
+  any cap. A connection that stops reading leaves all of it in the hub's memory: read answers,
+  join answers, and every broadcast to its session (commands, fog, chat, rolls, the roster).
+  Counting requests cannot bound that.
+  - **What is counted.** For each connection the hub counts the size of everything it hands
+    Socket.IO for that connection, from the last moment the connection had nothing unsent
+    (`socket.conn.writeBuffer` empty and `socket.conn.transport.writable`) until it has nothing
+    unsent again or closes.
+  - **The caps.** `unsentBytes` caps these counts across the process, and an address's
+    connections together by its share of it.
+  - **Measuring.** Measure a payload by the size the hub already has for it where it has one (a
+    command's cost, `fogCost`), otherwise by its JSON length.
+  - **Broadcasts are overcounted, on purpose.** A broadcast is encoded once and shared by every
+    connection it goes to, so counting it once per connection overstates the memory. That is
+    accepted: it keeps the rule simple and errs on the safe side.
+  - **Reads.** A read (`commandsSince`, `snapshotPage`) whose answer would pass either cap is
+    refused like a read over its rate (`retryAfterMs`), and the client asks again.
+  - **Joins.** A join (`createSession`, `joinSession`, the rejoin at connection) whose answer
+    would pass either cap is refused before anything changes.
+    - `createSession` and `joinSession` answer with the error shape and `retryAfterMs`.
+    - A rejoin at connection is refused by disconnecting the connection before it is bound. Its
+      page tries again as after any drop.
+  - **Everything else.** Anything else that would pass either cap is not sent: the connection it
+    was for is disconnected. Its page reconnects as after any drop and catches up with reads.
+  - **Cost of checking.** Checking one send must not walk every connection. Recount the
+    connections a cap counts only when that cap would be passed.
 
 - **Nothing is dropped silently.**
   - An event with an ack is refused through the ack: `{ ok: false, error, retryAfterMs }`. For a
@@ -135,10 +154,22 @@ flooding events, not by filling a shared log. Normal play never meets a limit.
 - **The share** counts a seat's commands still in the retained log, and their cost, so it is
   recounted when a compaction (item 12) drops commands. Without it one player can fill a session:
   a token placed again and again with a 1 MB image fills the default `maxLogBytes` in seconds.
-  A share per seat does not stop several seats doing it together, so a snapshot is also wanted
-  (item 12) once the retained commands cost more than half of `maxLogBytes`, not only past
-  `compactAfterCommands` commands: churn (a token placed and removed again and again) is folded
-  into a snapshot instead of filling the session for good.
+- **When a snapshot is wanted.** A share per seat does not stop several seats filling a session
+  together. Nor does it stop an address's sessions filling its share of the total, or all
+  sessions filling the total. So a snapshot is wanted (item 12) past `compactAfterCommands`
+  retained commands, as now, and also when a command is refused because something is full.
+  - **What can be full:** the session (`maxLogBytes`, `maxCommands`), a seat's share, the
+    address's share of the total, or the total.
+  - **Which sessions then want one:** every session that counts toward what is full and whose
+    retained commands cost at least as much as the refused command.
+    - For the session or a seat's share: that session.
+    - For an address's share: the sessions that address created.
+    - For the total: every session.
+  - **The host is told** as for any other reason a snapshot is wanted.
+  - **Why the cost condition.** Churn (a token placed and removed again and again) is folded into
+    a snapshot instead of filling a session, a share or the total for good. A command refused
+    with less than its own cost retained cannot be helped by a compaction, so it wants none.
+  - There is no other trigger. The trigger at half of `maxLogBytes` is gone: this replaces it.
 - **The memory charge.** A command's cost is its JSON length plus 32 per node, and the issue
   notes that this undercounts very small values. Measure the real heap cost per node for the
   small shapes (numbers, short strings, small arrays) with a script, set the constant from the
@@ -166,11 +197,25 @@ reads, and the `error` handler only if it needs the new fields; `docs/configurat
 - Existing hub tests that fill a log on purpose pass `limits: false` or an override, and say why
   in a comment.
 - The memory measurement, with numbers.
-- Hub tests: a player that asks for reads and stops reading its socket does not take the hub's
-  unsent read answers past the cap; one address cannot hold more than its share of the live
-  sessions or of the total; a session at the total can still compact; a log filled by several
-  seats placing and removing a large token asks for a snapshot, and after it the host can post
-  again.
+- Hub tests, each with limits small enough to run in well under a second:
+  - **Reads:** a player that asks for reads and stops reading its socket does not take the hub's
+    unsent data past either cap.
+  - **Broadcasts:** a connection that stops reading while its session receives commands, or fog,
+    is disconnected before its address passes its part of `unsentBytes`.
+  - **Rejoins:** connections that rejoin a session and never read are refused once the address's
+    part is used, and the seat is unchanged.
+  - **Shares:** one address cannot hold more than its share of the live sessions or of the total.
+  - **Compacting when full:**
+    - a session at the total can still compact;
+    - a log filled by several seats placing and removing a large token asks for a snapshot, and
+      after it the host can post again;
+    - the same when the session's snapshot already costs more than half of `maxLogBytes`;
+    - an address at its share of the total with no session past `compactAfterCommands`: a
+      refused command makes its sessions want a snapshot, and after the host compacts, it can
+      post again;
+    - the same for the process-wide total.
+  - **Pins:** the address's part of the unsent cap; `snapshotPage` answers counted; fog refills
+    one scene load in ten seconds; every default in the table.
 
 ## Traps
 
