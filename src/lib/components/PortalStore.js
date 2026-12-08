@@ -518,22 +518,39 @@ function onSessionStarted(data) {
 	const seeded = [...(data.diceRolls ?? [])]
 		.slice(-MAX_DICE_ROLLS)
 		.map((roll) => describeRoll(roll));
+	// A roll this page already knows and has not listed yet (it came live, or as a held copy in an earlier join) is the
+	// same roll as its copy here: one number for both, so that the hub's order decides which roll's `next` the control shows.
+	for (const r of seeded) {
+		for (const [seq, key] of unlisted) if (key === r.key) r.seq = seq;
+	}
 	// A roll the others' dice are still settling for is listed when they have had the full reveal time,
 	// unless this page already lists it.
 	const listed = new Set(get(diceRolls).map((r) => r.key));
 	const wait = (/** @type {any} */ r) =>
 		listed.has(r.key) || !Number.isFinite(data.now) || !Number.isFinite(r.at) ? 0 : ROLL_REVEAL_MS - (data.now - r.at);
+	// While one of my own rolls is held back, what it made next is held back with it.
+	const myHeld = seeded.filter((r) => wait(r) > 0 && r.playerId === get(player)?.id);
 	for (const r of seeded.filter((r) => wait(r) > 0)) {
+		unlisted.set(r.seq, r.key);
 		setTimeout(() => {
+			unlisted.delete(r.seq);
 			if (get(sessionId) !== data.sessionId) return;
+			if (r.playerId === get(player)?.id && r.seq > diceNextSeq) {
+				diceNextSeq = r.seq;
+				diceNext.set(r.next);
+			}
 			diceRolls.update((list) =>
 				list.some((x) => x.key === r.key) ? list : [r, ...list].sort(newestFirst).slice(0, MAX_DICE_ROLLS)
 			);
 		}, wait(r));
 	}
 	diceRolls.set(seeded.filter((r) => !(wait(r) > 0)).reverse());
-	diceNext.set(data.player?.diceNext ?? '');
-	diceNextSeq = rollSeq;
+	// The first of them to be listed, by its reveal here or by its held copy, sets it, then each later one.
+	if (myHeld.length) diceNextSeq = Math.min(...myHeld.map((r) => r.seq)) - 1;
+	else {
+		diceNext.set(data.player?.diceNext ?? '');
+		diceNextSeq = rollSeq;
+	}
 	snapshotWanted.set(data.snapshotWanted === true);
 	connectionStatus.set('connected');
 
@@ -1112,8 +1129,10 @@ export function requestDiceRoll(expression = '1d20') {
 }
 
 let rollSeq = 0;
-/** Hub order of the newest own roll that set `diceNext`. */
+/** Hub order (`seq`) of the newest own roll that set `diceNext`. */
 let diceNextSeq = 0;
+/** Rolls this page knows (live, or held back from a join) and has not listed yet: `seq` to `key`, so that a copy in a later join payload takes the same `seq`. @type {Map<number, string>} */
+const unlisted = new Map();
 let rollsShowing = 0;
 /**
  * Rolls in the order the hub rolled them, each waiting for its dice: `undefined` while rolling, the
@@ -1171,6 +1190,7 @@ function flushReveals() {
 	for (const [seq, entry] of reveals) {
 		if (entry === undefined) return;
 		reveals.delete(seq);
+		unlisted.delete(seq);
 		releaseShowing(seq);
 		if (!entry) continue;
 		if (get(showDiceResultToast)) toast.push(rollText(entry), {});
@@ -1195,6 +1215,7 @@ async function onDiceRollResult(roll) {
 	const entry = describeRoll(roll);
 	const inSessionId = get(sessionId);
 	reveals.set(entry.seq, undefined);
+	unlisted.set(entry.seq, entry.key);
 	if (entry.playerId === get(player)?.id) {
 		// One of mine (this tab's request, or another tab's): in progress until it is revealed.
 		if (inFlight.length) releaseRequest(inFlight[0]);

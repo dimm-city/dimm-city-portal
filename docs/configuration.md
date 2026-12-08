@@ -114,7 +114,7 @@ Override them on `.portal-container` (as above) or on an element inside it; sett
 A Svelte or SvelteKit site installs the package, renders `<Portal>` and gets the whole client: the canvas, the 3D dice, the toasts, the styles and the icons. Run a hub as described in [server-example.md](server-example.md).
 
 ```sh
-npm install dimm-city-portal   # or the tarball from `npm pack`, see the README
+npm install /path/to/dimm-city-portal-<version>.tgz   # the package is not published yet: build the tarball as described in server-example.md
 ```
 
 The package entry exports `Portal` (the component), the `player` and `sessionId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.
@@ -146,7 +146,7 @@ With the default `assetsBase` of `''` the files must be at `/assets/...` and `/d
 
 ### 2. Invite links and returning after a reload
 
-The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that wants invite links to work passes the `session` query parameter on as `config.portalId`: the form then opens in join mode with the id filled in, and reloading that address returns a player who has already joined to their seat. Someone who created or joined without a link returns after a reload only if the id is in the address, so keep it there while `sessionId` is set. This is what the standalone page does (`src/routes/+page.svelte`); in SvelteKit:
+The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that wants invite links to work passes the `session` query parameter on as `config.portalId`: the form then opens in join mode with the id filled in, and reloading that address returns a player who has already joined to their seat. Someone who created or joined without a link returns after a reload only if the id is in the address, so keep it there while `sessionId` is set. This is what the standalone page (`src/routes/+page.svelte`) does, with one difference described below the snippet; in SvelteKit:
 
 ```svelte
 <script>
@@ -186,6 +186,8 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
 ```
 
 `sessionId` is a read-only store: a site can subscribe to it, not set it.
+
+The difference: when the hub refuses the connection of a player who is in a session (a cookie that has gone, say), the standalone page keeps the invite link in the address, so a reload tries that session again. The snippet cannot tell a refusal from a leave, because the package does not export what the standalone page reads for that, so it goes back to the bare path and the invite link is lost until the player is given it again.
 
 ### 3. What the portal does and does not do to your page
 

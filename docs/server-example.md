@@ -1,8 +1,9 @@
 # Adding Dimm City Portal Server to Your Site
 
 The portal hub is a Socket.IO event handler. `createPortalServer(io, options)` attaches it to a
-Socket.IO `Server` and returns `{ version, io }`. Sessions are kept in memory, so they end when the
-process stops.
+Socket.IO `Server` and returns `{ version, io, flush }`. Sessions are kept in memory, so they end when the
+process stops, unless you pass `storage` (or set `DATA_DIR` for `server.js`): then they survive a restart and are
+kept for 30 days after their last change (see "Keeping sessions across restarts").
 
 There are three ways to run it. Whichever you use, the client connects to the path `/portal-hub`
 unless you set `hubPath` in the [portal configuration](configuration.md).
@@ -33,7 +34,10 @@ It reads these environment variables:
   without it all clients share the per-address limits. Set it only when a proxy you control always sets the header.
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Made if it
   does not exist. Unset: nothing is kept, as before. Sessions nobody has changed for 30 days are deleted.
-  The server says at startup whether sessions are kept and where. It becomes the `storage` option
+  The server says at startup whether `DATA_DIR` is set and where; it does not check that the directory can be
+  written. One the server cannot write to shows as `Portal storage failed; the session carries on in memory`
+  with the error, logged when saving a session starts to fail; saving is tried again with the next change (for a bind mount, see the note on its owner in the
+  [README](../README.md#run-with-docker)). `DATA_DIR` becomes the `storage` option
   (`createFileStorage(DATA_DIR)`, see below). What is stored holds no secret in the clear.
 
 It stops cleanly on `SIGTERM` and `SIGINT`.
@@ -41,7 +45,8 @@ It stops cleanly on `SIGTERM` and `SIGINT`.
 ## SvelteKit / Vite Dev Server
 
 `npm run dev` attaches the hub to the Vite dev server with a small plugin. This is the plugin from
-this repository's `vite.config.js`. It does nothing when `NODE_ENV` is `production`.
+this repository's `vite.config.js`. It does nothing when `NODE_ENV` is `production`; for a
+SvelteKit site's production server, see "A SvelteKit site's production server" below.
 
 `vite.config.js`
 ```js
@@ -49,7 +54,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createPortalServer } from './src/lib/server/PortalServer.js'; // in a site that installed the package: from 'dimm-city-portal/server'
+import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js'; // in a site that installed the package: from 'dimm-city-portal/server'
 
 const webSocketServer = {
 	name: 'webSocketServer',
@@ -66,7 +71,8 @@ const webSocketServer = {
 			pingTimeout: 120000 // 120 seconds, adjust according to your needs
 		});
 
-		const portalServer = createPortalServer(io);
+		// `diceRules` adds the Dimm City outcome and its description to each roll, and the carry-over from a natural 20 or 1.
+		const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
 		console.log('Started Portal Server v' + portalServer.version);
 	}
 };
@@ -90,6 +96,12 @@ npm pack                 # creates dimm-city-portal-<version>.tgz
 # in your own project
 npm install /path/to/dimm-city-portal-<version>.tgz
 ```
+
+`npm audit` in a project that installs the package reports `ws` (GHSA-37g9-w4hg-h9qr), reached through
+`socket.io-client` and `engine.io-client`. The portal does not use it: `ws` is only used when
+`socket.io-client` runs under Node, and the portal connects from the browser. The `overrides` in this
+repository's `package.json` do not apply to an install; a site that wants the report gone adds one to its own
+`package.json` and runs `npm install` again: `"overrides": { "ws": "^8.22.3" }`.
 
 Then import `createPortalServer` from the package's `./server` export. Your project needs
 `socket.io` (it is installed with the package).
@@ -178,6 +190,38 @@ Notes:
   - `storage`: where sessions are kept; see "Keeping sessions across restarts" below. Without it the
     hub keeps everything in memory only.
 
+## A SvelteKit site's production server
+
+The Vite plugin above does nothing in production, and a hub on a port of its own (the section above) is a second
+origin, which a site that reads its own session cookie in `authenticate` cannot use (see the end of this page).
+To serve the hub from the same origin, build the site with `@sveltejs/adapter-node` and give SvelteKit's `handler`
+(`build/handler.js`) and the hub one HTTP server, as this repository's `server.js` does:
+
+`hub-server.mjs`, in the site's root
+```js
+import http from 'node:http';
+import { Server } from 'socket.io';
+import { handler } from './build/handler.js';
+import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
+
+const server = http.createServer(handler);
+const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6, pingTimeout: 120000 });
+const portalServer = createPortalServer(io, { storage: createFileStorage('./portal-data') });
+
+function shutdown() {
+	io.close(() => portalServer.flush().then(() => process.exit(0)));
+	server.closeAllConnections?.();
+	setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
+server.listen(Number(process.env.PORT) || 3000, () => console.log('Site and hub v' + portalServer.version));
+```
+
+Run `npm run build`, then `node hub-server.mjs` instead of `node build/index.js` (which serves the site only: the hub's
+path answers 404). Pass `authenticate`, `allowedOrigins` and the other options to `createPortalServer` as before.
+
 ## Keeping sessions across restarts: `storage`
 
 With `storage`, a session is written as it changes and loaded again the first time someone joins it or
@@ -209,8 +253,8 @@ remove(sessionId)                  -> void
   keep them with it. A `load` whose commands have a gap in their ids fails in the hub, and the client tries again.
 - `sessionId` is 16 characters of `A-Za-z0-9_-`; the hub checks that before it calls you. Treat it as a key.
 - The hub does not wait for storage. Calls for one session never overlap and arrive in order; changes to the
-  metadata made while a call is under way are written together afterwards. A call that rejects is logged,
-  the session carries on in memory, and what failed is tried again with the next change. A session leaves
+  metadata made while a call is under way are written together afterwards. A call that rejects is logged when saving the
+  session starts to fail (not again for each call that fails after it), the session carries on in memory, and what failed is tried again with the next change. A session leaves
   memory only once everything is written. `remove` that fails is tried again every 30 s; the session is gone
   for clients meanwhile. A `load` that takes over 10 s counts as failed. A Leave from a page whose session could not be loaded is kept by the hub until the session loads.
 - `meta` holds each seat's `secretHash` (SHA-256 of its secret), not the secret. Nothing else needs protecting
@@ -222,8 +266,9 @@ remove(sessionId)                  -> void
 
 ## Limits
 
-One client, or one address, cannot exhaust a public hub: the `limits` option bounds the process as a whole and the rate
-of requests. Normal play never meets a limit. Every field has a default; set a field to `Infinity` to switch that one limit
+The `limits` option bounds the process as a whole, the part of it that one address may hold, and the part of a session's log
+that one player may hold, as well as the rate of requests. It does not bound what the hub holds for a connection that does
+not read what it is sent (see the end of this section). Normal play never meets a limit. Every field has a default; set a field to `Infinity` to switch that one limit
 off, or pass `limits: false` to switch all of them off (for a site with its own limiter, or a test that fills a log on purpose).
 
 ```js
@@ -258,8 +303,8 @@ one gets `error({ message, action, retryAfterMs })`. A client that is refused a 
 same page again. A refusal for the session cap, the total or a player's share has no `retryAfterMs`: waiting does not
 free it.
 
-The hub does not bound what it holds for a connection that does not read what it is sent: Socket.IO queues it without a cap.
-Reads are limited by rate only.
+The hub does not bound what it holds for a connection that does not read what it is sent: the transport queues it without
+a cap (Socket.IO's queue, and the HTTP long-polling answers the client has not read yet). Reads are limited by rate only.
 
 ## Signed-in users: `authenticate`
 
@@ -344,8 +389,10 @@ createPortalServer(io, {
 });
 ```
 
-A site that keeps its own session cookie instead, on the same origin as the hub, needs nothing on the
-client: the browser sends the cookie with the handshake and the hook reads it.
+A site that keeps its own session cookie instead, on the same origin as the hub, sends nothing from the
+client: the browser sends the cookie with the handshake and the hook reads it. The client still passes
+`auth: {}` (`const config = { auth: {} }`): without `config.auth` the form asks for a name and Create waits
+for one, whatever the hook says.
 
 ```js
 authenticate: async ({ headers }) => {

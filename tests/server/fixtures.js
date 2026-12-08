@@ -154,7 +154,7 @@ export const post = (socket, data, clientId = 'c1') => {
 	return emitAck(socket, 'postCommand', { data, clientId, seq });
 };
 
-// ---- command shapes, matching the serialized js-draw commands in the brief ----
+// ---- command shapes, matching the serialized js-draw commands in docs/reference/jsdraw-command-fixtures.json ----
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 

@@ -49,7 +49,7 @@
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
  * @property {string} [assetsBase] - Where the files in the package's `assets` and `dice` folders are served, without a trailing slash. Defaults to `''` (the site root: `/assets/...`, `/dice/...`). The icon sprite has to be on the page's own origin.
  * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.
- * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Defaults to a single 1d20 check (`1d20{success}`).
+ * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Defaults to a single plain `1d20`.
  * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing configuration objects for available dice themes.
  */
 

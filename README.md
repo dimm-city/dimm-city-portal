@@ -40,7 +40,7 @@ To join an existing session, follow these steps:
 
 There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player.
 
-To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are not saved, see below.
+To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are kept only when the server has a `DATA_DIR`, see below.
 
 ## Current Status
 
@@ -115,7 +115,7 @@ The package is published by the project owner; nothing here publishes it automat
 
 ### Things to know
 
-- Sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats.
+- Without `DATA_DIR`, sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats. With `DATA_DIR`, sessions survive a restart and are kept for 30 days after their last change.
 - There is no database. A scene file saved by the host is how a Dream Master keeps their prep between sessions.
 - The hub stops cleanly on `SIGTERM` and `SIGINT`.
 

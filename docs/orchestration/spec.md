@@ -143,7 +143,7 @@ in one process are independent.
   `snapshotEnd` refuses when the installed cost (the snapshot, the commands after it and the ownership entries)
   exceeds the session's `logBytes` and the difference does not fit. No `retryAfterMs`.
   **Not bounded here.** The hub does not bound what it holds for a connection that does not read what it is sent:
-  Socket.IO queues it without a cap (read answers, join answers and every broadcast to the connection's session).
+  the transport queues it without a cap (read answers, join answers and every broadcast to the connection's session: in Socket.IO's queue, and in the HTTP long-polling answers the client has not read yet).
   Reads are limited by rate only. Bounding that memory is work in the transport, not a limit on events.
 
   Nothing is dropped silently. A request over a rate limit is refused with the wait in
@@ -375,7 +375,7 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   The snapshot also holds the commands `uptoId+1..ownersUptoId` (so storage is consistent whatever was
   appended after it was saved); stored commands the snapshot covers and duplicates are ignored, a missing id in
   the log fails the load. A seat whose player had left stays a stand-in during the replay, so its tokens keep
-  their owner. Command ids go on above every stored id. The loaded session has a new `epoch`. A session loaded after a restart counts for no address (its address is not stored) and does not want a snapshot until a refused command makes it want one.
+  their owner. Command ids go on above every stored id. The loaded session has a new `epoch`. A session loaded after a restart counts for no address (its address is not stored). Its refused-command flag starts off, and it wants a snapshot the way any session does (4.3): a session that held more retained commands than `compactAfterCommands` before the restart wants one as soon as it is loaded.
 - **Writing.** Handlers decide without waiting for storage. Per session one writer works through what
   is pending, one call at a time: a new snapshot (with the ownership map, `ownersUptoId` and the tokens, as
   they are when it is installed), then the metadata (everything about the session but its canvas, written
@@ -867,7 +867,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - The dice control shows the local player "Your next roll is <label>." (the rulebook's wording;
   the toast uses the same word) from the server: the
   `player.diceNext` value in the join payload, then the `next` of their own most recent roll
-  once it has been revealed. No per-button hints.
+  once it has been revealed. While a roll of the player's own is held back after a join (5.5), the join
+  payload's value is not used (it is what that roll made): the control keeps what it showed before the
+  join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
 - Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
   hub's result string.
 - When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route

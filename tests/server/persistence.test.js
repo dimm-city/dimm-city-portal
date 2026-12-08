@@ -175,6 +175,21 @@ describe('a session survives a restart', () => {
 		assert.ok((await rejoin(second, created)).joined);
 		await second.close();
 	});
+
+	test('each load of a stored session has an epoch of its own, so a second restart is seen', async () => {
+		const dir = await tmpDir();
+		const first = await startHub({ storage: createFileStorage(dir) });
+		const created = await createSession(await first.connect());
+		await first.hub.flush();
+		await first.close();
+		const epochs = [created.epoch];
+		for (let restart = 0; restart < 2; restart++) {
+			const next = await startHub({ storage: createFileStorage(dir) });
+			epochs.push((await rejoin(next, created)).joined.epoch);
+			await next.close();
+		}
+		assert.equal(new Set(epochs).size, 3, `three different epochs: ${epochs.join(', ')}`);
+	});
 });
 
 describe('loading', () => {
