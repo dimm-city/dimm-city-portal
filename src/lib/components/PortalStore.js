@@ -709,6 +709,9 @@ function stopSync() {
 	outbox.reset('');
 }
 
+/** @param {unknown} ms - what the hub asked for; a second when it said nothing usable */
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, typeof ms === 'number' && ms > 0 ? ms : 1000));
+
 /**
  * Fetch every command after `since`, page by page, and apply them. If the hub has compacted past
  * `since`, a fresh editor (nothing on its canvas yet) loads the snapshot first and goes on from
@@ -726,6 +729,11 @@ async function catchUp(since, fresh = false) {
 			// @ts-ignore emitWithAck is typed loosely
 			const response = await socket.emitWithAck('commandsSince', since);
 			if (mine !== run) return;
+			if (response?.ok === false) {
+				await pause(response.retryAfterMs); // over the hub's read limit: ask for the same page again
+				if (mine !== run) return;
+				continue;
+			}
 			if (Number.isInteger(response?.snapshot?.uptoId)) {
 				if (!fresh) return rebuildEditor?.();
 				const loaded = await loadSnapshot(mine, response.snapshot.uptoId);
@@ -769,6 +777,11 @@ async function loadSnapshot(mine, uptoId) {
 		// @ts-ignore emitWithAck is typed loosely
 		const page = await socket.emitWithAck('snapshotPage', { offset });
 		if (mine !== run) return null;
+		if (page?.ok === false) {
+			await pause(page.retryAfterMs);
+			if (mine !== run) return null;
+			continue;
+		}
 		// The hub compacted again while the pages were being read: what is on the canvas is a mixture.
 		if (page?.uptoId !== uptoId || !Array.isArray(page.elements)) {
 			rebuildEditor?.();

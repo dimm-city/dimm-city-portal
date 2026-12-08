@@ -74,8 +74,12 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 		maxHttpBufferSize: 10e6,
 		pingTimeout: 120000
 	});
+	// Every test of a worker uses this hub from one address, and the suite creates far more than 10 sessions an
+	// hour that way: that one limit is off here. Every other limit is the default unless a spec sets it.
+	const limits = hubOptions.limits === false ? false : { createSession: Infinity, ...hubOptions.limits };
 	const hub = createPortalServer(io, {
 		...hubOptions,
+		limits,
 		...(hubOptions.allowedOrigins && {
 			allowedOrigins: hubOptions.allowedOrigins.map((o) => (o === APP_ORIGIN ? url : o))
 		})

@@ -29,7 +29,16 @@ const origins = (process.env.ALLOWED_ORIGINS ?? '')
 	.filter(Boolean);
 const allowedOrigins = origins.length ? origins : undefined;
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins });
+// ADDRESS_HEADER: the request header that carries the client's address behind a proxy, for example
+// X-Forwarded-For. The last comma separated value is used, the one the nearest proxy added. Unset, or the
+// header absent: the connection's own address. Only set it when a proxy you control always sets the header.
+const addressHeader = process.env.ADDRESS_HEADER?.trim().toLowerCase();
+const address = (handshake) => {
+	const value = addressHeader ? [handshake.headers[addressHeader]].flat().join(',') : '';
+	return value.split(',').at(-1).trim() || handshake.address;
+};
+
+const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address } });
 
 let stopping = false;
 function shutdown() {

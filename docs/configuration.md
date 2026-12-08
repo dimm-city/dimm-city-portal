@@ -204,6 +204,15 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
 
 The standalone app does one thing a host site does not have to: `src/app.html` gives `<body>` the class `portal-container`, so that the theme covers the whole page and not only the portal.
 
+### When the hub says "too many requests"
+
+A hub limits how fast one seat may send commands, rolls and messages, and how many sessions and joins one address may make
+(see "Limits" in [server-example.md](server-example.md)). The portal shows what the hub says in a toast. A command that is
+refused is taken back from the sender's canvas, like any refused command. A read the hub refuses (catching up, or loading
+a snapshot) is asked again after the wait the hub names, so a joining client still ends with the same canvas. An embedding
+site behind a proxy sets the hub's `limits.address`, or the standalone server's `ADDRESS_HEADER`, so that each visitor is
+counted separately.
+
 ### Allowed origins and same-origin pages
 
 A hub started with `allowedOrigins` checks the `Origin` header of a connection when there is one. A page

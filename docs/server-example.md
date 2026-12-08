@@ -27,6 +27,10 @@ It reads these environment variables:
 - `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city,https://play.dimm.city`.
   Becomes the `allowedOrigins` option (see below). Unset, or no entry left after trimming: no check. The standalone server sets
   no `authenticate` hook.
+- `ADDRESS_HEADER`: the request header that holds the client's address, for example `X-Forwarded-For`. Becomes
+  `limits.address` (see "Limits" below). The last comma separated value is used, the one the nearest proxy added.
+  Unset, or the header absent: the connection's own address. Behind a proxy every connection has the proxy's address, so
+  without it all clients share the per-address limits. Set it only when a proxy you control always sets the header.
 
 It stops cleanly on `SIGTERM` and `SIGINT`.
 
@@ -130,9 +134,9 @@ Notes:
     snapshot replaces them.
   - `compactAfterCommands`: the number of retained commands above which the hub asks the host's
     browser for a snapshot of its canvas, so the log does not grow without end and a joiner
-    downloads the canvas instead of its history. Defaults to 2000.
+    downloads the canvas instead of its history. Defaults to 2000. A snapshot is also asked for when a command is refused because something is full (the session, a seat's share, an address's share of the total, or the total) and the retained commands cost at least as much as that command.
   - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON
-    length plus 32 for every node of its data, so this is a cost and not a raw byte count. New
+    length plus 64 for every node of its data, so this is a cost and not a raw byte count. New
     commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
   - `diceRules`: an optional dice ruleset. Without one the hub rolls exactly the expression it is
     asked for. A ruleset is an object (a class instance is fine) with a string `id` and the functions `resolve`, `read`, `after` and `label`; anything else makes `createPortalServer` throw at startup.
@@ -164,7 +168,49 @@ Notes:
     JSONP polling request (one with a `j` query parameter) is refused too: a `<script src>` on any site
     sends it with no `Origin` and can read the answer, so accepting it would let that site in. The
     client never uses JSONP.
+  - `limits`: caps and rate limits, see "Limits" below. Not set: the defaults. `false`: none.
   - `authenticate(handshake)`: see the next section.
+
+## Limits
+
+One client, or one address, cannot exhaust a public hub: the `limits` option bounds the process as a whole and the rate
+of requests. Normal play never meets a limit. Every field has a default; set a field to `Infinity` to switch that one limit
+off, or pass `limits: false` to switch all of them off (for a site with its own limiter, or a test that fills a log on purpose).
+
+```js
+createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infinity } });
+```
+
+| Field | Default | What it limits |
+|---|---|---|
+| `sessions` | 200 | live sessions in the process; `createSession` over it is refused |
+| `createSession` | burst 10, 10 an hour | sessions created per client address |
+| `joinSession` | burst 30, 30 a minute | joins per client address. A table that shares one network shares this: keep it at 30 a minute or more |
+| `addressShare` | 0.25 | the part of each process-wide cap (`sessions`, `totalLogBytes`) that one address may hold. A session counts for the address that created it |
+| `totalLogBytes` | 1 GB | the cost of every session's log (its snapshot, retained commands and ownership entries) plus, for each snapshot upload under way, how far it would take its session above that session's log. Over it, or over the address's share, a command or an upload is refused; a session at the total can still compact |
+| `hostCommands` | burst 600, 100 a second | canvas commands (`postCommand`) from the host's seat |
+| `playerCommands` | burst 60, 20 a second | canvas commands from a player's seat |
+| `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
+| `diceRolls` | burst 10, 60 a minute | `requestDiceRoll`, per seat |
+| `chat` | burst 10, 30 a minute | `sendChat`, per seat |
+| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo` and `fogClear`, host's seat. The burst is two scene loads: one `fogClear` and up to 1,000 `fogAdd` at once each |
+| `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
+| `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. A throw falls back to `handshake.address` |
+
+A rate is a token bucket: `{ burst, perSecond }` is the number of uses allowed at once, and how many come back each second
+(`burst: 10, perSecond: 1` is ten rolls and then one a second). A field you set may give one of the two numbers; the other keeps its default. Seat limits
+count the seat, not the socket, so a new tab or a reconnect does not start again. A bucket that has refilled is forgotten.
+Not counted: the snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), `leaveSession` and `endSession`.
+`authenticate` decides who may create a session; nothing here repeats that.
+
+Nothing is dropped silently. An event with an ack is answered `{ ok: false, error, retryAfterMs }` (a canvas command is an
+ordinary refusal that uses its sequence number: the sender's editor takes the change back and says why); an event without
+one gets `error({ message, action, retryAfterMs })`. A client that is refused a read waits `retryAfterMs` and asks for the
+same page again. A refusal for the session cap, the total or a player's share has no `retryAfterMs`: waiting does not
+free it.
+
+The hub does not bound what it holds for a connection that does not read what it is sent: Socket.IO queues it without a cap.
+Reads are limited by rate only.
 
 ## Signed-in users: `authenticate`
 

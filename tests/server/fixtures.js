@@ -10,6 +10,9 @@ import { createPortalServer } from '../../src/lib/server/PortalServer.js';
  * @param {Record<string, any>} [ioOptions]
  */
 export async function startHub(options = {}, ioOptions = {}) {
+	// These tests make far more sessions, joins and commands from one address than the default limits
+	// allow, and fill logs on purpose. Only limits.test.js turns limits on.
+	options = { limits: false, ...options };
 	const httpServer = http.createServer();
 	const io = new Server(httpServer, { path: '/portal-hub', ...ioOptions });
 	/** @type {ReturnType<typeof createPortalServer>} */
@@ -263,6 +266,6 @@ export function countNodes(value) {
 	return n;
 }
 
-/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 32 per node. */
+/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 64 per node. */
 export const costOf = (id, playerId, clientId, data, seq = 1) =>
-	storedSize(id, playerId, clientId, data, seq) + 32 * countNodes(data);
+	storedSize(id, playerId, clientId, data, seq) + 64 * countNodes(data);

@@ -6,6 +6,10 @@
 export { dimmCityDice } from './dimmCityDice.js';
 
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
+import { takeToken, forgetFull } from './rateLimit.js';
+
+/** @typedef {import('./rateLimit.js').Rule} Rule */
+/** @typedef {import('./rateLimit.js').Bucket} Bucket */
 
 /**
  * @typedef {Object} PlayerRecord
@@ -18,6 +22,8 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {number} connections
  * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number }>} sequences - per client id: the last `seq` processed, its answer and the id of the last command accepted from that client id (0 when none), oldest use first
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
+ * @property {Map<string, Bucket>} [buckets] - this seat's rate limits, by event; made when first used
+ * @property {{ count: number, cost: number }} [share] - this seat's commands in the retained log; counted when first needed
  */
 
 /**
@@ -78,6 +84,8 @@ import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
  * @property {{ op: Record<string, any>, size: number }[]} fog - the fog operations in order, with each one's JSON length
  * @property {number} fogBytes - JSON length of the list: the operations' sizes plus a comma for each
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
+ * @property {boolean} wanted - a refused command made the session want a snapshot; the next snapshot clears it
+ * @property {string} [address] - the client address that created the session (see `limits.address`); absent for a session made some other way, which counts for no address
  */
 
 const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
@@ -105,7 +113,30 @@ const MAX_Z_INDEX = 1e9;
 const MAX_UNION_COMMANDS = 8;
 const MAX_DESCRIPTION_LENGTH = 200;
 const MAX_LOAD_SAVE_DATA_JSON = 256;
-const NODE_COST = 32;
+/**
+ * Charged per node on top of the JSON length. Measured: JSON.parse output kept alive costs 15 to 37
+ * bytes more than its JSON for a node in a small array or object or a short string, and up to 61 for
+ * an empty object (V8 gives it room for four properties). 64 covers every shape measured.
+ */
+const NODE_COST = 64;
+/**
+ * The `limits` option's defaults. A rule is a token bucket: `burst` uses at once, then `perSecond` more each second.
+ * Anything set to `Infinity` is off.
+ */
+export const DEFAULT_LIMITS = {
+	sessions: 200,
+	totalLogBytes: 1024 * 1024 * 1024,
+	addressShare: 0.25,
+	playerShare: 0.25,
+	createSession: { burst: 10, perSecond: 10 / 3600 },
+	joinSession: { burst: 30, perSecond: 0.5 },
+	hostCommands: { burst: 600, perSecond: 100 },
+	playerCommands: { burst: 60, perSecond: 20 },
+	reads: { burst: 100, perSecond: 20 },
+	diceRolls: { burst: 10, perSecond: 1 },
+	chat: { burst: 10, perSecond: 0.5 },
+	fog: { burst: 2002, perSecond: 100 }
+};
 const MAX_FOG_OPS = 1000;
 const MAX_FOG_JSON = 1000000;
 const MAX_FOG_POINTS = 2000;
@@ -418,9 +449,43 @@ function parseDice(text) {
 }
 
 /**
+ * The `limits` option with its defaults: a number or a rule per field, `null` for a rule that is off.
+ * @param {unknown} option
+ */
+function resolveLimits(option) {
+	if (option !== undefined && option !== false && !isPlainObject(option)) {
+		throw new TypeError('createPortalServer: limits must be an object or false');
+	}
+	const given = /** @type {Record<string, any>} */ (option || {});
+	/** @type {Record<string, any>} */
+	const out = { address: given.address === undefined ? (/** @type {any} */ handshake) => handshake.address : given.address };
+	if (typeof out.address !== 'function') throw new TypeError('createPortalServer: limits.address must be a function');
+	for (const [key, def] of Object.entries(DEFAULT_LIMITS)) {
+		const value = given[key] === undefined ? def : given[key];
+		if (typeof def === 'number') {
+			if (typeof value !== 'number' || !(value > 0)) throw new TypeError(`createPortalServer: limits.${key} must be a number above 0`);
+			out[key] = option === false ? Infinity : value;
+			continue;
+		}
+		if (value !== Infinity && !isPlainObject(value)) throw new TypeError(`createPortalServer: limits.${key} must be { burst, perSecond } or Infinity`);
+		const rule = value === Infinity ? null : { ...def, ...value };
+		if (rule && !(typeof rule.burst === 'number' && typeof rule.perSecond === 'number' && rule.burst >= 1 && rule.perSecond > 0)) {
+			throw new TypeError(`createPortalServer: limits.${key} needs a burst of at least 1 and a perSecond above 0, both numbers`);
+		}
+		out[key] = option === false || !rule || rule.burst === Infinity || rule.perSecond === Infinity ? null : rule;
+	}
+	return /** @type {{ address: (handshake: any) => unknown, sessions: number, totalLogBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
+}
+
+/** @param {number} ms */
+const slowDown = (ms) => `Too many requests. Try again in ${Math.ceil(ms / 1000)} s.`;
+/** What an ack says to a request over a rate limit. @param {number} ms */
+const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
+
+/**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, limits?: false | Record<string, any> }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -458,8 +523,15 @@ export function createPortalServer(io, options = {}) {
 		);
 	}
 
+	const lim = resolveLimits(options.limits);
+
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
+	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
+	/** @type {Map<string, Bucket>} */
+	const createBuckets = new Map();
+	/** @type {Map<string, Bucket>} */
+	const joinBuckets = new Map();
 
 	// Origin first, then the site's hook. Registered only when an option asks for it, so a hub
 	// with neither option behaves exactly as before. The messages are short and say nothing about why.
@@ -584,11 +656,30 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
-	 * While a session holds more retained commands than `compactAfterCommands`, it wants the host to send a snapshot.
+	 * A session wants the host to send a snapshot while it holds more retained commands than `compactAfterCommands`,
+	 * or after a command was refused because something it counts toward is full (`wantCompaction`).
 	 * @param {SessionRecord} session
 	 */
 	function wantsSnapshot(session) {
-		return session.commands.length > compactAfterCommands;
+		return session.wanted || session.commands.length > compactAfterCommands;
+	}
+
+	/**
+	 * A command that cost `cost` was refused because something is full: each of `sessions` that counts toward it
+	 * and holds retained commands that cost at least as much wants a snapshot, and its host is told. Less retained
+	 * than the command's own cost, a compaction could not make room for it.
+	 * @param {Iterable<SessionRecord>} sessions
+	 * @param {number} cost
+	 */
+	function wantCompaction(sessions, cost) {
+		for (const s of sessions) {
+			if (wantsSnapshot(s)) continue;
+			let retained = 0;
+			for (const c of s.commandCosts) retained += c;
+			if (retained < cost) continue;
+			s.wanted = true;
+			tellHostSnapshotWanted(s);
+		}
 	}
 
 	/**
@@ -733,6 +824,90 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
+	 * Use one of a seat's tokens for `name`. The buckets live on the seat, so a new socket does not refill them.
+	 * @param {PlayerRecord} player
+	 * @param {string} name
+	 * @param {Rule|null} rule
+	 * @returns {number} 0 when allowed, else the milliseconds to wait
+	 */
+	function seatWait(player, name, rule) {
+		return rule ? takeToken((player.buckets ??= new Map()), name, rule) : 0;
+	}
+
+	/**
+	 * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own.
+	 * @param {import('socket.io').Socket} socket
+	 */
+	function addressOf(socket) {
+		try {
+			return String(lim.address(socket.handshake));
+		} catch {
+			return String(socket.handshake?.address);
+		}
+	}
+
+	/**
+	 * @param {Map<string, Bucket>} buckets
+	 * @param {Rule|null} rule
+	 * @param {string} address
+	 * @returns {number} 0 when allowed, else the milliseconds to wait
+	 */
+	function addressWait(buckets, rule, address) {
+		if (!rule) return 0;
+		forgetFull(buckets, rule);
+		return takeToken(buckets, address, rule);
+	}
+
+	/** What a session counts for in the total: its log, and how far an upload under way would take it above that. @param {SessionRecord} s */
+	const logCost = (s) => s.logBytes + (s.upload ? Math.max(0, s.upload.cost - s.logBytes) : 0);
+
+	/**
+	 * Whether `extra` more bytes in `session` would take every session's log, or those of the address that
+	 * created it, past the total (`'total'`) or the address's share of it (`'address'`).
+	 * @param {SessionRecord} session
+	 * @param {number} extra
+	 * @returns {'total'|'address'|null}
+	 */
+	function overTotal(session, extra) {
+		if (lim.totalLogBytes === Infinity) return null;
+		let total = extra;
+		let mine = extra;
+		for (const s of sessions.values()) {
+			total += logCost(s);
+			if (session.address !== undefined && s.address === session.address) mine += logCost(s);
+		}
+		if (total > lim.totalLogBytes) return 'total';
+		return session.address !== undefined && mine > lim.totalLogBytes * lim.addressShare ? 'address' : null;
+	}
+
+	/** @param {string} address */
+	function sessionsOf(address) {
+		let n = 0;
+		for (const s of sessions.values()) if (s.address === address) n += 1;
+		return n;
+	}
+
+	/**
+	 * How much of the retained log a seat's commands take; counted when first needed, and again after a compaction.
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} player
+	 */
+	function shareOf(session, player) {
+		if (!player.share) {
+			let count = 0;
+			let cost = 0;
+			for (let i = 0; i < session.commands.length; i++) {
+				if (session.commands[i].playerId === player.id) {
+					count += 1;
+					cost += session.commandCosts[i];
+				}
+			}
+			player.share = { count, cost };
+		}
+		return player.share;
+	}
+
+	/**
 	 * The seat a site user has in a session, if any.
 	 * @param {SessionRecord} session
 	 * @param {string} userId
@@ -820,7 +995,12 @@ export function createPortalServer(io, options = {}) {
 			});
 		};
 
-		const sendError = (message) => socket.emit('error', { message });
+		const sendError = (message, more) => socket.emit('error', { message, ...more });
+		let addressCache = '';
+		/** The client address of this connection, found when first needed. */
+		const address = () => (addressCache ||= addressOf(socket));
+		/** An event with no ack that is over a rate limit. */
+		const tooFast = (event, ms) => sendError(slowDown(ms), { action: event, retryAfterMs: ms });
 
 		try {
 			tryRejoin(socket);
@@ -832,6 +1012,11 @@ export function createPortalServer(io, options = {}) {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const user = users.get(socket);
 			if (user && !user.canCreate) return sendError('You are not allowed to create a portal.');
+			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
+				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
+			}
+			const wait = addressWait(createBuckets, lim.createSession, address());
+			if (wait) return tooFast('createSession', wait);
 			const playerName = user ? user.name : cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
@@ -855,7 +1040,9 @@ export function createPortalServer(io, options = {}) {
 				elements: new Map(),
 				fog: [],
 				fogBytes: 0,
-				emptyTimer: null
+				emptyTimer: null,
+				wanted: false,
+				address: address()
 			};
 			sessions.set(session.sessionId, session);
 			bind(socket, session, host);
@@ -864,6 +1051,8 @@ export function createPortalServer(io, options = {}) {
 
 		on('joinSession', (data) => {
 			if (socket.data.sessionId) return sendError('Already in a session.');
+			const wait = addressWait(joinBuckets, lim.joinSession, address());
+			if (wait) return tooFast('joinSession', wait);
 			const session = typeof data?.sessionId === 'string' ? sessions.get(data.sessionId) : undefined;
 			if (!session) return sendError('Invalid portal ID');
 			const user = users.get(socket);
@@ -950,6 +1139,8 @@ export function createPortalServer(io, options = {}) {
 				}
 				return reply(ack, withToken(result));
 			};
+			const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
+			if (wait) return answer(refusal(wait));
 			if (!isPlainObject(data) || typeof data.commandType !== 'string') {
 				return answer({ ok: false, error: 'Invalid command.' });
 			}
@@ -978,21 +1169,36 @@ export function createPortalServer(io, options = {}) {
 				if (effects.bad) return answer({ ok: false, error: 'Invalid command.' });
 			}
 
-			if (session.commands.length >= maxCommands) {
-				return answer({
-					ok: false,
-					error: 'This session has reached its command limit; no more changes can be saved.'
-				});
-			}
 			/** @type {Command} */
 			const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
 			const size = JSON.stringify(command).length;
 			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
 			const cost = size + NODE_COST * nodes;
+			if (session.commands.length >= maxCommands) {
+				wantCompaction([session], cost);
+				return answer({
+					ok: false,
+					error: 'This session has reached its command limit; no more changes can be saved.'
+				});
+			}
 			if (session.logBytes + cost > maxLogBytes) {
+				wantCompaction([session], cost);
 				return answer({
 					ok: false,
 					error: 'This session has reached its size limit; no more changes can be saved.'
+				});
+			}
+			const full = overTotal(session, cost);
+			if (full) {
+				wantCompaction(full === 'total' ? sessions.values() : [...sessions.values()].filter((s) => s.address === session.address), cost);
+				return answer({ ok: false, error: 'This server has no room for more changes right now.' });
+			}
+			const share = player.host ? null : shareOf(session, player);
+			if (share && (share.count >= maxCommands * lim.playerShare || share.cost + cost > maxLogBytes * lim.playerShare)) {
+				wantCompaction([session], cost);
+				return answer({
+					ok: false,
+					error: "You have used your share of this session's history. It is freed when the host's canvas is next compacted."
 				});
 			}
 
@@ -1009,6 +1215,10 @@ export function createPortalServer(io, options = {}) {
 			session.commandCosts.push(cost);
 			session.lastId = command.id;
 			session.logBytes += cost;
+			if (share) {
+				share.count += 1;
+				share.cost += cost;
+			}
 
 			if (changes) {
 				for (const [id, state] of changes) {
@@ -1021,7 +1231,7 @@ export function createPortalServer(io, options = {}) {
 			}
 			answer({ ok: true, id: command.id });
 			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
-			if (session.commands.length === compactAfterCommands + 1) tellHostSnapshotWanted(session);
+			if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
 		});
 
 		/**
@@ -1035,6 +1245,8 @@ export function createPortalServer(io, options = {}) {
 				const ctx = context(socket);
 				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
+				const wait = seatWait(ctx.player, 'fog', lim.fog);
+				if (wait) return reply(ack, refusal(wait));
 				const result = apply(ctx.session, args[0]);
 				if ('error' in result) return reply(ack, { ok: false, error: result.error });
 				io.to(ctx.session.sessionId).emit('fogChanged', result.change);
@@ -1068,6 +1280,8 @@ export function createPortalServer(io, options = {}) {
 
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
+			const wait = ctx ? seatWait(ctx.player, 'read', lim.reads) : 0;
+			if (wait) return reply(ack, refusal(wait));
 			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) {
 				return reply(ack, { commands: [], hasMore: false });
 			}
@@ -1088,6 +1302,8 @@ export function createPortalServer(io, options = {}) {
 
 		on('snapshotPage', (payload, ack) => {
 			const ctx = context(socket);
+			const wait = ctx ? seatWait(ctx.player, 'read', lim.reads) : 0;
+			if (wait) return reply(ack, refusal(wait));
 			const snapshot = ctx?.session.snapshot;
 			const offset = payload?.offset;
 			if (!snapshot || !Number.isSafeInteger(offset) || offset < 0 || offset >= snapshot.elements.length) {
@@ -1182,6 +1398,7 @@ export function createPortalServer(io, options = {}) {
 				upload.elements.push(elem);
 				upload.sizes.push(size);
 			}
+			if (overTotal(session, 0)) return fail('This server has no room for this snapshot right now.');
 			reply(ack, { ok: true });
 		});
 
@@ -1209,12 +1426,18 @@ export function createPortalServer(io, options = {}) {
 			if (cost > maxLogBytes) {
 				return refuse('This session has reached its size limit; the snapshot is too large.');
 			}
+			// A snapshot replaces what it covers: only what it adds to the log counts against the total.
+			if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {
+				return refuse('This server has no room for this snapshot right now.');
+			}
 
 			session.commands.splice(0, dropped);
 			session.commandSizes.splice(0, dropped);
 			session.commandCosts.splice(0, dropped);
 			session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
 			session.logBytes = cost;
+			session.wanted = false;
+			for (const p of session.players.values()) p.share = undefined;
 			for (const id of upload.ids) {
 				if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
 			}
@@ -1228,6 +1451,8 @@ export function createPortalServer(io, options = {}) {
 			const ctx = context(socket);
 			if (!ctx) return sendError('Not in a session.');
 			const { session, player } = ctx;
+			const wait = seatWait(player, 'dice', lim.diceRolls);
+			if (wait) return tooFast('requestDiceRoll', wait);
 			const asked = parseDice(data?.expression);
 			if ('error' in asked) return sendError(asked.error);
 
@@ -1334,6 +1559,8 @@ export function createPortalServer(io, options = {}) {
 			const ctx = context(socket);
 			if (!ctx) return sendError('Not in a session.');
 			const { session, player } = ctx;
+			const wait = seatWait(player, 'chat', lim.chat);
+			if (wait) return tooFast('sendChat', wait);
 			const text = typeof data?.text === 'string' ? data.text.trim() : '';
 			if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
 				return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);

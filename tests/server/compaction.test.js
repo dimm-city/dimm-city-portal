@@ -636,7 +636,7 @@ describe('the size budget', () => {
 		// The hub does not replay commands: the snapshot may hold things no retained command made, and a
 		// large one keeps the cost after the compaction above what the log cost before.
 		const elements = [...canvas('s1', 's2', 's3'), { ...stroke('big'), data: [{ pad: 'x'.repeat(6000) }] }];
-		const snapshotCost = elements.reduce((n, e) => n + JSON.stringify(e).length + 32 * countNodes(e), 0);
+		const snapshotCost = elements.reduce((n, e) => n + JSON.stringify(e).length + 64 * countNodes(e), 0);
 		/** @param {number} budget */
 		async function run(budget) {
 			const t = await startHub({ compactAfterCommands: 2, maxLogBytes: budget });
@@ -790,7 +790,7 @@ describe('what the hub keeps straight across refusals, ends and uploads', () => 
 		const small = [addElement(stroke('s1', 1)), addElement(stroke('s2', 2)), fat, addElement(stroke('s4', 4)), addElement(stroke('s5', 5))];
 		// A large element of the second snapshot keeps the budget above what the log cost before.
 		const second = [...canvas('s1', 's2', 's3'), { ...stroke('big'), data: [{ pad: 'x'.repeat(8000) }] }];
-		const snapshotCost = second.reduce((n, e) => n + JSON.stringify(e).length + 32 * countNodes(e), 0);
+		const snapshotCost = second.reduce((n, e) => n + JSON.stringify(e).length + 64 * countNodes(e), 0);
 		/** @param {number} budget */
 		async function run(budget) {
 			const hub = await startHub({ compactAfterCommands: 2, maxLogBytes: budget });

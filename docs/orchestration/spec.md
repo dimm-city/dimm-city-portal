@@ -40,7 +40,6 @@ describes the behaviour without it.
 | Issue | What |
 |---|---|
 | #13 | Sessions that survive a server restart |
-| #15 | Rate limiting and process-wide caps |
 | #22 | Docker image |
 
 ## 3. Rules for anyone editing
@@ -59,7 +58,8 @@ in one process are independent.
 - `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
   at which new commands are refused.
 - `compactAfterCommands` (default 2000): the number of retained commands above which the hub asks
-  the host for a snapshot (`snapshotWanted`, 4.3).
+  the host for a snapshot (`snapshotWanted`, 4.3). A snapshot is also wanted after a command is refused
+  because something is full (4.3, "When a snapshot is wanted").
 - `allowedOrigins` (default none): an array of exact origins. Set: a connection whose handshake
   request carries an `Origin` header is accepted only if it equals an entry; a request with no
   `Origin` header is accepted (browsers send none on a same-origin GET, which is how polling starts;
@@ -78,10 +78,76 @@ in one process are independent.
   auth values are logged. See 4.1 for seats under a hook.
 - `maxLogBytes` (default 256 MB): total cost of a session's log (the snapshot, the retained
   commands and the ownership entries, see 4.3) beyond which new commands are refused.
-  A command's cost is its JSON length plus 32 for every node (every array,
+  A command's cost is its JSON length plus 64 for every node (every array,
   object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
   memory than their JSON length. The JSON-safety walk already visits every node; count them
-  there.
+  there. The 64 is measured: JSON.parse output kept alive costs 15 to 37 bytes more than its JSON for
+  a node of a small array, small object or short string, and up to 61 for an empty object (V8 gives
+  it room for four properties); 64 covers every shape measured.
+- `limits` (default: the table below; `false`: none): caps and rate limits. Every field has a default; a
+  field set to `Infinity` switches that one limit off, and `limits: false` switches all of them off
+  (for an embedder with its own limiter, and for tests that fill a log on purpose). `limits` that is
+  neither an object nor `false`, a number field that is not a number above 0 (`Infinity` allowed), a rate that is
+  neither `Infinity` nor an object whose `burst` and `perSecond` are numbers with `burst` at least 1 and
+  `perSecond` above 0 (`null` included), or an `address` that is not a function makes `createPortalServer` throw. A rate is a token bucket
+  `{ burst, perSecond }` (a bucket starts full, holds at most `burst` tokens, each use takes one, and
+  `perSecond` come back each second); a rate you set may name one number and keep the default of the other.
+
+  | Field | Default | Counted |
+  |---|---|---|
+  | `sessions` | 200 | live sessions in the process |
+  | `createSession` | burst 10, 10 an hour | per client address |
+  | `joinSession` | burst 30, 30 a minute | per client address |
+  | `addressShare` | 0.25 | the part of each process-wide cap (`sessions`, `totalLogBytes`) one address may hold |
+  | `totalLogBytes` | 1 GB (1024^3) | every session's `logBytes` plus, for each snapshot upload under way, how far it would take its session above that session's `logBytes` now |
+  | `hostCommands` | burst 600, 100 a second | `postCommand`, per host seat |
+  | `playerCommands` | burst 60, 20 a second | `postCommand`, per player seat |
+  | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage` together, per seat |
+  | `diceRolls` | burst 10, 1 a second | `requestDiceRoll`, per seat |
+  | `chat` | burst 10, 1 every 2 seconds | `sendChat`, per seat |
+  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, per host seat |
+  | `playerShare` | 0.25 | a player seat's part of `maxCommands` and of `maxLogBytes` |
+  | `address` | `handshake => handshake.address` | how the client address of a connection is found |
+
+  The defaults are exported from `PortalServer.js` as `DEFAULT_LIMITS`.
+
+  Events inside a session are counted per **seat** (the bucket is on the player record), not per
+  socket: a new socket, a second tab or a reconnect does not refill it, and the buckets go with the
+  seat. `createSession` and `joinSession` are counted per client address, `String(limits.address(handshake))`
+  with the Socket.IO handshake (a throw falls back to `handshake.address`), when the event arrives: a
+  `createSession` is checked after the `canCreate` check of `authenticate` (which decides who may create,
+  and which this does not repeat) and after the session cap and the address's share of it (a create refused
+  by either takes nothing from the address's allowance), a `joinSession` before its session is looked up
+  (so guessing session ids is limited too). A rejoin at connection is not a `joinSession` and is not counted. The standalone
+  `server.js` sets `address` from the `ADDRESS_HEADER` environment variable: the last comma separated value
+  of that request header, or `handshake.address` when the header is absent or empty. A bucket of an
+  address is forgotten when a later `createSession` or `joinSession` finds it full again (the sweep goes from
+  the oldest use and stops at the first bucket that is not full yet, so a full one can stay up to one refill
+  period); a seat's buckets live as long as the seat; state is per hub. Not counted: the snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), `leaveSession`
+  and `endSession`. Chat and fog are bounded per session (4.8, 4.9) and by the session cap; they are not part of
+  `totalLogBytes`.
+
+  **What the whole process shares.** Live sessions (`sessions`) and the total log cost (`totalLogBytes`) are
+  capped, and one address may hold at most `addressShare` of each, so one
+  address alone cannot use a cap up. A session counts for the address that created it (`session.address`; a session
+  made some other way has none and counts for no address). `createSession` is refused when the process holds
+  `sessions` sessions or the address holds its share of them: `error({ message, action: 'createSession' })`, no
+  `retryAfterMs`. A snapshot replaces what it covers, so an upload under way counts for a session only by how
+  far it would take that session above its `logBytes` now (`max(0, upload cost - logBytes)`): a session at the
+  total can still compact. A command is refused when it would take the total, or the address's part of it, past
+  the cap; an upload part is refused (upload discarded) when the total or the address's part is past it; and
+  `snapshotEnd` refuses when the installed cost (the snapshot, the commands after it and the ownership entries)
+  exceeds the session's `logBytes` and the difference does not fit. No `retryAfterMs`.
+  **Not bounded here.** The hub does not bound what it holds for a connection that does not read what it is sent:
+  Socket.IO queues it without a cap (read answers, join answers and every broadcast to the connection's session).
+  Reads are limited by rate only. Bounding that memory is work in the transport, not a limit on events.
+
+  Nothing is dropped silently. A request over a rate limit is refused with the wait in
+  milliseconds, `retryAfterMs` (a positive integer: the time until the bucket holds a token), and the text
+  `Too many requests. Try again in N s.`: through the ack as `{ ok: false, error, retryAfterMs }` when the
+  event has one, otherwise as `error({ message, action, retryAfterMs })` with `action` the event's name.
+  A refusal for a cap (`sessions`, `totalLogBytes`, `playerShare`) is not a rate: waiting does not
+  free it, so it carries no `retryAfterMs`.
 
 ### 4.1 Identity
 
@@ -147,19 +213,19 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 
 | Event | Payload | Result |
 |---|---|---|
-| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. |
-| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
+| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
+| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
-| `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
-| `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
-| `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). |
+| `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
+| `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. Over the seat's read rate: `{ ok: false, error, retryAfterMs }` and no `commands`: it is not the end of the log, the client asks again after the wait (5.3). When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
+| `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). Over the seat's read rate, the same `{ ok: false, error, retryAfterMs }`, with no `elements`: not a compaction (5.3). The two reads share one bucket per seat. |
 | `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
-| `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. |
-| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. See 4.9. |
-| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`. |
+| `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
+| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
+| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
 else changes.
@@ -188,18 +254,42 @@ else changes.
   with an iterative walk, not recursion. Refuse otherwise. (A deeply nested value overflows
   Socket.IO's encoder; if it were stored first, the log could never be read again.)
 - Non-hosts are limited by the permission policy in 4.6.
+- **Rate.** Right after the sequence check (so a refusal uses its number, as any other refusal does, and the
+  sender's next command is the next number), the seat's bucket (`hostCommands` or `playerCommands`) is charged one token, before the
+  command is looked at. Over it: `{ ok: false, error, retryAfterMs }`, nothing stored or broadcast, and the
+  sender's editor takes the change back and says why, as for any refusal. A repeat of a number
+  and an out-of-sequence number are answered without a token.
 - If the log already holds `maxCommands` commands, or this command would take the log past
   `maxLogBytes`, refuse with a clear `error` string. **Never drop old commands.**
+- If this command would take the total of every session's log and every snapshot upload under way past
+  `totalLogBytes`, refuse the same way (`error`, no `retryAfterMs`).
+- **A player seat's share.** A non-host's accepted commands that are still in the retained log, and their
+  cost, may not reach `playerShare` (a quarter) of `maxCommands` and of `maxLogBytes`: a command that
+  would is refused with an `error` that says so (no `retryAfterMs`), after the permission check and the
+  other limits above. The host is not held to it. The count is the seat's commands in `session.commands`, so a
+  compaction that drops commands gives the room back: the counts are made again at the next use.
 - Broadcast first, then append to the log, then ack. A command whose broadcast throws is refused
   and never stored.
 
-**Compaction (snapshots).** Once the log holds more than `compactAfterCommands` retained commands
-the hub emits `snapshotWanted` to the host's sockets (once, when the count passes the threshold;
-the join payload carries `snapshotWanted: true` for as long as it holds, and the hub asks again
-after a compaction that left it above the threshold). The host's client then uploads a snapshot:
+**Compaction (snapshots).** Once the log holds more than `compactAfterCommands` retained commands, or
+a command was refused because something is full (below),
+the hub emits `snapshotWanted` to the host's sockets (once, when it starts to be wanted;
+the join payload carries `snapshotWanted: true` for as long as it is wanted, and the hub asks again
+after a compaction that left the log above `compactAfterCommands`). The host's client then uploads a snapshot:
 `comp.serialize()` of every component of its canvas, with their ids and z-indexes unchanged. It
 includes player tokens and excludes the backdrop and the backgrounds (local chrome); the grid is not
 a component. The hub never reads the elements as drawing, only as data.
+**When a snapshot is wanted.** One seat's share does not stop several seats filling a session together, nor an
+address's sessions filling its share of the total, nor all sessions filling the total. So a snapshot is wanted
+past `compactAfterCommands` retained commands, and also when a command is refused because something is full:
+the session (`maxLogBytes`, `maxCommands`), a seat's share, the address's share of the total or the total.
+Every session that counts toward what is full wants one, if its retained commands cost at least as much as the
+refused command: for the session or a seat's share, that session; for an address's share, the sessions that
+address created; for the total, every session. The host is told as for any other reason (`snapshotWanted`, once
+for each session that starts to want one). The next snapshot ends the want, and a refusal after it asks again.
+A command refused with less retained than its own cost cannot be helped by a compaction, so it wants none.
+There is no other trigger.
+
 - `snapshotBegin` claims `uptoId` (the snapshot covers commands 1..`uptoId`), the sending editor
   instance's `clientId`, the `seq` of its last command and the element `count`. The hub checks the
   claim against its own records: a snapshot is wanted; the sender is the host and no other socket
@@ -211,7 +301,8 @@ a component. The hub never reads the elements as drawing, only as data.
 - `snapshotPart` elements must each be a plain object with a string `id` of 1 to 128 characters, a
   string `name`, a finite `zIndex`, JSON-safe to 64 levels, with no duplicate id in the upload.
   Their cost is charged as they arrive. Any failure (a bad element, more elements than announced,
-  a budget overrun) discards the upload and nothing changes. So does a disconnect of the
+  a budget overrun, the total of every session's log and upload under way past `totalLogBytes` after a
+  part) discards the upload and nothing changes. So does a disconnect of the
   uploading socket.
 - `snapshotEnd` needs exactly `count` elements. The new cost is the snapshot, the commands
   after `uptoId`, and 64 plus the id's length for every entry of the ownership table (see 4.6); if
@@ -237,7 +328,7 @@ a component. The hub never reads the elements as drawing, only as data.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId })`,
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message })`.
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
@@ -456,8 +547,11 @@ entry that is not a pair of finite numbers.
   it, and so does a rejoin, which replaces the list a client held.
 - **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
   opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
-- Rate limits (item 15, not built): `fogAdd`, `fogUndo` and `fogClear` are host events and each needs an
-  entry in the limiter's table; `fogAdd` is one event per brush stroke, not per pointer move.
+- **Rate.** The three events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
+  second. The burst is two scene loads (one `fogClear` and up to 1,000 `fogAdd` at once each, which the host's canvas
+  burst (600) would refuse), the second after the wrong scene was picked; a load refills in ten seconds. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
+  `{ ok: false, error, retryAfterMs }`, nothing changes or is sent. A non-host is refused for that reason first
+  and uses nothing.
 
 ### 4.9 Chat
 
@@ -473,7 +567,8 @@ entry that is not a pair of finite numbers.
   `chatMessage(ChatMessage)`. `JoinPayload.chat` carries the kept messages, oldest first, on every
   join and rejoin, so a late joiner or a reloaded page sees them.
 - Chat lives on the session record only: it is not a canvas command, is not in the command log
-  and takes no part in sequence numbers. It goes when the session does. Rate limits are item 15's.
+  and takes no part in sequence numbers. It goes when the session does. Rate: one bucket per seat (`limits.chat`, 4):
+  a burst of 10, then one every 2 seconds. Counted before the text is checked; over it `error({ message, action: 'sendChat', retryAfterMs })` and nothing is stored.
 
 ## 5. Client behaviour
 
@@ -584,6 +679,10 @@ entry that is not a pair of finite numbers.
   canvas was reloaded because the session history was compacted.
 - A fetch is a loop: call `commandsSince(lastCommandId)`, process the page, and repeat while the
   ack says `hasMore`.
+- **A refused read.** An answer `{ ok: false, retryAfterMs }` to `commandsSince` or `snapshotPage` (the hub's read
+  limit, 4) is neither the end of the log nor a compaction: the client waits `retryAfterMs` (1 second when it is
+  missing or not a positive number) and asks for the same page again, as often as it takes, unless
+  the catch-up was replaced meanwhile (a new editor, leaving the session).
 - Live `newCommand`: if its id is at or below `lastCommandId` ignore it, otherwise apply it and
   set the watermark (the server already excluded the sending socket, so gaps in the live feed are
   this socket's own commands).

@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import net from 'node:net';
+import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from './helpers/fixtures.js';
 import { toasts } from './helpers/portal.js';
 
@@ -119,4 +120,40 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await ari.getByLabel('Your Name').fill('Ari');
 	await ari.getByRole('button', { name: 'Connect', exact: true }).click();
 	await expect(ari.getByRole('button', { name: 'Leave Session' })).toBeVisible();
+});
+
+test('ADDRESS_HEADER: the client address is the last value of that header, and the header means nothing when it is not set', async ({
+	extraServers
+}) => {
+	const withHeader = await extraServers(await freePort(), { ADDRESS_HEADER: 'X-Forwarded-For' });
+	const without = await extraServers(await freePort());
+	/** Create a session from a socket that sends `forwarded`; resolves with what the hub said. */
+	const create = async (url, forwarded) => {
+		const socket = connectClient(url, {
+			path: '/portal-hub',
+			forceNew: true,
+			transports: ['websocket'],
+			extraHeaders: forwarded === undefined ? {} : { 'x-forwarded-for': forwarded }
+		});
+		const said = await new Promise((resolve) => {
+			socket.once('connect', () => socket.emit('createSession', { name: 'x', player: { name: 'Dana' } }));
+			socket.once('sessionCreated', () => resolve('created'));
+			socket.once('error', (e) => resolve(e));
+		});
+		socket.close();
+		return said;
+	};
+	// Ten sessions are the default allowance of one address: here, the last value, whatever the first says.
+	for (let i = 0; i < 10; i++) expect(await create(withHeader, `10.0.0.${i}, 203.0.113.7`)).toBe('created');
+	const refused = await create(withHeader, '10.0.0.99, 203.0.113.7');
+	expect(refused).toMatchObject({ action: 'createSession', retryAfterMs: expect.any(Number) });
+	expect(await create(withHeader, '10.0.0.99, 203.0.113.8')).toBe('created');
+	// No header, or an empty one: the connection's own address, the one a header naming it also gives.
+	for (let i = 0; i < 7; i++) expect(await create(withHeader, '10.0.0.1, 127.0.0.1')).toBe('created');
+	for (const none of [undefined, '', ' , ']) expect(await create(withHeader, none)).toBe('created');
+	expect(await create(withHeader, undefined)).toMatchObject({ action: 'createSession' });
+	expect(await create(withHeader, '')).toMatchObject({ action: 'createSession' });
+	// Without the variable the header is not read: all of these are the connection's own address.
+	for (let i = 0; i < 10; i++) expect(await create(without, `10.0.0.${i}`)).toBe('created');
+	expect(await create(without, '10.0.0.99')).toMatchObject({ action: 'createSession' });
 });
