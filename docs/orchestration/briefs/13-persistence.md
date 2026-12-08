@@ -199,6 +199,14 @@ goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, th
   session. Every client reconnects, is told, is rebuilt, and all canvases match. A change made
   after the restart reaches everyone.
 - Nothing on disk contains a secret in the clear. Show it with a search of the stored files.
+- End-to-end: Leave pressed with the connection up after the hub has bound the page's rejoin and
+  before its answer reaches the page (delay what the hub sends to that page) leaves the page on
+  the form and the seat left, with and without the site's `authenticate` hook.
+- End-to-end with the `authenticate` hook: Leave pressed with no connection, its ack lost with the
+  connection, then Connect to the same portal: the user is back in their seat.
+- Hub tests for each of: a socket that pressed Leave during a load that then fails is sent
+  nothing; a session loaded after a restart counts for no address (its creator's address can
+  create as many sessions as a fresh one); a loaded session does not want a snapshot.
 
 ## Traps
 
@@ -222,6 +230,9 @@ goes through the path item 12 added (`setRebuildHandler` in `PortalStore.js`, th
   their content: the hub acknowledges `leaveSession` (an ack, called once the leave is handled),
   and until that ack the page does not take a `sessionJoined` with `rejoined` for the portal it
   left. Everything the hub sends after the ack is an answer to what the page did after the Leave.
+  This holds for every Leave the page sends, with the connection up or not: a page that is
+  connected but not back in (its rejoin is being loaded, or the answer is on its way) is in the
+  same race as one that left with no connection.
 - After a load, command ids continue above every id storage holds (ids are never reused,
   item 12).
 - A write chain must not grow without bound when storage is slow: measure what happens when
