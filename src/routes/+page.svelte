@@ -1,9 +1,8 @@
 <script>
-	import Portal from '../lib/components/Portal.svelte';
+	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
-	import { inSession, invitedPortalId, sessionId, sessionMode } from '../lib/components/PortalStore.js';
 
 	/** @type {{data: any}} */
 	let { data } = $props();
@@ -11,8 +10,9 @@
 	// Read once, at setup, on purpose: the invite link in the address bar at page load decides the session to join.
 	untrack(() => {
 		data.portalConfig.portalId = page.url.searchParams?.get('session') ?? null;
-		sessionMode.set(page.url.searchParams?.get('mode') ?? 'create');
+		data.portalConfig.mode = page.url.searchParams?.get('mode') ?? 'create';
 	});
+	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
@@ -42,8 +42,8 @@
 <svelte:head>
 	<title>Dimm City Portal</title>
 </svelte:head>
-<section class:in-session={$inSession}>
-	{#if $inSession == false}
+<section class:in-session={inSession}>
+	{#if !inSession}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
 	{/if}
 	<Portal config={data.portalConfig} player={data.player} />
@@ -64,10 +64,6 @@
 	}
 	section.in-session {
 		min-height: 100dvh;
-	}
-	/* The banner is painted behind the page, so the portal must not cover it with its own background. */
-	section.in-session :global(.portal-container) {
-		background-color: transparent;
 	}
 	section.in-session::before {
 		position: absolute;

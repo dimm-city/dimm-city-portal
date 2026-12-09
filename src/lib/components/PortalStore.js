@@ -261,7 +261,7 @@ export function connectPortal(config = {}) {
 	signedIn.set(!!portalConfig.auth);
 
 	invitedPortalId.set(wantedId);
-	if (wantedId) sessionMode.set('join');
+	sessionMode.set(wantedId || portalConfig.mode === 'join' ? 'join' : 'create');
 	const options = (portalConfig.diceOptions ?? []).filter(
 		(o) => o && typeof o.value === 'string' && o.value
 	);

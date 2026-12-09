@@ -8,6 +8,8 @@ The portal configuration defines various settings that control its behavior and 
 
 - **hubUrl**: A string representing the URL of the portal hub, for example `https://hub.example.com`. An empty or missing value means the hub is on the same origin as the page. See [Adding Dimm City Portal Server to Your Site](server-example.md) for how to host the hub.
 
+- **mode**: `'join'` opens the session form in join mode (a Portal ID field and Connect); anything else, or no value, is create mode. A `portalId` means join mode whatever `mode` says. The standalone page passes the `mode` query parameter.
+
 - **hubPath**: The Socket.IO path of the hub. Defaults to `/portal-hub`. It must match the `path` the server was created with.
 
 - **auth**: An object, or a function returning an object or a promise of one. Its fields are merged into the Socket.IO handshake `auth` on every connect and reconnect, for the hub's `authenticate` hook (for example `{ idToken }`); the hub's own names (`sessionId`, `playerId`, `secret`) are never sent from it. When it is set the session form does not ask for a name, because the site already knows who the user is, and the hub uses the hook's name. Set it for a signed-in user only; leave it unset for a guest, and the form asks for a name. Use the function form (`() => ({ token })`) so each connection gets a fresh credential. If the function throws or rejects, no connection is made for that attempt: the client warns "config.auth failed" in the console, the hub's hook is not called, the page behaves as for a hub it cannot reach ("Cannot reach the portal hub. Retrying...", a person in a session stays in it) and the attempt is repeated on socket.io-client's own schedule, calling the function again, until it works; then the person is back in the same seat with nothing pressed. So let a failed request reject, and return the empty token (which the hub refuses) only for an answer that means "not signed in". A hook should answer guest only for a connection with no credential and refuse one that fails; if it answers guest for a page that has `config.auth`, the page leaves the session and shows the create form with no name field, and Create makes a session as a guest under the name the page still holds. If the hub refuses the connection (an origin it does not allow, or the hook says no) the form says the hub refused the connection and shows the hub's short message, also when the refusal comes in the middle of a session (the page returns to the form); it does not try again by itself, and the user's next Create or Connect does. While a seat from before the refusal is kept, that next connection takes the seat back whatever was asked for (the user is told); if the seat is gone, what they asked for is sent. See [server-example.md](server-example.md).
@@ -118,7 +120,7 @@ npm install /path/to/dimm-city-portal-<version>.tgz   # the package is not publi
 # or, built on install: npm install git+https://github.com/dimm-city/dimm-city-portal.git
 ```
 
-The package entry exports `Portal` (the component), the `player` and `sessionId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.
+The package entry exports `Portal` (the component), the `player` store, the read-only `sessionId` and `invitedPortalId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.
 
 ### 1. Copy the assets
 
@@ -143,20 +145,24 @@ cp -r node_modules/dimm-city-portal/static/assets node_modules/dimm-city-portal/
 
 The next section adds what a site needs to make invite links work.
 
-With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/lixdu.woff` (the heading font), `assets/missing-image.png` (the token placeholder) and everything under `dice/`.
+With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/lixdu.woff` (the heading font), `assets/titillium-web-*.woff2` (the body font, Titillium Web, in weights 400, 600 and 700, subsets `latin` and `latin-ext`) with its licence `assets/titillium-web-LICENSE.txt` (SIL Open Font License 1.1), `assets/missing-image.png` (the token placeholder) and everything under `dice/`.
 
 ### 2. Invite links and returning after a reload
 
-The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that wants invite links to work passes the `session` query parameter on as `config.portalId`: the form then opens in join mode with the id filled in, and reloading that address returns a player who has already joined to their seat. Someone who created or joined without a link returns after a reload only if the id is in the address, so keep it there while `sessionId` is set. This is what the standalone page (`src/routes/+page.svelte`) does, with one difference described below the snippet; in SvelteKit:
+The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that wants invite links to work passes the `session` query parameter on as `config.portalId` and the `mode` parameter as `config.mode`: the form then opens in join mode with the id filled in, and reloading that address returns a player who has already joined to their seat. Someone who created or joined without a link returns after a reload only if the id is in the address, so keep it there while `sessionId` is set. This is what the standalone page (`src/routes/+page.svelte`) does, using only what the package exports; in SvelteKit:
 
 ```svelte
 <script>
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { replaceState } from '$app/navigation';
-  import { Portal, sessionId } from 'dimm-city-portal';
+  import { Portal, invitedPortalId, sessionId } from 'dimm-city-portal';
 
-  const config = { assetsBase: '/portal', portalId: page.url.searchParams.get('session') };
+  const config = {
+    assetsBase: '/portal',
+    portalId: page.url.searchParams.get('session'),
+    mode: page.url.searchParams.get('mode')
+  };
 
   // Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
   let ready = $state(false);
@@ -169,13 +175,14 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
   $effect(() => {
     if (!ready) return;
     const id = $sessionId;
+    const invited = $invitedPortalId;
     // page.url does not follow replaceState, so read the real address.
     const current = window.location.pathname + window.location.search;
     let target = current;
     if (id) {
       target = `${page.url.pathname}?mode=join&session=${id}`;
       wasInSession = true;
-    } else if (wasInSession) {
+    } else if (wasInSession && !invited) {
       target = page.url.pathname; // left or ended: back to the bare path
       wasInSession = false;
     }
@@ -186,16 +193,14 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
 <Portal {config} />
 ```
 
-`sessionId` is a read-only store: a site can subscribe to it, not set it.
-
-The difference: when the hub refuses the connection of a player who is in a session (a cookie that has gone, say), the standalone page keeps the invite link in the address, so a reload tries that session again. The snippet cannot tell a refusal from a leave, because the package does not export what the standalone page reads for that, so it goes back to the bare path and the invite link is lost until the player is given it again.
+`sessionId` and `invitedPortalId` are read-only stores: a site can subscribe to them, not set them. `invitedPortalId` is the session the form points at: the invite link's id, kept when the hub refuses the connection of a player who is in a session (a cookie that has gone, say), and empty after a leave or an end. The snippet keeps the invite link in the address while it is set, so a reload tries that session again, and goes back to the bare path after a leave.
 
 ### 3. What the portal does and does not do to your page
 
 - **Server-side rendering is safe.** Importing the package and rendering `Portal` on the server does not throw. On the server `Portal` renders a "Loading the portal..." placeholder; the canvas and the 3D dice are loaded in the browser when it mounts. You do not need `ssr = false` for the page.
 - **Toasts do not collide with yours.** The portal renders its own toast container (from `@zerodevx/svelte-toast`) with the target `dimm-city-portal`, and every portal toast is pushed to that target. A `SvelteToast` of your own, with the default target or any other, does not show the portal's toasts, and the portal's container does not show yours. The container sits inside the portal's own box, so your page's fixed headers outside it do not cover it. It stays in the window while the portal's top is scrolled out of view, 4.5rem (`--toastContainerTop`) below the top of the window. A sticky or fixed header of your own can still cover it once the portal's top is scrolled under that header; to move the toasts down, set the property on the portal's root, with a selector that outranks the theme's, for example `body .portal-container { --toastContainerTop: 9rem; }`. The toasts follow the window only while no element around the portal has an `overflow` other than `visible`; inside such a wrapper they stay at the portal's top. Both containers share the toast library's one store, so a `toast.pop()` of your own with no argument, or `toast.pop(0)`, also removes the portal's toasts.
-- **No global styles.** Everything the portal's stylesheet does applies inside `.portal-container`, the portal's root element. It does not reset `html`, `body` or elements outside it. The portal's text takes the colours and font of its theme (see Portal Styling), not of your page, and the portal paints its own background from that theme inside its own box. The portal sets its text colour on its root and paints its own background, so it is readable on a host page of any colour. A host rule that names an element type (`label { color: ... }`) also applies inside the portal, because the portal's own element rules do not outrank it.
-- **No third-party requests.** Icons come from the bundled sprite, and the heading font is registered from `assetsBase`. The portal fetches nothing from a CDN. The body font, Titillium Web, is not bundled: without it the portal falls back to the next font in its list, so load it on your page if you want it. (The standalone app's own page loads a Google font and, for its footer, an icon font; none of that is part of the package.)
+- **No global styles.** Everything the portal's stylesheet does applies inside `.portal-container`, the portal's root element. It does not reset `html`, `body` or elements outside it. The portal's text takes the colours and font of its theme (see Portal Styling), not of your page, and the portal paints its own background from that theme inside its own box. A `.portal-container` inside another one paints nothing, so a wrapper of yours that carries the class (as the standalone app's `<body>` does) is painted once and can set its own background. The portal sets its text colour on its root and paints its own background, so it is readable on a host page of any colour. A host rule that names an element type (`label { color: ... }`) also applies inside the portal, because the portal's own element rules do not outrank it.
+- **No third-party requests.** Icons come from the bundled sprite, and both fonts, the heading font and the body font (Titillium Web), are registered from `assetsBase`; the portal shows them without your page loading anything. The portal fetches nothing from a CDN. (The standalone app's own layout loads an icon font for its footer; that is not part of the package.)
 - **One `Portal` per page.** Its state lives in module-level stores, so a second `Portal` on the same page would share the first one's session. Several portals on one page are not supported.
 
 The standalone app does one thing a host site does not have to: `src/app.html` gives `<body>` the class `portal-container`, so that the theme covers the whole page and not only the portal.

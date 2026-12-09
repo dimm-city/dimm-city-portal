@@ -44,6 +44,18 @@ test('the package entry imports and Portal renders a placeholder on the server',
 	assert.doesNotMatch(body, /Create/, 'the session form is client-side only');
 });
 
+test('the package entry exports sessionId and invitedPortalId, which a site can read and not set', async () => {
+	const entry = await vite.ssrLoadModule('/src/lib/index.js');
+	for (const name of ['sessionId', 'invitedPortalId']) {
+		const store = entry[name];
+		assert.equal(typeof store.subscribe, 'function', name);
+		assert.equal('set' in store || 'update' in store, false, `${name} is read-only`);
+	}
+	let seen;
+	entry.invitedPortalId.subscribe((v) => (seen = v))();
+	assert.equal(seen, '');
+});
+
 test('Portal brings its own toast container, aimed at its own target', async () => {
 	const body = await renderPortal({});
 	assert.match(body, /_toastContainer/);

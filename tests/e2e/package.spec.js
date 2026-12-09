@@ -75,6 +75,9 @@ test('the portal paints its own background, so its text is readable on any host 
 	const host = await participant('host');
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
+	// The standalone page's <body> is a container around the portal and paints for it; a host page that
+	// has no such wrapper is what this test is about.
+	await host.evaluate(() => document.body.classList.remove('portal-container'));
 	const background = await host
 		.locator('.portal-container:not(body)')
 		.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -261,4 +264,126 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);
 	expect(await host.evaluate(() => window.__webgl)).toBe(1);
+});
+
+// The standalone page draws the portal inside <body class="portal-container">, which is a container within
+// another from the portal's point of view. A site's wrapper with the class is the same.
+test('a .portal-container inside another is transparent; one on its own paints the theme colour', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	await host.goto(app.url);
+	await expect(host.getByLabel('Your Name')).toBeVisible();
+	const backgrounds = () =>
+		host.evaluate(() => {
+			const inner = document.querySelector('.portal-container:not(body)');
+			return {
+				inner: getComputedStyle(inner).backgroundColor,
+				outer: getComputedStyle(document.body).backgroundColor,
+				theme: (() => {
+					const probe = document.createElement('div');
+					probe.style.backgroundColor = getComputedStyle(inner).getPropertyValue('--color-bg-primary');
+					document.body.append(probe);
+					const color = getComputedStyle(probe).backgroundColor;
+					probe.remove();
+					return color;
+				})()
+			};
+		});
+	const nested = await backgrounds();
+	expect(nested.inner).toBe('rgba(0, 0, 0, 0)');
+	expect(nested.outer).toBe(nested.theme);
+	expect(nested.theme).not.toBe('rgba(0, 0, 0, 0)');
+	// Without a container around it, the portal's own paints the colour.
+	await host.evaluate(() => document.body.classList.remove('portal-container'));
+	const alone = await backgrounds();
+	expect(alone.inner).toBe(nested.theme);
+});
+
+test('the package entry exports invitedPortalId, and it cannot be set', async ({ participant, app }) => {
+	const host = await participant('host');
+	await host.goto(`${app.url}/?mode=join&session=abcdefghijklmnop`);
+	await expect(host.getByLabel('Portal ID')).toBeVisible();
+	const seen = await host.evaluate(async () => {
+		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
+		let value;
+		entry.invitedPortalId.subscribe((v) => (value = v))();
+		return { value, settable: 'set' in entry.invitedPortalId || 'update' in entry.invitedPortalId };
+	});
+	expect(seen).toEqual({ value: 'abcdefghijklmnop', settable: false });
+});
+
+const WEIGHTS = ['400', '600', '700'];
+const GOOGLE = /fonts\.(googleapis|gstatic)\.com/;
+
+/** Block Google's font hosts, count requests to them, and run the page's mount. */
+async function fontsOf(page) {
+	const asked = [];
+	page.on('request', (r) => GOOGLE.test(r.url()) && asked.push(r.url()));
+	await page.context().route(GOOGLE, (route) => route.abort());
+	return asked;
+}
+
+for (const assetsBase of ['', '/portal']) {
+	test(`the body font is bundled: every weight is a bundled face, with assetsBase ${JSON.stringify(assetsBase)}`, async ({
+		participant,
+		app
+	}) => {
+		const page = await participant('host');
+		const asked = await fontsOf(page);
+		const files = [];
+		page.on('request', (r) => /titillium-web-.*\.woff2$/.test(r.url()) && files.push(new URL(r.url()).pathname));
+		if (assetsBase) {
+			// A site that serves the package's files from a folder of its own: the standalone page's config is
+			// given an `assetsBase`, and that folder is the app's own assets.
+			await page.route('**/src/routes/+page.js*', async (route) => {
+				const response = await route.fetch();
+				const text = (await response.text()).replace('const portalConfig = {', `const portalConfig = { assetsBase: '${assetsBase}',`);
+				await route.fulfill({ response, body: text });
+			});
+			await page.route(`**${assetsBase}/assets/**`, (route) =>
+				route.continue({ url: route.request().url().replace(`${assetsBase}/assets/`, '/assets/') })
+			);
+		}
+		await page.goto(app.url);
+		await expect(page.getByLabel('Your Name')).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(async () => {
+					await document.fonts.ready;
+					return document.fonts.check('16px "Titillium Web"');
+				})
+			)
+			.toBe(true);
+		const faces = await page.evaluate(() =>
+			[...document.fonts]
+				.filter((f) => f.family.replace(/"/g, '') === 'Titillium Web')
+				.map((f) => ({ weight: f.weight, status: f.status }))
+		);
+		for (const weight of WEIGHTS) {
+			expect(faces.filter((f) => f.weight === weight && f.status === 'loaded').length, `weight ${weight}`).toBeGreaterThan(0);
+			expect(await page.evaluate((w) => document.fonts.check(`${w} 16px "Titillium Web"`), weight)).toBe(true);
+		}
+		// The library's own faces are loaded, one per weight and subset, from `assetsBase`.
+		for (const weight of WEIGHTS) {
+			for (const subset of ['latin', 'latin-ext']) {
+				expect(files, `${subset} ${weight}`).toContain(`${assetsBase}/assets/titillium-web-${subset}-${weight}-normal.woff2`);
+			}
+		}
+		expect(asked).toEqual([]);
+	});
+}
+
+test('the portal makes no request to another origin to show its fonts and icons', async ({ participant, app }) => {
+	const page = await participant('host');
+	const foreign = [];
+	page.on('request', (r) => {
+		const url = new URL(r.url());
+		if (url.origin !== app.url && /^https?:$/.test(url.protocol) && !/bootstrap-icons/.test(url.href)) foreign.push(r.url());
+	});
+	await page.goto(app.url);
+	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await page.evaluate(() => document.fonts.ready);
+	expect(foreign).toEqual([]);
 });

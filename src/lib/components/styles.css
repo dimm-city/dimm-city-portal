@@ -70,6 +70,11 @@
     line-height: 1.6;
 }
 
+/* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
+.portal-container .portal-container {
+    background-color: transparent;
+}
+
 :where(.portal-container) h1,
 :where(.portal-container) h2,
 :where(.portal-container) h3,

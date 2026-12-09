@@ -644,7 +644,8 @@ entry that is not a pair of finite numbers.
   `disconnectPortal()` (called when `Portal.svelte` is destroyed).
 - `config` fields the library reads: `hubUrl` (empty or missing means same origin), `hubPath`
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
-  standalone app), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
+  standalone app), `mode` (`'join'` opens the form in join mode, anything else is create mode; a `portalId`
+  means join mode whatever `mode` says; `connectPortal` sets the `sessionMode` store from the two), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
   expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
@@ -670,9 +671,9 @@ entry that is not a pair of finite numbers.
 - `Portal.svelte` takes `config` and `player` props. If `player` is given it seeds the `player`
   store, so an embedding site passes its user in.
 - `assetsBase` (default `''`) is put in front of every asset path the library uses (`/assets/...`,
-  `/dice/...`): the icon sprite, the heading font, the token placeholder, the dice textures and
+  `/dice/...`): the icon sprite, the heading font, the body font (Titillium Web, weights 400, 600 and 700, subsets `latin` and `latin-ext`, `woff2`, with its SIL OFL 1.1 licence beside the files), the token placeholder, the dice textures and
   sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). CSS cannot read it, so
-  the font is registered from script (`registerFonts`, the `FontFace` API). The sprite is used with
+  the fonts are registered from script (`registerFonts`, the `FontFace` API; a face that fails to load warns in the console and nothing else breaks). The sprite is used with
   an SVG `<use>` and so has to be on the page's own origin.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
@@ -692,15 +693,15 @@ entry that is not a pair of finite numbers.
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
-  (`--color-bg-primary`) and sets its text colour, font and line height. Page-level rules (`html`,
-  `body`, the Google font import, the `lixdu` `@font-face` for pages without a portal such as
-  `/about`) are in `src/routes/page.css`; `src/app.html` gives `<body>` the class `portal-container` so the
+  (`--color-bg-primary`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,
+  `body`, the `lixdu` `@font-face` rule for pages without a portal such as
+  `/about`) are in `src/routes/page.css`, and `/about` declares the Titillium Web faces in its own style block; `src/app.html` gives `<body>` the class `portal-container` so the
   standalone page gets the theme. The dice container's element id is unique per page.
   The dice layer is drawn above the canvas while dice roll (and behind it otherwise) but takes no pointer
   input at any time: a stroke started while dice roll reaches the canvas under them.
 - Theme variables: the muted text colour is `--color-primary-text-muted` in both themes (light `#5a5a5a`, dark
   `#c4c0c0`); there is no other name for it, and every use reads that one.
-  The standalone page's own stylesheets are the Google font and the icon font of its footer, both from a CDN;
+  The standalone page's own stylesheet from a CDN is the icon font of its footer;
   nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and
   closes with (`slideInDown`, `slideOutUp`), so a host that embeds the portal gets the animation too.
 - Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
@@ -1129,9 +1130,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `svelte-kit sync && svelte-package` when `@sveltejs/package` is installed and `src/lib` exists, and does
   nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
   only `package.json` and the lock file). It adds no dependency.
-- The main entry exports `Portal`, `player`, `sessionId` (read-only) and `requestDiceRoll`. `files` lists `dist` and the
+- The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
+  `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/version.test.js` compares them).
+- The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
-  lixdu.woff,missing-image.png}`; files only the standalone page uses (the banner images) stay out.
+  lixdu.woff,missing-image.png,titillium-web-*.woff2,titillium-web-LICENSE.txt}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
 - `tests/server/ssr.test.js` loads the entry through Vite's server-side module loader and renders

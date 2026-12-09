@@ -1,6 +1,6 @@
 {
 	"name": "dimm-city-portal",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build && npm run package",
@@ -37,7 +37,9 @@
 		"static/dice",
 		"static/assets/bootstrap-icons.svg",
 		"static/assets/lixdu.woff",
-		"static/assets/missing-image.png"
+		"static/assets/missing-image.png",
+		"static/assets/titillium-web-*.woff2",
+		"static/assets/titillium-web-LICENSE.txt"
 	],
 	"peerDependencies": {
 		"svelte": "^5.0.0"
