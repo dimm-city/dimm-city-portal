@@ -33,7 +33,7 @@
 		display: inline-block;
 		margin: 10px;
 	}
-	:global(.toolbar-edgemenu-container .toolbar-edgemenu button:has(img)) {
+	:global(:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button:has(img)) {
 		border: none;
 		margin: 0;
 		background-color: var(--color-primary-overlay);
@@ -48,7 +48,7 @@
 	}
 
 	:global(
-			.editor-container .toolbar-edgemenu-container .toolbar-edgemenu:has(.token-selector-contianer)
+			:where(.portal-container) .editor-container .toolbar-edgemenu-container .toolbar-edgemenu:has(.token-selector-contianer)
 		) {
 		width: auto;
 	}

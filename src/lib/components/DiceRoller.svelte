@@ -1,8 +1,13 @@
 <script>
 	import { createEventDispatcher, onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
+	import { assetUrl } from './assets.js';
 	const dispatcher = createEventDispatcher();
 
+	// The dice box finds its element by selector, so the id is unique to this page.
+	const containerId = 'dice-container-' + Math.random().toString(36).slice(2);
+	/** @type {HTMLElement} */
+	let container;
 	let rolling = $state(false);
 	/**
 	 * @typedef {Object} Props
@@ -21,7 +26,7 @@
 	let diceBox;
 
 	let defaultDiceConfig = {
-		assetPath: '/dice/',
+		assetPath: '/dice/', // Replaced with the `assetsBase` version when the dice box is created.
 		sounds: false,
 		volume: 100,
 		sound_dieMaterial: 'plastic',
@@ -48,8 +53,9 @@
 		let diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
 		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
 		defaultDiceConfig.baseScale = scale;
+		defaultDiceConfig.assetPath = assetUrl('/dice/');
 		console.log('Initializing dice box...', defaultDiceConfig);
-		diceBox = new DiceBox('#dice-container', defaultDiceConfig);
+		diceBox = new DiceBox('#' + containerId, defaultDiceConfig);
 		diceBox.initialize();
 		//}
 	}
@@ -78,6 +84,8 @@
 		//diceTheme.scale = scale;
 		diceBox.theme_customColorset = diceTheme;
 		//diceBox.DiceFactory.updateConfig({baseScale: scale, scale: true});
+		// The box sized itself when it was made, and the portal may have changed size since.
+		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
 		await diceBox.loadTheme(diceTheme);
 		await diceBox.resizeWorld();
 		// Roll the dice
@@ -94,7 +102,7 @@
 	});
 </script>
 
-<div id="dice-container" class="dice-container" class:rolling></div>
+<div id={containerId} class="dice-container" class:rolling bind:this={container}></div>
 
 <style>
 	.dice-container {
@@ -108,6 +116,8 @@
 		transition: all 200ms cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-delay: 400ms;
 		overflow: hidden;
+		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
+		pointer-events: none;
 	}
 	.dice-container.rolling {
 		z-index: unset;

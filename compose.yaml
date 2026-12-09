@@ -1,0 +1,29 @@
+services:
+  portal:
+    build: .
+    ports:
+      # host:container. The container side must match PORT.
+      - "3000:3000"
+    volumes:
+      # Sessions are kept here, so they survive a restart of the container.
+      - portal-data:/data
+    environment:
+      # The port the server listens on inside the container.
+      PORT: "3000"
+      # The address it binds to.
+      HOST: "0.0.0.0"
+      # An origin allowed to make cross-origin requests to the hub. Only for a client served from somewhere else.
+      # CORS_ORIGIN: "https://play.example.com"
+      # Comma separated exact origins the hub accepts connections from. Unset: no check.
+      # ALLOWED_ORIGINS: "https://portal.example.com"
+      # The header your reverse proxy sets to the client's address, so the per-address limits tell clients apart.
+      # Set it only when a proxy you control always sets that header.
+      # ADDRESS_HEADER: "X-Forwarded-For"
+      # A secret shared with your site's server, for signed-in users: a handshake token made with it (createPortalToken)
+      # is that user, a connection with no token is a guest, and one with a token that fails is refused.
+      # Set it from your secrets, not in this file.
+      # PORTAL_AUTH_SECRET: "a long random secret"
+      # Where sessions are kept: the volume above. Do not change it without changing the volume.
+      DATA_DIR: "/data"
+volumes:
+  portal-data:

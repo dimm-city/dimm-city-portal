@@ -1,0 +1,23 @@
+/* The standalone page. `app.html` marks `<body>` as `.portal-container`, so the portal's theme
+   (colours, fonts, reset) covers the whole page, not only the portal. What follows is the part of
+   the old base stylesheet that belongs to a page and not to a component. */
+
+/* The heading font. The library registers it from script for its `assetsBase`; `/about` has no
+   portal, and is rendered on the server, so the page declares the font for itself. */
+@font-face {
+	font-family: 'lixdu';
+	src: url('/assets/lixdu.woff');
+}
+
+html {
+	font-size: 16px;
+	line-height: 1.5;
+	-webkit-text-size-adjust: 100%;
+	scroll-behavior: smooth;
+	min-height: 100dvh;
+}
+
+body {
+	display: grid;
+	margin: 0;
+}

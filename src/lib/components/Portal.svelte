@@ -1,6 +1,7 @@
 <script>
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
+	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import Dialog from './Dialog.svelte';
 	import SessionManager from './SessionManager.svelte';
 
@@ -19,8 +20,11 @@
 		sessionName,
 		showSessionDetails
 	} from './PortalStore.js';
-	import Editor from './editor/Editor.svelte';
-	import './theme.css';
+	import { roller } from './DiceStore.js';
+	import { answer, cancelQuestions, question } from './confirm.js';
+	import { registerFonts } from './assets.js';
+	import { TOAST_TARGET, toast } from './toast.js';
+	import './styles.css';
 
 	/**
 	 * @type {{ config?: Partial<import('../types.js').PortalConfig>, player?: any }}
@@ -33,12 +37,65 @@
 		if (player && !get(sessionId)) playerStore.set({ ...player });
 	});
 
-	onMount(() => connectPortal(config));
+	// The editor (js-draw) and the 3D dice touch `window` when they are imported, so they are loaded
+	// here, in the browser, and the server renders a placeholder.
+	let mounted = $state(false);
+	/** @type {import('svelte').Component<any> | null} */
+	let Editor = $state(null);
+	/** @type {import('svelte').Component<any> | null} */
+	let DiceRoller = $state(null);
+	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions} */
+	const toastOptions = { classes: ['alert'] };
+
+	/** @param {unknown} e */
+	function loadFailed(e) {
+		console.error('The portal could not load a part of itself', e);
+		toast.push('Part of the portal could not be loaded. Reload the page to try again.', { classes: ['error'] });
+	}
+
+	onMount(() => {
+		connectPortal(config); // Sets assetsBase, which the parts loaded below read.
+		registerFonts();
+		mounted = true;
+		import('./editor/Editor.svelte').then((m) => (Editor = m.default), loadFailed);
+		import('./DiceRoller.svelte').then((m) => (DiceRoller = m.default), loadFailed);
+	});
 	onDestroy(() => disconnectPortal());
+
+	// A question belongs to the session it was asked in.
+	$effect(() => {
+		$inSession;
+		$sessionId;
+		cancelQuestions();
+	});
+	let asking = $state(false);
+	/** @type {HTMLButtonElement | undefined} */
+	let noButton = $state();
+	$effect(() => {
+		asking = !!$question;
+		if ($question) tick().then(() => noButton?.focus());
+	});
 </script>
 
 <div class="portal-container" class:in-session={$inSession} class:host={$isHost}>
-	{#if $inSession == false}
+	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
+		out of the window, inside the window. -->
+	<div class="portal-toasts"><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
+	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
+		{#snippet header()}<span></span>{/snippet}
+		{#key $question}
+			{#if $question}<p id="portal-question" class="confirm-text">{$question.text}</p>{/if}
+		{/key}
+		{#snippet footer()}
+			<div class="confirm-buttons">
+				<button type="button" onclick={() => answer(true)}>{$question?.yes}</button>
+				<button type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
+			</div>
+		{/snippet}
+	</Dialog>
+	{#if !mounted}
+		<p class="portal-loading" role="status">Loading the portal...</p>
+	{:else if $inSession == false}
 		{#if $rejoining}
 			<p class="rejoining" role="status">Rejoining your session...</p>
 		{:else}
@@ -71,17 +128,66 @@
 				</p>
 			</div>
 		</Dialog>
-		<Editor backgroundImageUrl={config.backgroundImageUrl} />
+		{#if Editor}
+			<Editor backgroundImageUrl={config.backgroundImageUrl} />
+		{:else}
+			<p class="portal-loading" role="status">Loading the canvas...</p>
+		{/if}
 	{/if}
+	{#if DiceRoller}<DiceRoller bind:this={$roller} />{/if}
 </div>
 
 <style>
 	.portal-container {
 		--dc-dialog-backdrop-color: transparent;
+		/* The dice are positioned against the portal, and stay inside it. */
+		position: relative;
+		isolation: isolate;
 	}
-	.rejoining {
+	/* The toasts stay inside the portal's box, so host chrome outside it cannot cover them. */
+	.portal-toasts {
+		position: sticky;
+		top: 0;
+		height: 0;
+		z-index: var(--toastContainerZIndex, 9999);
+	}
+	.portal-toasts :global(._toastContainer) {
+		position: absolute;
+	}
+	.confirm-text {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.confirm-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.confirm-buttons button {
+		flex: 1 1 8rem;
+		padding: 0.25rem;
+		font-family: var(--font-header);
+		color: var(--color-accent-one);
+		background-color: var(--color-accent-two);
+		border-radius: var(--border-radius);
+		opacity: 0.8;
+		transition:
+			box-shadow var(--transition-speed) ease-in,
+			opacity var(--transition-speed) ease-in;
+	}
+	.confirm-buttons button:hover,
+	.confirm-buttons button:focus-visible {
+		box-shadow: var(--shadow-accent-two);
+		opacity: 1;
+	}
+	.rejoining,
+	.portal-loading {
 		text-align: center;
 		margin-block: 2rem;
+	}
+	/* A name can be 60 characters with no space */
+	.roster li {
+		overflow-wrap: break-word;
 	}
 	.roster li.offline {
 		opacity: 0.6;

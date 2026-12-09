@@ -1,69 +1,59 @@
-
+/* What `Portal` imports. Every rule here applies only inside `.portal-container`; `:where()` keeps
+   the specificity the rules had before they were scoped. Page-level rules (html, body) belong to the
+   page that hosts the portal. */
 @import url('./theme-map.css');
 @import url('./theme.css');
 
 @media (prefers-reduced-motion) {
-    :root {
+    .portal-container {
         --transition-speed: 0;
     }
 }
 
 
-[data-augmented-ui] {
+:where(.portal-container) [data-augmented-ui] {
 
     --aug-border-bg: var(--color-accent-two);
 }
 
 /* Basic CSS Reset */
-*,
-*::before,
-*::after {
+:where(.portal-container),
+:where(.portal-container) *,
+:where(.portal-container) *::before,
+:where(.portal-container) *::after {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
 }
 
-html {
-    font-size: 16px;
-    line-height: 1.5;
-    -webkit-text-size-adjust: 100%;
-    scroll-behavior: smooth;
-    min-height: 100dvh;
-}
-
-body {
-    display: grid;
-    margin: 0;
-}
-
-img,
-picture,
-video,
-canvas,
-svg {
+:where(.portal-container) img,
+:where(.portal-container) picture,
+:where(.portal-container) video,
+:where(.portal-container) canvas,
+:where(.portal-container) svg {
     display: block;
     max-width: 100%;
 }
 
-input,
-button,
-textarea,
-select {
+:where(.portal-container) input,
+:where(.portal-container) button,
+:where(.portal-container) textarea,
+:where(.portal-container) select {
     font: inherit;
     letter-spacing: var(--spacing-letter);
 }
 
-a {
+:where(.portal-container) a {
     text-decoration: none;
     color: inherit;
 }
 
-ul[role='list'],
-ol[role='list'] {
+:where(.portal-container) ul[role='list'],
+:where(.portal-container) ol[role='list'] {
     list-style: none;
 }
 
-button {
+:where(.portal-container) button {
     cursor: pointer;
     background: none;
     border: none;
@@ -72,7 +62,7 @@ button {
 
 
 /* Theme Styles */
-body {
+.portal-container {
     background-color: var(--color-bg-primary);
     color: var(--color-primary-text);
     font-family: var(--font-main);
@@ -80,30 +70,38 @@ body {
     line-height: 1.6;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+/* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
+.portal-container .portal-container {
+    background-color: transparent;
+}
+
+:where(.portal-container) h1,
+:where(.portal-container) h2,
+:where(.portal-container) h3,
+:where(.portal-container) h4,
+:where(.portal-container) h5,
+:where(.portal-container) h6 {
     font-family: var(--font-header);
     color: var(--color-accent-one);
     letter-spacing: var(--spacing-letter);
-    line-height: var(--line-height-header);
+    /* The header font is a little taller than its font size: lines closer than 1.1em run into
+       each other, as the lines of a wrapped h1 did (its font size is --line-height-header).
+       Smaller headings keep the fixed line height. */
+    line-height: max(var(--line-height-header), 1.1em);
 }
 
-a {
+:where(.portal-container) a {
     color: var(--color-accent-two);
     transition: color var(--transition-speed) ease;
 }
 
-a:hover {
+:where(.portal-container) a:hover {
     color: var(--color-accent-one);
 }
 
 
-input,
-textarea {
+:where(.portal-container) input,
+:where(.portal-container) textarea {
     background-color: var(--color-bg-secondary);
     color: var(--color-text);
     border: var(--border-width) solid var(--color-accent-two);
@@ -111,7 +109,7 @@ textarea {
     border-radius: var(--border-radius);
 }
 
-::selection {
+:where(.portal-container) ::selection {
     background-color: var(--color-accent-two);
     color: var(--color-secondary);
 }

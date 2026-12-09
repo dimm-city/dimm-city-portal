@@ -1,5 +1,5 @@
 /* Editor Styles */
-.editor-container .imageEditorContainer {
+:where(.portal-container) .editor-container .imageEditorContainer {
     --background-color-1: var(--color-bg-primary);
     --foreground-color-1: var(--color-primary-text);
 
@@ -19,74 +19,69 @@
 }
 
 
-.editor-container .toolbar-edge-toolbar {
+:where(.portal-container) .editor-container .toolbar-edge-toolbar {
     padding-inline: 1rem;
     border-bottom: 1px solid var(--primary-action-foreground-color);
 }
 
-.editor-container .toolbar-root,
-.editor-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
+:where(.portal-container) .editor-container .toolbar-root,
+:where(.portal-container) .editor-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
 
     background-color: var(--background-color-2);
     color: var(--foreground-color-2);
     --icon-color: var(--foreground-color-2);
 }
 
-.toolbar-edgemenu-container .toolbar-edgemenu button {
+:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button {
     font-size: 0.8rem;
 }
 
-.toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button:hover {
+:where(.portal-container) .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button:hover {
     color: var(--color-accent-one);
 
 }
 
-.toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+:where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
     justify-content: flex-end;
 }
 
-.toolbar-button>.toolbar-icon i.bi {
-    height: 100%;
-    font-size: 2rem;
-    display: flex;
-    align-items: flex-start;
+/* The toolbar takes a second line when its buttons do not fit, instead of running past the window. */
+/* Not under :where(): js-draw's own nowrap above 540 px is injected after this file in a build. */
+.portal-container .toolbar-edge-toolbar,
+:where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    flex-wrap: wrap;
 }
 
 @container (max-width: 800px) {
 
-    .host div.toolbar-element.toolbar-tool-row>div:nth-child(4),
-    .host div.toolbar-element.toolbar-tool-row>div:nth-child(5) {
+    :where(.portal-container).host div.toolbar-element.toolbar-tool-row>div:nth-child(4),
+    :where(.portal-container).host div.toolbar-element.toolbar-tool-row>div:nth-child(5) {
         display: none;
     }
 
 }
 
 @container (max-width: 600px) {
-    .host .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    :where(.portal-container).host .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
         justify-content: center;
     }
 
-    .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    :where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
         justify-content: flex-end;
-    }
-
-    .host div.toolbar-element.toolbar-tool-row>div:nth-child(6),
-    .host div.toolbar-element.toolbar-tool-row>div:nth-child(8) {
-        display: none;
     }
 
 }
 
 /*Dialog */
-.toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
+:where(.portal-container) .toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
     width: min-content;
 }
 
-div.toolbar-edgemenu-container div.action-button-row button {
+:where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button {
     font-family: var(--main-font-family);
 }
 
-div.toolbar-edgemenu-container button {
+:where(.portal-container) div.toolbar-edgemenu-container button {
     box-shadow: none;
     transition-property: box-shadow, color, border;
     transition-duration: var(--transition-speed);
@@ -95,7 +90,7 @@ div.toolbar-edgemenu-container button {
     color: var(--color-accent-one);
 }
 
-div.toolbar-edgemenu-container button:not(:disabled):hover {
+:where(.portal-container) div.toolbar-edgemenu-container button:not(:disabled):hover {
     box-shadow: var(--shadow-accent-one);
     transition-property: box-shadow, color;
     transition-duration: var(--transition-speed);
@@ -104,7 +99,7 @@ div.toolbar-edgemenu-container button:not(:disabled):hover {
     color: var(--color-accent-two);
 }
 
-div.toolbar-edgemenu-container {
+:where(.portal-container) div.toolbar-edgemenu-container {
     button.pipetteButton.active {
         --icon-color: var(--color-accent-two);
         background-color: inherit;
@@ -119,14 +114,14 @@ div.toolbar-edgemenu-container {
     }
 }
 
-div.toolbar-edgemenu-container div.action-button-row button[aria-checked=true] {
+:where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button[aria-checked=true] {
     color: var(--color-accent-two);
     box-shadow: none;
     border: 1px solid var(--color-accent-one);
     background-color: var(--color-bg-primary-transparent);
 }
 
-div.toolbar-edgemenu-container .toolbar-edgemenu {
+:where(.portal-container) div.toolbar-edgemenu-container .toolbar-edgemenu {
     --toolbar-button-height: 48px;
     touch-action: none;
     user-select: none;
@@ -142,7 +137,7 @@ div.toolbar-edgemenu-container .toolbar-edgemenu {
     margin-bottom: 1rem;
 }
 
-div.toolbar-edgemenu-container .toolbar-grid-selector .choice-button.checked {
+:where(.portal-container) div.toolbar-edgemenu-container .toolbar-grid-selector .choice-button.checked {
     background-color: var(--selection-background-color);
     color: var(--selection-foreground-color);
     --icon-color: var(--selection-foreground-color);
@@ -151,8 +146,24 @@ div.toolbar-edgemenu-container .toolbar-grid-selector .choice-button.checked {
 }
 
 /*Context Menu*/
-div.editor-container .editor-popup-menu-option:hover,
-.editor-popup-menu-option:focus-visible {
+:where(.portal-container) div.editor-container .editor-popup-menu-option:hover,
+:where(.portal-container) .editor-popup-menu-option:focus-visible {
     background-color: var(--background-color-2);
     color: var(--color-accent-one);
+}
+
+/* The chat button's unread mark: a dot on its icon. */
+:where(.portal-container) .toolbar-edge-toolbar .has-unread .toolbar-icon {
+    position: relative;
+}
+
+:where(.portal-container) .toolbar-edge-toolbar .has-unread .toolbar-icon::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background-color: var(--color-accent-two);
 }

@@ -1,11 +1,5 @@
-import { getDiceThemes } from './getDiceThemes';
 import { getLocalValue, setLocalValue } from './StoreUtils';
 import { get, writable } from 'svelte/store';
-export let showDiceConfig = writable(false);
-
-/** @type {import("svelte/store").Writable<DiceTheme[]>} */
-export const availableDiceThemes = writable([]);
-
 /** @type{DiceTheme} */
 const defaultDiceTheme = {
 	foreground: '#ffffff',
@@ -22,17 +16,8 @@ selectedDiceTheme.subscribe((value) => {
 	setLocalValue('selectedDiceTheme', value);
 });
 
-export async function loadAvailableDiceThemes() {
-	const themes = await getDiceThemes();
-	availableDiceThemes.set(themes);
-	if (!themes.some((t) => t.name === get(selectedDiceTheme).name)) {
-		// if the current theme is not in the list, set it to the first one
-		selectedDiceTheme.set(defaultDiceTheme);
-	}
-}
-
 /**
- * @type {import('svelte/store').Writable<import('$lib/components/DiceRoller.svelte').default>}
+ * @type {import('svelte/store').Writable<import('./DiceRoller.svelte').default>}
  */
 export let roller = writable();
 export let rolling = writable(false);

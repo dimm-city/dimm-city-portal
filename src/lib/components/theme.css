@@ -1,19 +1,14 @@
-@import url("//fonts.googleapis.com/css2?family=Titillium+Web:wght@100;200;300;400;500;600;700");
+/* The lixdu font (https://www.1001fonts.com/lixdu-font.html#license) is registered from script,
+   because CSS cannot read `assetsBase`: see `registerFonts` in assets.js. */
 
-/* https://www.1001fonts.com/lixdu-font.html#license */
-@font-face {
-    font-family: 'lixdu';
-    src: url('/assets/lixdu.woff');
-    line-height: 2rem;
-}
-
-:root {
+.portal-container {
     /* Font Families */
     --font-header: 'lixdu', 'Titillium Web', 'Orbitron', sans-serif;
     --font-main: 'Titillium Web', 'Tomorrow', 'Droid Sans Mono', sans-serif;
 
     /* Typography */
     --spacing-letter: 1.5px;
+    /* A length or a percentage, not a bare number: headings use it inside max() */
     --line-height-header: 2rem;
 
     /* Base Colors */
@@ -76,7 +71,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    :root {
+    .portal-container {
         /* Base Colors for Dark Mode */
         --color-primary: rgb(8, 0, 15);
         --color-primary-overlay: rgba(8, 0, 15, 0.527);
@@ -91,7 +86,7 @@
 
         --color-primary-text: #f3f3f3;
         /* Increased opacity for readability */
-        --color-text-muted: #c4c0c0;
+        --color-primary-text-muted: #c4c0c0;
 
         /* Accent Colors */
         --color-accent-one: #ffa600;

@@ -3,7 +3,8 @@
 	import './Editor.css';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { beginCommandSync, editor, player, resyncRequests } from '../PortalStore.js';
+	import ChatPanel from '../ChatPanel.svelte';
+	import { beginCommandSync, chatAnnouncement, chatOpen, player } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
 
 	let { backgroundImageUrl } = $props();
@@ -35,19 +36,7 @@
 
 	onMount(() => {
 		start();
-		// The connection dropped while a change was being sent: take the log as the truth.
-		let seen = get(resyncRequests);
-		const unsubscribe = resyncRequests.subscribe((count) => {
-			if (count === seen) return;
-			seen = count;
-			if (!instance) return;
-			// Same as the refusal path: a fresh editor that replays the log, in the user's current view.
-			const view = get(editor)?.viewport.transform;
-			instance.destroy();
-			start(view);
-		});
 		return () => {
-			unsubscribe();
 			instance?.destroy();
 		};
 	});
@@ -55,14 +44,29 @@
 
 <div class="editor-container">
 	<div bind:this={editorElement}></div>
+	{#if $chatOpen}<ChatPanel />{/if}
+	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
 </div>
 
 <style>
 	.editor-container {
 		display: grid;
+		/* The toolbar's width must not set the track's: the editor is as wide as the window. */
+		grid-template-columns: minmax(0, 1fr);
+		/* js-draw's hover label of the last button hangs past the right edge; clip it, so the page does not widen. */
+		overflow-x: clip;
 		width: 100%;
 		height: 100%;
 		position: relative;
 		container-type: inline-size;
+	}
+	/* Read out, never seen, and out of the layout. */
+	.chat-announcement {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>

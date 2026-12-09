@@ -63,6 +63,7 @@ describe('command log', () => {
 				id: ack.id,
 				playerId: created.player.id,
 				clientId: 'client-xyz',
+				seq: 1,
 				data: addElement(strokeElem('s'))
 			});
 		}
@@ -86,16 +87,21 @@ describe('command log', () => {
 			{ data: { commandType: 5 }, clientId: 'c' },
 			{ data: addElement(strokeElem('s')) },
 			{ data: addElement(strokeElem('s')), clientId: 5 },
-			{ data: addElement(strokeElem('s')), clientId: 'x'.repeat(65) }
+			{ data: addElement(strokeElem('s')), clientId: 'x'.repeat(65) },
+			{ data: addElement(strokeElem('s')), clientId: '' }
 		];
-		for (const payload of bad) {
-			const ack = await emitAck(host, 'postCommand', payload);
+		for (const [i, payload] of bad.entries()) {
+			// A payload with a valid client id and seq uses its number even when refused, so each
+			// gets a client id of its own and reaches the checks on `data`.
+			const clientId = payload.clientId === 'c' ? `c${i}` : payload.clientId;
+			const ack = await emitAck(host, 'postCommand', { seq: 1, ...payload, ...('clientId' in payload && { clientId }) });
 			assert.equal(ack.ok, false, JSON.stringify(payload));
 			assert.equal(typeof ack.error, 'string');
 		}
 		const fine = await emitAck(host, 'postCommand', {
 			data: addElement(strokeElem('s')),
-			clientId: 'x'.repeat(64)
+			clientId: 'x'.repeat(64),
+			seq: 1
 		});
 		assert.equal(fine.ok, true);
 		assert.equal(fine.id, 1);
@@ -257,6 +263,17 @@ describe('permission policy for non-hosts', () => {
 		await s.refuse(selectionTransform('hostImage'), 'host image');
 		await s.refuse(selectionTransform('tok1', 'hostImage'), 'mixed selection');
 		await s.refuse(selectionTransform(), 'empty selection');
+		// js-draw 1.33 adds `selectionCenter`; it throws on anything but numbers, so a player may not send more.
+		const centered = (selectionCenter) => {
+			const cmd = selectionTransform('tok1');
+			return { ...cmd, data: { ...cmd.data, selectionCenter } };
+		};
+		await s.accept(centered(undefined), 'no selectionCenter, as older editors send it');
+		await s.accept(centered(null), 'a null selectionCenter, which js-draw reads as absent');
+		await s.refuse(centered('middle'), 'selectionCenter is a string');
+		await s.refuse(centered([1, 'x']), 'selectionCenter holds a string');
+		await s.accept(centered([5, 6, 0]), 'selectionCenter as js-draw writes it: x, y and 0');
+		await s.refuse(centered(Array(1000).fill(0)), 'selectionCenter is bulk');
 		await s.refuse(transformElement('hostImage'), 'transform-element of host image');
 		await s.refuse(union(transformElement('tok1'), transformElement('hostImage')), 'union with one foreign');
 	});

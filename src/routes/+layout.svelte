@@ -1,18 +1,15 @@
 <script>
-	import { page } from '$app/stores';
-	import { inSession } from '$lib/components/PortalStore';
+	import { page } from '$app/state';
+	import { inSession } from '../lib/components/PortalStore.js';
 
-	import '$lib/components/styles.css';
+	import '../lib/components/styles.css';
+	import './page.css';
 	let { children } = $props();
 </script>
 
 <svelte:head>
 	<title>Dimm City Portal</title>
 
-	<link
-		rel="stylesheet"
-		href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"
-	/>
 	<link
 		rel="stylesheet"
 		href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
@@ -32,7 +29,7 @@
 			>
 				<i class="bi bi-github"></i>
 			</a>
-			{#if $page.url.pathname === '/'}
+			{#if page.url.pathname === '/'}
 				<a aria-label="About Dimm City Portal" title="About Dimm City Portal" href="/about">
 					<i class="bi bi-patch-question"></i>
 				</a>
@@ -58,6 +55,16 @@
 		display: grid;
 		min-height: 100svh;
 		container-type: inline-size;
+	}
+
+	/* The pages' title, "Dimm City Portal", keeps the fixed line height from this width, so that it looks as it
+	   did before a wrapped title got more room. 663 px is where the title first has two lines in Chromium as
+	   measured on one machine; the exact width depends on the text rendering, and a pixel or two below 663 px
+	   a two-line title can be 70.4 px high. */
+	@container (min-width: 41.4375rem) {
+		.layout-container :global(h1) {
+			line-height: var(--line-height-header);
+		}
 	}
 
 	footer {

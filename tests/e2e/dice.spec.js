@@ -1,0 +1,581 @@
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
+import { io as connectClient } from 'socket.io-client';
+import { test, expect } from './helpers/fixtures.js';
+import {
+	createSession,
+	diceButtonChanges,
+	drawStroke,
+	expectSameCanvas,
+	inApp,
+	joinSession,
+	recordDiceButtons,
+	state,
+	toasts
+} from './helpers/portal.js';
+
+const OUTCOMES = 'Triumph|Success|Hard Choice|Failure|Catastrophe';
+
+/**
+ * Set the hub's clock (it runs in this process) back to `at`, the time of a roll, and let it tick on from there until the
+ * returned function is called. A page that rejoins is told the hub's time and holds a roll back for what is left of
+ * its reveal time; how long the machine took to get from the roll to the rejoin is then no part of what the test sees.
+ * @param {number} at
+ */
+function hubClockFrom(at) {
+	const realNow = Date.now;
+	const start = realNow();
+	Date.now = () => at + (realNow() - start);
+	return () => (Date.now = realNow);
+}
+
+test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const bo = await participant('bo');
+	await joinSession(ari, app.url, id, 'Ari');
+	await joinSession(bo, app.url, id, 'Bo');
+
+	// The menu's buttons exist in the page once the menu has been opened.
+	for (const page of [ari, bo]) {
+		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Lucid', exact: true })).toBeVisible();
+		await recordDiceButtons(page);
+	}
+	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
+
+	// A roll is shown when the dice settle, or after 6 seconds when they cannot; on a busy
+	// machine that takes longer.
+	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: (${OUTCOMES}) \\(\\d+\\), kept \\d+ of \\d+, \\d+\\.`);
+	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
+	for (const page of [host, ari, bo]) {
+		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
+	}
+	// Showing something twice would come later than the first showing: look again after a wait.
+	await ari.waitForTimeout(4000);
+	for (const page of [host, ari, bo]) {
+		const shown = await rolled(page);
+		expect(shown).toHaveLength(1);
+		expect(shown[0]).toMatch(shape);
+	}
+
+	// Ari's own buttons were disabled for the roll and are free again. Bo's never were.
+	const changes = await diceButtonChanges(ari);
+	expect(changes.some((c) => c.label === 'Lucid' && c.disabled)).toBe(true);
+	expect(changes.at(-1).disabled).toBe(false);
+	expect(await diceButtonChanges(bo)).toEqual([]);
+
+	// The roll is in the recent list.
+	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Ari');
+	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
+});
+
+test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	// A real roll: the layer is on screen above the canvas, and it takes no pointer input.
+	await host.evaluate(() => {
+		window.__layer = [];
+		const watch = (container) => {
+			new MutationObserver(() => {
+				if (container.classList.contains('rolling')) {
+					const canvas = container.querySelector('canvas');
+					window.__layer.push({
+						container: getComputedStyle(container).pointerEvents,
+						canvas: canvas ? getComputedStyle(canvas).pointerEvents : 'none'
+					});
+				}
+			}).observe(container, { attributes: true, attributeFilter: ['class'] });
+		};
+		const find = () => {
+			const container = document.querySelector('.dice-container');
+			if (container) watch(container);
+			else requestAnimationFrame(find);
+		};
+		find();
+	});
+	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
+	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
+	await expect(host.locator('.dice-container.rolling')).toHaveCount(0, { timeout: 15_000 });
+	const layer = await host.evaluate(() => window.__layer);
+	expect(layer.length, 'the layer was rolling').toBeGreaterThan(0);
+	await host.keyboard.press('Escape');
+	for (const l of layer) expect(l).toEqual({ container: 'none', canvas: 'none' });
+
+	// How long the dice stay on screen depends on the machine, so hold the layer in its rolling state
+	// (as the roll sets it) while the stroke is drawn, and draw it where the layer lies over the canvas.
+	await host.evaluate(() => document.querySelector('.dice-container').classList.add('rolling'));
+	const top = await host.evaluate(() => {
+		const at = document.elementFromPoint(450, 300);
+		return at?.closest('.dice-container') ? 'dice' : at?.className;
+	});
+	expect(top, 'the dice layer does not take the pointer').not.toBe('dice');
+	await drawStroke(host, [[450, 300], [550, 350]]);
+	await expectSameCanvas([host, ari], 1);
+	await host.evaluate(() => document.querySelector('.dice-container').classList.remove('rolling'));
+});
+
+test('a roll shows the roller\'s name as text: a name with markup runs nothing', async ({ participant, app }) => {
+	const name = 'A&amp;<img src=x onerror="window.__ran=1">';
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const mark = await participant('mark');
+	const bo = await participant('bo');
+	await joinSession(mark, app.url, id, name);
+	await joinSession(bo, app.url, id, 'Bo');
+
+	await mark.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await mark.getByRole('button', { name: 'Lucid', exact: true }).click();
+
+	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
+	for (const page of [host, mark, bo]) {
+		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
+	}
+	// A script from the message would run when the toast is made; look again after a wait.
+	await mark.waitForTimeout(1000);
+	for (const page of [host, mark, bo]) {
+		expect(await page.evaluate(() => window.__ran ?? null)).toBeNull();
+		expect(await page.locator('[class*="toastMsg"] img').count()).toBe(0);
+		expect((await rolled(page))[0].startsWith(`${name} rolled`)).toBe(true);
+	}
+});
+
+test('a tab that reloads while dice are rolling lists the roll only when the others see it', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await inApp(host, ({ m }) => {
+		window.__at = 0;
+		m.socket.on('diceRollResult', (r) => (window.__at = r.at));
+	});
+
+	// Ari's page reloads and loads fully, but its connection to the hub is held until the roll exists:
+	// how long a page takes to load is then no part of the test.
+	let hold = true;
+	const stalled = [];
+	await ari.route('**/portal-hub/**', (route) => (hold ? stalled.push(route) : route.continue()));
+	await ari.reload();
+	await inApp(host, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d20' }));
+	await expect.poll(() => host.evaluate(() => window.__at)).toBeGreaterThan(0);
+	const at = await host.evaluate(() => window.__at);
+	// The hub tells the page the time it has when the page rejoins: it is the time of the roll, as it would be if the machine were fast.
+	const released = Date.now();
+	const restoreClock = hubClockFrom(at);
+	hold = false;
+	try {
+		for (const route of stalled) await route.continue();
+		await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+	} finally {
+		restoreClock();
+	}
+	await inApp(ari, ({ m }) => {
+		window.__listedAt = 0;
+		m.diceRolls.subscribe((list) => {
+			if (list.length && !window.__listedAt) window.__listedAt = Date.now();
+		});
+	});
+
+	// Not listed while it is younger than the reveal time, listed within about a second after it. The roll was as old as
+	// the rejoin took, by the hub's clock, so it is listed about the reveal time after the release.
+	expect((await state(ari)).diceRolls).toEqual([]);
+	await expect.poll(() => ari.evaluate(() => window.__listedAt), { timeout: 15_000 }).toBeGreaterThan(0);
+	const held = (await ari.evaluate(() => window.__listedAt)) - released;
+	expect(held).toBeGreaterThanOrEqual(5900);
+	expect(held).toBeLessThanOrEqual(7000);
+	expect((await state(ari)).diceRolls[0].playerName).toBe('Dana');
+});
+
+test('a reconnect while a roll is rolling keeps the recent-rolls list newest first', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await inApp(ari, ({ m }) => {
+		window.__rolls = 0;
+		window.__joined = 0;
+		m.socket.on('diceRollResult', () => window.__rolls++);
+		m.socket.on('sessionJoined', () => window.__joined++);
+	});
+
+	// An older roll, listed everywhere.
+	await inApp(ari, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '2d20' }));
+	for (const page of [host, ari]) {
+		await expect.poll(async () => (await state(page)).diceRolls.length, { timeout: 15_000 }).toBe(1);
+	}
+
+	// The host rolls and Ari's page receives it, then its connection drops and it rejoins while the dice roll.
+	await inApp(host, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d20' }));
+	await expect.poll(() => ari.evaluate(() => window.__rolls)).toBe(2);
+	await inApp(ari, ({ m }) => m.socket.io.engine.close());
+	await expect.poll(() => ari.evaluate(() => window.__joined)).toBe(1);
+
+	const names = async (page) => (await state(page)).diceRolls.map((r) => r.playerName);
+	for (const page of [host, ari]) await expect.poll(async () => (await names(page)).length, { timeout: 15_000 }).toBe(2);
+	await expect.poll(() => names(ari)).toEqual(['Dana', 'Ari']);
+	expect(await names(host)).toEqual(['Dana', 'Ari']);
+});
+
+test('a roll this page already lists stays listed across a rejoin inside the reveal time', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// Without the 3D roller a roll is shown at once, so the rejoin below comes long before the reveal time is up.
+	await ari.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/DiceStore.js')).roller.set(undefined));
+	await inApp(ari, ({ m }) => {
+		window.__joined = null;
+		window.__at = 0;
+		window.__lists = [];
+		m.socket.on('diceRollResult', (r) => (window.__at = r.at));
+		m.socket.on('sessionJoined', (p) => (window.__joined = p.now));
+		m.diceRolls.subscribe((list) => window.__lists.push(list.length));
+	});
+
+	await inApp(host, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d20' }));
+	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(1);
+	// The rejoin is made at the time of the roll by the hub's clock, however long the machine took to get here.
+	const restoreClock = hubClockFrom(await ari.evaluate(() => window.__at));
+	try {
+		await inApp(ari, ({ m }) => m.socket.io.engine.close());
+		await expect.poll(() => ari.evaluate(() => window.__joined)).not.toBeNull();
+	} finally {
+		restoreClock();
+	}
+	await ari.waitForTimeout(7000);
+
+	// The rejoin was inside the reveal time of the roll, and the page's list never went back to empty.
+	const seen = await ari.evaluate(() => ({ age: window.__joined - window.__at, lists: window.__lists }));
+	expect(seen.age).toBeLessThan(6000);
+	expect(seen.lists.slice(seen.lists.indexOf(1))).not.toContain(0);
+	expect((await state(ari)).diceRolls).toHaveLength(1);
+});
+
+for (const how of ['reload', 'reconnect']) {
+	test(`a ${how} while my own roll is held back does not show what it made next until it is listed`, async ({
+		participant,
+		app
+	}) => {
+		const host = await participant('host');
+		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+		const ari = await participant('ari');
+		await joinSession(ari, app.url, id, 'Ari');
+
+		// A second connection on Ari's seat rolls, with the hub's dice forced to a natural 20 for this test only.
+		const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);
+		const other = connectClient(app.url, {
+			path: '/portal-hub',
+			forceNew: true,
+			transports: ['websocket'],
+			auth: { sessionId: id, ...creds }
+		});
+		await new Promise((resolve) => other.once('sessionJoined', resolve));
+		await inApp(host, ({ m }) => {
+			window.__at = 0;
+			m.socket.on('diceRollResult', (r) => (window.__at = r.at));
+		});
+
+		// Ari's page loses its connection (or reloads) and gets it back only once the roll exists.
+		let hold = true;
+		const stalled = [];
+		await ari.route('**/portal-hub/**', (route) => (hold ? stalled.push(route) : route.continue()));
+		if (how === 'reload') await ari.reload();
+		else {
+			await inApp(ari, ({ m }) => {
+				// How many rolls each rejoin brought: the one after the roll must have it.
+				window.__joins = [];
+				m.socket.on('sessionJoined', (p) => window.__joins.push(p.diceRolls.length));
+				m.socket.io.engine.close();
+			});
+		}
+		const original = crypto.randomInt;
+		crypto.randomInt = () => 20;
+		syncBuiltinESMExports();
+		try {
+			other.emit('requestDiceRoll', { expression: '1d20{success}' });
+			await expect.poll(() => host.evaluate(() => window.__at)).toBeGreaterThan(0);
+		} finally {
+			crypto.randomInt = original;
+			syncBuiltinESMExports();
+		}
+		const at = await host.evaluate(() => window.__at);
+		// The hub tells the page the time it has when the page rejoins: the time of the roll, as it would be if the machine were fast.
+		const restoreClock = hubClockFrom(at);
+		hold = false;
+		try {
+			for (const route of stalled) await route.continue();
+			if (how === 'reload') await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+			else await expect.poll(() => ari.evaluate(() => window.__joins)).toEqual([1]);
+		} finally {
+			restoreClock();
+		}
+
+		// Held back: the roll is not listed and the dice control has not been told what it made next.
+		expect((await state(ari)).diceRolls).toEqual([]);
+		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
+		await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await expect(ari.locator('.dice-menu .pending')).toHaveCount(0);
+
+		// Listed: it is what a revealed roll sets.
+		await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(1);
+		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
+		await expect(ari.locator('.dice-menu .pending')).toHaveText('Your next roll is Lucid.');
+		other.disconnect();
+	});
+}
+
+test('a roll of mine that was rolling when the connection dropped sets what comes next when it is listed', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await inApp(host, ({ m }) => {
+		window.__at = 0;
+		m.socket.on('diceRollResult', (r) => (window.__at = r.at));
+	});
+
+	// The hub's dice are forced for the time one roll takes, and not otherwise.
+	const original = crypto.randomInt;
+	const rollForced = async (value, then) => {
+		const before = await host.evaluate(() => window.__at);
+		crypto.randomInt = () => value;
+		syncBuiltinESMExports();
+		try {
+			await inApp(ari, ({ m }) => m.requestDiceRoll('1d20{success}'));
+			await expect.poll(() => host.evaluate(() => window.__at)).toBeGreaterThan(before);
+		} finally {
+			crypto.randomInt = original;
+			syncBuiltinESMExports();
+		}
+		return then?.();
+	};
+
+	// A natural 1 first: the control shows Surreal.
+	await rollForced(1);
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.diceNext)), { timeout: 15_000 }).toBe('Surreal');
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.rollBusy))).toBe(false);
+
+	// A natural 20: the connection drops as the result arrives, and the page rejoins while its dice are still rolling.
+	await inApp(ari, ({ m, g }) => {
+		window.__joins = 0;
+		window.__early = [];
+		m.socket.on('sessionJoined', () => window.__joins++);
+		m.socket.once('diceRollResult', () => m.socket.io.engine.close());
+		// Whenever the second roll is listed, the control must already show what it made next.
+		m.diceRolls.subscribe((list) => {
+			if (list.length === 2 && g(m.diceNext) !== 'Lucid') window.__early.push(g(m.diceNext));
+		});
+	});
+	await rollForced(20);
+	await expect.poll(() => ari.evaluate(() => window.__joins), { timeout: 15_000 }).toBe(1);
+	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(2);
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.diceNext)), { timeout: 15_000 }).toBe('Lucid');
+	expect(await ari.evaluate(() => window.__early)).toEqual([]);
+});
+
+// Two rolls of Ari's seat are rolling on Ari's page when its connection drops: the first is the page's own, the second
+// comes from another connection of the seat. The page's dice take `anim` ms (a stub roller). The control follows the hub's order.
+for (const [label, anim] of [
+	['the live reveals of both come before the older roll\'s held copy', 3000],
+	['the older roll\'s held copy comes between the two live reveals', 5500]
+]) {
+	test(`two of my rolls rolling when the connection drops: ${label}`, async ({ participant, app }) => {
+		const host = await participant('host');
+		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+		const ari = await participant('ari');
+		await joinSession(ari, app.url, id, 'Ari');
+		const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);
+		const other = connectClient(app.url, {
+			path: '/portal-hub',
+			forceNew: true,
+			transports: ['websocket'],
+			auth: { sessionId: id, ...creds }
+		});
+		await new Promise((resolve) => other.once('sessionJoined', resolve));
+
+		// The dice of this page settle after `anim` ms (the 3D roller is replaced for this page only).
+		await ari.evaluate(async (anim) => {
+			const dice = await import(/* @vite-ignore */ '/src/lib/components/DiceStore.js');
+			dice.clearDiceDelay.set(0);
+			dice.roller.set({ roll: () => new Promise((resolve) => setTimeout(() => resolve('ok'), anim)) });
+		}, anim);
+		await inApp(ari, ({ m, g }) => {
+			m.socket.io.reconnectionDelay(100);
+			m.socket.io.randomizationFactor(0);
+			window.__joins = 0;
+			window.__results = 0;
+			window.__states = [];
+			// One entry per synchronous update: the control and the list are set one after the other.
+			let queued = false;
+			const record = () => {
+				if (queued) return;
+				queued = true;
+				queueMicrotask(() => {
+					queued = false;
+					window.__states.push(`${g(m.diceNext) || '-'}/${g(m.diceRolls).length}`);
+				});
+			};
+			m.diceNext.subscribe(record);
+			m.diceRolls.subscribe(record);
+			m.socket.on('sessionJoined', () => window.__joins++);
+			m.socket.on('diceRollResult', () => ++window.__results === 2 && m.socket.io.engine.close());
+		});
+
+		// The hub's dice are forced for the time one roll takes, and not otherwise.
+		const original = crypto.randomInt;
+		const rollForced = async (value, emit) => {
+			const got = new Promise((resolve) => other.once('diceRollResult', resolve));
+			crypto.randomInt = () => value;
+			syncBuiltinESMExports();
+			try {
+				await emit();
+				return await got;
+			} finally {
+				crypto.randomInt = original;
+				syncBuiltinESMExports();
+			}
+		};
+		await rollForced(1, () => inApp(ari, ({ m }) => m.requestDiceRoll('1d20{success}')));
+		await ari.waitForTimeout(1000);
+		await rollForced(20, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+		await expect.poll(() => ari.evaluate(() => window.__joins), { timeout: 15_000 }).toBe(1);
+		await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(2);
+		await ari.waitForTimeout(2500); // the held copies' timers have run too
+		other.disconnect();
+
+		// Nothing before a roll is listed, then the older roll's value, then the newer roll's, and never back.
+		const states = await ari.evaluate(() => window.__states.filter((s, i, all) => s !== all[i - 1]));
+		expect(states).toEqual(['-/0', 'Surreal/1', 'Lucid/2']);
+	});
+}
+
+// The control follows the order the hub made the rolls in, not the hub's clock: the cases below break a clock-based order.
+const seatOfAri = async (participant, app) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);
+	const other = connectClient(app.url, {
+		path: '/portal-hub',
+		forceNew: true,
+		transports: ['websocket'],
+		auth: { sessionId: id, ...creds }
+	});
+	await new Promise((resolve) => other.once('sessionJoined', resolve));
+	await inApp(ari, ({ m }) => {
+		window.__joins = 0;
+		m.socket.on('sessionJoined', () => window.__joins++);
+	});
+	return { ari, other };
+};
+
+/** A roll of the seat with the hub's dice forced to `value` for its time only; resolves with the hub's result. */
+async function forcedSeatRoll(other, value, emit) {
+	const got = new Promise((resolve) => other.once('diceRollResult', resolve));
+	const original = crypto.randomInt;
+	crypto.randomInt = () => value;
+	syncBuiltinESMExports();
+	try {
+		await emit();
+		return await got;
+	} finally {
+		crypto.randomInt = original;
+		syncBuiltinESMExports();
+	}
+}
+
+/** Hold the hub's clock (it runs in this process) at one value until the returned function is called. */
+function freezeClock() {
+	const realNow = Date.now;
+	const t = realNow();
+	Date.now = () => t;
+	return () => (Date.now = realNow);
+}
+
+test('a roll made in the same millisecond as the join, after it, sets what comes next', async ({ participant, app }) => {
+	const { ari, other } = await seatOfAri(participant, app);
+	await forcedSeatRoll(other, 1, () => inApp(ari, ({ m }) => m.requestDiceRoll('1d20{success}')));
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.diceNext)), { timeout: 15_000 }).toBe('Surreal');
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.rollBusy))).toBe(false);
+
+	// The page's connection is held until the clock is frozen, so the join and the roll have one timestamp.
+	let hold = true;
+	const stalled = [];
+	await ari.route('**/portal-hub/**', (route) => (hold ? stalled.push(route) : route.continue()));
+	await inApp(ari, ({ m }) => m.socket.io.engine.close());
+	await ari.waitForTimeout(300);
+	const thaw = freezeClock();
+	try {
+		hold = false;
+		for (const route of stalled) await route.continue();
+		await expect.poll(() => ari.evaluate(() => window.__joins)).toBe(1);
+		await forcedSeatRoll(other, 20, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+	} finally {
+		thaw();
+	}
+	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(2);
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
+	other.disconnect();
+});
+
+test('two rolls of one seat in the same millisecond: the control shows the later one', async ({ participant, app }) => {
+	const { ari, other } = await seatOfAri(participant, app);
+	const thaw = freezeClock();
+	try {
+		await forcedSeatRoll(other, 1, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+		await forcedSeatRoll(other, 20, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+	} finally {
+		thaw();
+	}
+	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(2);
+	await ari.waitForTimeout(1000);
+	expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
+	other.disconnect();
+});
+
+test('a second rejoin while a roll held back by the first is still waiting: the control follows the later roll', async ({
+	participant,
+	app
+}) => {
+	const { ari, other } = await seatOfAri(participant, app);
+	await ari.evaluate(async () => {
+		const dice = await import(/* @vite-ignore */ '/src/lib/components/DiceStore.js');
+		dice.clearDiceDelay.set(0);
+		dice.roller.set({ roll: () => new Promise((resolve) => setTimeout(() => resolve('ok'), 5500)) });
+	});
+	await inApp(ari, ({ m }) => {
+		m.socket.io.reconnectionDelay(100);
+		m.socket.io.randomizationFactor(0);
+	});
+
+	// The page drops; another connection of the seat rolls a 1 (next Surreal); the page rejoins and holds that roll back.
+	let hold = true;
+	const stalled = [];
+	await ari.route('**/portal-hub/**', (route) => (hold ? stalled.push(route) : route.continue()));
+	await inApp(ari, ({ m }) => m.socket.io.engine.close());
+	await forcedSeatRoll(other, 1, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+	hold = false;
+	for (const route of stalled) await route.continue();
+	await expect.poll(() => ari.evaluate(() => window.__joins)).toBe(1);
+
+	// Before it is listed, a 20 (next Lucid) arrives live and the page drops again as it does, and rejoins at once.
+	await inApp(ari, ({ m }) => m.socket.once('diceRollResult', () => m.socket.io.engine.close()));
+	await forcedSeatRoll(other, 20, () => other.emit('requestDiceRoll', { expression: '1d20{success}' }));
+	await expect.poll(() => ari.evaluate(() => window.__joins)).toBe(2);
+	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(2);
+	await ari.waitForTimeout(3000); // the held copies' timers have run too
+	expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
+	other.disconnect();
+});

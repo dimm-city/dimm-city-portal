@@ -1,0 +1,114 @@
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once } from './fixtures.js';
+
+describe('chat', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	const say = async (from, text, listener = from) => {
+		const p = once(listener, 'chatMessage');
+		from.emit('sendChat', { text });
+		return /** @type {Promise<any>} */ (p);
+	};
+
+	test('the whole room, sender included, gets the message; the name is the seat\'s', async () => {
+		const { host, player, joined } = await hostAndPlayer(t, 'Pip');
+		const a = once(host, 'chatMessage');
+		const b = once(player, 'chatMessage');
+		player.emit('sendChat', { text: "  don't <b>x</b> & more  ", playerName: 'Mallory', playerId: 'x', id: 99 });
+		const [ra, rb] = await Promise.all([a, b]);
+		assert.deepEqual(ra, rb);
+		assert.equal(ra.text, "don't <b>x</b> & more", 'trimmed, not escaped');
+		assert.equal(ra.playerName, 'Pip');
+		assert.equal(ra.playerId, joined.player.id);
+		assert.equal(ra.id, 1);
+		assert.equal(typeof ra.at, 'number');
+		assert.deepEqual(Object.keys(ra).sort(), ['at', 'id', 'playerId', 'playerName', 'text']);
+	});
+
+	test('ids count up per session', async () => {
+		const one = await hostAndPlayer(t);
+		const two = await hostAndPlayer(t);
+		assert.equal((await say(one.host, 'a')).id, 1);
+		assert.equal((await say(one.host, 'b')).id, 2);
+		assert.equal((await say(two.host, 'c')).id, 1);
+	});
+
+	test('type and length are checked: anything else is an error and is not kept', async () => {
+		const { host, player } = await hostAndPlayer(t);
+		const bad = [undefined, null, 5, 'text', [], {}, { text: 5 }, { text: null }, { text: ['a'] }, { text: '' }, { text: ' \n\t ' }, { text: 'x'.repeat(501) }, { text: ' ' + 'x'.repeat(501) }];
+		for (const payload of bad) {
+			const before = received(player, 'error').length;
+			player.emit('sendChat', payload);
+			await once(player, 'error');
+			assert.equal(received(player, 'error').length, before + 1, JSON.stringify(payload));
+		}
+		// a missing ack or an ack function changes nothing
+		const ack = once(host, 'chatMessage');
+		player.emit('sendChat', { text: 'ok' }, 'not a function');
+		assert.equal((await ack).text, 'ok');
+		const ok = await say(player, 'x'.repeat(500), host);
+		assert.equal(ok.text.length, 500);
+		const edge = await say(player, ` ${'y'.repeat(500)} `, host);
+		assert.equal(edge.text.length, 500);
+		assert.equal(received(host, 'chatMessage').length, 3, 'only the valid messages were broadcast');
+	});
+
+	test('a socket in no session is refused', async () => {
+		const loose = await t.connect();
+		const p = once(loose, 'error');
+		loose.emit('sendChat', { text: 'hello' });
+		assert.match((await p).message, /session/i);
+		const { host } = await hostAndPlayer(t);
+		await settle();
+		assert.equal(received(host, 'chatMessage').length, 0);
+	});
+
+	test('the join payload carries the history, capped at 100; a rejoin gets it too', async () => {
+		const { host, player, created } = await hostAndPlayer(t);
+		assert.deepEqual(created.chat, []);
+		for (let i = 1; i <= 105; i++) player.emit('sendChat', { text: `m${i}` });
+		await expect105(host);
+		const late = await t.connect();
+		const joined = await joinSession(late, created.sessionId, 'Late');
+		assert.equal(joined.chat.length, 100);
+		assert.equal(joined.chat[0].text, 'm6');
+		assert.equal(joined.chat[0].id, 6);
+		assert.equal(joined.chat.at(-1).text, 'm105');
+		assert.equal(joined.chat.at(-1).id, 105);
+		// a seat taken back through the handshake gets it as well
+		const again = await t.connect({ sessionId: created.sessionId, playerId: joined.player.id, secret: joined.secret });
+		await settle();
+		const [[rejoined]] = received(again, 'sessionJoined');
+		assert.equal(rejoined.rejoined, true);
+		assert.deepEqual(rejoined.chat, joined.chat);
+	});
+
+	test('a new session starts with no history', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		await say(host, 'one');
+		host.emit('endSession');
+		await once(host, 'sessionEnded');
+		const next = await createSession(host);
+		assert.deepEqual(next.chat, []);
+		assert.equal((await say(host, 'two')).id, 1);
+		assert.notEqual(next.sessionId, created.sessionId);
+	});
+
+	async function expect105(listener) {
+		await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error('timed out')), 5000);
+			const check = () => {
+				if (received(listener, 'chatMessage').length >= 105) {
+					clearTimeout(timer);
+					resolve(undefined);
+				} else setTimeout(check, 20);
+			};
+			check();
+		});
+	}
+});

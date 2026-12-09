@@ -1,0 +1,1213 @@
+# Dimm City Portal: behaviour reference
+
+This file describes what the hub, the client and the editor do.
+
+## 1. What the product is for
+
+Dimm City Portal is a small virtual tabletop: a host ("Dream Master", the DM) and players share a
+js-draw canvas over Socket.IO, move tokens, and roll 3D dice.
+
+Three goals constrain every change:
+
+1. **Real-time play that holds together, and easy setup for the DM.** A refresh, a network blip,
+   or a closed tab must not end anyone's game.
+2. **It ships two ways.** As a standalone SvelteKit app (`src/routes`), and as an npm package
+   (`src/lib` is built to `dist` by `svelte-package`) that another Svelte or SvelteKit site
+   imports: the `Portal` component on the client, `createPortalServer` on the server. The
+   embedding site (dimm.city) will later supply user identity, auth and character data.
+   Consequences that apply now:
+   - Nothing under `src/lib` may import `$app/*` or `$env/*`.
+   - Anything deployment-specific (hub URL, the session id from the URL, the player's profile)
+     reaches the library through props and config, never through globals.
+   - On the server, "who is this socket" is decided in exactly one place.
+3. **Dice.** The Dimm City system rolls 1d20 or 2d20 with its own rules (4.7). Those rules live
+   in one ruleset module that the standalone servers pass to the hub; the hub itself knows no game.
+   Which dice are offered is configuration (`diceOptions`), and which rules apply is the hub's
+   `diceRules` option, so another game system is configuration, not a code change.
+
+## 2. Not built yet
+
+Nothing is listed.
+
+## 3. Rules for anyone editing
+
+A change in behaviour changes this file in the same commit. Where this file and the code disagree, one of them is
+wrong, and it is fixed.
+
+## 4. Hub protocol
+
+`src/lib/server/PortalServer.js` exports `createPortalServer(io, options = {})` and returns
+`{ version, io, flush }` (`flush()` resolves when what is pending for `storage` has been written or has failed).
+All session state lives inside that call (no module-level state), so two hubs
+in one process are independent.
+
+`options`:
+- `diceRules` (default none): a dice ruleset, see 4.7.
+- `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
+- `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
+  functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
+  `createPortalServer` throw. It may also have `setHeld(isHeld)`, which the hub calls once, when it is made:
+  `isHeld(id)` says whether the hub holds that session (in memory or being loaded), and a storage that deletes
+  sessions by itself must leave those alone; storages without it are accepted. Without `storage` the hub is in memory only. `createFileStorage(directory, { retentionMs })`
+  is exported next to `createPortalServer`.
+- `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
+  at which new commands are refused.
+- `compactAfterCommands` (default 2000): the number of retained commands above which the hub asks
+  the host for a snapshot (`snapshotWanted`, 4.3). A snapshot is also wanted after a command is refused
+  because something is full (4.3, "When a snapshot is wanted").
+- `allowedOrigins` (default none): an array of exact origins. Set: a connection whose handshake
+  request carries an `Origin` header is accepted only if it equals an entry; a request with no
+  `Origin` header is accepted (browsers send none on a same-origin GET, which is how polling starts;
+  a client that is not a browser can send anything and was never what this stops). An empty array is
+  valid and refuses every request that has an `Origin` header. Refused: `connect_error` with the
+  message `Origin not allowed`. An entry must be exactly what the browser sends (scheme, host, port;
+  no trailing slash; an entry with a default port never matches, because a browser sends
+  `https://dimm.city`, never `https://dimm.city:443`). A JSONP polling request (a `j` query parameter) is refused too: it carries no
+  `Origin` (a `<script src>` on any site sends it) and would let that site in.
+- `guestsCanCreate` (default `true`): only `false` turns it off. With `false` a connection that has no user (the hook
+  answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
+  `canCreate` gets ("You are not allowed to create a portal."), and no session is made; it joins sessions as before.
+  Users are not affected (`canCreate` decides for them).
+- `authenticate(handshake)` (default none): called once per connection with
+  `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }`, `{ guest: true }`
+  or a falsy value to refuse. `id` is the site's user id (string, 1 to 128 chars), `name` follows the name rule,
+  `canCreate` is optional (default `true`) and applies to users: a guest may create a session unless `guestsCanCreate` is `false`. `{ guest: true }` (exactly `true`) says the connection has no user:
+  the hub handles it as on a hub without the hook (the name is the one in the payload, the seat is found by its
+  id and secret, Leave removes the seat, it may create a session). A falsy or invalid result (`{ guest: false }`
+  included), a throw or a rejection refuses
+  the connection with `connect_error` `Authentication failed`. Both options run in one `io.use`
+  middleware, origin first, registered only when one of them is set. Neither handshake headers nor
+  auth values are logged. See 4.1 for seats under a hook.
+- `maxLogBytes` (default 256 MB): total cost of a session's log (the snapshot, the retained
+  commands and the ownership entries, see 4.3) beyond which new commands are refused.
+  A command's cost is its JSON length plus 64 for every node (every array,
+  object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
+  memory than their JSON length. The JSON-safety walk already visits every node; count them
+  there. The 64 is measured: JSON.parse output kept alive costs 15 to 37 bytes more than its JSON for
+  a node of a small array, small object or short string, and up to 61 for an empty object (V8 gives
+  it room for four properties); 64 covers every shape measured.
+- `limits` (default: the table below; `false`: none): caps and rate limits. Every field has a default; a
+  field set to `Infinity` switches that one limit off, and `limits: false` switches all of them off
+  (for an embedder with its own limiter, and for tests that fill a log on purpose). `limits` that is
+  neither an object nor `false`, a number field that is not a number above 0 (`Infinity` allowed), a rate that is
+  neither `Infinity` nor an object whose `burst` and `perSecond` are numbers with `burst` at least 1 and
+  `perSecond` above 0 (`null` included), or an `address` that is not a function makes `createPortalServer` throw. A rate is a token bucket
+  `{ burst, perSecond }` (a bucket starts full, holds at most `burst` tokens, each use takes one, and
+  `perSecond` come back each second); a rate you set may name one number and keep the default of the other.
+
+  | Field | Default | Counted |
+  |---|---|---|
+  | `connections` | 2000 | open Engine.IO connections to this `io` (one per client manager, whatever its transport and whether or not it has joined a namespace; a polling connection that upgrades is one). One address may hold `connections * addressShare` of them (500), as for `sessions`; the share is not applied when `connections` is `Infinity` |
+  | `sessions` | 200 | live sessions in the process |
+  | `createSession` | burst 10, 10 an hour | per client address |
+  | `joinSession` | burst 30, 30 a minute | per client address |
+  | `addressShare` | 0.25 | the part of each process-wide cap (`sessions`, `totalLogBytes`) one address may hold |
+  | `unreadBytes` | 64 MB (64 * 1024^2) | what the hub holds for one Engine.IO connection (see below); checked whenever something is queued for it |
+  | `totalUnreadBytes` | 1 GB (1024^3) | what the process holds for all connections together, each thing once (see below); checked once a second; over it, connections are dropped by their share |
+  | `totalLogBytes` | 1 GB (1024^3) | every session's `logBytes` plus, for each snapshot upload under way, how far it would take its session above that session's `logBytes` now |
+  | `hostCommands` | burst 600, 100 a second | `postCommand`, per host seat |
+  | `playerCommands` | burst 60, 20 a second | `postCommand`, per player seat |
+  | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage` together, per seat |
+  | `diceRolls` | burst 10, 1 a second | `requestDiceRoll`, per seat |
+  | `chat` | burst 10, 1 every 2 seconds | `sendChat`, per seat |
+  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, per host seat |
+  | `playerShare` | 0.25 | a player seat's part of `maxCommands` and of `maxLogBytes` |
+  | `address` | `handshake => handshake.address` | how the client address of a connection is found |
+
+  The defaults are exported from `PortalServer.js` as `DEFAULT_LIMITS`.
+
+  Events inside a session are counted per **seat** (the bucket is on the player record), not per
+  socket: a new socket, a second tab or a reconnect does not refill it, and the buckets go with the
+  seat. `createSession` and `joinSession` are counted per client address, `String(limits.address(handshake))`
+  with the Socket.IO handshake (a throw falls back to `handshake.address`), when the event arrives: a
+  `createSession` is checked after the `canCreate` check of `authenticate` and `guestsCanCreate` (which decide who may create,
+  and which this does not repeat) and after the session cap and the address's share of it (a create refused
+  by either takes nothing from the address's allowance), a `joinSession` before its session is looked up
+  (so guessing session ids is limited too). A rejoin at connection is not a `joinSession` and is not counted. The standalone
+  `server.js` sets `address` from the `ADDRESS_HEADER` environment variable: the last comma separated value
+  of that request header, or `handshake.address` when the header is absent or empty. A bucket of an
+  address is forgotten when a later `createSession` or `joinSession` finds it full again (the sweep goes from
+  the oldest use and stops at the first bucket that is not full yet, so a full one can stay up to one refill
+  period); a seat's buckets live as long as the seat; state is per hub. Not counted: the snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), `leaveSession`
+  and `endSession`. Chat and fog are bounded per session (4.8, 4.9) and by the session cap; they are not part of
+  `totalLogBytes`.
+
+  **Connections.** The hub adds an Engine.IO middleware to `io.engine` (none when `connections` is `Infinity` or
+  `limits` is `false`, and none when `io.engine` does not exist yet or has no `use`: the limit is then not applied).
+  A handshake request (one without `sid`, polling or WebSocket) is refused when the engine already holds `connections`
+  connections or the address already holds its share; the refusal is the middleware failure of Engine.IO (HTTP 400, or the
+  WebSocket upgrade is closed), nothing is created for it, and Socket.IO sees nothing. A client gets in by its own retry
+  once there is room (the page shows "Cannot reach the portal hub. Retrying..."); there is no new message. Existing
+  connections are never touched. The total is the engine's own count of open connections, so it goes down when a
+  connection closes however it closes; the per-address count is decremented on the same `close`. `limits.address` is
+  called with `{ headers, address, query }` of the handshake request, as the handshake has no `auth` yet; a throw falls back
+  to the connection's own address. Connections that never become Engine.IO connections (TCP connections that send no
+  request) are the HTTP server's or the proxy's to bound.
+
+  **What the whole process shares.** Live sessions (`sessions`) and the total log cost (`totalLogBytes`) are
+  capped, and one address may hold at most `addressShare` of each, so one
+  address alone cannot use a cap up. A session counts for the address that created it (`session.address`; a session
+  made some other way has none and counts for no address). `createSession` is refused when the process holds
+  `sessions` sessions or the address holds its share of them: `error({ message, action: 'createSession' })`, no
+  `retryAfterMs`. A snapshot replaces what it covers, so an upload under way counts for a session only by how
+  far it would take that session above its `logBytes` now (`max(0, upload cost - logBytes)`): a session at the
+  total can still compact. A command is refused when it would take the total, or the address's part of it, past
+  the cap; an upload part is refused (upload discarded) when the total or the address's part is past it; and
+  `snapshotEnd` refuses when the installed cost (the snapshot, the commands after it and the ownership entries)
+  exceeds the session's `logBytes` and the difference does not fit. No `retryAfterMs`.
+  **What a connection that does not read holds.** Socket.IO queues without a cap for a client that does not read: read
+  answers it asked for and every broadcast of a session it sits in. The hub bounds that at the transport, per Engine.IO
+  connection (not per Socket.IO socket: a namespace can be left and joined again on one connection).
+  *What is held for a connection:* the packets in its `writeBuffer`; what its WebSocket has not written (the `ws`
+  socket's `bufferedAmount`); and for long-polling every answer from the moment the transport takes it until its HTTP
+  response has finished, and the `writableLength` of each TCP socket an answer went to while an answer on it is not
+  written out (the larger of the two per socket, so a client that opens each GET on a new TCP connection and never
+  reads is counted too). Once its answers are written, a TCP socket is no longer the connection's: what a browser or a
+  proxy sends on it next is neither counted nor destroyed with the connection. An answer Node has queued
+  behind another one on the same TCP connection counts until it is written or that connection is gone, and answers stay
+  counted when the connection upgrades to WebSocket. A packet counts as the bytes of its data, plus 64 for the packet
+  itself. A packet of a broadcast
+  also keeps alive the WebSocket frame Socket.IO encoded for it (`wsPreEncodedFrame`, a second copy of the data), whatever
+  the transport, so a command that waits counts twice its size: as its text and as its frame. Sizes are bytes as sent; in
+  memory, text outside Latin-1 can take up to twice that.
+  *`unreadBytes`:* everything a connection holds, each thing in full. A connection that holds more is dropped when
+  something is queued for it.
+  *`totalUnreadBytes`:* what the process holds for all connections, each thing once. Socket.IO encodes a broadcast once:
+  every recipient's packet points at the same text and the same frame, and a WebSocket transport writes that same frame
+  to every socket. So both count once, however many connections hold them: while they wait in the queues, and the frame
+  also while it is being written (a WebSocket connection's batch counts in full until all of it is written). What is made
+  for one connection counts for that connection: read answers, acknowledgements, every long-polling answer (a copy), and
+  what a WebSocket transport encodes itself (`perMessageDeflate`). Once a second, if that total is above
+  `totalUnreadBytes`, connections are dropped until it is not (not at the moment of a send, so a table sent one large
+  image is not dropped for holding it for an instant; no per-address share). The order is by share: a thing held for n
+  connections counts an n-th of its bytes for each of them, a thing held for one counts in full, and the connection with
+  the largest share goes first. The shares are worked out again after each drop, and a thing is freed when its last
+  holder goes. So a connection that holds read answers of its own, or a broadcast that few others hold, goes before the
+  players of a table who are behind on the same commands. Players who are behind can still be dropped, when their shares
+  are the largest left. The hub keeps count of the shared things as they are queued and written, so the sweep knows the
+  total without looking at a packet; it looks at the packets only when a connection has to go, to work out the shares.
+  Dropped means gone at once: the TCP connection or connections that hold its data are destroyed (no WebSocket close
+  handshake), what was queued is released and the Engine.IO connection is closed. A connection that closes for any
+  other reason while it holds unwritten data has its TCP connections destroyed too, so nothing is kept for the 30 s close
+  handshake. A dropped page reconnects by itself: it takes its seat again by the handshake and catches up by paged reads, as
+  after any lost connection. A page that reads holds next to nothing a moment later; keep `unreadBytes` well above one page of a read
+  (8 MB and one command) and twice the largest message the hub accepts (`maxHttpBufferSize`). `Infinity` switches either off, `limits: false` both. Only the default Engine.IO server (Node `http`
+  and `ws`) is covered; a hub whose `io` has no `engine` bounds nothing.
+
+  Nothing is dropped silently. A request over a rate limit is refused with the wait in
+  milliseconds, `retryAfterMs` (a positive integer: the time until the bucket holds a token), and the text
+  `Too many requests. Try again in N s.`: through the ack as `{ ok: false, error, retryAfterMs }` when the
+  event has one, otherwise as `error({ message, action, retryAfterMs })` with `action` the event's name.
+  A refusal for a cap (`sessions`, `totalLogBytes`, `playerShare`) is not a rate: waiting does not
+  free it, so it carries no `retryAfterMs`.
+
+### 4.1 Identity
+
+- `sessionId`: generated by the server, 16 chars, `crypto.randomBytes(12).toString('base64url')`.
+  A client-supplied id is ignored.
+- `playerId`: `crypto.randomUUID()`. `secret`: `crypto.randomBytes(24).toString('base64url')`.
+  The host is a player record with `host: true`.
+- On create, join and rejoin the server sets `socket.data.sessionId` and `socket.data.playerId`.
+  **Every other handler takes the session and the player from `socket.data`, never from the
+  payload.** A socket with no `socket.data.sessionId` is not in a session.
+- One player may have several sockets (two tabs). Track a connection count per player.
+- The server stores only `{ id, name, host, secretHash, userId, tokenComponentId, diceState, connections, sequences }`
+  per player (`diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
+  command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
+  It never stores or echoes other client-supplied player fields.
+- **The secret is kept only as its SHA-256 hash** (`secretHash`, hex) and compared as hashes in constant
+  time. The hub sends the secret once, in the join payload of the call that makes the seat
+  (`sessionCreated`, or `sessionJoined` with `rejoined: false`); a payload with `rejoined: true` carries none.
+- There are no passwords. The unguessable session id in the invite link is the credential.
+- **With `authenticate` set** a seat records the site's user id (`userId`, never sent to any client;
+  the public `player.id` stays a random UUID) and a user has one seat per session from any browser.
+  The name is the hook's; a name in a payload is ignored. Whenever a socket is bound to an existing
+  seat the seat takes the hook's current name. A seat stays when its user leaves, so it keeps counting
+  towards the 64-player limit until the session ends. **A seat that belongs to a user is given only to that
+  user.** A connection with no user (a guest) that presents such a seat's id and secret is answered as for
+  a wrong secret: `rejoinFailed` at the handshake, and a Leave kept for later (applied at once or when the session is
+  next loaded) does nothing to it. So a browser left signed out is not the person who was signed in. This is a rule of
+  a hub with the hook: a hub without it finds a seat by its id and secret whether or not the stored seat carries a
+  user id. Seats of guests work as on a hub without the hook, and a user's seat and a guest's can sit in one
+  session. What Socket.IO stores for a lost connection never contains a session (the hub takes the connection out of the
+  session's room on `disconnecting`, before the rooms are stored), so a recovered connection is sent none of a session's
+  traffic, nor what was said while it was away, until its handshake binds it to a seat; rooms a site joined itself are
+  recovered as Socket.IO does it. With Socket.IO's connection state recovery
+  `skipMiddlewares: false` is required (a recovered connection would skip the hook), and
+  `createPortalServer` throws otherwise. The hook's user is kept inside the hub, never on
+  `socket.data`, which a site's own middleware may write. The per-seat secret is still generated and sent when the seat is made but
+  the hub ignores it in this mode. Without it, none of this applies and nothing differs.
+
+### 4.2 Shapes
+
+```
+PublicPlayer = { id, name, connected, tokenComponentId }
+                                                  // connected = at least one socket bound;
+                                                  // tokenComponentId = the player's token element, null when none (always null for the host)
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], fog: FogOp[] }
+                                                  // players excludes the host; diceRolls = most recent 50;
+                                                  // chat = most recent 100 messages, oldest first (4.9);
+                                                  // fog = the whole fog list in order (4.8)
+JoinPayload  = SessionState & {
+                 player: { id, name, host, tokenComponentId },   // the recipient
+                 secret?,                                         // the recipient's rejoin secret: only when the seat was just made
+                 epoch,                                           // random; new each time the session is created or loaded into memory
+                 now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
+                 rejoined: boolean,
+                 limits: { maxCommandBytes },
+                 snapshotWanted?: true                            // host only, present while a snapshot is wanted
+               }
+Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
+                                                       // reused: after a compaction ids go on counting;
+                                                       // seq: the sender's own number, see 4.3
+DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
+ChatMessage  = { id, playerId, playerName, text, at }   // see 4.9
+FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
+```
+
+Secrets are only ever sent to their owner, once. The command log and the snapshot are never part of `JoinPayload`.
+
+`limits.maxCommandBytes` = `(io.engine?.opts?.maxHttpBufferSize ?? 1e6) - 16384`, floor 0, for
+the host. For a non-host it is the smaller of that and 1,000,000, the non-host command cap, so a
+player's client is told the limit that actually applies to it.
+
+### 4.3 Client to server
+
+Every handler must survive any payload: `undefined`, `null`, a number, a string, an array, an
+object with wrong field types, a missing or non-function ack. Nothing a client sends may throw out
+of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
+
+| Event | Payload | Result |
+|---|---|---|
+| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
+| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
+| `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
+| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
+| `postCommand` | `{ data, clientId, seq }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
+| `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. Over the seat's read rate: `{ ok: false, error, retryAfterMs }` and no `commands`: it is not the end of the log, the client asks again after the wait (5.3). When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
+| `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). Over the seat's read rate, the same `{ ok: false, error, retryAfterMs }`, with no `elements`: not a compaction (5.3). The two reads share one bucket per seat. |
+| `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
+| `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
+| `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
+| `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
+| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
+| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
+
+A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
+else changes.
+
+`postCommand` rules:
+- Sender must be in a session. `data` must be a plain object with a string `commandType`.
+  `clientId` is an opaque string (1 to 64 chars) the client uses to recognise its own commands;
+  store and relay it, never interpret it. `seq` is a positive safe integer. A payload without a
+  valid `clientId` and `seq` is answered `{ ok: false, error }` and nothing else happens.
+- **Sequence numbers (exactly once, in order).** Each seat (player record, host included) remembers,
+  per `clientId`, the last `seq` it processed and the answer it gave: `clientId -> { lastSeq,
+  lastAnswer, lastCommandId }` (the id of the last command it accepted, for snapshots), at most 16 entries, the least recently used dropped. The table is per seat
+  because client ids are public (every `newCommand` carries its sender's): one table per session
+  would let any member post under the host's `clientId`, use up the host's next number, and have the
+  host's next real command answered as a repeat and discarded. Two tabs of one player are two client
+  ids on one seat. For a valid payload: an unknown `clientId` needs `seq` 1; `seq === lastSeq + 1`
+  is processed as below and its answer recorded **whatever it is** (a command refused for its
+  content, permissions or a limit has still used its number); `seq === lastSeq` is a repeat: nothing
+  changes, nothing is broadcast, the recorded answer is given again; anything else is answered
+  `{ ok: false, error: 'Out of sequence.', resync: true }` and nothing is recorded. A non-host's
+  answer carries `tokenComponentId`, and on a repeat it is read from the seat now, not from the
+  recorded answer. After an out-of-sequence answer no later number of that client id is accepted
+  either: the editor instance has to start again with a new client id.
+- For every sender, host included: `data` must be JSON-safe all the way down (only `null`,
+  booleans, finite numbers, strings, arrays, plain objects) and at most 64 levels deep. Check this
+  with an iterative walk, not recursion. Refuse otherwise. (A deeply nested value overflows
+  Socket.IO's encoder; if it were stored first, the log could never be read again.)
+- Non-hosts are limited by the permission policy in 4.6.
+- **Rate.** Right after the sequence check (so a refusal uses its number, as any other refusal does, and the
+  sender's next command is the next number), the seat's bucket (`hostCommands` or `playerCommands`) is charged one token, before the
+  command is looked at. Over it: `{ ok: false, error, retryAfterMs }`, nothing stored or broadcast, and the
+  sender's editor takes the change back and says why, as for any refusal. A repeat of a number
+  and an out-of-sequence number are answered without a token.
+- If the log already holds `maxCommands` commands, or this command would take the log past
+  `maxLogBytes`, refuse with a clear `error` string. **Never drop old commands.**
+- If this command would take the total of every session's log and every snapshot upload under way past
+  `totalLogBytes`, refuse the same way (`error`, no `retryAfterMs`).
+- **A player seat's share.** A non-host's accepted commands that are still in the retained log, and their
+  cost, may not reach `playerShare` (a quarter) of `maxCommands` and of `maxLogBytes`: a command that
+  would is refused with an `error` that says so (no `retryAfterMs`), after the permission check and the
+  other limits above. The host is not held to it. The count is the seat's commands in `session.commands`, so a
+  compaction that drops commands gives the room back: the counts are made again at the next use.
+- Broadcast first, then append to the log, then ack. A command whose broadcast throws is refused
+  and never stored.
+
+**Compaction (snapshots).** Once the log holds more than `compactAfterCommands` retained commands, or
+a command was refused because something is full (below),
+the hub emits `snapshotWanted` to the host's sockets (once, when it starts to be wanted;
+the join payload carries `snapshotWanted: true` for as long as it is wanted, and the hub asks again
+after a compaction that left the log above `compactAfterCommands`). The host's client then uploads a snapshot:
+`comp.serialize()` of every component of its canvas, with their ids and z-indexes unchanged. It
+includes player tokens and excludes the backdrop and the backgrounds (local chrome); the grid is not
+a component. The hub never reads the elements as drawing, only as data.
+**When a snapshot is wanted.** One seat's share does not stop several seats filling a session together, nor an
+address's sessions filling its share of the total, nor all sessions filling the total. So a snapshot is wanted
+past `compactAfterCommands` retained commands, and also when a command is refused because something is full:
+the session (`maxLogBytes`, `maxCommands`), a seat's share, the address's share of the total or the total.
+Every session that counts toward what is full wants one, if its retained commands cost at least as much as the
+refused command: for the session or a seat's share, that session; for an address's share, the sessions that
+address created; for the total, every session. The host is told as for any other reason (`snapshotWanted`, once
+for each session that starts to want one). The next snapshot ends the want, and a refusal after it asks again.
+A command refused with less retained than its own cost cannot be helped by a compaction, so it wants none.
+There is no other trigger.
+
+- `snapshotBegin` claims `uptoId` (the snapshot covers commands 1..`uptoId`), the sending editor
+  instance's `clientId`, the `seq` of its last command and the element `count`. The hub checks the
+  claim against its own records: a snapshot is wanted; the sender is the host and no other socket
+  of the host has an upload under way (a second upload is refused; the same socket starting again
+  discards its first); `uptoId` is an integer from the current snapshot's `uptoId` to the last
+  command's id; the host seat's table says that `clientId`'s `lastSeq` is exactly `seq` (nothing
+  of that editor instance is still in flight) and that the last command the hub accepted from it
+  has an id of at most `uptoId` (so the snapshot contains it); `count` is a non-negative integer.
+- `snapshotPart` elements must each be a plain object with a string `id` of 1 to 128 characters, a
+  string `name`, a finite `zIndex`, JSON-safe to 64 levels, with no duplicate id in the upload.
+  Their cost is charged as they arrive. Any failure (a bad element, more elements than announced,
+  a budget overrun, the total of every session's log and upload under way past `totalLogBytes` after a
+  part) discards the upload and nothing changes. So does a disconnect of the
+  uploading socket.
+- `snapshotEnd` needs exactly `count` elements. The new cost is the snapshot, the commands
+  after `uptoId`, and 64 plus the id's length for every entry of the ownership table (see 4.6); if
+  it is above `maxLogBytes` the upload is refused. Otherwise the commands with id <= `uptoId` are
+  dropped, the snapshot replaces any earlier one, and ids the hub did not know are recorded as
+  the host's. Commands of other editor instances above `uptoId` are kept: a snapshot may be older
+  than the newest command.
+- A started upload is held by the hub until it ends or fails and may hold up to `maxLogBytes` in
+  addition to the log.
+- This is the one exception to "never drop old commands": commands are dropped only when a
+  validated snapshot replaces them.
+
+`requestDiceRoll` rules:
+- `expression` must match `^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$` (case-insensitive)
+  with 1 <= count <= 50 and 2 <= sides <= 1000.
+- `result` is a string, which the 3D roller consumes:
+  `${count}d${sides}${modifiers}@${v1},${v2},...` using `crypto.randomInt`.
+- `playerName` comes from the server's player record, never from the payload.
+- `diceTheme` is relayed only if it is a plain object whose JSON is at most 2048 chars, else `null`.
+- Keep the most recent 50 rolls on the session.
+
+### 4.4 Server to client
+
+`sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
+`playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
+
+There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
+
+### 4.5 Rejoin, presence, cleanup
+
+- **Rejoin happens in the handshake.** The client connects with
+  `auth: { sessionId, playerId, secret }`. In the `connection` handler, before any event handler
+  can run: if `auth.sessionId` is a non-empty string, validate all three. Valid: bind the socket,
+  join the room, emit `sessionJoined(JoinPayload)` with `rejoined: true` to it, and
+  `playersUpdated` to the others. Invalid: emit `rejoinFailed({ sessionId })`, with `gone: true` added when there is no such session (never when the session exists and only the seat or the secret is wrong). No `sessionId` in
+  auth: do nothing. With `authenticate`: the seat is looked up by the user's id in that session
+  (found: bound as a rejoin; not found: `rejoinFailed`; a rejoin never creates a seat), and
+  `playerId` and `secret` are ignored. A connection the hook answered `{ guest: true }` for is a guest: it is
+  validated by `playerId` and `secret` as above, and a seat that belongs to a user fails that check whatever the secret. This ordering matters because socket.io-client flushes buffered emits before
+  its `connect` listeners run.
+- **With `storage`** a session the hub does not hold in memory is loaded from storage when a `joinSession` or
+  a handshake rejoin names it; two requests for one id share one load. The id must match
+  `^[A-Za-z0-9_-]{16}$` first, else it is "no such session" (`Invalid portal ID`, or `rejoinFailed`) and
+  storage is not called. Loading is asynchronous: until it ends the socket is in no session, and a socket
+  that has gone by then is not bound; so is one that pressed Leave meanwhile (the seat is left, nothing is
+  bound). A load that fails (storage rejects, the data is unreadable, a stored command is missing from the
+  log, or it has not settled after `LOAD_TIMEOUT_MS`, 10 s) is answered, for a join, with an `error` event
+  ("could not be loaded right now") and, for a handshake rejoin, with `rejoinUnavailable({ sessionId, message })`;
+  never with `rejoinFailed`, so a client keeps its seat. A `leaveSession` from a socket that is in no session
+  (its load failed or is under way) is kept, with the credentials of its handshake, and applied to the seat
+  they name (the secret must match, or the user) when the session is next loaded in this process, whatever
+  the socket does next (creates, joins, goes away); up to `MAX_PLAYERS` per session and 500 sessions, and none
+  without `storage`. Nothing else a socket in no session sends is kept. A page that pressed Leave with no
+  connection sends it as soon as the connection is back, and creates or joins straight after. `leaveSession` takes an optional ack, called once the leave is handled (bound, loading or not bound); until the page has it, it does not take a `sessionJoined` with `rejoined` for the portal it left. The next request loads again. A load writes nothing to
+  storage (a refused rejoin does not restart the retention clock). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
+  the snapshot and the commands after it; the derived numbers (`logBytes`, command sizes and costs,
+  `fogBytes`, whether a snapshot is wanted) are worked out again. Ownership starts from the map stored with
+  the snapshot (and each seat's token then, `ownersUptoId` = the last command id when the snapshot was
+  installed; both empty or 0 before the first compaction) and the stored commands with an id above
+  `ownersUptoId` go through the same functions as a command accepted in play (`interpret`, `applyAccepted`).
+  The snapshot also holds the commands `uptoId+1..ownersUptoId` (so storage is consistent whatever was
+  appended after it was saved); stored commands the snapshot covers and duplicates are ignored, a missing id in
+  the log fails the load. A seat whose player had left stays a stand-in during the replay, so its tokens keep
+  their owner. Command ids go on above every stored id. The loaded session has a new `epoch`. A session loaded after a restart counts for no address (its address is not stored). Its refused-command flag starts off, and it wants a snapshot the way any session does (4.3): a session that held more retained commands than `compactAfterCommands` before the restart wants one as soon as it is loaded.
+- **Writing.** Handlers decide without waiting for storage. Per session one writer works through what
+  is pending, one call at a time: a new snapshot (with the ownership map, `ownersUptoId` and the tokens, as
+  they are when it is installed), then the metadata (everything about the session but its canvas, written
+  whole; changes made meanwhile are written together afterwards, before any snapshot, so a stored snapshot never
+  names a seat the stored metadata lacks), then the commands in order. Commands a
+  snapshot covers that were not yet written are never written. A call that fails is logged once, the session
+  carries on in memory, nothing pending is dropped, and the next change tries again. `endSession` (and the host
+  leaving) removes the session from storage; its id is "no such session" at once, also while the removal is
+  being written or has failed, and a failed removal is tried again (every `REMOVE_RETRY_MS`, 30 s). With
+  `storage`, the empty-session timer only takes the session out of memory, and only when everything is
+  stored; otherwise it writes again and re-arms. The writer of an unloaded session is released.
+- On socket `disconnect`: decrement that player's connection count. At zero the player is
+  `connected: false` and the room gets `playersUpdated`. The record stays, so they can rejoin.
+- When a session has no bound sockets at all, start a timer for `emptySessionTtlMs`
+  (`timer.unref()`); any rejoin cancels it; on expiry delete the session (with `storage`: unload it, see above).
+- A host who reconnects is still the host.
+
+### 4.6 Permission policy for non-hosts
+
+The host may post any well-formed command. A non-host may only place, move and remove **one**
+token: an image component. The server reads js-draw's serialized commands. Real captured examples
+are in `reference/jsdraw-command-fixtures.json` (captured from js-draw 1.33.0; long strings are
+shortened there). The shapes:
+
+```
+add-element              { commandType, data: { elemData: { name, id, zIndex, loadSaveData, data } } }
+erase                    { commandType, data: [ elemData, ... ] }
+transform-element        { commandType, data: { id, transfm, targetZIndex, origZIndex } }
+selection-tool-transform { commandType, data: { elems: [id, ...], transform, deltaZIndex, selectionCenter? } }
+inverse                  { commandType, data: <command> }
+union                    { commandType, data: { data: [<command>, ...], applyChunkSize?, description? } }
+duplicate                { commandType, data: { originalIds: [id, ...], cloneIds: [id, ...] } }  (never sent by this app)
+```
+
+Placing a token is a `union` of `add-element` (name `image-component`) then `transform-element`
+on the same id. Dragging it is `selection-tool-transform`. Deleting it is `erase`. Ctrl+Z sends
+`inverse` wrapping the original.
+
+Reduce a command to an ordered list of effects:
+- `add-element`: `add [elemData.id]`, kind `elemData.name`
+- `erase`: `erase [ids]`, kinds from each `elemData.name`
+- `transform-element`: `transform [data.id]`
+- `selection-tool-transform`: `transform data.elems`
+- `union`: the concatenation of its inner commands' effects, in order
+- `inverse`: the inner command's effects **in reverse order** with `add` and `erase` swapped
+  (an inverse of an erase re-adds; its kinds come from the erase's `elemData`)
+- anything else, including `duplicate`, or any malformed shape: not reducible, refuse. js-draw 1.33's
+  `duplicate` names the copies' ids (`{ originalIds, cloneIds }`) but carries no content, and no client
+  of this project sends it: the host's copies reach the hub as `add-element` (5.6). A host's `duplicate`,
+  in either form, is accepted and not tracked; a player's is refused.
+
+**Element ownership.** js-draw applies `add-element` and `erase` by looking the id up first and
+only falling back to the supplied element data when the id is unknown. So an "add" of an id that
+already exists does not create anything: it lets the sender address that existing element. The
+hub therefore tracks, per session, every element id it has seen: `id -> { owner: playerId, live }`.
+It is updated from the effects of **every accepted command, the host's included** (host commands
+that cannot be reduced, such as `duplicate`, are still accepted; they are simply not tracked).
+An effect can carry several ids (the host deleting a box selection, or undoing that): every id
+is processed, never just the first. js-draw also accepts an `erase` whose entries are plain id
+strings; track those too. The one shape rule that applies to the host as well: a `union` whose
+`applyChunkSize` is present and not a positive integer is refused, because it makes every client
+loop forever.
+- `add`: an unknown id is recorded with the sender as owner and `live: true`; a known id becomes
+  `live: true` and keeps its original owner.
+- `erase`: the id becomes `live: false`.
+- When the host's command erases an id that is some player's `tokenComponentId`, that player's
+  `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
+  host's command re-adds an id owned by a player who currently has no token, it becomes that
+  player's `tokenComponentId` again.
+- A compaction never forgets or changes an entry (not for an erased element, not for a player who
+  left): the ids stay taken, so nobody can address a snapshot element they do not own. Ids in a
+  snapshot the hub had no entry for are recorded as the host's and live. The snapshot has no
+  owner of its own and holds the host's view of the canvas; a player's token is in it like any
+  other element.
+
+**Shape rules for non-hosts.** The reducer must reject anything js-draw would choke on, because
+every client replays the log:
+- The whole command's JSON is at most 1,000,000 characters and reduces to at least one effect.
+- `add-element`: `elemData.name` is `image-component`; `elemData.id` a string of at most 128
+  chars; `elemData.zIndex` a finite number with absolute value at most 1e9; `elemData.data` a
+  plain object whose `src` is a string starting with `data:image/`, whose `width` and `height`
+  are finite and greater than 0, and whose `transform` is an array of 9 finite numbers.
+- `transform-element`: `transfm` an array of 9 finite numbers; z-index fields finite, absolute
+  value at most 1e9.
+- `selection-tool-transform`: `elems` has exactly one id; `transform` an array of 9 finite
+  numbers; `deltaZIndex` finite, absolute value at most 1e9; `selectionCenter` absent or null (js-draw reads
+  both as absent; older js-draw did not write it) or an array of at most 3 finite numbers (js-draw 1.33 writes `[x, y, 0]` and throws
+  on anything that is not an array of numbers).
+- `elemData.loadSaveData` (on add and erase): absent, or a plain object whose JSON is at most 256
+  characters. js-draw ignores it, so it must not become a way to carry bulk data.
+- `union`: 1 to 8 inner commands; `applyChunkSize` absent or a positive integer (js-draw loops
+  forever on 0); `description` absent or a string of at most 200 chars.
+- Confirm each of these against js-draw's own deserializers in `node_modules/js-draw/dist/mjs`
+  and tighten if js-draw needs more than is listed here.
+
+Walk the effects with a working copy of the player's `tokenComponentId`:
+- `add`: allowed only if it adds exactly one id, its kind is `image-component`, the working
+  token id is `null`, and the id is either unknown to the session or owned by this player and not
+  live (the undo of their own delete). The working token id becomes that id.
+- `erase`: allowed only if it removes exactly the working token id. The working token id becomes
+  `null`.
+- `transform`: allowed only if every id equals the working token id.
+
+All effects allowed: accept the command and store the working token id on the player record.
+Otherwise refuse with `{ ok: false, error }` and change nothing. Guard against deep nesting (cap
+recursion depth at 8, refuse beyond).
+
+### 4.7 Dice rulesets
+
+`createPortalServer(io, { diceRules })` takes an optional ruleset: a plain object of pure
+functions that the hub calls. Without one the hub rolls exactly what it is asked, and
+the fields below marked "ruleset only" are absent.
+
+```
+diceRules = {
+  id,                                   // short string, for example 'dimm-city'
+  resolve(asked, state, { host }),      // -> { expression, note? }: what to actually roll
+  read(result),                         // -> { name, dice, kept, picked, outcome?, description? }
+                                        //    picked: true when `kept` is one of the dice, false
+                                        //    when it is a total or anything else
+  after(summary, state, { host }),      // -> the player's state after this roll
+  label(state)                          // -> text for a pending state, '' when there is none
+}
+```
+
+- The hub keeps `diceState` on each player record (JSON-safe, opaque to the hub, starts as
+  whatever `after` and `label` treat as empty: use `''`). It lives with the seat, so it survives
+  a reload or reconnect, is not limited to recent rolls, and cannot race between two sockets of
+  one player: each `requestDiceRoll` is handled to completion before the next.
+- `requestDiceRoll({ expression: asked, diceTheme })` with a ruleset:
+  1. validate `asked` with the pattern and caps in 4.3;
+  2. `{ expression, note } = resolve(asked, player.diceState, { host })`; validate `expression`
+     with the same pattern and caps (a ruleset that returns something invalid is a refusal with
+     `error`, never a throw);
+  3. roll it;
+  4. `summary = read(result)`;
+  5. `player.diceState = after(summary, player.diceState, { host })`;
+  6. broadcast.
+  Every ruleset call is wrapped: a ruleset that throws must not take the hub down; the roll is
+  refused with `error`.
+- `diceRules` must be an object with the five functions (a class instance is fine). Anything
+  else passed as `diceRules` is a configuration mistake: `createPortalServer` throws at startup
+  rather than silently running with no rules. A ruleset is trusted code that runs inside the hub:
+  it is guarded against throwing and bad return values, not against never returning.
+- `DiceRoll` gains, ruleset only: `asked` (what was requested), `name`, `dice` (numbers), `kept`
+  (number), `picked` (boolean, from `read`), `outcome` and `description` (strings, absent or ''
+  when the roll has none), `note`
+  (string, '' when none), and `next` (the `label` of the roller's state after this roll, '' when
+  none). Stored rolls in `diceRolls` carry the same fields.
+- `JoinPayload.player` gains `diceNext`: the `label` of that player's current state.
+- A client cannot influence the state except by rolling: whatever expression it sends is passed
+  through `resolve`, so a modified client that asks for a plain check while Surreal is pending
+  still gets a Surreal roll. What the hub is **not** an authority on: the Dimm City rules let
+  abilities make a roll Lucid or Surreal, and the hub cannot know about abilities, so a player
+  may ask for Lucid or Surreal themselves, and asking for the opposite of a pending state cancels
+  it. The table must therefore be able to see why a roll was what it was: `note` says so
+  whenever the roll differs from what was asked.
+
+**The Dimm City ruleset** (`dimmCityDice`, exported from the server entry next to
+`createPortalServer`, in its own file with no imports, unit-tested):
+- A check is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`. The kept die is
+  read on the ladder: 20 Triumph, 11 to 19 Success, 6 to 10 Hard Choice, 2 to 5 Failure,
+  1 Catastrophe, each with the field guide's one-line description (already in the repository;
+  keep the wording exactly).
+- Lucid (`{l}`) keeps the higher of 2d20; Surreal (`{s}`) the lower.
+- After a player's check keeps a natural 20 their state is Lucid; after a natural 1, Surreal;
+  after any other check it is empty. Rolls that are not checks neither use nor change the state.
+- `resolve` for a player: a standard check is combined with the pending state. Nothing pending:
+  roll what was asked. Lucid from either side gives `2d20{success}{l}`; Surreal gives
+  `2d20{success}{s}`; one of each cancels to `1d20{success}` with the note
+  "Lucid and Surreal cancel". When a pending state turns a plain check into a Lucid or Surreal
+  roll, the note is "Lucid carried over" or "Surreal carried over". A Lucid or Surreal roll with
+  no note is one the player asked for. Anything that is not one of the three standard checks is
+  rolled as asked.
+- The host is exempt: `resolve` returns what was asked and `after` leaves the state empty. The
+  Dream Master rolls for many characters and uses the Lucid and Surreal options by hand.
+- `name` is "1d20", "Lucid" or "Surreal" for a check and the dice part of the expression
+  otherwise (never raw `{...}` braces).
+
+The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
+`diceRules: dimmCityDice`.
+
+### 4.8 Fog of war
+
+Fog is session state of its own. It is not canvas content: it is not in the command log, does not
+use `postCommand`, sequence numbers or snapshots, and no command from any client can touch it. It
+is an ordered list of operations in canvas coordinates; drawing them in order gives the fog:
+
+- `{ op: 'cover' }`: everything is fogged;
+- `{ op: 'paint', width, points }`: a brush stroke that adds fog;
+- `{ op: 'erase', width, points }`: a brush stroke that removes it.
+
+`width` is a finite number above 0 (canvas units, the brush diameter); `points` is an array of at
+most 2,000 `[x, y]` pairs of finite numbers (it may be empty; one point is a tap and a dot, two or
+more are a line, so a straight stroke counts). The hub keeps only these fields: an operation with
+others is accepted without them. Anything else is refused: not a plain object, another `op`, a
+`width` that is not a number or is not above 0, `points` not an array, longer than 2,000, or with an
+entry that is not a pair of finite numbers.
+
+- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation) and `fogClear()` are host-only.
+  From a non-host, or a socket that is not in a session, the answer is `{ ok: false, error }` and
+  nothing changes or is sent. The host is the seat's host: a host who rejoins (4.5) still controls
+  the fog. `fogUndo` on an empty list is refused with an error. `fogClear` on an empty list succeeds.
+  Each handler answers through its ack (a missing or non-function ack is tolerated) and never throws.
+- **Caps.** At most 1,000 operations, and the sum of the operations' JSON lengths plus one for each
+  operation at most 1,000,000 (so the JSON of a full list, with its brackets, is at most 1,000,001 bytes). A `fogAdd` that would pass either is refused with an `error` that
+  tells the host to clear the fog; nothing is dropped. Undo and clear give the room back.
+- **Broadcast.** An accepted change is sent to the whole room, the sender and the host's other tabs
+  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })` or
+  `fogChanged({ type: 'clear' })`, before the ack. The sender's own client learns of its change from the
+  event. A refused change sends nothing.
+- **Join.** `JoinPayload.fog` (`SessionState.fog`) is the whole list, so a late joiner and a reload get
+  it, and so does a rejoin, which replaces the list a client held.
+- **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
+  opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
+- **Rate.** The three events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
+  second. The burst is two scene loads (one `fogClear` and up to 1,000 `fogAdd` at once each, which the host's canvas
+  burst (600) would refuse), the second after the wrong scene was picked; a load refills in ten seconds. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
+  `{ ok: false, error, retryAfterMs }`, nothing changes or is sent. A non-host is refused for that reason first
+  and uses nothing.
+
+### 4.9 Chat
+
+- `sendChat({ text })`: the sender must be in a session. `text` must be a string; it is trimmed and
+  must then be 1 to 500 characters (UTF-16 code units, as `String.length` counts them). Anything
+  else is refused with `error({ message })` to the caller and nothing is stored.
+- A message is `{ id, playerId, playerName, text, at }`. `playerId` and `playerName` come from the
+  sender's seat (`socket.data`), never from the payload; every other field of the payload is
+  ignored. `id` is a per-session integer, starts at 1 and counts up by 1; `at` is `Date.now()`.
+- The hub does **not** escape `text`. It is stored and relayed exactly as trimmed; the client
+  renders it as text.
+- The session keeps the most recent 100 messages. The whole room, sender included, gets
+  `chatMessage(ChatMessage)`. `JoinPayload.chat` carries the kept messages, oldest first, on every
+  join and rejoin, so a late joiner or a reloaded page sees them.
+- Chat lives on the session record only: it is not a canvas command, is not in the command log
+  and takes no part in sequence numbers. It goes when the session does. Rate: one bucket per seat (`limits.chat`, 4):
+  a burst of 10, then one every 2 seconds. Counted before the text is checked; over it `error({ message, action: 'sendChat', retryAfterMs })` and nothing is stored.
+
+## 5. Client behaviour
+
+### 5.1 Connection and config
+
+- `PortalStore.js` creates no socket at import and does not import `$env`. It exports
+  `connectPortal(config)` (called by `Portal.svelte` when it mounts, with its `config` prop) and
+  `disconnectPortal()` (called when `Portal.svelte` is destroyed).
+- `config` fields the library reads: `hubUrl` (empty or missing means same origin), `hubPath`
+  (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
+  standalone app), `mode` (`'join'` opens the form in join mode, anything else is create mode; a `portalId`
+  means join mode whatever `mode` says; `connectPortal` sets the `sessionMode` store from the two), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
+  expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
+  returning an object or a promise of one: merged into the handshake `auth` on every connect and
+  reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
+  sent; when set the session form does not ask for a name). When `auth` is a function that throws or rejects, no
+  handshake is sent for that attempt: the client warns "config.auth failed" in the console, closes the transport
+  (not the engine, which would wait for an upgrade under way), sets the connection to `offline` ("Cannot reach the
+  portal hub. Retrying...") and socket.io-client's own retry schedule repeats the attempt, calling the function
+  again each time. The hub's `authenticate` hook is not called, a person in a session stays in it, and when the
+  function works again the connection is made without anyone pressing anything and the person is back in the same
+  seat, as after a connection that dropped. A Create or Connect pressed meanwhile is sent once connected (only the
+  latest). A function that returns, whatever it returns, the object form, and a page without `auth` are unchanged.
+  A `connect_error` after which the socket is no longer `active` (the hub's middleware refused, and
+  socket.io-client does not retry) is shown as a refusal with the hub's message; any other
+  `connect_error` is "Cannot reach the portal hub. Retrying...". The refusal line is shown whenever the
+  connection is refused, together with any other notice. A refusal while in a session returns the page
+  to the form (join mode, the session id filled in) and keeps the seat's stored details; it is not
+  retried on a timer, the user's next Create or Connect connects again (`config.auth` runs again) and
+  a request made while there is no connection is sent only once connected (only the latest; it is
+  kept through failed retries and dropped if the connection is refused). While a seat from before the
+  refusal is kept, the next connection takes that seat back whatever was asked for, and the user is
+  told ("You still have a seat in this session. Leave it to create or join another."); if the hub says
+  the seat is gone, the form is reset without a notice and what the user asked for is sent.
+- `Portal.svelte` takes `config` and `player` props. If `player` is given it seeds the `player`
+  store, so an embedding site passes its user in.
+- `assetsBase` (default `''`) is put in front of every asset path the library uses (`/assets/...`,
+  `/dice/...`): the icon sprite, the heading font, the body font (Titillium Web, weights 400, 600 and 700, subsets `latin` and `latin-ext`, `woff2`, with its SIL OFL 1.1 licence beside the files), the token placeholder, the dice textures and
+  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). CSS cannot read it, so
+  the fonts are registered from script (`registerFonts`, the `FontFace` API; a face that fails to load warns in the console and nothing else breaks). The sprite is used with
+  an SVG `<use>` and so has to be on the page's own origin.
+- `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
+  roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
+  The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
+  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
+  importing the package or rendering `Portal` on the server never touches `window`. Until it has
+  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
+  session without the editor loaded yet shows "Loading the canvas...".
+- Toasts: every library file imports `toast` from `toast.js`, never from `@zerodevx/svelte-toast`.
+  Its `push` adds the target `dimm-city-portal`, which is the target of the container `Portal`
+  renders, so the portal's toasts and a host site's own container never show each other's. The
+  container sits in a zero-height `position: sticky; top: 0` wrapper at the start of the portal, so
+  it stays inside the portal's box and, when the portal's top has scrolled out of the window,
+  inside the window; host chrome outside the portal cannot cover it. `push` shows a message as text,
+  by escaping `&`, `<` and `>`, because the library renders a message as HTML (a player's name is in a roll's toast).
+  The toast store is shared with the host's, so a host `toast.pop()` or `toast.pop(0)` also clears them.
+- Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
+  applies only inside `.portal-container` (custom properties on it, the reset and element rules
+  under `:where(.portal-container)`). `.portal-container` paints its own background
+  (`--color-bg-primary`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,
+  `body`, the `lixdu` `@font-face` rule for pages without a portal such as
+  `/about`) are in `src/routes/page.css`, and `/about` declares the Titillium Web faces in its own style block; `src/app.html` gives `<body>` the class `portal-container` so the
+  standalone page gets the theme. The dice container's element id is unique per page.
+  The dice layer is drawn above the canvas while dice roll (and behind it otherwise) but takes no pointer
+  input at any time: a stroke started while dice roll reaches the canvas under them.
+- Theme variables: the muted text colour is `--color-primary-text-muted` in both themes (light `#5a5a5a`, dark
+  `#c4c0c0`); there is no other name for it, and every use reads that one.
+  The standalone page's own stylesheet from a CDN is the icon font of its footer;
+  nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and
+  closes with (`slideInDown`, `slideOutUp`), so a host that embeds the portal gets the animation too.
+- Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
+  wraps (`overflow-wrap`) in the roll message, the player list, the recent rolls and the chat panel, so none of them is wider than
+  its box or the window at 375 px. The heading of the create and join form takes the size that fits, `clamp(0.8rem,
+  (100cqi - 100px) / 14, 1.17em)`: the usual 1.17em from 363 px (362.08 px exactly), smaller below, and the form is not wider than the window
+  at 320 px in either mode. A heading's line height is the larger of `--line-height-header` and 1.1em, so the
+  lines of a wrapped `h1` do not overlap (that variable takes a length or a percentage). The standalone layout keeps
+  the fixed line height for its `h1` from a container width of 663 px (41.4375rem), where the title "Dimm City Portal" first
+  has two lines in Chromium with the heading font loaded, as measured on one machine (the exact width depends on the text
+  rendering, and a pixel or two below 663 px a two-line title can be 70.4 px high), so the title is 64 px high with two
+  lines from there up, as it was.
+- The module state is a singleton: one `Portal` per page.
+- Socket `auth` is a function, so each (re)connect sends the current credentials.
+- Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.
+  Saved on `sessionCreated` and `sessionJoined`. Removed on leave, `sessionEnded`, `rejoinFailed`.
+  Before a session is active, the credentials used are those stored for `config.portalId`.
+
+### 5.2 Session state
+
+- Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
+  `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
+- `host` and `players` stores come from the payload and are replaced on `playersUpdated`. The roster is how a client learns *other* players' token ids; its own comes only from the join payload and `postCommand` acks.
+- `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone. A page that opened
+  an invitation (`?mode=join&session=ID`) and has no session yet is told "Your saved seat in this portal is no
+  longer valid. You can join again." and stays in join mode, because the session exists and only the seat is
+  wrong; when the payload says `gone: true` (no such session) it takes the other branch instead: the form in
+  create mode with "You are no longer in that session; it may have ended. Create a new portal or join another one."
+  (the invitation would only be answered "Invalid portal ID"). A page that had left or asked for something is not told either.
+- `sessionEnded`: clear credentials, return to the form; non-hosts are told the Dream Master ended
+  it.
+- Socket `disconnect` while in a session: tell the user the connection dropped and that it is
+  reconnecting, and `connectionStatus` is `offline` until the connection is back. Successful rejoin:
+  tell them they are back.
+- Page reload on `/?session=<id>` with stored credentials puts the user straight back in their
+  seat (host stays host) with the canvas restored. No form.
+- The standalone route keeps the URL in step: in a session the address bar shows
+  `?mode=join&session=<id>`; after leaving or ending it shows the bare path. This lives in
+  `src/routes`, not in the library.
+
+### 5.3 Command sync
+
+- **Seat and restarts.** The join payload carries no `secret` on a rejoin, so the page keeps the secret it
+  joined with (this page's seat, or the stored credentials the handshake used) and goes on sending it.
+  With the site's `authenticate` hook there is none to keep and the seat has an empty secret. The page
+  remembers the payload's `epoch`; a rejoin of the same session with a live editor and another `epoch` means the
+  hub restarted (or unloaded the session and loaded it again): the editor is rebuilt from the hub in the user's current view, with
+  the warning "The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.",
+  instead of catching up with the old watermark. Credentials are saved from every join and rejoin payload
+  that carries a seat (with `authenticate` too). A page that is in the session when its rejoin gets `rejoinUnavailable`
+  shows itself offline and rejoins every 2 s (one retry pending at a time) until the hub can load the session,
+  then is rebuilt and told; a page only rejoining from stored credentials (a reload) shows the form as it
+  does when the rejoin is refused, with the message once, and keeps the credentials. While the hub has not
+  answered a rejoin the page is offline (chat and dice as offline); Leave pressed then shows the form at once
+  and is told to the hub, End Session is held until the page is back in.
+
+- `clientId`: a random string regenerated every time a fresh editor instance starts syncing. It
+  identifies "commands this editor instance already applied locally".
+- `postSerializedCommand(data)` returns a Promise of the hub's ack object, passed through
+  unchanged including fields the store does not use (`{ ok, id?, error?, resync?, tokenComponentId? }`).
+  If `JSON.stringify(data).length > limits.maxCommandBytes` it resolves `{ ok: false, error }`
+  **without sending**. Otherwise it hands the command to the outbox (below), which emits
+  `postCommand({ data, clientId, seq }, ack)` and resolves with the ack. It resolves
+  `{ ok: false, dropped: true }` for a command dropped by `reset`.
+- `lastCommandId` is a watermark: every command with an id at or below it is already reflected in
+  this editor. It advances **only** when a command from the server's feed is processed, in id
+  order: a live `newCommand`, or an entry of a fetched batch (applied, or skipped as this
+  instance's own). **An ack for our own `postCommand` must not advance it** (after a reconnect,
+  buffered own commands are acked with higher ids before the missed commands of others arrive),
+  with one exception: an accepted command of this editor instance (the client id it was sent with
+  is still the current one) whose id is exactly `lastCommandId + 1` moves it to that id, because
+  no command of anybody else lies between. Without this, a snapshot that ends with this editor's own
+  command would leave the watermark below it, and the next short reconnect would be told to start
+  over.
+- `beginCommandSync()`: called once per editor instance right after the editor exists. New
+  `clientId`, `lastCommandId = 0`, fetch `commandsSince(0)`, apply everything. If the answer
+  carries `snapshot: { uptoId }`, the fresh editor first reads the snapshot with `snapshotPage`,
+  page by page, and adds each element (`add-element`, applied locally and never posted), then
+  continues from `uptoId`. `canvasCurrent` stays false until the snapshot and the commands after
+  it are in. If `uptoId` changes between two pages (a newer snapshot replaced it), the load starts
+  over with an editor rebuild.
+- A live editor whose watermark is below a snapshot (it was away during a compaction: the
+  catch-up after a reconnect gets `snapshot`) cannot be fixed by applying commands. The editor is
+  rebuilt (a new instance and client id, as for `resync`) and the user gets a toast that the
+  canvas was reloaded because the session history was compacted.
+- A fetch is a loop: call `commandsSince(lastCommandId)`, process the page, and repeat while the
+  ack says `hasMore`.
+- **A refused read.** An answer `{ ok: false, retryAfterMs }` to `commandsSince` or `snapshotPage` (the hub's read
+  limit, 4) is neither the end of the log nor a compaction: the client waits `retryAfterMs` (1 second when it is
+  missing or not a positive number) and asks for the same page again, as often as it takes, unless
+  the catch-up was replaced meanwhile (a new editor, leaving the session).
+- Live `newCommand`: if its id is at or below `lastCommandId` ignore it, otherwise apply it and
+  set the watermark (the server already excluded the sending socket, so gaps in the live feed are
+  this socket's own commands).
+- After a reconnect (`sessionJoined` with `rejoined: true` while an editor exists): fetch
+  `commandsSince(lastCommandId)`.
+- One rule for every fetched batch: walk it in order; skip entries whose `clientId` equals the
+  current `clientId` (already applied locally), apply the rest; set the watermark to the last id.
+- While a fetch is in flight, incoming `newCommand`s are queued and handled after the batch, so
+  nothing is applied twice or out of order.
+- Remote commands are applied with `SerializableCommand.deserialize(data, editor).apply(editor)`
+  so they stay out of the local undo history.
+- **The outbox.** `src/lib/components/commandOutbox.js` (no Svelte, no DOM) numbers this editor
+  instance's commands 1, 2, 3 and keeps them in a first-in, first-out queue with **one command in
+  flight**: the next goes out only when the previous one is answered. `post(data)` returns a promise
+  of the hub's answer. It sends only while the socket is connected and the seat is bound again
+  (after a drop, from the rejoin on), so it does not plan on Socket.IO's own offline buffer. That
+  buffer can still catch an `emit`: when the heartbeat has expired and the close has not been
+  noticed yet, socket.io-client buffers the packet, which goes out at the reconnect after the seat is
+  bound again, and the command is still applied once (a repeat of it is recognised). If the
+  connection drops with a command in flight (the pending `emitWithAck` rejects), that command stays
+  at the head; `resume()` after the rejoin sends it again with the same `seq`, and the hub answers a
+  number it already processed with the answer it gave then. So a change is neither lost nor
+  applied twice. `reset(clientId)` (a new editor instance, or leaving the session) drops everything
+  not yet answered, resolving it `{ ok: false, dropped: true }`, and restarts the counter at 1: the
+  hub leaves the sending socket out of the broadcast, so a command still queued from an old
+  instance and sent later would never reach the new instance. The one command already in flight is
+  fine: the hub handles it before the new instance's `commandsSince(0)` on the same connection.
+  After a rejoin with a live editor the client catches up from the watermark, then calls `resume()`.
+  Known limits: (1) a client id that has fallen out of the seat's table of 16 and then resends its
+  sequence number 1 after a lost answer is applied twice (it takes 16 other client ids on the same
+  seat in between); (2) a command that the path to the hub drops every time (for example a proxy
+  whose body limit is below the hub's `maxHttpBufferSize`) is resent at every reconnect and holds
+  back what is queued behind it. No retry cap is added.
+- **Taking a snapshot (host).** While the hub wants one (`snapshotWanted` in the join payload or
+  as an event; the store keeps it as a flag), the host's editor checks every 500 ms for a quiet
+  moment and then calls `sendSnapshot`. A quiet moment is when all of these hold:
+  1. The outbox is empty and every answer has been dealt with (the post's `Promise.all` of the
+     editor has settled, no rebuild after a refused command is pending).
+  2. No catch-up fetch is in flight and no live command is queued.
+  3. No chunked apply (`asyncApplyOrUnapplyCommands`) is running.
+  4. No pointer is down and no text input is open (text input: `TextTool.textInputElem`, or a
+     removal still pending in it; pointer: js-draw's pointer table is not empty or a tool is
+     active). These are js-draw internals read by name, and the editor checks at start that they
+     are there; if not it logs an error and never takes a snapshot. A test (`js-draw state`) fails
+     when an upgrade moves them.
+  5. No scene load (5.6) is running.
+  In one synchronous step the client then serializes the canvas, computes `uptoId =
+  max(lastCommandId, the id of its own last accepted command)` and emits `snapshotBegin`, so
+  nothing can change in between. It sends the elements in `snapshotPart`s that each fit the command limit (at most 8 MB)
+  and ends with `snapshotEnd`. An element too large for one message means no snapshot. On success it raises `lastCommandId` to at least `uptoId` and
+  sets the flag from the `wanted` of the `snapshotEnd` answer. The client counts the `snapshotWanted`
+  events; an answer's `wanted` is applied only if no event has arrived since the upload began. Over HTTP
+  long-polling an event can arrive in the same task as an answer, behind it, and the answer's
+  continuation then runs after the event's handler: the event is the newer word and must not be undone.
+  (An event older than the answer, for example a refusal `wanted: false` after another tab compacted,
+  leaves the flag true for one more attempt, which the hub refuses with `wanted: false`.) The hub tells the
+  host's other sockets of a still-wanted snapshot by event after a compaction, and the uploader by the
+  answer. On a refusal it does not try again for 30 s, and stops for good when the answer
+  says `wanted: false` (under the same rule). The snapshot is exactly the canvas at that moment because in a quiet moment the canvas
+  equals the commands up to `uptoId`; the hub confirms the part it can see (4.3).
+  Known limits: a component the host's js-draw cannot deserialize was never on its canvas and is
+  not in the snapshot; backgrounds and commands that are not about components (none are sent by
+  this app) are not in a snapshot; a seat whose table of 16 client ids no longer knows the
+  uploading instance is refused at every attempt (the editor tries again every 30 s) until one of its
+  posts is answered `resync`, which rebuilds the editor under a new client id.
+- A text being edited: js-draw takes the text off the canvas while its input is open. Escape on an input that was
+  emptied cancels the edit and js-draw puts the text back (on an input that still has text, Escape commits it,
+  as js-draw does). When the edit ends with the input empty by any other way
+  (focus lost, a click elsewhere, Enter) the removal is shared like any command, one microtask after
+  a blur so that Escape, which blurs the input first, can cancel it. The canvas is not quiet until it
+  has been shared or undone.
+- There are no ack timeouts. A large map on a slow uplink took longer than any reasonable timeout
+  and was uploaded again and again.
+- An answer `{ ok: false, resync: true }` means the hub no longer knows this editor instance. The
+  editor is rebuilt (a new instance, a new client id), never fixed by undoing one step.
+
+### 5.4 Session form
+
+- Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
+  the invite link). No password anywhere.
+- The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
+- `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that
+  fails (see 4.1), so the page is told the hub refused it and keeps its seat. If a hook does answer guest for a page that
+  has it, the client does nothing special: the page leaves the session and shows the form in create mode (no name
+  field), the session id is no longer in the address and the saved seat is forgotten. Create makes a session as a guest
+  under the name the page still holds; the user's seat stays and they return to it by opening the session's link again
+  while signed in. A function that throws or rejects is not a guest: nothing is
+  sent and the page retries (see 5.3), so a site's function may let a failed request reject and return the empty token
+  (which the hook refuses) only for an answer that means "not signed in". A refused page keeps its
+  seat's details, and its next Connect calls `config.auth` again: that returns the person to the seat only when
+  `config.auth` is a function that now gives a valid token (with an object, after a reload with a valid token the person
+  opens the session's link again). A site leaves `config.auth` unset for a guest, and gives a function so each
+  connection gets a fresh credential.
+- No dev-only prefills inside `src/lib`.
+
+### 5.5 Dice
+
+- The toolbar dice control lists `diceOptions`; choosing one requests that expression.
+- Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
+  and what a Dimm City check adds.
+- A short list of recent rolls (seeded from `JoinPayload.diceRolls`, newest first, max 50) is
+  visible from the same dice control. A roll in the join payload whose age (`JoinPayload.now`
+  minus its `at`) is under the reveal time (6 seconds) is held back from the list until that time
+  has passed, so a tab that reloads while dice are rolling does not show the result before the
+  dice have landed for the others. Older rolls are listed at once, and so is a roll the page already
+  lists when it rejoins: only rolls the page has not yet listed are held back.
+- The Dimm City rules live in their own module (5.5.1).
+- A failure in the 3D roller must not stop the toast and the roll list from updating.
+
+### 5.5.1 Dice rules are applied by the hub
+
+The client applies no game rules. It sends what the player asked for and renders what
+the hub reports. Section 4.7 defines the hub side. On the client:
+
+- `requestDiceRoll(asked)` sends `{ expression: asked, diceTheme }` and nothing else is decided
+  locally. There is no pending-state derivation, no per-player memory and no expression rewriting
+  in the client.
+- **One roll at a time per participant.** From the moment a participant asks for a roll until
+  that roll has been revealed, their own dice buttons are disabled and `requestDiceRoll` sends
+  nothing and returns `false` (it returns `true` when it sent). The store exposes this as
+  `rollBusy`; the dice control shows "Rolling…" in a `role="status"` element meanwhile. Other
+  participants can roll during that time. Each phase (waiting for the hub, waiting for the dice
+  to land) is capped at 10 seconds so the buttons can never stick, and a refused roll (`error`)
+  releases them. This is the only restriction on rolling: do not add others.
+- A roll is rendered from the fields the hub sends (4.7): its `name`, the `dice` thrown, the
+  `kept` value, and when present the `outcome`, its `description`, a `note`, and `next`. One
+  toast per roll, for everyone: who rolled, the name, any note, the outcome and kept value, the
+  dice when more than one was thrown ("kept X of a, b" when `picked` is true, otherwise
+  "from a, b"), the description, then "Next roll is <next>." **only on a roll that has an
+  outcome**: a plain roll made while a state is pending must not read as if it caused the state.
+  A roll with no outcome shows its dice and total.
+- Toasts appear in the order the hub rolled them. Rolls from different participants overlap, and
+  each roll is revealed after its own animation (or after 6 seconds if the 3D roller does not
+  finish), so a later roll can land first: a roll's toast is held until every earlier roll has
+  been shown.
+- The dice control shows the local player "Your next roll is <label>." (the rulebook's wording;
+  the toast uses the same word) from the server: the
+  `player.diceNext` value in the join payload, then the `next` of their own most recent roll
+  (the one the hub made last) once it has been revealed. While a roll of the player's own is held back after a join (5.5), the join
+  payload's value is not used (it is what that roll made): the control keeps what it showed before the
+  join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
+- Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
+  hub's result string.
+- When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route
+  configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
+  `2d20{success}{l}`, Surreal `2d20{success}{s}`).
+
+### 5.5.2 Chat
+
+- Messages live in the `chatMessages` store. The join payload (`JoinPayload.chat`) fills it, so
+  the history of a late join, a reload or a rejoin is there at once, and `chatMessage` appends to
+  it (kept to the last 100). The `chatMessage` listener is registered in `connectPortal` with the
+  others, so it exists for the whole connection; the panel adds and removes no socket listener.
+  The store is emptied, and the panel closed, whenever the session is forgotten (it ended, the
+  user left, the seat was lost).
+- Both roles have a "chat" button in the toolbar's tool row. It opens and closes the panel
+  (`ChatPanel.svelte`, drawn inside the editor's box): a column at the right of the canvas, at
+  most 22rem wide and at most 28rem high, and never higher than the canvas less 4rem, so the toolbar above it stays clear; when
+  the editor is 600px wide or less, the full width over the lower part (at most 45% of the
+  height). The dice menu and dialogs are drawn over it.
+- While the panel is closed, a message that arrives, or one that came in while the connection was
+  down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
+  clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
+  becomes "chat, N unread" while there are unread messages (just "chat" otherwise). The history of a join or reload is not unread.
+- While the panel is closed, a message from another player is also announced: the editor's box holds an
+  element that is `aria-live="polite"`, not visible and out of the layout, and a message puts
+  `New chat message from NAME. N unread.` into it (N is the count the button names; NAME is set as text, never
+  markup). Opening the panel (or forgetting the session) empties it. Nothing is announced while the panel is
+  open (its list is a `role="log"`), nor for the page's own messages, nor for the history of a join or rejoin.
+- The panel shows each message as the sender's name, the time and the text. The text is
+  rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
+- The text box has the visible label "Message", allows 500 characters, and Enter or the Send
+  button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
+  box; Escape or the close button closes it and the focus goes back to the toolbar button.
+  The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
+- While the connection is down (`connectionStatus` is not `connected`) the box and the Send
+  button are disabled and the panel says "You are offline". Nothing is queued.
+
+### 5.6 Editor
+
+- No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
+  must give a working canvas and toolbar without a page reload.
+- Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
+- **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
+  in the Portal's own modal dialog (`Dialog.svelte`, rendered once by `Portal.svelte`, driven by `confirm.js`), never with
+  `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
+  End Session / Cancel, Leave Session / Cancel. Yes is the first button only; the second button, Escape, a
+  click on the backdrop and the close button are no. Focus is on the second button when it opens and returns to where it
+  was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
+  the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
+  checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
+  is cleared and the session ended or left only if the page is still in the session the question was asked in.
+- **Players cannot draw, erase or add text.** Those tools are removed from the player's
+  `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
+- **Players can select and move only their own token.** Band-selecting several objects must not
+  recurse or throw. The player's token is known from `player.tokenComponentId` after a reload
+  (`editor.image.lookupElement(id)`), and from local placement otherwise.
+- One token per player. The token image is downscaled so its longest side is at most 256px before
+  it is placed. A player can choose their own image file for the token; the choice is remembered
+  in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
+  path, else `/assets/missing-image.png`.
+- When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
+  everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
+  command is still the most recent thing in the local undo history, undo just that command (or
+  redo it, when the refused post was an undo) with posting suppressed. Only when that is not
+  possible is the editor rebuilt from the hub log. An answer with `resync: true` always takes the
+  rebuild, never the one-step undo: the instance's client id is no longer accepted by the hub.
+- The player's token id comes from the server: `player.tokenComponentId` is set from the join
+  payload and from every `postCommand` ack, never guessed before the hub has answered.
+- Remote content can never break rendering: an image that cannot be decoded is skipped, not
+  allowed to abort the canvas render.
+- The grid is drawn above everything on every client, including content that arrived from
+  others.
+- The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
+  DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
+- **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
+  on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
+  of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,
+  so each client builds a copy from its own copy of the original when it applies the command. A copy is
+  skipped where the original has been deleted meanwhile and made from the moved element where it has
+  moved, so the canvases disagree (the host, which applies it with the copies it already built, does
+  not). Its inverse also removes nothing on a client that only deserialized the command, because
+  `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
+  accepts a host's `duplicate` without tracking it.
+- The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
+  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
+  row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
+  page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
+- **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
+  element is on the host's canvas, the host is asked in the question dialog (above): "<name> left the session. Remove their
+  token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
+  stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
+- **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
+  what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
+  the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
+  dropped connection is not a refusal: the result has `lost: true` and says the change may or may not have reached the hub.
+  - The layer: a `<canvas class="dc-fog-overlay">` over js-draw's canvas and over the grid (on every client),
+    pointer-transparent, sized to the canvas, redrawn at most once a frame when the viewport, the display or the
+    list changes. Drawing a thousand strokes every frame of a pan is too slow, so the list is drawn into a cache
+    bitmap of the view plus half a view on each side (the view alone above 25 million pixels), and a frame copies the
+    cache with the matrix between the cache's view and the current one. The cache is drawn again when it no longer
+    reaches every corner of the view (so no edge is left without fog, not for one frame, whether the view moves or the
+    window grows: the layer is resized and redrawn in the same frame as js-draw's canvas) or is at a scale outside
+    0.7 to 1.4, and, to be exact, 150 ms after the view last changed; one more operation is drawn onto the cache alone,
+    and undo, clear or a new list draws it again. Strokes being drawn or not yet answered go straight onto the layer.
+    The pixels are those of drawing the list directly once the view has been still for 150 ms; in between, a cache
+    that is scaled or turned is resampled, so edge pixels can differ (by up to about half in alpha at a zoom of 1.35). It draws the list in canvas coordinates through the viewport's own matrix, so it follows pan,
+    zoom and rotation: `cover` fills the visible area, `paint` and `erase` stroke the points with round caps and
+    joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. It
+    is black. Players see it at full opacity. The host's layer has CSS opacity 0.5, so it is translucent as a
+    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, the player's own included.
+  - The host's tool: `FogTool`, a js-draw `BaseTool` added to the host's tool controller as a primary tool (choosing it
+    switches the pen off). It receives canvas coordinates, keeps a stroke's points that are at least an eighth of the
+    brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and
+    sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
+    the same point. Players have no fog tool (it is not added to their controller) and no fog control.
+  - The toolbar control (host only; the cloud icon, "Fog of war") selects the tool and opens a menu: brush "Hide"
+    (`paint`) or "Reveal" (`erase`), brush width (10 to 400 canvas units, default 60), "Cover all" (`fogAdd` of
+    `cover`), "Undo fog", "Clear fog" (asks in the question dialog), "Hide fog on my screen", and the limit stated in a sentence.
+    The three buttons close the menu. "Hide fog on my screen" only hides the host's own layer for as long as that editor
+    lives; it sends nothing. Like js-draw's own menus, an open fog menu takes the next press anywhere to close itself.
+  - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
+    A player can select and move their own token under and beside fog.
+  - Scene files carry the fog (below).
+- **Scene files (host).** "Save scene" downloads a file. "Load scene" reads one and its contents
+  appear for everyone connected and for anyone who joins later. This replaces the write-only
+  `localStorage` save. Commands reach the hub one at a time (5.3), so imported components are
+  posted together in `union` commands of `add-element`s under 256 KB of JSON each, and a component
+  that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
+  refuses is skipped and the host is told how many.
+  The file also carries `fog`: the host's list as the store has it. Loading a file that has a `fog` array replaces
+  the session's fog with it (`fogClear`, then one `fogAdd` per operation, sent without waiting for each answer). This is
+  done before the canvas elements are posted, so a connected player has the file's fog before the first element of its
+  map arrives. The toast says "Loaded n of m fog operations", then why the rest were not loaded, and for answers lost to a
+  dropped connection that they may not have reached the hub; a file without `fog` leaves the
+  session's fog alone. Fog does not go in the `union` groups and not through the outbox.
+  Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
+  canvas, and never carries the file's raw z-index values or non-`data:` image sources.
+  Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with
+  js-draw 1.23.1 (a stroke, a text element and an image), which a test loads.
+
+## 6. Deploy, packaging, tooling
+
+- SvelteKit 3 reads its configuration only from the `sveltekit(...)` plugin in `vite.config.js`;
+  there is no `svelte.config.js`. The adapter is `@sveltejs/adapter-node`. Toolchain: SvelteKit 3,
+  Vite 8, `@sveltejs/vite-plugin-svelte` 7, adapter-node 6, TypeScript 6 (`@sveltejs/package` 2 and `svelte-check` 4 are unchanged).
+  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` (public, read at run time); SvelteKit 3 exposes only
+  declared variables. The routes import `src/lib` by relative path (the `$lib` alias was
+  removed in SvelteKit 3). There is no other deployment
+  target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
+- Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
+  Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
+  runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`), `CORS_ORIGIN` and `ALLOWED_ORIGINS`
+  (comma separated, becomes `allowedOrigins`; `authenticate` only with `PORTAL_AUTH_SECRET`, below) come from the
+  environment. After `npm run build && npm start` the whole app including the hub works on one
+  port with no environment variables. It shuts down on SIGTERM and SIGINT.
+- `PORTAL_AUTH_SECRET`: when set (not empty and not only white space), `server.js` passes
+  `portalTokenAuth(secret)` as the `authenticate` hook to the hub: a handshake with no `auth.token` (`undefined`, `null`, or no `auth`) is a guest, any
+  other `auth.token` goes to `verifyPortalToken(auth.token, secret)`: valid, it is that user; not valid (expired, damaged,
+  another secret, not a string, empty) the answer is `null`, which refuses the connection (`Authentication failed`), so a
+  signed-in person whose token expires keeps their seat (a refused page keeps its seat's details, see 5.4 and docs/server-example.md) instead of becoming a guest.
+  Unset, empty or only white space: no hook, as before. `src/lib/server/token.js` holds `createPortalToken(user, secret, { expiresInSeconds })`,
+  `verifyPortalToken(token, secret)`, `portalTokenAuth(secret)` and `portalName(name)`: HS256, claims `sub`, `name`, `iat`, `exp`, 12 hours by default, at most 4096
+  characters, imports only `node:crypto`; `user.id` is 1 to 128 characters and `user.name` 1 to 60 after trimming (the
+  hub's limits; the token carries the trimmed name), `createPortalToken` throws without them and `verifyPortalToken`
+  answers `null` for a token without them. A secret that is empty or only white space is no secret: `createPortalToken`
+  and `portalTokenAuth` throw a `TypeError`, `verifyPortalToken` answers `null`; any other secret is used exactly as given
+  (not trimmed). `portalTokenAuth(secret)` returns a function for the `authenticate` option that answers `{ guest: true }` for a
+  handshake whose `auth.token` is `undefined` or `null` (or with no `auth`), otherwise what `verifyPortalToken(auth.token, secret)`
+  answers (the user, or `null`); it never throws. `portalName(name)` answers the name the hub accepts, made from any string,
+  or `null`: not a string is `null`, the name is trimmed (nothing left is `null`), a name over 60 (by `String.prototype.length`) is
+  cut to at most 60 without splitting a surrogate pair and trimmed again; a non-null answer is always accepted by
+  `createPortalToken`. `createPortalToken` and `verifyPortalToken` keep their own rule (a name over 60 still throws and fails). The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
+  import it. A site passes the token as `config.auth = { token }` or `() => ({ token })`.
+- `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
+  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`
+  and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
+  (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
+  commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
+  Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
+  hours on an unreferenced timer, and by a call of `sweep()`; a session the hub holds (in memory, or being loaded)
+  is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
+  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
+  directory are not supported.
+- `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
+  handler (no hub involved). The image's `HEALTHCHECK` calls it with Node.
+- `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci` and `npm run build`; the run stage holds
+  `build/`, `server.js`, `src/lib/server/`, `package.json`, `package-lock.json` and `npm ci --omit=dev`
+  (adapter-node leaves `dependencies` external), runs as `node`, with `DATA_DIR=/data` (created and owned by `node` before
+  `VOLUME /data`), `PORT=3000` and `CMD ["node", "server.js"]`. `compose.yaml` maps the port, mounts the named volume
+  `portal-data` on `/data` and lists the variables `server.js` reads. The CI job `docker` builds the image, runs it with a
+  named volume, checks `/healthz` and the front page, creates a session and a player seat
+  (`.github/scripts/session-survives-restart.mjs`), restarts the container and rejoins both with the kept credentials
+  (4.5), comparing the seats and `commandsSince(0)`.
+- In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
+  the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
+  server.
+- `src/routes/+layout.js` sets `ssr = false`: the app is client-rendered, and without it unknown
+  URLs answered 500 instead of 404.
+- `package.json`: packages imported at runtime by `src/lib` are in `dependencies`.
+  `import { createPortalServer, dimmCityDice } from 'dimm-city-portal/server'` resolves.
+  `npm run package` finishes with no warning about SvelteKit-specific imports. One `override`
+  pins a patched version of `ws` (under `engine.io-client`); SvelteKit 3 uses `cookie` 2, so the `cookie`
+  override is gone. `engines.node` is `>=22.17` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
+- The package builds itself when it is installed from git: the `prepare` script runs
+  `svelte-kit sync && svelte-package` when `@sveltejs/package` is installed and `src/lib` exists, and does
+  nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
+  only `package.json` and the lock file). It adds no dependency.
+- The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
+  `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/version.test.js` compares them).
+- The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
+  run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
+  lixdu.woff,missing-image.png,titillium-web-*.woff2,titillium-web-LICENSE.txt}`; files only the standalone page uses (the banner images) stay out.
+  `npm pack` gives a tarball that installs; the embedding site copies the assets (see
+  `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
+- `tests/server/ssr.test.js` loads the entry through Vite's server-side module loader and renders
+  `Portal` with `svelte/server`: it must not throw and must contain the placeholder.
+- `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
+  runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
+  on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.
+- End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/*.spec.js`). Project `dev` starts
+  the app itself, once per worker and per set of hub options: `helpers/server.js` runs an HTTP
+  server on a free port with a Vite dev server in middleware mode and Socket.IO at `/portal-hub`
+  with `createPortalServer(io, hubOptions)`. Instances share no port and no file: Vite's
+  hot-reload WebSocket lives on the instance's own server, its file watcher is switched off
+  (another instance rewriting `.svelte-kit/generated` would otherwise reload pages mid-test),
+  and it has its own copy of the dependency cache. A spec file sets the hub options with
+  `test.use({ hubOptions })` (default `{ diceRules: dimmCityDice }`; an `allowedOrigins` entry `APP_ORIGIN` stands for the app's own origin, and `test.use({ publicHubUrl: true })` gives the page `hubUrl` = that origin so a page opened as `localhost` is cross-origin to its hub). Each participant is a
+  browser context from the `participant` fixture, which fails the test on any page error. Tests
+  read the canvas through the app's live modules (`helpers/portal.js`) and drive the app with
+  clicks and keys; js-draw selectors live only in `helpers/selectors.js`. A test never races a
+  timed event of the app (a roll is "in progress" only while the dice animate): it records what
+  it needs inside the page and reads the record afterwards. A global setup creates a session and
+  rolls once to warm Vite's dependency cache, so a cold cache cannot reload a page mid-test.
+  Project `production` (after `dev`) runs `vite build`, starts `node server.js` and checks
+  create, join and roll with DOM assertions only; it removes `build/` and `.svelte-kit/output`
+  when it is done. `retries` is 0. CI has a separate `e2e` job that installs Chromium, runs both
+  projects and uploads the Playwright report when it fails.
+- `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
+  Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
+  implemented.

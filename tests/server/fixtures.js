@@ -10,9 +10,19 @@ import { createPortalServer } from '../../src/lib/server/PortalServer.js';
  * @param {Record<string, any>} [ioOptions]
  */
 export async function startHub(options = {}, ioOptions = {}) {
+	// These tests make far more sessions, joins and commands from one address than the default limits
+	// allow, and fill logs on purpose. Only limits.test.js turns limits on.
+	options = { limits: false, ...options };
 	const httpServer = http.createServer();
 	const io = new Server(httpServer, { path: '/portal-hub', ...ioOptions });
-	const hub = createPortalServer(io, options);
+	/** @type {ReturnType<typeof createPortalServer>} */
+	let hub;
+	try {
+		hub = createPortalServer(io, options);
+	} catch (e) {
+		await io.close(); // nothing is listening yet, but the Server must not be left behind
+		throw e;
+	}
 	await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
 	const url = `http://127.0.0.1:${/** @type {any} */ (httpServer.address()).port}`;
 	/** @type {import('socket.io-client').Socket[]} */
@@ -129,9 +139,22 @@ export async function hostAndPlayer(t, playerName = 'Pip') {
 	return { host, player, created, joined };
 }
 
-export const post = (socket, data, clientId = 'c1') => emitAck(socket, 'postCommand', { data, clientId });
+/** The last sequence number used per socket and client id by `post`. */
+const posted = new WeakMap();
 
-// ---- command shapes, matching the serialized js-draw commands in the brief ----
+/**
+ * Post a command, numbering it as the next one of this socket and client id, as a client does.
+ * Use `emitAck(socket, 'postCommand', ...)` to send a number of your own choosing.
+ */
+export const post = (socket, data, clientId = 'c1') => {
+	const used = posted.get(socket) ?? new Map();
+	posted.set(socket, used);
+	const seq = (used.get(clientId) ?? 0) + 1;
+	used.set(clientId, seq);
+	return emitAck(socket, 'postCommand', { data, clientId, seq });
+};
+
+// ---- command shapes, matching the serialized js-draw commands in docs/reference/jsdraw-command-fixtures.json ----
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
@@ -159,7 +182,7 @@ export const transformElement = (id, tx = 10, ty = 20) => ({
 });
 export const selectionTransform = (...ids) => ({
 	commandType: 'selection-tool-transform',
-	data: { elems: ids, transform: [1, 0, 120, 0, 1, 60, 0, 0, 1], deltaZIndex: 401 }
+	data: { elems: ids, selectionCenter: [50, 40, 0], transform: [1, 0, 120, 0, 1, 60, 0, 0, 1], deltaZIndex: 401 }
 });
 export const inverse = (cmd) => ({ commandType: 'inverse', data: cmd });
 export const union = (...cmds) => ({
@@ -167,6 +190,8 @@ export const union = (...cmds) => ({
 	data: { applyChunkSize: 100, data: cmds, description: 'Player token added' }
 });
 export const duplicate = (...ids) => ({ commandType: 'duplicate', data: ids });
+/** js-draw 1.33's form: the originals and the ids the copies get on every client. */
+export const duplicateOf = (originalIds, cloneIds) => ({ commandType: 'duplicate', data: { originalIds, cloneIds } });
 /** Placement as the real client sends it: add the image, then transform it. */
 export const placeToken = (id) => union(addElement(imageElem(id)), transformElement(id));
 
@@ -189,8 +214,8 @@ export const nestedArray = (levels, inner = 0) => {
 };
 
 /** The JSON length the hub counts for a stored command. */
-export const storedSize = (id, playerId, clientId, data) =>
-	JSON.stringify({ id, playerId, clientId, data }).length;
+export const storedSize = (id, playerId, clientId, data, seq = 1) =>
+	JSON.stringify({ id, playerId, clientId, seq, data }).length;
 
 /** A fresh session with a host and a player, plus helpers to inspect and drive the player. */
 export async function playerSetup(hub) {
@@ -241,6 +266,6 @@ export function countNodes(value) {
 	return n;
 }
 
-/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 32 per node. */
-export const costOf = (id, playerId, clientId, data) =>
-	storedSize(id, playerId, clientId, data) + 32 * countNodes(data);
+/** What the hub charges against `maxLogBytes` for a stored command: JSON length + 64 per node. */
+export const costOf = (id, playerId, clientId, data, seq = 1) =>
+	storedSize(id, playerId, clientId, data, seq) + 64 * countNodes(data);

@@ -1,9 +1,13 @@
 <script>
+	import { assetUrl } from './assets.js';
+
 	let {
 		aug = '',
 		title = '',
 		show = $bindable(false),
 		onclose,
+		fit = false,
+		labelledby = undefined,
 		header,
 		children,
 		footer
@@ -44,6 +48,8 @@
 	onclick={(e) => {
 		if (e.target === e.currentTarget) close();
 	}}
+	class:fit
+	aria-labelledby={labelledby}
 	data-augmented-ui={aug}
 >
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -68,7 +74,9 @@
 				{/if}
 			</div>
 		</div>
-		<button class="close-button" onclick={close} aria-label="Close"><i class="bi bi-x"></i></button
+		<button class="close-button" onclick={close} aria-label="Close"><svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
+				><use href="{assetUrl('/assets/bootstrap-icons.svg')}#x" /></svg
+			></button
 		>
 	</div>
 </dialog>
@@ -87,6 +95,11 @@
 		min-width: 30ch;
 		min-height: 30ch;
 		margin: auto;
+	}
+	/* A dialog with a question in it is as tall as the question, not as a list */
+	dialog.fit {
+		min-height: 0;
+		max-width: calc(100vw - 1rem);
 	}
 	dialog > div {
 		padding: 1em;
@@ -180,6 +193,28 @@
 	}
 
 	/* Animation keyframes */
+
+	/* The slide the dialog opens and closes with. The dialog brings its own, so a page that embeds
+	   the portal needs no animation stylesheet. */
+	@keyframes slideInDown {
+		from {
+			transform: translate3d(0, -100%, 0);
+			visibility: visible;
+		}
+		to {
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@keyframes slideOutUp {
+		from {
+			transform: translate3d(0, 0, 0);
+		}
+		to {
+			visibility: hidden;
+			transform: translate3d(0, -100%, 0);
+		}
+	}
 
 	@keyframes fade-in {
 		0% {

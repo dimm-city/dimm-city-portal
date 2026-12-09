@@ -1,35 +1,39 @@
-import { AbstractComponent, ImageComponent } from 'js-draw';
-import { postSerializedCommand, sessionName } from '../PortalStore.js';
+import { AbstractComponent, uniteCommands } from 'js-draw';
+import { changeFog, fog, players, postSerializedCommand, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
-import { TOKEN_LABEL_PREFIX, pickFile } from './tokens.js';
+import { pickFile } from './tokens.js';
 import { get } from 'svelte/store';
 
 /**
  * A scene file is JSON: the serialized form of every component on the canvas, in z order, which is
- * the same form that is sent to the hub. It is lossless (ids aside) and carries no grid or tokens.
+ * the same form that is sent to the hub, and the fog (the hub's list of fog operations). It is lossless
+ * (ids aside) and carries no grid or tokens.
  */
 const SCENE_FORMAT = 'dimm-city-scene';
 const SCENE_VERSION = 1;
 /** Image sources a scene may carry. Anything else (http://, file names) would make every client fetch it. */
 const DATA_IMAGE = /^data:image\//;
-/** How many components are posted at once while loading. */
-const POST_BATCH = 25;
+/** Components are posted together, in one `union` command, up to about this many bytes of JSON. */
+const BATCH_BYTES = 256 * 1024;
 
 /**
- * Components that belong in a scene: not local chrome (grid, backdrop), not backgrounds, not player tokens.
+ * Everything on the canvas that is shared: not local chrome (the backdrop), not backgrounds. The grid is
+ * not a component. A snapshot is the serialized form of exactly these.
+ * @param {import('js-draw').Editor} editor
+ * @param {Set<import('js-draw').AbstractComponent>} chrome
+ */
+export function canvasComponents(editor, chrome) {
+	return editor.image.getAllElements().filter((comp) => !chrome.has(comp) && !comp.isBackground());
+}
+
+/**
+ * Components that belong in a scene: the canvas without player tokens.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
 function sceneComponents(editor, chrome) {
-	return editor.image.getAllElements().filter((comp) => {
-		if (chrome.has(comp) || comp.isBackground()) {
-			return false;
-		}
-		if (comp instanceof ImageComponent && comp.getAltText()?.startsWith(TOKEN_LABEL_PREFIX)) {
-			return false;
-		}
-		return true;
-	});
+	const tokenIds = new Set(get(players).map((p) => p.tokenComponentId));
+	return canvasComponents(editor, chrome).filter((comp) => !tokenIds.has(comp.getId()));
 }
 
 /**
@@ -43,7 +47,8 @@ export function saveScene(editor, chrome) {
 		format: SCENE_FORMAT,
 		version: SCENE_VERSION,
 		name: get(sessionName) ?? '',
-		elements: components.map((comp) => comp.serialize())
+		elements: components.map((comp) => comp.serialize()),
+		fog: get(fog)
 	};
 	const blob = new Blob([JSON.stringify(scene)], { type: 'application/json' });
 	const url = URL.createObjectURL(blob);
@@ -78,24 +83,30 @@ function isAcceptable(elemData) {
 }
 
 /**
- * Read a scene file and add its contents for everyone. Each component is posted as its own command, so
- * one that is too large for the hub is skipped without losing the rest. Returns once everything is settled.
+ * Read a scene file and add its contents for everyone. Components are posted in groups of under 256 KB, and one
+ * that is larger by itself is posted alone, so one that is too large for the hub is skipped without losing the
+ * rest. Returns once everything is settled.
  * The file's own z-index values are never used: its stacking order is kept, but re-based to sit under
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
- * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void }} host
+ * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void }} host
+ *   `hold` is called when the first group is about to be posted and returns what to call when the last one has settled:
+ *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet).
  */
 export async function loadScene(editor, chrome, host) {
 	const file = await pickFile('.json,application/json');
 	if (!file) return;
 	let elements;
+	/** The file's fog; undefined when it has none, and then the session's fog is left alone. @type {Record<string, any>[] | undefined} */
+	let fogOps;
 	try {
 		const scene = JSON.parse(await file.text());
 		if (scene?.format !== SCENE_FORMAT || !Array.isArray(scene.elements)) {
 			throw new Error('not a scene');
 		}
 		elements = scene.elements;
+		if (Array.isArray(scene.fog)) fogOps = scene.fog;
 	} catch {
 		showError('That file is not a Dimm City scene.');
 		return;
@@ -115,47 +126,86 @@ export async function loadScene(editor, chrome, host) {
 	const lowest = existing.length ? Math.min(...existing.map((comp) => comp.getZIndex())) : order.length;
 	const base = lowest - order.length;
 
+	/** What can be posted, in order: the add command of each component and its size. */
+	const items = [];
+	for (const [index, { elemData }] of order.entries()) {
+		try {
+			// A fresh id and a re-based z-index, so loading the same file twice never collides.
+			const comp = AbstractComponent.deserialize({ ...elemData, id: newComponentId(), zIndex: base + index });
+			if (comp.isBackground()) continue;
+			const command = editor.image.addElement(comp);
+			items.push({ command, size: JSON.stringify(command.serialize()).length });
+		} catch (e) {
+			console.warn('Skipping an unreadable scene element', e);
+			unreadable++;
+		}
+	}
+
+	// The file's fog goes first, so a connected player has it before the first element of the map arrives.
+	// It replaces the session's fog. The operations are sent without waiting for each answer: the hub keeps the order.
+	let fogLoaded = 0;
+	/** Operations whose answer was lost to a dropped connection: the hub may or may not have them. */
+	let fogLost = 0;
+	/** Why the rest were not loaded. @type {Set<string>} */
+	const fogReasons = new Set();
+	if (fogOps) {
+		const cleared = await changeFog('fogClear', undefined, true);
+		const answers = cleared.ok
+			? await Promise.all(fogOps.map((op) => changeFog('fogAdd', op, true)))
+			: fogOps.map(() => cleared);
+		for (const answer of answers) {
+			if (answer.ok) fogLoaded++;
+			else if (answer.lost) fogLost++;
+			else fogReasons.add(answer.error ?? 'refused');
+		}
+	}
+
 	let added = 0;
 	/** Accepted by the hub but not shown here because the editor was rebuilt meanwhile. */
 	let sentOnly = 0;
 	/** Failure reasons, to tell the host. @type {Set<string>} */
 	const reasons = new Set();
 	let skipped = 0;
-	for (let i = 0; i < order.length && !host.isDestroyed(); i += POST_BATCH) {
-		const results = await Promise.all(
-			order.slice(i, i + POST_BATCH).map(async ({ elemData }, offset) => {
-				let command;
-				try {
-					// A fresh id and a re-based z-index, so loading the same file twice never collides.
-					const comp = AbstractComponent.deserialize({
-						...elemData,
-						id: newComponentId(),
-						zIndex: base + i + offset
-					});
-					if (comp.isBackground()) return 'skip';
-					command = editor.image.addElement(comp);
-					const result = await postSerializedCommand(command.serialize());
-					if (!result.ok) {
-						if (result.error) reasons.add(result.error);
-						return 'refused';
-					}
-				} catch (e) {
-					console.warn('Skipping an unreadable scene element', e);
-					return 'unreadable';
-				}
-				// The editor may have been rebuilt while this was in flight: the hub has it, the dead canvas must not be touched.
-				if (host.isDestroyed()) return 'sent';
-				// The hub has it; show it here too, as one undoable step that is not posted a second time.
-				host.applyPosted(command);
-				return 'added';
-			})
+	/** @param {typeof items} group */
+	const post = (group) =>
+		postSerializedCommand(
+			(group.length === 1 ? group[0].command : uniteCommands(group.map((item) => item.command))).serialize()
 		);
-		for (const r of results) {
-			if (r === 'added') added++;
-			else if (r === 'sent') sentOnly++;
-			else if (r === 'refused') skipped++;
-			else if (r === 'unreadable') unreadable++;
+	/** @param {typeof items} group @param {{ ok: boolean, error?: string }} result */
+	const settle = (group, result) => {
+		if (!result.ok) {
+			if (result.error) reasons.add(result.error);
+			skipped += group.length;
+		} else if (host.isDestroyed()) {
+			// The editor may have been rebuilt while this was in flight: the hub has it, the dead canvas must not be touched.
+			sentOnly += group.length;
+		} else {
+			// The hub has them; show them here too, each as one undoable step that is not posted a second time.
+			for (const { command } of group) host.applyPosted(command);
+			added += group.length;
 		}
+	};
+	// Commands go to the hub one at a time, each waiting for the answer to the one before, so
+	// several elements share one `union` command. An element that is large by itself goes alone.
+	const release = host.hold();
+	try {
+		for (let start = 0; start < items.length && !host.isDestroyed(); ) {
+			let end = start + 1;
+			let bytes = items[start].size;
+			while (end < items.length && bytes + items[end].size < BATCH_BYTES) bytes += items[end++].size;
+			const group = items.slice(start, end);
+			start = end;
+			const result = await post(group);
+			if (!result.ok && group.length > 1 && !result.dropped && !result.resync) {
+				// The hub refused the union: one element may be the cause, so the rest still get their turn.
+				for (const item of group) {
+					if (host.isDestroyed()) break;
+					settle([item], await post([item]));
+				}
+			} else settle(group, result);
+		}
+	} finally {
+		release();
 	}
 
 	if (host.isDestroyed()) {
@@ -171,5 +221,10 @@ export async function loadScene(editor, chrome, host) {
 		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);
 	}
 	if (unreadable) parts.push(`Skipped ${unreadable} that could not be read.`);
-	(skipped || unreadable ? showWarning : showAlert)(parts.join(' '));
+	if (fogOps) {
+		parts.push(`Loaded ${fogLoaded} of ${fogOps.length} fog operation${fogOps.length === 1 ? '' : 's'}.`);
+		if (fogReasons.size) parts.push(`Not loaded: ${[...fogReasons].join(' ')}`);
+		if (fogLost) parts.push(`The connection dropped while the fog was sent, so ${fogLost} may not have reached the hub.`);
+	}
+	(skipped || unreadable || fogLoaded < (fogOps?.length ?? 0) ? showWarning : showAlert)(parts.join(' '));
 }

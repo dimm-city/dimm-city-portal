@@ -104,6 +104,7 @@
 	}
 	.rolls li {
 		padding-block: 0.2rem;
+		overflow-wrap: break-word;
 	}
 	.rolls .number {
 		color: var(--color-accent-one);

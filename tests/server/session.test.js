@@ -34,6 +34,16 @@ describe('identity and payload shapes', () => {
 		assert.match(created.sessionId, /^[A-Za-z0-9_-]{16}$/);
 	});
 
+	test('the join payload carries the hub clock, for the age of its rolls', async () => {
+		const before = Date.now();
+		const created = await createSession(await t.connect(), 'Clock');
+		const joined = await joinSession(await t.connect(), created.sessionId, 'B');
+		for (const payload of [created, joined]) {
+			assert.equal(typeof payload.now, 'number');
+			assert.ok(payload.now >= before && payload.now <= Date.now());
+		}
+	});
+
 	test('createSession can never overwrite an existing session', async () => {
 		const host = await t.connect();
 		const created = await createSession(host, 'Original');
@@ -89,8 +99,8 @@ describe('identity and payload shapes', () => {
 				assert.ok(!(key in payload), `${key} must not be in the payload`);
 			}
 		}
-		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true });
-		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true }]);
+		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null });
+		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }]);
 		assert.deepEqual(created.players, []);
 	});
 
@@ -131,7 +141,7 @@ describe('identity and payload shapes', () => {
 		// The stored fields are exactly the public ones.
 		for (const e of received(host, 'playersUpdated')) {
 			for (const p of [e[0].host, ...e[0].players]) {
-				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name']);
+				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
 			}
 		}
 	});
@@ -158,7 +168,7 @@ describe('identity and payload shapes', () => {
 		const joined = await p;
 		assert.notEqual(joined.player.id, 'forged');
 		assert.equal(joined.player.host, false);
-		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name']);
+		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
 		assert.equal(joined.host.id, created.player.id);
 	});
 
@@ -224,7 +234,8 @@ describe('isolation', () => {
 		const write = await emitAck(outsider, 'postCommand', {
 			sessionId: created.sessionId,
 			data: addElement(strokeElem('evil')),
-			clientId: 'x'
+			clientId: 'x',
+			seq: 1
 		});
 		assert.equal(write.ok, false);
 
@@ -241,7 +252,8 @@ describe('isolation', () => {
 		const ack = await emitAck(a.host, 'postCommand', {
 			sessionId: b.created.sessionId,
 			data: addElement(strokeElem('x')),
-			clientId: 'c'
+			clientId: 'c',
+			seq: 1
 		});
 		assert.equal(ack.ok, true);
 		assert.equal((await emitAck(b.host, 'commandsSince', 0)).commands.length, 0);
@@ -274,7 +286,7 @@ describe('presence, rejoin and cleanup', () => {
 		const update = await once(host, 'playersUpdated');
 		assert.equal(received(host, 'playersUpdated').length, before + 1);
 		assert.equal(update.sessionId, created.sessionId);
-		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false }]);
+		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null }]);
 		assert.equal(update.host.connected, true);
 
 		// Someone joining later still sees the record, marked disconnected.
@@ -294,7 +306,7 @@ describe('presence, rejoin and cleanup', () => {
 		assert.equal(joined.rejoined, true);
 		assert.equal(joined.player.host, true);
 		assert.equal(joined.player.id, created.player.id);
-		assert.equal(joined.secret, created.secret);
+		assert.equal(joined.secret, undefined, 'the hub keeps only a hash, so a rejoin carries no secret');
 		assert.equal(joined.host.connected, true);
 
 		const ended = once(player, 'sessionEnded');
@@ -327,6 +339,23 @@ describe('presence, rejoin and cleanup', () => {
 		assert.equal(u.players[0].connected, true);
 	});
 
+	test('rejoinFailed says gone: true when there is no such session, and not when only the seat is wrong', async () => {
+		const { host, created, joined } = await hostAndPlayer(t);
+		const none = await t.connect({ ...creds(joined), sessionId: 'unknown-session-id' });
+		await settle(40);
+		assert.deepEqual(received(none, 'rejoinFailed'), [[{ sessionId: 'unknown-session-id', gone: true }]]);
+		const wrong = await t.connect({ ...creds(joined), secret: 'wrong' });
+		await settle(40);
+		assert.deepEqual(received(wrong, 'rejoinFailed'), [[{ sessionId: created.sessionId }]]);
+		assert.equal('gone' in received(wrong, 'rejoinFailed')[0][0], false);
+		// A session that has ended is no such session either.
+		host.emit('endSession');
+		await settle(100);
+		const late = await t.connect({ ...creds(joined) });
+		await settle(60);
+		assert.deepEqual(received(late, 'rejoinFailed'), [[{ sessionId: created.sessionId, gone: true }]]);
+	});
+
 	test('wrong secret, wrong player id and unknown session get rejoinFailed', async () => {
 		const { created, joined } = await hostAndPlayer(t);
 		const cases = [
@@ -342,7 +371,11 @@ describe('presence, rejoin and cleanup', () => {
 			const s = await t.connect(auth);
 			await settle(40);
 			assert.equal(received(s, 'rejoinFailed').length, 1, JSON.stringify(auth));
-			assert.deepEqual(received(s, 'rejoinFailed')[0][0], { sessionId: auth.sessionId });
+			// `gone` says there is no such session; a seat that is wrong in a session that exists does not carry it.
+			assert.deepEqual(
+				received(s, 'rejoinFailed')[0][0],
+				auth.sessionId === 'unknown-session-id' ? { sessionId: auth.sessionId, gone: true } : { sessionId: auth.sessionId }
+			);
 			assert.equal(received(s, 'sessionJoined').length, 0);
 			const read = await emitAck(s, 'commandsSince', 0);
 			assert.deepEqual(read, { commands: [], hasMore: false });
@@ -368,7 +401,8 @@ describe('presence, rejoin and cleanup', () => {
 			// Emitted before 'connect' fires: socket.io-client buffers and flushes it.
 			const ack = await raw.timeout(2000).emitWithAck('postCommand', {
 				data: addElement(strokeElem('early')),
-				clientId: 'early'
+				clientId: 'early',
+				seq: 1
 			});
 			assert.equal(ack.ok, true);
 			assert.equal(ack.id, 1);

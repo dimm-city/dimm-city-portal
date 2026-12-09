@@ -6,9 +6,11 @@
 		handleJoinSession,
 		invitedPortalId,
 		notice,
-		connectionStatus
+		connectionStatus,
+		refusal,
+		signedIn
 	} from './PortalStore.js';
-	import { toast } from '@zerodevx/svelte-toast';
+	import { toast } from './toast.js';
 
 	let portalId = $state('');
 	// The invite link is only known once the connection is set up.
@@ -19,7 +21,7 @@
 
 	function createSession() {
 		const playerName = ($player?.name ?? '').trim();
-		if (!playerName) {
+		if (!playerName && !$signedIn) {
 			toast.push(`You must provide your name to create a portal.`, { classes: ['error'] });
 			return;
 		}
@@ -36,7 +38,7 @@
 			toast.push(`You must provide an ID to enter a portal.`, { classes: ['error'] });
 			return;
 		}
-		if (!playerName) {
+		if (!playerName && !$signedIn) {
 			toast.push(`You must provide your name to enter a portal.`, { classes: ['error'] });
 			return;
 		}
@@ -63,21 +65,28 @@
 			</div>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
-			{:else if $connectionStatus === 'offline'}
+			{/if}
+			{#if $connectionStatus === 'refused'}
+				<p class="notice" role="status">
+					The portal hub refused the connection{$refusal ? `: ${$refusal}` : ''}.
+				</p>
+			{:else if !$notice && $connectionStatus === 'offline'}
 				<p class="notice" role="status">Cannot reach the portal hub. Retrying...</p>
 			{/if}
 			<form onsubmit={submit}>
-				<label>
-					Your Name
-					<input
-						name="player-name"
-						type="text"
-						bind:value={$player.name}
-						placeholder="Enter your name"
-						maxlength="60"
-						required
-					/>
-				</label>
+				{#if !$signedIn}
+					<label>
+						Your Name
+						<input
+							name="player-name"
+							type="text"
+							bind:value={$player.name}
+							placeholder="Enter your name"
+							maxlength="60"
+							required
+						/>
+					</label>
+				{/if}
 				{#if $sessionMode === 'join'}
 					<label>
 						Portal ID
@@ -131,6 +140,13 @@
 	[data-augmented-ui] {
 		--aug-border-bg: var(--color-accent-one);
 	}
+	/* The form cannot be narrower than the longest word of its heading, "Connection": about 13.9
+	   times the font size wide, inside 98px of margin, padding and border at a phone's width. Below
+	   360px that is more than the screen, so the heading takes the size that fits; from 362px it is
+	   the usual size. cqi is the width of the page's container, or of the screen when the page has none. */
+	h3 {
+		font-size: clamp(0.8rem, (100cqi - 100px) / 14, 1.17em);
+	}
 	label {
 		width: 100%;
 	}
@@ -179,6 +195,12 @@
 		margin: auto;
 		gap: 0.5rem;
 		padding: 2rem;
+	}
+	@media (max-width: 480px) {
+		/* The heading "Portal Connection" needs the room at 375 px. */
+		.session-form {
+			padding-inline: 1rem;
+		}
 	}
 	.session-form > * {
 		margin: auto;

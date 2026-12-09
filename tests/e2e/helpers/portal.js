@@ -1,0 +1,313 @@
+import { expect } from '@playwright/test';
+import { canvasSelector, editorSelector } from './selectors.js';
+
+const STORE = '/src/lib/components/PortalStore.js';
+
+/**
+ * Run `fn` in the page with the app's live stores and editor. The module import returns the same
+ * instance the app uses. Read with this; drive the app with clicks and keys.
+ * @param {import('@playwright/test').Page} page
+ * @param {(ctx: { m: any, g: (store: any) => any, ed: any }, arg?: any) => any} fn
+ * @param {any} [arg]
+ */
+export function inApp(page, fn, arg) {
+	return page.evaluate(
+		async ([src, a, store]) => {
+			const m = await import(/* @vite-ignore */ store);
+			const g = (s) => {
+				let v;
+				s.subscribe((x) => (v = x))();
+				return v;
+			};
+			return eval('(' + src + ')')({ m, g, ed: g(m.editor) }, a);
+		},
+		[fn.toString(), arg, STORE]
+	);
+}
+
+/** The session facts a test asserts on. @param {import('@playwright/test').Page} page */
+export const state = (page) =>
+	inApp(page, ({ m, g }) => ({
+		sessionId: g(m.sessionId),
+		sessionName: g(m.sessionName),
+		isHost: g(m.isHost),
+		inSession: g(m.inSession),
+		player: g(m.player),
+		host: g(m.host),
+		players: g(m.players),
+		diceRolls: g(m.diceRolls),
+		url: location.pathname + location.search,
+		credentials: Object.keys(localStorage).filter((k) => k.startsWith('dc-portal:'))
+	}));
+
+/**
+ * What is on the canvas: id, kind, position and size of every element. Names are normalised
+ * because the same element is a different class on the client that drew it and on one that
+ * received it.
+ * @param {import('@playwright/test').Page} page
+ */
+export const elements = (page) =>
+	inApp(page, ({ ed }) =>
+		!ed
+			? []
+			: ed.image
+					.getAllElements()
+					.map((e) => {
+						const b = e.getBBox();
+						const r = (n) => Math.round(n * 100) / 100;
+						return {
+							id: e.getId(),
+							kind: e.constructor.name.replace(/^_|Safe/g, ''),
+							x: r(b.x),
+							y: r(b.y),
+							w: r(b.w),
+							h: r(b.h)
+						};
+					})
+					.sort((a, b) => a.id.localeCompare(b.id))
+	);
+
+/** @param {import('@playwright/test').Page} page @param {string} kind */
+export const elementsOfKind = async (page, kind) => (await elements(page)).filter((e) => e.kind.includes(kind));
+
+/** The hub's command log as this client can fetch it. @param {import('@playwright/test').Page} page */
+export const hubLog = (page) =>
+	inApp(page, ({ m }) => new Promise((resolve) => m.socket.emit('commandsSince', 0, (r) => resolve(r.commands))));
+
+/** The player's token as the canvas has it. @param {import('@playwright/test').Page} page */
+export const tokenInfo = (page) =>
+	inApp(page, ({ ed, g, m }) => {
+		const id = g(m.player).tokenComponentId;
+		const images = ed.image
+			.getAllElements()
+			.filter((e) => e.constructor.name.includes('ImageComponent'))
+			.map((c) => ({ id: c.getId(), label: c.getAltText() }));
+		return { tokenComponentId: id, images };
+	});
+
+/** Every toast shown on this page so far, oldest first. @param {import('@playwright/test').Page} page */
+export const toasts = (page) => page.evaluate(() => window.__toasts.slice());
+
+/** The editor exists and has a canvas. @param {import('@playwright/test').Page} page */
+async function editorReady(page) {
+	await page.locator(editorSelector).waitFor();
+	await expect.poll(() => inApp(page, ({ ed }) => !!ed)).toBe(true);
+}
+
+/**
+ * Create a session as the host.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} url
+ * @param {string} name
+ * @param {string} portal
+ * @returns {Promise<string>} the session id
+ */
+export async function createSession(page, url, name, portal) {
+	await page.goto(url);
+	await createIn(page, name, portal);
+	return (await state(page)).sessionId;
+}
+
+/** Create a session from the form already on the page. @param {import('@playwright/test').Page} page */
+export async function createIn(page, name, portal) {
+	if (name !== null) await page.getByLabel('Your Name').fill(name);
+	await page.getByLabel('Portal Name').fill(portal);
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await editorReady(page);
+}
+
+/** Join through the invite link. @param {import('@playwright/test').Page} page */
+export async function joinSession(page, url, sessionId, name) {
+	await page.goto(`${url}/?mode=join&session=${sessionId}`);
+	await joinIn(page, name);
+}
+
+/** Join from the form already on the page. @param {import('@playwright/test').Page} page */
+export async function joinIn(page, name) {
+	if (name !== null) await page.getByLabel('Your Name').fill(name);
+	await page.getByRole('button', { name: 'Connect', exact: true }).click();
+	await editorReady(page);
+}
+
+/**
+ * Drag the mouse along points, as a user draws. Returns when the stroke exists on this page.
+ * @param {import('@playwright/test').Page} page
+ * @param {[number, number][]} points
+ */
+export async function drag(page, points) {
+	await page.mouse.move(points[0][0], points[0][1]);
+	await page.mouse.down();
+	for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 8 });
+	await page.mouse.up();
+}
+
+/** Draw a stroke and wait until this page has one more. @param {import('@playwright/test').Page} page */
+export async function drawStroke(page, points) {
+	const before = (await elementsOfKind(page, 'Stroke')).length;
+	await drag(page, points);
+	await expect.poll(async () => (await elementsOfKind(page, 'Stroke')).length).toBe(before + 1);
+}
+
+/**
+ * Every page shows the same elements (ids and positions), and there are `count` of them.
+ * @param {import('@playwright/test').Page[]} pages
+ * @param {number} count
+ */
+export async function expectSameCanvas(pages, count) {
+	await expect
+		.poll(async () => {
+			const all = await Promise.all(pages.map(elements));
+			const first = JSON.stringify(all[0]);
+			return all.every((e) => JSON.stringify(e) === first) ? all[0].length : -1;
+		})
+		.toBe(count);
+	// Same length is not same content: compare the content too.
+	const all = await Promise.all(pages.map(elements));
+	for (const e of all) expect(e).toEqual(all[0]);
+}
+
+/**
+ * Post a command straight to the hub, as no UI can. The hub wants a client id and a sequence
+ * number: the default is the first command of a client id of its own, `seq` and `clientId` pick others.
+ * @param {import('@playwright/test').Page} page
+ * @param {any} data
+ * @param {{ clientId?: string, seq?: number }} [options]
+ */
+export const rawPost = (page, data, { clientId = 'raw', seq = 1 } = {}) =>
+	inApp(
+		page,
+		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', a, resolve)),
+		{ data, clientId, seq }
+	);
+
+/** A command that places an image element at (x, y). */
+export const placeImage = (id, src, x, y, z = 5, w = 50, h = 50) => ({
+	commandType: 'union',
+	data: {
+		data: [
+			{
+				commandType: 'add-element',
+				data: {
+					elemData: {
+						name: 'image-component',
+						zIndex: z,
+						id,
+						loadSaveData: {},
+						data: { src, label: '', width: w, height: h, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+					}
+				}
+			},
+			{
+				commandType: 'transform-element',
+				data: { id, transfm: [1, 0, x, 0, 1, y, 0, 0, 1], targetZIndex: z, origZIndex: z }
+			}
+		]
+	}
+});
+
+/** How many pixels of the canvas are drawn. @param {import('@playwright/test').Page} page */
+export const drawnPixels = (page) =>
+	page.evaluate((sel) => {
+		const c = /** @type {HTMLCanvasElement} */ (document.querySelector(sel));
+		const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+		let n = 0;
+		for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+		return n;
+	}, canvasSelector);
+
+/**
+ * A player places their token the way a user does: open the token menu, click the image.
+ * Returns when the hub has told the player the token's id and the canvas shows it.
+ * @param {import('@playwright/test').Page} page
+ */
+export async function placeToken(page) {
+	await page.getByRole('button', { name: 'Player Token' }).first().click();
+	await page.getByRole('button', { name: 'Player Token' }).last().click();
+	await expect
+		.poll(async () => {
+			const t = await tokenInfo(page);
+			return !!t.tokenComponentId && t.images.some((i) => i.id === t.tokenComponentId);
+		})
+		.toBe(true);
+}
+
+/**
+ * Start recording every change of a dice button's `disabled` state in the page, as
+ * `{ label, disabled }` in `window.__diceButtons`. A roll is in progress only while the dice
+ * animate, and how long Playwright's own actions take next to that depends on the machine, so a
+ * test reads this record afterwards instead of racing the roll.
+ * @param {import('@playwright/test').Page} page
+ */
+export function recordDiceButtons(page) {
+	return page.evaluate(() => {
+		window.__diceButtons = [];
+		new MutationObserver((records) => {
+			for (const r of records) {
+				const button = /** @type {HTMLButtonElement} */ (r.target);
+				if (button.closest('.dice-menu .choices')) {
+					window.__diceButtons.push({ label: button.textContent, disabled: button.disabled });
+				}
+			}
+		}).observe(document.body, { attributes: true, attributeFilter: ['disabled'], subtree: true });
+	});
+}
+
+/** What `recordDiceButtons` has seen. @param {import('@playwright/test').Page} page */
+export const diceButtonChanges = (page) => page.evaluate(() => window.__diceButtons.slice());
+
+/**
+ * Where the player's token is on the screen of this page, for a mouse to grab.
+ * @param {import('@playwright/test').Page} page
+ */
+export const tokenScreenPoint = (page) =>
+	inApp(page, ({ ed, g, m }) => {
+		const token = ed.image.lookupElement(g(m.player).tokenComponentId);
+		const at = ed.viewport.canvasToScreen(token.getBBox().center);
+		const box = ed.getRootElement().getBoundingClientRect();
+		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
+	});
+
+/**
+ * Reconnect the open page the way a site that signs users in would configure it: `config.auth`
+ * carries a token, so the form asks for no name. (The standalone page has no sign-in of its own.)
+ * @param {import('@playwright/test').Page} page
+ * @param {string} token
+ * @param {string} [portalId]
+ */
+export async function signIn(page, token, portalId = '') {
+	// The page's own connection is made when it mounts; reconnect after that, not before.
+	await expect.poll(() => inApp(page, ({ m }) => !!m.socket)).toBe(true);
+	await inApp(
+		page,
+		({ m }, a) => m.connectPortal({ hubUrl: '', auth: { token: a.token }, portalId: a.portalId }),
+		{ token, portalId }
+	);
+}
+
+/**
+ * What is wrong with the page's layout right now: sideways scroll, a toolbar button (a tool, selected or not)
+ * partly outside the window, or one covered by another element. `buttons` counts the visible toolbar buttons.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ problems: string[], buttons: number }>}
+ */
+export const layoutProblems = (page) =>
+	page.evaluate(() => {
+		const problems = [];
+		const width = document.documentElement.clientWidth;
+		if (document.documentElement.scrollWidth !== width) {
+			problems.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} in ${width}`);
+		}
+		const buttons = [...document.querySelectorAll('.toolbar-edge-toolbar [role="button"], .toolbar-edge-toolbar [role="switch"]')].filter(
+			(e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'
+		);
+		for (const b of buttons) {
+			const r = b.getBoundingClientRect();
+			const name = b.getAttribute('aria-label') || b.textContent?.trim() || b.className;
+			if (r.left < 0 || r.right > width) problems.push(`${name} is outside the window: ${Math.round(r.left)} to ${Math.round(r.right)}`);
+			else {
+				const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+				if (!top || !b.contains(top)) problems.push(`${name} is covered by ${top?.tagName}.${top?.className}`);
+			}
+		}
+		return { problems, buttons: buttons.length };
+	});

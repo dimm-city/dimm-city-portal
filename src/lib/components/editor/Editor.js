@@ -28,11 +28,19 @@ import {
 	showPlayerList,
 	showSessionDetails,
 	postSerializedCommand,
+	chatOpen,
+	chatUnread,
 	editor,
-	player
+	player,
+	departures,
+	canvasCurrent,
+	snapshotWanted,
+	sendSnapshot,
+	setRebuildHandler
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import {
+	ChatIcon,
 	DiceIcon,
 	EndIcon,
 	GearIcon,
@@ -43,14 +51,20 @@ import {
 	SaveIcon,
 	ShareIcon
 } from '../icons/DCIconProvider.js';
-import { get } from 'svelte/store';
+import { derived, get } from 'svelte/store';
 import './SafeImageComponent.js';
 import { addGridOverlay } from './GridOverlay.js';
+import { addFogOverlay } from './FogOverlay.js';
+import { FogTool, FogWidget } from './FogTool.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
-import { loadScene, saveScene } from './scene.js';
+import { ask, cancelQuestions } from '../confirm.js';
+import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
+
+/** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
+const SNAPSHOT_POLL_MS = 500;
 
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
@@ -97,6 +111,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	let toolbar = null;
 	/** @type {TokenController | null} */
 	let tokens = null;
+	/** Changes of this editor whose answer has not been dealt with yet (a refused one is put right after it arrives). */
+	let unsettled = 0;
+	/** Scene loads under way: the hub has groups of elements that this canvas does not hold yet. */
+	let loading = 0;
 
 	// --- Local chrome. Nothing here may reach the hub, so it all bypasses CommandDone.
 	_editor.dispatchNoAnnounce(
@@ -108,6 +126,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	);
 	_editor.getRootElement().style.minHeight = editorElement.parentElement?.clientHeight + 'px';
 	const grid = addGridOverlay(_editor);
+	const fogLayer = addFogOverlay(_editor, { translucent: isHost });
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
@@ -132,8 +151,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	/**
 	 * The commands to post for something the user just did or undid.
-	 * js-draw's Duplicate serializes only the ids of the originals, and every client would then invent its own
-	 * ids for the copies. So post the copies themselves: an add for each, and an erase of them on undo.
+	 * js-draw's `duplicate` command names the copies' ids but carries no content: a client that receives it builds
+	 * each copy from its own copy of the original, so a copy is skipped where the original is gone and made from
+	 * the moved element where it has moved. Its inverse removes nothing on a client that only deserialized it
+	 * (the copies are new objects there). So post the copies themselves: an add for each, and an erase of them on undo.
 	 * @param {import('js-draw').Command} command
 	 * @param {boolean} undone
 	 * @returns {Record<string, any>[]}
@@ -171,12 +192,20 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			console.warn('Could not share a change', e);
 			return;
 		}
+		unsettled++;
 		Promise.all(posts).then((results) => {
-			if (destroyed) return;
-			// A lost result (connection dropped mid-send) is covered by the rebuild after the rejoin.
-			const refused = results.filter((r) => !r.ok && !r.lost);
-			if (refused.length) onRefused(refused[0].error, command, undone, operation, refused.length === results.length);
-			tokens?.posted();
+			try {
+				if (destroyed) return;
+				// A dropped change belongs to an editor that was restarted or left: nothing to put right.
+				const refused = results.filter((r) => !r.ok && !r.dropped);
+				if (refused.length) {
+					const resync = refused.some((r) => r.resync);
+					onRefused(refused[0].error, command, undone, operation, refused.length === results.length, resync);
+				}
+				tokens?.posted();
+			} finally {
+				unsettled--;
+			}
 		});
 	}
 
@@ -214,11 +243,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @param {boolean} undone - True when the refused post was an undo.
 	 * @param {number} operation
 	 * @param {boolean} everyPostRefused - False when part of a multi-command change did reach the hub.
+	 * @param {boolean} resync - The hub no longer knows this editor instance: only a rebuild (a new instance) helps.
 	 */
-	function onRefused(reason, command, undone, operation, everyPostRefused) {
+	function onRefused(reason, command, undone, operation, everyPostRefused, resync) {
 		const why = reason || 'The hub did not accept it.';
 		// Cheap and exact: nothing has happened since, so take back just that one step.
-		if (!rebuildTimer && everyPostRefused && operation === operations) {
+		if (!resync && !rebuildTimer && everyPostRefused && operation === operations) {
 			suppress++;
 			try {
 				for (const tool of _editor.toolController.getMatchingTools(SelectionTool)) tool.clearSelection();
@@ -276,15 +306,151 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		);
 	}
 
+	if (isHost) {
+		// A player left for good: offer to take their token off the board, once the canvas has caught up with
+		// the hub (a fresh editor is empty until then). Asked once: the store is emptied as it is read.
+		canvasCurrent.set(false);
+		const unsubscribe = derived([departures, canvasCurrent], ([left, current]) => (current ? left : [])).subscribe(
+			(left) => {
+				if (left.length === 0) return;
+				departures.set([]);
+				for (const { name, tokenComponentId } of left) {
+					// With two host tabs the first one may already have removed it.
+					const comp = _editor.image.lookupElement(tokenComponentId);
+					if (!comp || destroyed) continue;
+					ask(`${name} left the session. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
+						// Asked while the page went on: the token may be gone, or this editor.
+						const still = _editor.image.lookupElement(tokenComponentId);
+						if (yes && !destroyed && still) _editor.dispatch(new Erase([still]));
+					});
+				}
+			}
+		);
+		listeners.push({ remove: unsubscribe });
+	}
+
+	// --- Snapshots. Every editor can be told it is behind one (the hub compacted while it was away) and is then
+	// rebuilt like after a refusal; only the host takes them.
+
+	listeners.push({
+		remove: setRebuildHandler((message) => {
+			if (destroyed) return;
+			showWarning(message ?? 'The canvas was reloaded: the session history was compacted while you were away.');
+			rebuild(_editor.viewport.transform);
+		})
+	});
+
+	if (isHost) {
+		/** @type {any} */
+		const inner = _editor;
+		/** Commands js-draw is still applying over several animation frames (`asyncApplyOrUnapplyCommands`). */
+		let applying = 0;
+		const applyInChunks = _editor.asyncApplyOrUnapplyCommands.bind(_editor);
+		_editor.asyncApplyOrUnapplyCommands = async (commands, apply, chunkSize) => {
+			applying++;
+			try {
+				return await applyInChunks(commands, apply, chunkSize);
+			} finally {
+				applying--;
+			}
+		};
+		// js-draw does not say whether a pointer is down or a text input is open. These are the fields it
+		// keeps that in; if an upgrade moves them, nothing is ever quiet (and a test says so).
+		const textTools = _editor.toolController
+			.getPrimaryTools()
+			.filter((tool) => 'textInputElem' in tool && 'removeExistingCommand' in tool);
+		const readable =
+			textTools.length === 1 &&
+			typeof (/** @type {any} */ (textTools[0]).flushInput) === 'function' &&
+			typeof inner.pointers === 'object' &&
+			inner.pointers !== null &&
+			'activeTool' in _editor.toolController;
+		if (!readable) console.error('Cannot read the editor\'s pointer and text state; no snapshot will be taken.');
+
+		// js-draw erases the text it edits from the canvas while the input is open. When the input ends with
+		// no text in it, it leaves the text erased here and tells nobody: this canvas would differ from the
+		// log for good. Share the removal, which is what emptying the text means.
+		if (readable) {
+			const text = /** @type {any} */ (textTools[0]);
+			const flush = text.flushInput.bind(text);
+			const shareRemoval = (/** @type {any} */ pending) => {
+				if (text.removeExistingCommand !== pending) return;
+				text.removeExistingCommand = null;
+				_editor.dispatch(pending);
+			};
+			text.flushInput = (/** @type {boolean | undefined} */ removeInput) => {
+				const pending = text.textInputElem ? text.removeExistingCommand : null;
+				flush(removeInput);
+				if (!pending || text.removeExistingCommand !== pending) return;
+				// `removeInput === false` is the blur path. Escape also gets here, because removing the input
+				// blurs it synchronously, and js-draw then puts the text back: give it the chance before sharing.
+				if (removeInput === false) queueMicrotask(() => shareRemoval(pending));
+				else shareRemoval(pending);
+			};
+		}
+
+		/**
+		 * Nothing is unanswered or unsettled, nothing is being applied, no tool holds a change of its own and no
+		 * scene load is running: what the canvas shows is what the commands made.
+		 */
+		const quiet = () =>
+			!destroyed &&
+			readable &&
+			unsettled === 0 &&
+			rebuildTimer === null &&
+			applying === 0 &&
+			loading === 0 &&
+			// a pointer is down: the selection tool has taken its elements off the image, the eraser has applied its erasing
+			Object.keys(inner.pointers).length === 0 &&
+			/** @type {any} */ (_editor.toolController).activeTool === null &&
+			// a text input is open: the text tool has erased the text it edits, locally; or it has left it erased
+			textTools.every((tool) => {
+				const text = /** @type {any} */ (tool);
+				return !text.textInputElem && !text.removeExistingCommand;
+			});
+
+		const compact = () => {
+			if (quiet()) sendSnapshot(() => canvasComponents(_editor, chrome).map((comp) => comp.serialize()));
+		};
+		/** @type {ReturnType<typeof setInterval> | null} */
+		let timer = null;
+		const unsubscribe = snapshotWanted.subscribe((wanted) => {
+			if (wanted && !timer) timer = setInterval(compact, SNAPSHOT_POLL_MS);
+			if (!wanted && timer) {
+				clearInterval(timer);
+				timer = null;
+			}
+		});
+		listeners.push({
+			remove: () => {
+				unsubscribe();
+				if (timer) clearInterval(timer);
+			}
+		});
+	}
+
+	/** The host's fog brush: a primary tool, so choosing it switches the pen off. */
+	const fogTool = isHost ? new FogTool(_editor, fogLayer) : null;
+	if (fogTool) {
+		fogTool.setEnabled(false);
+		_editor.toolController.addPrimaryTool(fogTool);
+	}
+
 	toolbar = makeEdgeToolbar(_editor);
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
-			if (window.confirm('End this session for everyone?')) endSession();
+			ask('End this session for everyone?', 'End Session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
 			loadScene(_editor, chrome, {
 				isDestroyed: () => destroyed,
+				hold: () => {
+					loading++;
+					return () => {
+						loading--;
+					};
+				},
 				applyPosted: (command) => {
 					suppress++;
 					try {
@@ -297,6 +463,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		);
 		toolbar.addDefaultEditorControlWidgets();
 		toolbar.addWidgetsForPrimaryTools();
+		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
 		toolbar.addTaggedActionButton(['settings'], { label: 'settings', icon: GearIcon }, () => {
 			showSessionDetails.set(true);
 		});
@@ -313,7 +480,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		);
 	} else {
 		toolbar.addActionButton({ label: 'Leave Session', icon: LeaveIcon }, () => {
-			if (window.confirm('Are you sure you want to leave?')) leaveSession();
+			ask('Are you sure you want to leave?', 'Leave Session', 'Cancel').then((yes) => yes && leaveSession());
 		});
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
@@ -329,6 +496,31 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, getLocalizationTable(['en'])));
 		primaryPanZoomTool.setEnabled(true);
 	}
+	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
+	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
+	const chatButton = toolbar.addActionButton({ label: 'chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
+	let chatWasOpen = false;
+	listeners.push(
+		{
+			remove: chatUnread.subscribe((unread) => {
+				if (unread > 0) chatButton.addCSSClassToContainer('has-unread');
+				else chatButton.removeCSSClassFromContainer('has-unread');
+				// The mark is a dot; the accessible name says it too.
+				const button = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find(
+					(b) => b.querySelector('label')?.textContent === 'chat'
+				);
+				if (unread > 0) button?.setAttribute('aria-label', `chat, ${unread} unread`);
+				else button?.removeAttribute('aria-label');
+			})
+		},
+		{
+			// Closing the panel puts the keyboard back on the button that opened it.
+			remove: chatOpen.subscribe((open) => {
+				if (chatWasOpen && !open && !destroyed) chatButton.focus();
+				chatWasOpen = open;
+			})
+		}
+	);
 	toolbar.addWidget(new SvelteWidget(_editor, 'Roll Dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
 
 	editor.set(_editor);
@@ -337,8 +529,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();
+			fogLayer.remove();
 			listeners.forEach((listener) => listener.remove());
 			toolbar?.remove(); // unmounts the Svelte widgets with it
 			_editor.remove();
