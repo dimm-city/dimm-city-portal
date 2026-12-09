@@ -46,7 +46,9 @@ in one process are independent.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
   functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
-  `createPortalServer` throw. Without it the hub is in memory only. `createFileStorage(directory, { retentionMs })`
+  `createPortalServer` throw. It may also have `setHeld(isHeld)`, which the hub calls once, when it is made:
+  `isHeld(id)` says whether the hub holds that session (in memory or being loaded), and a storage that deletes
+  sessions by itself must leave those alone; storages without it are accepted. Without `storage` the hub is in memory only. `createFileStorage(directory, { retentionMs })`
   is exported next to `createPortalServer`.
 - `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
   at which new commands are refused.
@@ -91,6 +93,7 @@ in one process are independent.
 
   | Field | Default | Counted |
   |---|---|---|
+  | `connections` | 2000 | open Engine.IO connections to this `io` (one per client manager, whatever its transport and whether or not it has joined a namespace; a polling connection that upgrades is one). One address may hold `connections * addressShare` of them (500), as for `sessions`; the share is not applied when `connections` is `Infinity` |
   | `sessions` | 200 | live sessions in the process |
   | `createSession` | burst 10, 10 an hour | per client address |
   | `joinSession` | burst 30, 30 a minute | per client address |
@@ -122,6 +125,18 @@ in one process are independent.
   period); a seat's buckets live as long as the seat; state is per hub. Not counted: the snapshot upload (`snapshotBegin`, `snapshotPart`, `snapshotEnd`), `leaveSession`
   and `endSession`. Chat and fog are bounded per session (4.8, 4.9) and by the session cap; they are not part of
   `totalLogBytes`.
+
+  **Connections.** The hub adds an Engine.IO middleware to `io.engine` (none when `connections` is `Infinity` or
+  `limits` is `false`, and none when `io.engine` does not exist yet or has no `use`: the limit is then not applied).
+  A handshake request (one without `sid`, polling or WebSocket) is refused when the engine already holds `connections`
+  connections or the address already holds its share; the refusal is the middleware failure of Engine.IO (HTTP 400, or the
+  WebSocket upgrade is closed), nothing is created for it, and Socket.IO sees nothing. A client gets in by its own retry
+  once there is room (the page shows "Cannot reach the portal hub. Retrying..."); there is no new message. Existing
+  connections are never touched. The total is the engine's own count of open connections, so it goes down when a
+  connection closes however it closes; the per-address count is decremented on the same `close`. `limits.address` is
+  called with `{ headers, address, query }` of the handshake request, as the handshake has no `auth` yet; a throw falls back
+  to the connection's own address. Connections that never become Engine.IO connections (TCP connections that send no
+  request) are the HTTP server's or the proxy's to bound.
 
   **What the whole process shares.** Live sessions (`sessions`) and the total log cost (`totalLogBytes`) are
   capped, and one address may hold at most `addressShare` of each, so one
@@ -1054,7 +1069,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
   commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
   Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
-  hours on an unreferenced timer. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
+  hours on an unreferenced timer, and by a call of `sweep()`; a session the hub holds (in memory, or being loaded)
+  is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
   directory are not supported.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit

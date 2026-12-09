@@ -231,14 +231,18 @@ With `storage`, a session is written as it changes and loaded again the first ti
 rejoins it with a seat after a restart. `createFileStorage(directory, { retentionMs })` is exported next to
 `createPortalServer`: one directory per session holding `meta.json`, `snapshot.json` and `commands.ndjson`.
 Sessions unchanged for `retentionMs` (default 30 days) are deleted, at startup and every six hours.
-It also has `sweep()`, which does that once.
+It also has `sweep()`, which does that once. The sweep leaves alone every session the hub holds (in memory or being
+loaded): the hub tells the store which with `setHeld(isHeld)` when it is made, so a session that is still in use is not
+deleted under it.
 
 ```js
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 createPortalServer(io, { storage: createFileStorage('/var/lib/portal') });
 ```
 
-To keep sessions in your own database, pass an object with these five functions, each returning a promise:
+To keep sessions in your own database, pass an object with these five functions, each returning a promise. If your storage
+deletes old sessions by itself, also give it `setHeld(isHeld)`: the hub calls it once, when it is made, and `isHeld(sessionId)`
+answers true for a session it holds (in memory or being loaded), which your storage must not delete. It is optional.
 
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null
@@ -280,10 +284,11 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 
 | Field | Default | What it limits |
 |---|---|---|
+| `connections` | 2000 | every open connection to this `io`, whether or not it has joined anything yet (a page that upgrades from polling to WebSocket is one). One address may hold `connections * addressShare` (500). A connection over either bound is refused at once and holds nothing; the page shows "Cannot reach the portal hub. Retrying..." and gets in by its own retry once there is room. Connections already open are not touched. TCP connections that never send a request are not counted: they are the HTTP server's or the proxy's to bound |
 | `sessions` | 200 | live sessions in the process; `createSession` over it is refused |
 | `createSession` | burst 10, 10 an hour | sessions created per client address |
 | `joinSession` | burst 30, 30 a minute | joins per client address. A table that shares one network shares this: keep it at 30 a minute or more |
-| `addressShare` | 0.25 | the part of each process-wide cap (`sessions`, `totalLogBytes`) that one address may hold. A session counts for the address that created it |
+| `addressShare` | 0.25 | the part of each process-wide cap (`connections`, `sessions`, `totalLogBytes`) that one address may hold. A session counts for the address that created it |
 | `totalLogBytes` | 1 GB | the cost of every session's log (its snapshot, retained commands and ownership entries) plus, for each snapshot upload under way, how far it would take its session above that session's log. Over it, or over the address's share, a command or an upload is refused; a session at the total can still compact |
 | `hostCommands` | burst 600, 100 a second | canvas commands (`postCommand`) from the host's seat |
 | `playerCommands` | burst 60, 20 a second | canvas commands from a player's seat |
@@ -292,7 +297,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `chat` | burst 10, 30 a minute | `sendChat`, per seat |
 | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo` and `fogClear`, host's seat. The burst is two scene loads: one `fogClear` and up to 1,000 `fogAdd` at once each |
 | `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
-| `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. A throw falls back to `handshake.address` |
+| `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. For `connections` it is called before the handshake, with only the `headers`, `address` and `query` of the request. A throw falls back to `handshake.address` |
 
 A rate is a token bucket: `{ burst, perSecond }` is the number of uses allowed at once, and how many come back each second
 (`burst: 10, perSecond: 1` is ten rolls and then one a second). A field you set may give one of the two numbers; the other keeps its default. Seat limits

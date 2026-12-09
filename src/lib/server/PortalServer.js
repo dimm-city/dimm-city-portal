@@ -132,6 +132,7 @@ const NODE_COST = 64;
  * Anything set to `Infinity` is off.
  */
 export const DEFAULT_LIMITS = {
+	connections: 2000,
 	sessions: 200,
 	totalLogBytes: 1024 * 1024 * 1024,
 	addressShare: 0.25,
@@ -496,7 +497,7 @@ function resolveLimits(option) {
 		}
 		out[key] = option === false || !rule || rule.burst === Infinity || rule.perSecond === Infinity ? null : rule;
 	}
-	return /** @type {{ address: (handshake: any) => unknown, sessions: number, totalLogBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
+	return /** @type {{ address: (handshake: any) => unknown, connections: number, sessions: number, totalLogBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
 }
 
 /** @param {number} ms */
@@ -514,6 +515,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
  * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
  * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
  * @property {(sessionId: string) => Promise<void>} remove
+ * @property {(isHeld: (sessionId: string) => boolean) => void} [setHeld] - optional; given once, when the hub is made: a storage that deletes sessions by itself leaves alone every id `isHeld` says is held (in memory or being loaded)
  */
 
 /**
@@ -567,6 +569,39 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	const lim = resolveLimits(options.limits);
+
+	// Engine.IO connections, counted when the handshake request arrives: before Socket.IO's connect, and
+	// whatever the transport. An engine without `use` (or no engine yet) is left unbounded.
+	const engine = /** @type {any} */ (io).engine;
+	if (lim.connections !== Infinity && typeof engine?.use === 'function') {
+		/** The address of each open connection's handshake request, until it closes. @type {Map<string, number>} */
+		const connectionsByAddress = new Map();
+		/** @type {WeakMap<object, string>} */
+		const handshakeAddress = new WeakMap();
+		// The same fields as a Socket.IO handshake, without the `auth` that does not exist yet.
+		const addressOfRequest = (/** @type {any} */ req) =>
+			addressOf(/** @type {any} */ ({ handshake: { headers: req.headers, address: req.socket?.remoteAddress, query: req._query } }));
+		engine.use((/** @type {any} */ req, /** @type {any} */ _res, /** @type {(e?: Error) => void} */ next) => {
+			// Requests of a connection that exists (polling, the upgrade) are not new.
+			if (req._query?.sid) return next();
+			const address = addressOfRequest(req);
+			handshakeAddress.set(req, address);
+			const perAddress = lim.connections * lim.addressShare;
+			if (engine.clientsCount >= lim.connections || (connectionsByAddress.get(address) ?? 0) >= perAddress) {
+				return next(new Error('Too many connections'));
+			}
+			next();
+		});
+		engine.on('connection', (/** @type {any} */ conn) => {
+			const address = handshakeAddress.get(conn.request) ?? addressOfRequest(conn.request);
+			connectionsByAddress.set(address, (connectionsByAddress.get(address) ?? 0) + 1);
+			conn.once('close', () => {
+				const left = (connectionsByAddress.get(address) ?? 1) - 1;
+				if (left > 0) connectionsByAddress.set(address, left);
+				else connectionsByAddress.delete(address);
+			});
+		});
+	}
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
@@ -1410,6 +1445,8 @@ export function createPortalServer(io, options = {}) {
 
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
 	const loads = new Map();
+	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
+	if (typeof storage?.setHeld === 'function') storage.setHeld((id) => sessions.has(id) || loads.has(id));
 
 	/**
 	 * Read a session from storage into memory. Resolves null when storage has none, rejects when it

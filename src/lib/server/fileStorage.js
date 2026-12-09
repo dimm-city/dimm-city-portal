@@ -65,17 +65,21 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return commands;
 	}
 
-	/** Delete every session nobody has changed for `retentionMs`. */
+	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */
+	let isHeld = () => false;
+
+	/** Delete every session nobody has changed for `retentionMs`, except the ones the hub holds. */
 	async function sweep() {
 		for (const name of await readdir(directory).catch(() => /** @type {string[]} */ ([]))) {
 			if (!SESSION_ID_PATTERN.test(name)) continue;
 			try {
+				if (isHeld(name)) continue;
 				let newest = (await stat(path.join(directory, name))).mtimeMs;
 				for (const file of FILES) {
 					const info = await stat(path.join(directory, name, file)).catch(() => null);
 					if (info) newest = Math.max(newest, info.mtimeMs);
 				}
-				if (Date.now() - newest > retentionMs) await rm(path.join(directory, name), { recursive: true, force: true });
+				if (Date.now() - newest > retentionMs && !isHeld(name)) await rm(path.join(directory, name), { recursive: true, force: true });
 			} catch (e) {
 				console.error('Portal storage sweep failed', e);
 			}
@@ -124,6 +128,10 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async remove(id) {
 			await rm(dirOf(id), { recursive: true, force: true });
 		},
-		sweep
+		sweep,
+		/** @param {(id: string) => boolean} held */
+		setHeld(held) {
+			isHeld = held;
+		}
 	};
 }

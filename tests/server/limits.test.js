@@ -19,6 +19,8 @@ import {
 	countNodes,
 	costOf
 } from './fixtures.js';
+import { io as connectClient } from 'socket.io-client';
+import { Socket as EngineClient } from 'engine.io-client';
 import { DEFAULT_LIMITS } from '../../src/lib/server/PortalServer.js';
 import { takeToken, forgetFull } from '../../src/lib/server/rateLimit.js';
 
@@ -470,6 +472,7 @@ const stroke1 = (/** @type {string} */ id) => addElement(stroke(id));
 describe('the defaults', () => {
 	test('every default is the one in the table of spec 4', () => {
 		assert.deepEqual(DEFAULT_LIMITS, {
+			connections: 2000,
 			sessions: 200,
 			totalLogBytes: 1024 * 1024 * 1024,
 			addressShare: 0.25,
@@ -893,5 +896,136 @@ describe('what each rule of the order of checks says', () => {
 		bo.emit('sendChat', { text: 'c' });
 		assert.equal((await nextError(bo)).action, 'sendChat');
 		assert.match((await post(bo, transformElement('t1'))).error, /share/);
+	});
+});
+
+describe('connections', () => {
+	/** @type {{ close: () => void }[]} */
+	const opened = [];
+	after(() => opened.forEach((c) => c.close()));
+	/**
+	 * Open one connection and say whether the hub let it in. `kind`: a Socket.IO client, or a bare Engine.IO one that
+	 * never sends Socket.IO's connect. `who` is the address, as `byQuery` reads it.
+	 * @param {{ url: string }} t
+	 * @param {string} who
+	 * @param {{ transports?: string[], kind?: 'socket' | 'engine' }} [how]
+	 * @returns {Promise<{ ok: boolean, client: any }>}
+	 */
+	const open = (t, who, { transports = ['websocket'], kind = 'socket' } = {}) =>
+		new Promise((resolve) => {
+			const options = { path: '/portal-hub', transports, query: { who } };
+			if (kind === 'engine') {
+				const client = new EngineClient(t.url, options);
+				opened.push({ close: () => client.close() });
+				client.once('open', () => resolve({ ok: true, client }));
+				client.once('error', () => resolve({ ok: false, client }));
+			} else {
+				const client = connectClient(t.url, { ...options, forceNew: true, reconnection: false });
+				opened.push({ close: () => client.disconnect() });
+				client.once('connect', () => resolve({ ok: true, client }));
+				client.once('connect_error', () => resolve({ ok: false, client }));
+			}
+		});
+	const byQuery = { address: (/** @type {any} */ handshake) => handshake.query.who };
+	const bounded = { connections: 4, addressShare: 0.5, ...byQuery };
+	/** Wait until the hub's engine has this many open connections. */
+	const engineHolds = async (/** @type {any} */ t, /** @type {number} */ n) => {
+		for (let i = 0; i < 200 && t.io.engine.clientsCount !== n; i++) await settle(10);
+		assert.equal(t.io.engine.clientsCount, n);
+	};
+
+	test('the default is 2000, the address share of it 500', () => {
+		assert.equal(DEFAULT_LIMITS.connections, 2000);
+	});
+
+	test('is checked when the hub is made', async () => {
+		for (const limits of [{ connections: 0 }, { connections: -1 }, { connections: 'a' }, { connections: null }, { connections: NaN }]) {
+			await assert.rejects(startHub({ limits }), TypeError, JSON.stringify(limits));
+		}
+	});
+
+	for (const transport of ['websocket', 'polling']) {
+		test(`${transport} only: an address holds its share, another address still gets in, the process holds its bound`, async () => {
+			const t = await hubWith(bounded);
+			const how = { transports: [transport] };
+			assert.equal((await open(t, 'a', how)).ok, true);
+			assert.equal((await open(t, 'a', how)).ok, true);
+			assert.equal((await open(t, 'a', how)).ok, false, 'the third of one address');
+			assert.equal((await open(t, 'b', how)).ok, true, 'another address');
+			assert.equal((await open(t, 'b', how)).ok, true);
+			assert.equal((await open(t, 'c', how)).ok, false, 'the fifth overall');
+			await engineHolds(t, 4); // a refused attempt holds nothing
+		});
+	}
+
+	test('a connection that never joins a namespace counts, and so does one that is only Engine.IO', async () => {
+		const t = await hubWith(bounded);
+		assert.equal((await open(t, 'a', { kind: 'engine' })).ok, true);
+		assert.equal((await open(t, 'a', { kind: 'engine', transports: ['polling'] })).ok, true);
+		assert.equal((await open(t, 'a')).ok, false, 'a Socket.IO client of the same address');
+		assert.equal((await open(t, 'b', { kind: 'engine' })).ok, true);
+		assert.equal((await open(t, 'b', { kind: 'engine' })).ok, true);
+		assert.equal((await open(t, 'c', { kind: 'engine' })).ok, false);
+		assert.equal(t.io.sockets.sockets.size, 0, 'no Socket.IO socket was ever made');
+		await engineHolds(t, 4);
+	});
+
+	test('a polling connection that upgrades to WebSocket is still one', async () => {
+		const t = await hubWith({ connections: 2, addressShare: Infinity, ...byQuery });
+		const first = await open(t, 'a', { transports: ['polling', 'websocket'] });
+		for (let i = 0; i < 200 && first.client.io.engine.transport.name !== 'websocket'; i++) await settle(10);
+		assert.equal(first.client.io.engine.transport.name, 'websocket', 'it upgraded');
+		assert.equal((await open(t, 'a')).ok, true);
+		assert.equal((await open(t, 'a')).ok, false, 'two connections, not three');
+		await engineHolds(t, 2);
+	});
+
+	test('the count goes back to zero however a connection closes, also after refused attempts', async () => {
+		const t = await hubWith(bounded);
+		const closeBy = {
+			client: (/** @type {any} */ c) => (c.disconnect ? c.disconnect() : c.close()),
+			server: (/** @type {any} */ _c, /** @type {any} */ engineSockets) => engineSockets.forEach((/** @type {any} */ s) => s.close(true)),
+			// The page goes away without a goodbye.
+			dropped: (/** @type {any} */ c) => c.io.engine.transport.ws._socket.destroy()
+		};
+		for (const how of /** @type {const} */ (['client', 'server', 'dropped'])) {
+			const clients = [];
+			for (const who of ['a', 'a', 'b', 'b']) {
+				const { ok, client } = await open(t, who, { kind: how === 'server' ? 'engine' : 'socket' });
+				assert.equal(ok, true, `${how}: ${who} gets in`);
+				clients.push(client);
+			}
+			assert.equal((await open(t, 'a')).ok, false, `${how}: full`);
+			assert.equal((await open(t, 'c')).ok, false, `${how}: full for another address too`);
+			const held = Object.values(t.io.engine.clients);
+			for (const c of clients) closeBy[how](c, held);
+			await engineHolds(t, 0);
+		}
+		// Twelve opens and closes later nothing is left: each address gets its two again, the process its four.
+		for (const who of ['a', 'a', 'b', 'b']) assert.equal((await open(t, who)).ok, true, `${who} after the rounds`);
+		assert.equal((await open(t, 'a')).ok, false);
+	});
+
+	test('limits: false and connections: Infinity set no bound', async () => {
+		for (const limits of [false, { connections: Infinity }]) {
+			const t = await hubWith(limits);
+			for (let i = 0; i < 12; i++) assert.equal((await open(t, 'a')).ok, true, JSON.stringify(limits));
+			assert.equal(t.io.engine.middlewares.length, 0, 'nothing is hooked');
+		}
+	});
+
+	test('the address function gets the headers, address and query of the handshake request; a throw falls back to the connection\'s own address', async () => {
+		const seen = [];
+		const t = await hubWith({ connections: 2, addressShare: 0.5, address: (/** @type {any} */ h) => (seen.push(h), h.query.who) });
+		assert.equal((await open(t, 'a')).ok, true);
+		assert.deepEqual(Object.keys(seen[0]).sort(), ['address', 'headers', 'query']);
+		assert.equal(seen[0].address, '127.0.0.1');
+		assert.equal(typeof seen[0].headers.host, 'string');
+		assert.equal(seen[0].query.who, 'a');
+		assert.equal(seen.length, 1, 'once per connection');
+		assert.equal((await open(t, 'a')).ok, false, 'the share of 2 is 1');
+		const thrown = await hubWith({ connections: 2, addressShare: 0.5, address: () => { throw new Error('no header'); } });
+		assert.equal((await open(thrown, 'a')).ok, true);
+		assert.equal((await open(thrown, 'b')).ok, false, 'both are 127.0.0.1');
 	});
 });

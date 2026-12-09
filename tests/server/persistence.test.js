@@ -581,3 +581,103 @@ describe('the file store', () => {
 		assert.deepEqual((await fs.readdir(dir)).sort(), ['not-a-session']);
 	});
 });
+
+describe('the retention sweep and the sessions the hub holds', () => {
+	const ID = (/** @type {string} */ c) => c.repeat(16);
+	const exists = (/** @type {string} */ dir, /** @type {string} */ id) => fs.stat(path.join(dir, id)).then(() => true, () => false);
+	const backdate = async (/** @type {string} */ dir, /** @type {string} */ id) => {
+		const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+		for (const f of ['', 'meta.json', 'snapshot.json', 'commands.ndjson']) await fs.utimes(path.join(dir, id, f), old, old).catch(() => {});
+	};
+
+	test('sweep() skips the ids setHeld says are held and deletes the others', async () => {
+		const dir = await tmpDir();
+		const kept = ID('a');
+		const store = createFileStorage(dir, { retentionMs: 1 });
+		for (const id of [kept, ID('b'), ID('c')]) await store.saveMeta(id, { id });
+		store.setHeld((id) => id === kept);
+		await settle(20);
+		await store.sweep();
+		assert.deepEqual([await exists(dir, kept), await exists(dir, ID('b')), await exists(dir, ID('c'))], [true, false, false]);
+	});
+
+	test('before setHeld is called nothing is held', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir, { retentionMs: 1 });
+		await store.saveMeta(ID('a'), {});
+		await settle(20);
+		await store.sweep();
+		assert.equal(await exists(dir, ID('a')), false);
+	});
+
+	test('a live session whose files are older than the retention survives sweep(), takes a command, and loads in a new hub with every command', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir, { retentionMs: 1 });
+		const first = await startHub({ storage: store });
+		const socket = await first.connect();
+		const created = await createSession(socket);
+		const host = sender(socket);
+		assert.equal((await host.send(addElement(stroke('s1')))).ok, true);
+		await first.hub.flush();
+		await settle(20);
+		await store.sweep();
+		assert.equal(await exists(dir, created.sessionId), true, 'the live session is still stored');
+		assert.equal((await host.send(addElement(stroke('s2')))).ok, true);
+		await first.hub.flush();
+		await first.close();
+
+		const second = await startHub({ storage: createFileStorage(dir) });
+		const back = await rejoin(second, created);
+		assert.equal(back.failed, false);
+		assert.deepEqual((await readLog(back.socket)).commands.map((c) => c.id), [1, 2]);
+		await second.close();
+	});
+
+	test('a session that is being loaded is not swept', async () => {
+		const dir = await tmpDir();
+		const first = await startHub({ storage: createFileStorage(dir) });
+		const socket = await first.connect();
+		const created = await createSession(socket);
+		assert.equal((await sender(socket).send(addElement(stroke('s1')))).ok, true);
+		await first.hub.flush();
+		await first.close();
+
+		const real = createFileStorage(dir);
+		/** @type {() => void} */
+		let release = () => {};
+		const gate = new Promise((resolve) => (release = () => resolve(undefined)));
+		let loading = false;
+		const second = await startHub({
+			storage: {
+				...real,
+				load: async (/** @type {string} */ id) => {
+					loading = true;
+					await gate;
+					return real.load(id);
+				}
+			}
+		});
+		await settle(40); // the sweep made with the storage is over
+		await backdate(dir, created.sessionId);
+		const rejoining = rejoin(second, created);
+		await until(() => loading, 'the load to start');
+		await real.sweep();
+		assert.equal(await exists(dir, created.sessionId), true, 'not deleted while it loads');
+		release();
+		const back = await rejoining;
+		assert.equal(back.failed, false);
+		assert.deepEqual((await readLog(back.socket)).commands.map((c) => c.id), [1]);
+		await second.close();
+	});
+
+	test('a storage without setHeld is accepted', async () => {
+		const dir = await tmpDir();
+		const { load, saveMeta, appendCommand, saveSnapshot, remove } = createFileStorage(dir);
+		const t = await startHub({ storage: { load, saveMeta, appendCommand, saveSnapshot, remove } });
+		const socket = await t.connect();
+		const created = await createSession(socket);
+		await t.hub.flush();
+		assert.equal(await exists(dir, created.sessionId), true);
+		await t.close();
+	});
+});
