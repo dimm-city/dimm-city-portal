@@ -234,7 +234,7 @@ export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 			// `queued`: the bytes of the packets in the queue, of the frames they carry and of the packet objects.
 			// `data`: of the packets' data alone, which is what a polling answer is made of. `flight`: what a
 			// WebSocket transport is writing: the frames it shares, by number, and the bytes it encodes itself.
-			const e = { socket, queued: 0, data: 0, packets: 0, ws: wsOf(socket), tcp: new Map(), watched: new Set(), flight: /** @type {any} */ (null), dropped: false };
+			const e = { socket, queued: 0, data: 0, packets: 0, ws: wsOf(socket), tcp: new Map(), watched: new Map(), flight: /** @type {any} */ (null), dropped: false };
 			const queue = (/** @type {any} */ packet) => {
 				const bytes = sizeOf(packet?.data);
 				e.data += bytes;
@@ -296,11 +296,12 @@ export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 					// One listener for the socket, however many answers go through it. A queued response gets no
 					// `close` of its own when its connection dies, this one tells.
 					if (!e.watched.has(tcp)) {
-						e.watched.add(tcp);
-						tcp.once('close', () => {
+						const gone = () => {
 							e.tcp.delete(tcp);
 							e.watched.delete(tcp);
-						});
+						};
+						e.watched.set(tcp, gone);
+						tcp.once('close', gone);
 					}
 				} catch {
 					// see above
@@ -327,6 +328,11 @@ export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 					}
 					// A connection that closes while it holds unwritten data keeps nothing for a close handshake.
 					if (!e.dropped && held(e) > 0) destroyTcp(e, false);
+					// A TCP connection outlives this connection when a client or a proxy keeps it for other requests: the
+					// listeners go now, so that they do not pile up on it and keep this entry alive.
+					for (const [tcp, gone] of e.watched) tcp.off('close', gone);
+					e.watched.clear();
+					e.tcp.clear();
 				} catch {
 					// see above
 				}

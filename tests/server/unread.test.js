@@ -633,6 +633,34 @@ describe('a keep-alive polling client that reads', () => {
 			process.off('warning', onWarning);
 		}
 	});
+
+	test('many connections, one after the other over one TCP connection (a proxy pool), leave no close listeners behind', async () => {
+		const warnings = /** @type {string[]} */ ([]);
+		const onWarning = (/** @type {Error} */ w) => warnings.push(w.name);
+		process.on('warning', onWarning);
+		try {
+			const t = await hubWith(only({ unreadBytes: 64 * MB, totalUnreadBytes: 1024 * MB }));
+			/** @type {net.Socket[]} */
+			const sockets = [];
+			t.httpServer.on('connection', (s) => sockets.push(s));
+			const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+			for (let i = 0; i < 30; i++) {
+				const sid = JSON.parse(/** @type {string} */ (await httpRequest(t, 'GET', '', undefined, agent)).slice(1)).sid;
+				await httpRequest(t, 'POST', `&sid=${sid}`, '40', agent);
+				await httpRequest(t, 'GET', `&sid=${sid}`, undefined, agent);
+				await httpRequest(t, 'POST', `&sid=${sid}`, '1', agent); // Engine.IO's close packet
+				await until(() => !t.io.engine.clients[sid], 'the connection is closed');
+			}
+			const live = sockets.filter((s) => !s.destroyed);
+			assert.equal(live.length, 1, 'one TCP connection carried it all');
+			assert.ok(live[0].listenerCount('close') <= 3, `${live[0].listenerCount('close')} close listeners`);
+			await settle(50);
+			assert.deepEqual(warnings.filter((w) => w === 'MaxListenersExceededWarning'), []);
+			agent.destroy();
+		} finally {
+			process.off('warning', onWarning);
+		}
+	});
 });
 
 describe('one broadcast to many readers', () => {
