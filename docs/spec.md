@@ -160,8 +160,10 @@ in one process are independent.
   connection (not per Socket.IO socket: a namespace can be left and joined again on one connection).
   *What is held for a connection:* the packets in its `writeBuffer`; what its WebSocket has not written (the `ws`
   socket's `bufferedAmount`); and for long-polling every answer from the moment the transport takes it until its HTTP
-  response has finished, and the `writableLength` of each TCP socket an answer went to (the larger of the two per socket,
-  so a client that opens each GET on a new TCP connection and never reads is counted too). An answer Node has queued
+  response has finished, and the `writableLength` of each TCP socket an answer went to while an answer on it is not
+  written out (the larger of the two per socket, so a client that opens each GET on a new TCP connection and never
+  reads is counted too). Once its answers are written, a TCP socket is no longer the connection's: what a browser or a
+  proxy sends on it next is neither counted nor destroyed with the connection. An answer Node has queued
   behind another one on the same TCP connection counts until it is written or that connection is gone, and answers stay
   counted when the connection upgrades to WebSocket. A packet counts as the bytes of its data, plus 64 for the packet
   itself. A packet of a broadcast
@@ -184,7 +186,7 @@ in one process are independent.
   players of a table who are behind on the same commands. Players who are behind can still be dropped, when their shares
   are the largest left. The hub keeps count of the shared things as they are queued and written, so the sweep knows the
   total without looking at a packet; it looks at the packets only when a connection has to go, to work out the shares.
-  Dropped means gone at once: the TCP connection or connections are destroyed (no WebSocket close
+  Dropped means gone at once: the TCP connection or connections that hold its data are destroyed (no WebSocket close
   handshake), what was queued is released and the Engine.IO connection is closed. A connection that closes for any
   other reason while it holds unwritten data has its TCP connections destroyed too, so nothing is kept for the 30 s close
   handshake. A dropped page reconnects by itself: it takes its seat again by the handshake and catches up by paged reads, as

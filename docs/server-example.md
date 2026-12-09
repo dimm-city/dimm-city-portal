@@ -317,7 +317,8 @@ free it.
 A client that does not read what it is sent (a stuck page, or a hostile one that asks for reads and leaves the answers
 unread) makes Socket.IO queue everything for it. The hub counts what each Engine.IO connection holds, at the transport
 (unsent packets, the WebSocket's unwritten bytes, long-polling answers not yet written out), and drops a connection over
-`unreadBytes` at once: its TCP connections are destroyed, with no close handshake. `totalUnreadBytes` bounds what the
+`unreadBytes` at once: the TCP connections that hold its data are destroyed, with no close handshake (a keep-alive
+connection that has written its answers and now carries another request is left alone). `totalUnreadBytes` bounds what the
 process holds in all, checked once a second. A broadcast is held once for all its recipients, as its text and its
 WebSocket frame, and counts once; a read answer or a long-polling answer is made for one connection and counts for it.
 While the hub is over the total, the connection with the largest share goes first (a thing held for n connections counts
