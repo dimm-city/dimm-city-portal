@@ -711,7 +711,9 @@ entry that is not a pair of finite numbers.
   at 320 px in either mode. A heading's line height is the larger of `--line-height-header` and 1.1em, so the
   lines of a wrapped `h1` do not overlap (that variable takes a length or a percentage). The standalone layout keeps
   the fixed line height for its `h1` from a container width of 663 px (41.4375rem), where the title "Dimm City Portal" first
-  has two lines (the heading font loaded), so the title is 64 px high from there up, as it was.
+  has two lines in Chromium with the heading font loaded, as measured on one machine (the exact width depends on the text
+  rendering, and a pixel or two below 663 px a two-line title can be 70.4 px high), so the title is 64 px high with two
+  lines from there up, as it was.
 - The module state is a singleton: one `Portal` per page.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
 - Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.

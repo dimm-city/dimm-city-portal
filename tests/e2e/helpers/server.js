@@ -81,6 +81,9 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 	// than its 50 live sessions (`sessions`): those two limits are off here. Every other limit is the default unless
 	// a spec sets it.
 	const limits = hubOptions.limits === false ? false : { createSession: Infinity, sessions: Infinity, ...hubOptions.limits };
+	// What Socket.IO itself put on the Engine.IO server: a hub adds its own `connection` listeners and `use` functions to it.
+	const engineListeners = io.engine.listeners('connection');
+	const engineMiddlewares = io.engine.middlewares.length;
 	const makeHub = () =>
 		createPortalServer(io, {
 			...hubOptions,
@@ -96,6 +99,8 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 			await app.hub.flush();
 			io.removeAllListeners('connection');
 			io.of('/')._fns.length = 0; // a new process has none of the old hub's middleware
+			for (const f of io.engine.listeners('connection')) if (!engineListeners.includes(f)) io.engine.off('connection', f); // nor its hooks on the engine
+			io.engine.middlewares.length = engineMiddlewares;
 			app.hub = makeHub();
 			io.disconnectSockets(true);
 		},

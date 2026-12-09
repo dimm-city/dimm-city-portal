@@ -185,7 +185,7 @@ test('a name of 60 characters without a space wraps in the chat panel', async ({
 	expect(fit.scrollWidth, JSON.stringify(fit)).toBeLessThanOrEqual(fit.clientWidth);
 });
 
-test('the title has the fixed line height from the width at which it first has two lines', async ({ participant, app }) => {
+test('the title takes the fixed line height from 663 px, and is 64 px high with two lines', async ({ participant, app }) => {
 	const page = await participant('title', { viewport: { width: 1280, height: 700 } });
 	await page.goto(app.url);
 	await page.locator('h1').first().waitFor();
@@ -196,13 +196,17 @@ test('the title has the fixed line height from the width at which it first has t
 	await page.evaluate(() => document.fonts.ready);
 	const at = async (width) => {
 		await page.setViewportSize({ width, height: 700 });
-		return page.locator('h1').first().evaluate((e) => e.getBoundingClientRect().height);
+		return page.locator('h1').first().evaluate((e) => ({ lineHeight: getComputedStyle(e).lineHeight, height: e.getBoundingClientRect().height }));
 	};
-	// Measured with the font loaded: three lines up to 662 px (105.6 px), two lines from 663 px.
-	expect(await at(662)).toBeCloseTo(105.61, 1);
-	expect(await at(663)).toBe(64);
-	expect(await at(664)).toBe(64);
-	expect(await at(671)).toBe(64);
-	expect(await at(375)).toBeCloseTo(140.81, 1);
-	expect(await at(1280)).toBe(64);
+	// Where the title wraps depends on the machine's text rendering; the rule's boundary does not.
+	const narrow = await at(375);
+	const below = await at(662);
+	const above = await at(663);
+	const wide = await at(1280);
+	expect(below.lineHeight).toBe(narrow.lineHeight);
+	expect(above.lineHeight).toBe(wide.lineHeight);
+	expect(above.lineHeight).not.toBe(below.lineHeight);
+	// Two lines on every machine at 671 px (the title wraps near 663 px), so 64 px high.
+	expect((await at(671)).height).toBe(64);
+	expect(wide.height).toBe(64);
 });

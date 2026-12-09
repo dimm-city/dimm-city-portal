@@ -57,8 +57,10 @@
 		container-type: inline-size;
 	}
 
-	/* The pages' title, "Dimm City Portal", has two lines from this width: there it keeps the
-	   fixed line height, so that it looks as it did before a wrapped title got more room. */
+	/* The pages' title, "Dimm City Portal", keeps the fixed line height from this width, so that it looks as it
+	   did before a wrapped title got more room. 663 px is where the title first has two lines in Chromium as
+	   measured on one machine; the exact width depends on the text rendering, and a pixel or two below 663 px
+	   a two-line title can be 70.4 px high. */
 	@container (min-width: 41.4375rem) {
 		.layout-container :global(h1) {
 			line-height: var(--line-height-header);
