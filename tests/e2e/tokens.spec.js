@@ -31,16 +31,13 @@ async function table(participant, app) {
 }
 
 /**
- * Answer every confirm on the page with `answer` and keep what was asked in `window.__confirms`,
+ * Answer every question the Portal asks on the page with `answer` and keep what was asked in `window.__confirms`,
  * so a test reads the record instead of racing the dialog.
  */
 function answerConfirms(page, answer) {
 	return page.evaluate((yes) => {
 		window.__confirms = [];
-		window.confirm = (message) => {
-			window.__confirms.push(message);
-			return yes;
-		};
+		window.__confirmAnswer = yes ? 'yes' : 'no';
 	}, answer);
 }
 

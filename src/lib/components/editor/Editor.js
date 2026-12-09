@@ -58,6 +58,7 @@ import { addFogOverlay } from './FogOverlay.js';
 import { FogTool, FogWidget } from './FogTool.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
+import { ask, cancelQuestions } from '../confirm.js';
 import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
@@ -317,9 +318,11 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					// With two host tabs the first one may already have removed it.
 					const comp = _editor.image.lookupElement(tokenComponentId);
 					if (!comp || destroyed) continue;
-					if (window.confirm(`${name} left the session. Remove their token from the board?`)) {
-						_editor.dispatch(new Erase([comp]));
-					}
+					ask(`${name} left the session. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
+						// Asked while the page went on: the token may be gone, or this editor.
+						const still = _editor.image.lookupElement(tokenComponentId);
+						if (yes && !destroyed && still) _editor.dispatch(new Erase([still]));
+					});
 				}
 			}
 		);
@@ -436,7 +439,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	toolbar = makeEdgeToolbar(_editor);
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
-			if (window.confirm('End this session for everyone?')) endSession();
+			ask('End this session for everyone?', 'End Session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
@@ -477,7 +480,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		);
 	} else {
 		toolbar.addActionButton({ label: 'Leave Session', icon: LeaveIcon }, () => {
-			if (window.confirm('Are you sure you want to leave?')) leaveSession();
+			ask('Are you sure you want to leave?', 'Leave Session', 'Cancel').then((yes) => yes && leaveSession());
 		});
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
@@ -526,6 +529,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();
 			fogLayer.remove();

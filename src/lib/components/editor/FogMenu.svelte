@@ -1,5 +1,6 @@
 <script>
 	import { changeFog } from '../PortalStore.js';
+	import { ask } from '../confirm.js';
 	let { tool, overlay, hideDropdown } = $props();
 
 	let mode = $state('paint');
@@ -19,7 +20,7 @@
 	}
 
 	function clear() {
-		if (window.confirm('Clear all the fog for everyone?')) act('fogClear');
+		ask('Clear all the fog for everyone?', 'Clear Fog', 'Cancel').then((yes) => yes && act('fogClear'));
 	}
 </script>
 

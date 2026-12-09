@@ -973,7 +973,16 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End Session" (confirm, then `endSession()`). Players have "Leave Session".
+- Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
+- **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
+  in the Portal's own modal dialog (`Dialog.svelte`, rendered once by `Portal.svelte`, driven by `confirm.js`), never with
+  `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
+  End Session / Cancel, Leave Session / Cancel. Yes is the first button only; the second button, Escape, a
+  click on the backdrop and the close button are no. Focus is on the second button when it opens and returns to where it
+  was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
+  the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
+  checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
+  is cleared and the session ended or left only if the page is still in the session the question was asked in.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1011,7 +1020,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
 - **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
-  element is on the host's canvas, the host is asked with `window.confirm`: "<name> left the session. Remove their
+  element is on the host's canvas, the host is asked in the question dialog (above): "<name> left the session. Remove their
   token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
   stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
@@ -1040,7 +1049,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
   - The toolbar control (host only; the cloud icon, "Fog of war") selects the tool and opens a menu: brush "Hide"
     (`paint`) or "Reveal" (`erase`), brush width (10 to 400 canvas units, default 60), "Cover all" (`fogAdd` of
-    `cover`), "Undo fog", "Clear fog" (asks to confirm), "Hide fog on my screen", and the limit stated in a sentence.
+    `cover`), "Undo fog", "Clear fog" (asks in the question dialog), "Hide fog on my screen", and the limit stated in a sentence.
     The three buttons close the menu. "Hide fog on my screen" only hides the host's own layer for as long as that editor
     lives; it sends nothing. Like js-draw's own menus, an open fog menu takes the next press anywhere to close itself.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.

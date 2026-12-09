@@ -1,5 +1,5 @@
 <script>
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { SvelteToast } from '@zerodevx/svelte-toast';
 	import Dialog from './Dialog.svelte';
@@ -21,6 +21,7 @@
 		showSessionDetails
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
+	import { answer, cancelQuestions, question } from './confirm.js';
 	import { registerFonts } from './assets.js';
 	import { TOAST_TARGET, toast } from './toast.js';
 	import './styles.css';
@@ -60,12 +61,38 @@
 		import('./DiceRoller.svelte').then((m) => (DiceRoller = m.default), loadFailed);
 	});
 	onDestroy(() => disconnectPortal());
+
+	// A question belongs to the session it was asked in.
+	$effect(() => {
+		$inSession;
+		$sessionId;
+		cancelQuestions();
+	});
+	let asking = $state(false);
+	/** @type {HTMLButtonElement | undefined} */
+	let noButton = $state();
+	$effect(() => {
+		asking = !!$question;
+		if ($question) tick().then(() => noButton?.focus());
+	});
 </script>
 
 <div class="portal-container" class:in-session={$inSession} class:host={$isHost}>
 	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
 		out of the window, inside the window. -->
 	<div class="portal-toasts"><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
+	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
+		{#snippet header()}<span></span>{/snippet}
+		{#key $question}
+			{#if $question}<p id="portal-question" class="confirm-text">{$question.text}</p>{/if}
+		{/key}
+		{#snippet footer()}
+			<div class="confirm-buttons">
+				<button type="button" onclick={() => answer(true)}>{$question?.yes}</button>
+				<button type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
+			</div>
+		{/snippet}
+	</Dialog>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading the portal...</p>
 	{:else if $inSession == false}
@@ -126,6 +153,32 @@
 	}
 	.portal-toasts :global(._toastContainer) {
 		position: absolute;
+	}
+	.confirm-text {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.confirm-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.confirm-buttons button {
+		flex: 1 1 8rem;
+		padding: 0.25rem;
+		font-family: var(--font-header);
+		color: var(--color-accent-one);
+		background-color: var(--color-accent-two);
+		border-radius: var(--border-radius);
+		opacity: 0.8;
+		transition:
+			box-shadow var(--transition-speed) ease-in,
+			opacity var(--transition-speed) ease-in;
+	}
+	.confirm-buttons button:hover,
+	.confirm-buttons button:focus-visible {
+		box-shadow: var(--shadow-accent-two);
+		opacity: 1;
 	}
 	.rejoining,
 	.portal-loading {

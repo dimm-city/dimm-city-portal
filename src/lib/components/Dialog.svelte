@@ -6,6 +6,8 @@
 		title = '',
 		show = $bindable(false),
 		onclose,
+		fit = false,
+		labelledby = undefined,
 		header,
 		children,
 		footer
@@ -46,6 +48,8 @@
 	onclick={(e) => {
 		if (e.target === e.currentTarget) close();
 	}}
+	class:fit
+	aria-labelledby={labelledby}
 	data-augmented-ui={aug}
 >
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -91,6 +95,11 @@
 		min-width: 30ch;
 		min-height: 30ch;
 		margin: auto;
+	}
+	/* A dialog with a question in it is as tall as the question, not as a list */
+	dialog.fit {
+		min-height: 0;
+		max-width: calc(100vw - 1rem);
 	}
 	dialog > div {
 		padding: 1em;
