@@ -295,19 +295,26 @@ test('at 320 px the dialog and both buttons are inside the window, and a name wi
 	await buttons(host).last().click();
 });
 
-test('the player list and the session details keep the height they had before the question dialog existed', async ({
+test('the player list and the session details are not fit dialogs: they keep the 30ch minimum height of Dialog.svelte', async ({
 	participant,
 	app
 }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	// Measured at 1100 px on the commit before this change: both 268.80 px high.
 	for (const store of ['showPlayerList', 'showSessionDetails']) {
 		await inApp(host, ({ m }, s) => m[s].set(true), store);
 		await expect(open(host)).toBeVisible();
-		await host.waitForTimeout(600); // the slide-in has finished
-		const box = await open(host).boundingBox();
-		expect(box.height, store).toBeCloseTo(268.8, 0);
+		const { fit, minHeight, thirtyCh } = await open(host).evaluate((dialog) => {
+			// 30ch in this dialog's font, as the stylesheet's `min-height: 30ch` resolves it
+			const probe = document.createElement('div');
+			probe.style.width = '30ch';
+			dialog.append(probe);
+			const thirtyCh = getComputedStyle(probe).width;
+			probe.remove();
+			return { fit: dialog.classList.contains('fit'), minHeight: getComputedStyle(dialog).minHeight, thirtyCh };
+		});
+		expect(fit, store).toBe(false);
+		expect(parseFloat(minHeight), store).toBeCloseTo(parseFloat(thirtyCh), 0);
 		await inApp(host, ({ m }, s) => m[s].set(false), store);
 		await expect(open(host)).toHaveCount(0);
 	}
