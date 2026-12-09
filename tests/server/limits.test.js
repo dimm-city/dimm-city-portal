@@ -475,6 +475,8 @@ describe('the defaults', () => {
 			connections: 2000,
 			sessions: 200,
 			totalLogBytes: 1024 * 1024 * 1024,
+			unreadBytes: 64 * 1024 * 1024,
+			totalUnreadBytes: 1024 * 1024 * 1024,
 			addressShare: 0.25,
 			playerShare: 0.25,
 			createSession: { burst: 10, perSecond: 10 / 3600 },

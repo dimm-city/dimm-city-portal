@@ -276,8 +276,7 @@ remove(sessionId)                  -> void
 ## Limits
 
 The `limits` option bounds the process as a whole, the part of it that one address may hold, and the part of a session's log
-that one player may hold, as well as the rate of requests. It does not bound what the hub holds for a connection that does
-not read what it is sent (see the end of this section). Normal play never meets a limit. Every field has a default; set a field to `Infinity` to switch that one limit
+that one player may hold, what the hub holds for a connection that does not read what it is sent, and the rate of requests. Normal play never meets a limit. Every field has a default; set a field to `Infinity` to switch that one limit
 off, or pass `limits: false` to switch all of them off (for a site with its own limiter, or a test that fills a log on purpose).
 
 ```js
@@ -292,6 +291,8 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `joinSession` | burst 30, 30 a minute | joins per client address. A table that shares one network shares this: keep it at 30 a minute or more |
 | `addressShare` | 0.25 | the part of each process-wide cap (`connections`, `sessions`, `totalLogBytes`) that one address may hold. A session counts for the address that created it |
 | `totalLogBytes` | 1 GB | the cost of every session's log (its snapshot, retained commands and ownership entries) plus, for each snapshot upload under way, how far it would take its session above that session's log. Over it, or over the address's share, a command or an upload is refused; a session at the total can still compact |
+| `unreadBytes` | 64 MB | what the hub holds for one connection that does not read: the packets queued for it plus what its transport has not written. A command that waits counts twice, as its text and as its WebSocket frame. Over it, the connection is dropped at once |
+| `totalUnreadBytes` | 1 GB | what the process holds for all connections together, each thing once (a command broadcast to a table is held once for the whole table), checked once a second. While over it, connections are dropped by their share: what is held for one connection alone counts in full, what is held for several is divided among them |
 | `hostCommands` | burst 600, 100 a second | canvas commands (`postCommand`) from the host's seat |
 | `playerCommands` | burst 60, 20 a second | canvas commands from a player's seat |
 | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
@@ -313,8 +314,19 @@ one gets `error({ message, action, retryAfterMs })`. A client that is refused a 
 same page again. A refusal for the session cap, the total or a player's share has no `retryAfterMs`: waiting does not
 free it.
 
-The hub does not bound what it holds for a connection that does not read what it is sent: the transport queues it without
-a cap (Socket.IO's queue, and the HTTP long-polling answers the client has not read yet). Reads are limited by rate only.
+A client that does not read what it is sent (a stuck page, or a hostile one that asks for reads and leaves the answers
+unread) makes Socket.IO queue everything for it. The hub counts what each Engine.IO connection holds, at the transport
+(unsent packets, the WebSocket's unwritten bytes, long-polling answers not yet written out), and drops a connection over
+`unreadBytes` at once: its TCP connections are destroyed, with no close handshake. `totalUnreadBytes` bounds what the
+process holds in all, checked once a second. A broadcast is held once for all its recipients, as its text and its
+WebSocket frame, and counts once; a read answer or a long-polling answer is made for one connection and counts for it.
+While the hub is over the total, the connection with the largest share goes first (a thing held for n connections counts
+an n-th for each), so a connection that holds answers of its own, or a broadcast few others hold, goes before the
+players of a table who are behind on the same commands. Players who are behind can still be dropped, when their shares
+are the largest left. A page that is dropped reconnects by itself, takes its seat again and catches up by paged reads, as
+after any lost connection; a page that reads holds next to nothing. Keep `unreadBytes` well above one page of a read
+(8 MB and one command) and twice the largest message you accept (`maxHttpBufferSize`). Only the default Engine.IO server
+(Node `http` and `ws`) is covered.
 
 ## Signed-in users: `authenticate`
 

@@ -102,6 +102,8 @@ in one process are independent.
   | `createSession` | burst 10, 10 an hour | per client address |
   | `joinSession` | burst 30, 30 a minute | per client address |
   | `addressShare` | 0.25 | the part of each process-wide cap (`sessions`, `totalLogBytes`) one address may hold |
+  | `unreadBytes` | 64 MB (64 * 1024^2) | what the hub holds for one Engine.IO connection (see below); checked whenever something is queued for it |
+  | `totalUnreadBytes` | 1 GB (1024^3) | what the process holds for all connections together, each thing once (see below); checked once a second; over it, connections are dropped by their share |
   | `totalLogBytes` | 1 GB (1024^3) | every session's `logBytes` plus, for each snapshot upload under way, how far it would take its session above that session's `logBytes` now |
   | `hostCommands` | burst 600, 100 a second | `postCommand`, per host seat |
   | `playerCommands` | burst 60, 20 a second | `postCommand`, per player seat |
@@ -153,9 +155,42 @@ in one process are independent.
   the cap; an upload part is refused (upload discarded) when the total or the address's part is past it; and
   `snapshotEnd` refuses when the installed cost (the snapshot, the commands after it and the ownership entries)
   exceeds the session's `logBytes` and the difference does not fit. No `retryAfterMs`.
-  **Not bounded here.** The hub does not bound what it holds for a connection that does not read what it is sent:
-  the transport queues it without a cap (read answers, join answers and every broadcast to the connection's session: in Socket.IO's queue, and in the HTTP long-polling answers the client has not read yet).
-  Reads are limited by rate only. Bounding that memory is work in the transport, not a limit on events.
+  **What a connection that does not read holds.** Socket.IO queues without a cap for a client that does not read: read
+  answers it asked for and every broadcast of a session it sits in. The hub bounds that at the transport, per Engine.IO
+  connection (not per Socket.IO socket: a namespace can be left and joined again on one connection).
+  *What is held for a connection:* the packets in its `writeBuffer`; what its WebSocket has not written (the `ws`
+  socket's `bufferedAmount`); and for long-polling every answer from the moment the transport takes it until its HTTP
+  response has finished, and the `writableLength` of each TCP socket an answer went to (the larger of the two per socket,
+  so a client that opens each GET on a new TCP connection and never reads is counted too). An answer Node has queued
+  behind another one on the same TCP connection counts until it is written or that connection is gone, and answers stay
+  counted when the connection upgrades to WebSocket. A packet counts as the bytes of its data, plus 64 for the packet
+  itself. A packet of a broadcast
+  also keeps alive the WebSocket frame Socket.IO encoded for it (`wsPreEncodedFrame`, a second copy of the data), whatever
+  the transport, so a command that waits counts twice its size: as its text and as its frame. Sizes are bytes as sent; in
+  memory, text outside Latin-1 can take up to twice that.
+  *`unreadBytes`:* everything a connection holds, each thing in full. A connection that holds more is dropped when
+  something is queued for it.
+  *`totalUnreadBytes`:* what the process holds for all connections, each thing once. Socket.IO encodes a broadcast once:
+  every recipient's packet points at the same text and the same frame, and a WebSocket transport writes that same frame
+  to every socket. So both count once, however many connections hold them: while they wait in the queues, and the frame
+  also while it is being written (a WebSocket connection's batch counts in full until all of it is written). What is made
+  for one connection counts for that connection: read answers, acknowledgements, every long-polling answer (a copy), and
+  what a WebSocket transport encodes itself (`perMessageDeflate`). Once a second, if that total is above
+  `totalUnreadBytes`, connections are dropped until it is not (not at the moment of a send, so a table sent one large
+  image is not dropped for holding it for an instant; no per-address share). The order is by share: a thing held for n
+  connections counts an n-th of its bytes for each of them, a thing held for one counts in full, and the connection with
+  the largest share goes first. The shares are worked out again after each drop, and a thing is freed when its last
+  holder goes. So a connection that holds read answers of its own, or a broadcast that few others hold, goes before the
+  players of a table who are behind on the same commands. Players who are behind can still be dropped, when their shares
+  are the largest left. The hub keeps count of the shared things as they are queued and written, so the sweep knows the
+  total without looking at a packet; it looks at the packets only when a connection has to go, to work out the shares.
+  Dropped means gone at once: the TCP connection or connections are destroyed (no WebSocket close
+  handshake), what was queued is released and the Engine.IO connection is closed. A connection that closes for any
+  other reason while it holds unwritten data has its TCP connections destroyed too, so nothing is kept for the 30 s close
+  handshake. A dropped page reconnects by itself: it takes its seat again by the handshake and catches up by paged reads, as
+  after any lost connection. A page that reads holds next to nothing a moment later; keep `unreadBytes` well above one page of a read
+  (8 MB and one command) and twice the largest message the hub accepts (`maxHttpBufferSize`). `Infinity` switches either off, `limits: false` both. Only the default Engine.IO server (Node `http`
+  and `ws`) is covered; a hub whose `io` has no `engine` bounds nothing.
 
   Nothing is dropped silently. A request over a rate limit is refused with the wait in
   milliseconds, `retryAfterMs` (a positive integer: the time until the bucket holds a token), and the text

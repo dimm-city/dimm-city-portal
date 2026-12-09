@@ -8,6 +8,7 @@ export { createFileStorage } from './fileStorage.js';
 
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
+import { boundUnread } from './unreadBound.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -135,6 +136,8 @@ export const DEFAULT_LIMITS = {
 	connections: 2000,
 	sessions: 200,
 	totalLogBytes: 1024 * 1024 * 1024,
+	unreadBytes: 64 * 1024 * 1024,
+	totalUnreadBytes: 1024 * 1024 * 1024,
 	addressShare: 0.25,
 	playerShare: 0.25,
 	createSession: { burst: 10, perSecond: 10 / 3600 },
@@ -497,7 +500,7 @@ function resolveLimits(option) {
 		}
 		out[key] = option === false || !rule || rule.burst === Infinity || rule.perSecond === Infinity ? null : rule;
 	}
-	return /** @type {{ address: (handshake: any) => unknown, connections: number, sessions: number, totalLogBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
+	return /** @type {{ address: (handshake: any) => unknown, connections: number, sessions: number, totalLogBytes: number, unreadBytes: number, totalUnreadBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
 }
 
 /** @param {number} ms */
@@ -602,6 +605,8 @@ export function createPortalServer(io, options = {}) {
 			});
 		});
 	}
+	// What the hub holds for a connection that does not read (see unreadBound.js). No engine: nothing to bound.
+	boundUnread(/** @type {any} */ (io).engine, { unreadBytes: lim.unreadBytes, totalUnreadBytes: lim.totalUnreadBytes });
 
 	/** @type {Map<string, SessionRecord>} */
 	const sessions = new Map();
