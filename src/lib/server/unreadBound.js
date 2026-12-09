@@ -289,7 +289,12 @@ export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 					const finished = () => {
 						if (done) return;
 						done = true;
-						if (e.tcp.has(tcp)) e.tcp.set(tcp, Math.max(0, e.tcp.get(tcp) - bytes));
+						if (!e.tcp.has(tcp)) return;
+						// `finish` comes once the answer is written out of Node. With none left to write, what the TCP
+						// connection holds from now on (a browser or a proxy reuses it) is not this connection's.
+						const left = e.tcp.get(tcp) - bytes;
+						if (left > 0) e.tcp.set(tcp, left);
+						else e.tcp.delete(tcp);
 					};
 					res.once('finish', finished);
 					res.once('close', finished);

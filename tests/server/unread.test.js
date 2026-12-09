@@ -661,6 +661,48 @@ describe('a keep-alive polling client that reads', () => {
 			process.off('warning', onWarning);
 		}
 	});
+
+	for (const how of ['closes', 'is dropped']) {
+		test(`a TCP connection whose answers are written, now carrying another response, is left alone when the connection ${how}`, async () => {
+			const t = await hubWith(only({ unreadBytes: 64 * MB, totalUnreadBytes: 1024 * MB }));
+			const PAGE = Buffer.alloc(20 * MB, 97);
+			// The site's own pages, served by the HTTP server the hub is attached to.
+			t.httpServer.on('request', (req, res) => {
+				if (req.url?.startsWith('/portal-hub/')) return;
+				res.writeHead(200, { 'content-length': PAGE.length });
+				res.end(PAGE);
+			});
+			const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+			const sid = JSON.parse(/** @type {string} */ (await httpRequest(t, 'GET', '', undefined, agent)).slice(1)).sid;
+			await httpRequest(t, 'POST', `&sid=${sid}`, '40', agent);
+			await httpRequest(t, 'GET', `&sid=${sid}`, undefined, agent);
+			// The browser reuses that TCP connection for a page, which it reads slowly.
+			let got = 0;
+			const page = new Promise((resolve) => {
+				http
+					.get(`${t.url}/page.js`, { agent }, (res) => {
+						res.pause();
+						res.on('data', (c) => (got += c.length));
+						res.on('end', () => resolve('complete'));
+						res.on('aborted', () => resolve('aborted'));
+						res.on('error', () => resolve('error'));
+						setTimeout(() => res.resume(), 300);
+					})
+					.on('error', () => resolve('error'));
+			});
+			await settle(100);
+			const eio = t.io.engine.clients[sid];
+			if (how === 'closes') await httpRequest(t, 'POST', `&sid=${sid}`, '1'); // from another TCP connection
+			else {
+				// Over the bound: the connection is dropped with the TCP connections that hold its answers.
+				eio.sendPacket('message', 'x'.repeat(64 * MB));
+				assert.equal(eio.readyState, 'closed');
+			}
+			assert.equal(await page, 'complete');
+			assert.equal(got, PAGE.length);
+			agent.destroy();
+		});
+	}
 });
 
 describe('one broadcast to many readers', () => {
