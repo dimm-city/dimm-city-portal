@@ -39,7 +39,8 @@ async function openFog(host) {
 	const clear = host.getByRole('button', { name: 'Clear fog' });
 	// What an earlier question left of the menu is a layer that takes the next press.
 	const layer = host.locator('.toolbar-edgemenu-container');
-	if (await layer.isVisible()) await layer.click({ position: { x: 5, y: 5 } });
+	// It can also go by itself between the look and the press: then there is nothing to press.
+	if (await layer.isVisible()) await layer.click({ position: { x: 5, y: 5 }, timeout: 2000 }).catch(() => {});
 	for (let i = 0; i < 3; i++) {
 		await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
 		try {
