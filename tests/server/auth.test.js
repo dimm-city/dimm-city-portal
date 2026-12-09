@@ -949,6 +949,64 @@ describe('authenticate: guests', () => {
 		}
 	});
 
+	describe('guestsCanCreate: false', () => {
+		/** Sessions are rooms: every room that is not a socket's own id. */
+		const sessionRooms = (t) => [...t.io.sockets.adapter.rooms.keys()].filter((room) => !t.io.sockets.sockets.has(room));
+
+		test('a guest, with the hook or without one, is refused createSession and no session is made; it joins a user\'s session; a user creates', async () => {
+			for (const options of [{ authenticate: withGuests }, {}]) {
+				const t = await startHub({ ...options, guestsCanCreate: false });
+				try {
+					const guest = await t.connect({ token: 'expired-or-missing' });
+					const refused = once(guest, 'error');
+					guest.emit('createSession', { name: 'Guest table', player: { name: 'Gus' } });
+					assert.equal((await refused).message, 'You are not allowed to create a portal.');
+					await settle();
+					assert.equal(received(guest, 'sessionCreated').length, 0);
+					assert.deepEqual(sessionRooms(t), [], 'no session was made');
+					if (!options.authenticate) continue; // without a hook there is no user to join
+					const ada = await connectAs(t, 'ada');
+					const created = await createSession(ada, 'Ada table');
+					assert.equal(created.player.name, 'Ada');
+					assert.equal(sessionRooms(t).length, 1);
+					const joined = await joinSession(guest, created.sessionId, 'Gus');
+					assert.equal(joined.player.name, 'Gus');
+				} finally {
+					await t.close();
+				}
+			}
+		});
+
+		test('only false turns it off: true and the default let a guest create', async () => {
+			for (const options of [{ guestsCanCreate: true }, {}, { guestsCanCreate: undefined }]) {
+				const t = await startHub({ authenticate: withGuests, ...options });
+				try {
+					const guest = await t.connect();
+					const created = await createSession(guest, 'Guest table', 'Gus');
+					assert.equal(created.player.name, 'Gus');
+				} finally {
+					await t.close();
+				}
+			}
+		});
+
+		test('a user with canCreate: false is refused, and a user with it true creates, whatever the option says', async () => {
+			for (const guestsCanCreate of [false, true]) {
+				const t = await startHub({ authenticate: withGuests, guestsCanCreate });
+				try {
+					const cy = await connectAs(t, 'cy');
+					const refused = once(cy, 'error');
+					cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
+					assert.match((await refused).message, /not allowed to create/);
+					const ada = await connectAs(t, 'ada');
+					assert.equal((await createSession(ada)).player.name, 'Ada');
+				} finally {
+					await t.close();
+				}
+			}
+		});
+	});
+
 	test('a user and a guest sit in one session: each roster shows both and no payload carries the user id', async () => {
 		const t = await startHub({ authenticate: withGuests, diceRules: counting });
 		try {

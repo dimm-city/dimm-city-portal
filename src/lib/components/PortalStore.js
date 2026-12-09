@@ -201,9 +201,12 @@ function currentAuth() {
 
 /**
  * The handshake `auth`: the site's fields (`config.auth`) under the hub's own, which win a clash.
+ * When `config.auth` fails, no handshake is sent: the transport is closed (not the engine, which would wait for
+ * an upgrade under way) and the manager retries on its own schedule, calling `config.auth` again.
  * @param {(data: object) => void} cb
+ * @param {import('socket.io-client').Socket} s - the socket this handshake is for
  */
-function handshakeAuth(cb) {
+function handshakeAuth(cb, s) {
 	const site = portalConfig.auth;
 	if (!site) return cb(currentAuth());
 	Promise.resolve()
@@ -216,9 +219,10 @@ function handshakeAuth(cb) {
 				cb({ ...fields, ...currentAuth() });
 			},
 			() => {
-				// Connect without the site's fields; the hub decides what that is worth.
 				console.warn('config.auth failed');
-				cb(currentAuth());
+				if (socket !== s) return;
+				s.io.engine?.transport?.close();
+				onConnectError();
 			}
 		);
 }
@@ -263,7 +267,7 @@ export function connectPortal(config = {}) {
 
 	const socketOptions = {
 		path: portalConfig.hubPath || DEFAULT_HUB_PATH,
-		auth: handshakeAuth
+		auth: (/** @type {(data: object) => void} */ cb) => handshakeAuth(cb, s)
 	};
 	const s = portalConfig.hubUrl ? io(portalConfig.hubUrl, socketOptions) : io(socketOptions);
 	socket = s;

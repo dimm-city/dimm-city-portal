@@ -26,8 +26,8 @@ function sign(data, secret) {
 	return createHmac('sha256', secret).update(data).digest('base64url');
 }
 
-/** @param {unknown} secret */
-const isSecret = (secret) => typeof secret === 'string' && secret.length > 0;
+/** A secret is a string with something in it besides white space. It is used exactly as given. @param {unknown} secret */
+const isSecret = (secret) => typeof secret === 'string' && secret.trim().length > 0;
 
 /** @param {unknown} id */
 const isUserId = (id) => typeof id === 'string' && id.length >= 1 && id.length <= MAX_ID_LENGTH;
@@ -41,6 +41,43 @@ function cleanName(name) {
 	if (typeof name !== 'string') return null;
 	const trimmed = name.trim();
 	return trimmed.length >= 1 && trimmed.length <= MAX_NAME_LENGTH ? trimmed : null;
+}
+
+/**
+ * The name the hub accepts, made from any string: trimmed, and cut to 60 characters (never through a
+ * surrogate pair) when it is longer, then trimmed again.
+ * @param {unknown} name
+ * @returns {string|null} a value `createPortalToken` accepts as `user.name`, or null when nothing usable is left
+ */
+export function portalName(name) {
+	if (typeof name !== 'string') return null;
+	let cut = name.trim();
+	if (cut.length > MAX_NAME_LENGTH) {
+		const high = cut.charCodeAt(MAX_NAME_LENGTH - 1);
+		const low = cut.charCodeAt(MAX_NAME_LENGTH);
+		// a cut between the halves of a pair would leave a lone half
+		cut = cut.slice(0, high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff ? MAX_NAME_LENGTH - 1 : MAX_NAME_LENGTH).trim();
+	}
+	return cut === '' ? null : cut;
+}
+
+/**
+ * The hook for `createPortalServer`'s `authenticate` option: a handshake with no `auth.token` (`undefined` or
+ * `null`) is a guest; any other token is checked with `verifyPortalToken`, so the hook answers the user, or `null`
+ * to refuse the connection. The function it returns never throws.
+ * @param {string} secret - The secret the site signs its tokens with.
+ * @returns {(handshake: { auth?: any }) => { guest: true } | { id: string, name: string } | null}
+ */
+export function portalTokenAuth(secret) {
+	if (!isSecret(secret)) throw new TypeError('portalTokenAuth: a secret is required');
+	return (handshake) => {
+		try {
+			const token = handshake?.auth?.token;
+			return token === undefined || token === null ? { guest: true } : verifyPortalToken(token, secret);
+		} catch {
+			return null;
+		}
+	};
 }
 
 /**

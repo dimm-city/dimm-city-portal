@@ -291,3 +291,30 @@ test('PORTAL_AUTH_SECRET: a token makes a signed-in user, no token is a guest, a
 		for (const socket of sockets) socket.close();
 	}
 });
+
+test('PORTAL_AUTH_SECRET of only spaces is no secret: there is no hook, so a token that no secret signed is not refused', async ({
+	extraServers
+}) => {
+	const connect = (url, auth) =>
+		new Promise((resolve) => {
+			const socket = connectClient(url, { path: '/portal-hub', forceNew: true, transports: ['websocket'], auth });
+			socket.once('connect', () => resolve({ socket }));
+			socket.once('connect_error', (error) => {
+				socket.close();
+				resolve({ error });
+			});
+		});
+	const blank = await extraServers(await freePort(), { PORTAL_AUTH_SECRET: '   ' });
+	const set = await extraServers(await freePort(), { PORTAL_AUTH_SECRET: 'a secret' });
+	// positive control: with a secret the same handshake is refused
+	const refused = await connect(set, { token: 'not a token' });
+	expect(refused.error?.message).toBe('Authentication failed');
+	// no secret, no hook: the handshake is not looked at
+	const accepted = await connect(blank, { token: 'not a token' });
+	try {
+		expect(accepted.error).toBeUndefined();
+		expect(accepted.socket.connected).toBe(true);
+	} finally {
+		accepted.socket?.close();
+	}
+});

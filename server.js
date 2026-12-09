@@ -2,7 +2,7 @@ import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
-import { verifyPortalToken } from './src/lib/server/token.js';
+import { portalTokenAuth } from './src/lib/server/token.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
@@ -55,11 +55,9 @@ const address = (handshake) => {
 // PORTAL_AUTH_SECRET: the secret a site's server signs its users' tokens with (createPortalToken, from
 // 'dimm-city-portal/token'). A handshake with no `auth.token` is a guest. Any other token is checked: a valid one
 // is that user, one that fails (expired, damaged, another secret, not a string) refuses the connection, so a
-// person whose token has expired is told so and keeps their seat. Unset: no hook, nothing is checked.
+// person whose token has expired is told so and keeps their seat. Unset, empty or only white space: no hook, nothing is checked.
 const authSecret = process.env.PORTAL_AUTH_SECRET;
-const authenticate = authSecret
-	? ({ auth }) => (auth?.token === undefined || auth.token === null ? { guest: true } : verifyPortalToken(auth.token, authSecret))
-	: undefined;
+const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefined;
 
 const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate });
 

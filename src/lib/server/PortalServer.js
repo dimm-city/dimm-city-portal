@@ -521,7 +521,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -1557,7 +1557,7 @@ export function createPortalServer(io, options = {}) {
 		on('createSession', (data) => {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const user = users.get(socket);
-			if (user && !user.canCreate) return sendError('You are not allowed to create a portal.');
+			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
 			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
 				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
 			}

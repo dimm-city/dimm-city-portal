@@ -64,10 +64,14 @@ in one process are independent.
   no trailing slash; an entry with a default port never matches, because a browser sends
   `https://dimm.city`, never `https://dimm.city:443`). A JSONP polling request (a `j` query parameter) is refused too: it carries no
   `Origin` (a `<script src>` on any site sends it) and would let that site in.
+- `guestsCanCreate` (default `true`): only `false` turns it off. With `false` a connection that has no user (the hook
+  answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
+  `canCreate` gets ("You are not allowed to create a portal."), and no session is made; it joins sessions as before.
+  Users are not affected (`canCreate` decides for them).
 - `authenticate(handshake)` (default none): called once per connection with
   `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }`, `{ guest: true }`
   or a falsy value to refuse. `id` is the site's user id (string, 1 to 128 chars), `name` follows the name rule,
-  `canCreate` is optional (default `true`) and applies to users: a guest may create a session. `{ guest: true }` (exactly `true`) says the connection has no user:
+  `canCreate` is optional (default `true`) and applies to users: a guest may create a session unless `guestsCanCreate` is `false`. `{ guest: true }` (exactly `true`) says the connection has no user:
   the hub handles it as on a hub without the hook (the name is the one in the payload, the seat is found by its
   id and secret, Leave removes the seat, it may create a session). A falsy or invalid result (`{ guest: false }`
   included), a throw or a rejection refuses
@@ -114,7 +118,7 @@ in one process are independent.
   socket: a new socket, a second tab or a reconnect does not refill it, and the buckets go with the
   seat. `createSession` and `joinSession` are counted per client address, `String(limits.address(handshake))`
   with the Socket.IO handshake (a throw falls back to `handshake.address`), when the event arrives: a
-  `createSession` is checked after the `canCreate` check of `authenticate` (which decides who may create,
+  `createSession` is checked after the `canCreate` check of `authenticate` and `guestsCanCreate` (which decide who may create,
   and which this does not repeat) and after the session cap and the address's share of it (a create refused
   by either takes nothing from the address's allowance), a `joinSession` before its session is looked up
   (so guessing session ids is limited too). A rejoin at connection is not a `joinSession` and is not counted. The standalone
@@ -644,7 +648,14 @@ entry that is not a pair of finite numbers.
   expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
-  sent; when set the session form does not ask for a name).
+  sent; when set the session form does not ask for a name). When `auth` is a function that throws or rejects, no
+  handshake is sent for that attempt: the client warns "config.auth failed" in the console, closes the transport
+  (not the engine, which would wait for an upgrade under way), sets the connection to `offline` ("Cannot reach the
+  portal hub. Retrying...") and socket.io-client's own retry schedule repeats the attempt, calling the function
+  again each time. The hub's `authenticate` hook is not called, a person in a session stays in it, and when the
+  function works again the connection is made without anyone pressing anything and the person is back in the same
+  seat, as after a connection that dropped. A Create or Connect pressed meanwhile is sent once connected (only the
+  latest). A function that returns, whatever it returns, the object form, and a page without `auth` are unchanged.
   A `connect_error` after which the socket is no longer `active` (the hub's middleware refused, and
   socket.io-client does not retry) is shown as a refusal with the hub's message; any other
   `connect_error` is "Cannot reach the portal hub. Retrying...". The refusal line is shown whenever the
@@ -856,9 +867,9 @@ entry that is not a pair of finite numbers.
   has it, the client does nothing special: the page leaves the session and shows the form in create mode (no name
   field), the session id is no longer in the address and the saved seat is forgotten. Create makes a session as a guest
   under the name the page still holds; the user's seat stays and they return to it by opening the session's link again
-  while signed in. The same happens when `config.auth` is a function that throws or rejects: the client connects without
-  the site's fields and warns "config.auth failed" in the console, so with such a hook the connection is a guest; a
-  site's function returns a token the hook refuses (the empty string) when its request fails. A refused page keeps its
+  while signed in. A function that throws or rejects is not a guest: nothing is
+  sent and the page retries (see 5.3), so a site's function may let a failed request reject and return the empty token
+  (which the hook refuses) only for an answer that means "not signed in". A refused page keeps its
   seat's details, and its next Connect calls `config.auth` again: that returns the person to the seat only when
   `config.auth` is a function that now gives a valid token (with an object, after a reload with a valid token the person
   opens the session's link again). A site leaves `config.auth` unset for a guest, and gives a function so each
@@ -1052,16 +1063,23 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (comma separated, becomes `allowedOrigins`; `authenticate` only with `PORTAL_AUTH_SECRET`, below) come from the
   environment. After `npm run build && npm start` the whole app including the hub works on one
   port with no environment variables. It shuts down on SIGTERM and SIGINT.
-- `PORTAL_AUTH_SECRET`: when set (not empty), `server.js` passes
-  an `authenticate` hook to the hub: a handshake with no `auth.token` (`undefined`, `null`, or no `auth`) is a guest, any
+- `PORTAL_AUTH_SECRET`: when set (not empty and not only white space), `server.js` passes
+  `portalTokenAuth(secret)` as the `authenticate` hook to the hub: a handshake with no `auth.token` (`undefined`, `null`, or no `auth`) is a guest, any
   other `auth.token` goes to `verifyPortalToken(auth.token, secret)`: valid, it is that user; not valid (expired, damaged,
   another secret, not a string, empty) the answer is `null`, which refuses the connection (`Authentication failed`), so a
   signed-in person whose token expires keeps their seat (a refused page keeps its seat's details, see 5.4 and docs/server-example.md) instead of becoming a guest.
-  Unset: no hook, as before. `src/lib/server/token.js` holds `createPortalToken(user, secret, { expiresInSeconds })` and
-  `verifyPortalToken(token, secret)`: HS256, claims `sub`, `name`, `iat`, `exp`, 12 hours by default, at most 4096
+  Unset, empty or only white space: no hook, as before. `src/lib/server/token.js` holds `createPortalToken(user, secret, { expiresInSeconds })`,
+  `verifyPortalToken(token, secret)`, `portalTokenAuth(secret)` and `portalName(name)`: HS256, claims `sub`, `name`, `iat`, `exp`, 12 hours by default, at most 4096
   characters, imports only `node:crypto`; `user.id` is 1 to 128 characters and `user.name` 1 to 60 after trimming (the
   hub's limits; the token carries the trimmed name), `createPortalToken` throws without them and `verifyPortalToken`
-  answers `null` for a token without them. The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
+  answers `null` for a token without them. A secret that is empty or only white space is no secret: `createPortalToken`
+  and `portalTokenAuth` throw a `TypeError`, `verifyPortalToken` answers `null`; any other secret is used exactly as given
+  (not trimmed). `portalTokenAuth(secret)` returns a function for the `authenticate` option that answers `{ guest: true }` for a
+  handshake whose `auth.token` is `undefined` or `null` (or with no `auth`), otherwise what `verifyPortalToken(auth.token, secret)`
+  answers (the user, or `null`); it never throws. `portalName(name)` answers the name the hub accepts, made from any string,
+  or `null`: not a string is `null`, the name is trimmed (nothing left is `null`), a name over 60 (by `String.prototype.length`) is
+  cut to at most 60 without splitting a surrogate pair and trimmed again; a non-null answer is always accepted by
+  `createPortalToken`. `createPortalToken` and `verifyPortalToken` keep their own rule (a name over 60 still throws and fails). The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
   import it. A site passes the token as `config.auth = { token }` or `() => ({ token })`.
 - `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
   sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`

@@ -2,7 +2,7 @@ import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createPortalToken, verifyPortalToken } from '../../src/lib/server/token.js';
+import { createPortalToken, verifyPortalToken, portalTokenAuth, portalName } from '../../src/lib/server/token.js';
 
 const SECRET = 'a secret only the site and the hub know';
 const user = { id: 'user-1', name: 'Ari' };
@@ -243,6 +243,85 @@ describe('portal token', () => {
 		}
 		assert.throws(() => any({ id: 'u' }, SECRET), TypeError);
 		assert.equal(typeof any({ id: 'u', name: 'n'.repeat(60) }, SECRET), 'string');
+	});
+
+	test('a secret of only white space is no secret', () => {
+		const any = /** @type {any} */ (createPortalToken);
+		for (const secret of ['   ', '\t\n', '   ']) {
+			assert.throws(() => any(user, secret), TypeError, JSON.stringify(secret));
+			assert.equal(verifyPortalToken(createPortalToken(user, SECRET), secret), null);
+			// even a token signed with it
+			const signed = forge({ alg: 'HS256', typ: 'JWT' }, { sub: 'user-1', name: 'Ari', exp: soon() }, secret);
+			assert.equal(verifyPortalToken(signed, secret), null);
+		}
+		// any other secret is used exactly as given: not trimmed
+		const padded = `  ${SECRET}  `;
+		const token = createPortalToken(user, padded);
+		assert.deepEqual(verifyPortalToken(token, padded), user);
+		assert.equal(verifyPortalToken(token, SECRET), null);
+	});
+
+	test('portalTokenAuth answers guest, the user or null, and needs a secret', () => {
+		const hook = portalTokenAuth(SECRET);
+		const good = createPortalToken(user, SECRET);
+		const expired = forge({ alg: 'HS256', typ: 'JWT' }, { sub: 'user-1', name: 'Ari', exp: Math.floor(Date.now() / 1000) - 10 });
+		assert.deepEqual(hook({}), { guest: true }, 'no auth');
+		assert.deepEqual(hook({ auth: {} }), { guest: true }, 'no token');
+		assert.deepEqual(hook({ auth: { token: undefined } }), { guest: true });
+		assert.deepEqual(hook({ auth: { token: null } }), { guest: true }, 'null token');
+		assert.deepEqual(hook({ auth: { token: good } }), user);
+		assert.equal(hook({ auth: { token: expired } }), null, 'expired');
+		assert.equal(hook({ auth: { token: createPortalToken(user, 'another') } }), null, 'another secret');
+		assert.equal(hook({ auth: { token: '' } }), null, 'empty string');
+		assert.equal(hook({ auth: { token: 5 } }), null, 'number');
+		// never throws
+		for (const handshake of [undefined, null, 5, { auth: null }, { auth: 'x' }, { get auth() { throw new Error('x'); } }]) {
+			assert.doesNotThrow(() => hook(/** @type {any} */ (handshake)));
+		}
+		const any = /** @type {any} */ (portalTokenAuth);
+		for (const secret of [undefined, null, '', '   ', 5]) assert.throws(() => any(secret), TypeError, String(secret));
+	});
+
+	test('portalName makes the name the hub accepts, or null', () => {
+		const pair = '\u{1F600}'; // two UTF-16 units
+		const cases = [
+			// not a string
+			[undefined, null],
+			[null, null],
+			[5, null],
+			[['Ari'], null],
+			// nothing left after trimming
+			['', null],
+			['   ', null],
+			['\n\t ', null],
+			// trimmed
+			['  Ari  ', 'Ari'],
+			['Ari', 'Ari'],
+			// exactly 60 stays, 61 is cut
+			['n'.repeat(60), 'n'.repeat(60)],
+			['n'.repeat(61), 'n'.repeat(60)],
+			[` ${'n'.repeat(60)} `, 'n'.repeat(60)],
+			['n'.repeat(500), 'n'.repeat(60)],
+			// a cut that leaves a space at the end is trimmed again
+			[`${'n'.repeat(59)} tail`, 'n'.repeat(59)],
+			// a cut through a surrogate pair drops the pair
+			[`${'n'.repeat(59)}${pair}`, 'n'.repeat(59)],
+			[`${'n'.repeat(58)}${pair}${pair}`, `${'n'.repeat(58)}${pair}`],
+			// a pair that ends exactly at 60 stays
+			[`${'n'.repeat(58)}${pair}x`, `${'n'.repeat(58)}${pair}`]
+		];
+		for (const [given, expected] of cases) {
+			assert.equal(portalName(given), expected, JSON.stringify(given));
+		}
+		// a long name made only of white space after the first characters
+		assert.equal(portalName(`a${' '.repeat(100)}b`), 'a');
+		// every non-null result is accepted by createPortalToken
+		for (const [given] of cases) {
+			const name = portalName(given);
+			if (name === null) continue;
+			assert.ok(name.length <= 60);
+			assert.deepEqual(verifyPortalToken(createPortalToken({ id: 'u', name }, SECRET), SECRET), { id: 'u', name });
+		}
 	});
 
 	test('the module depends on node:crypto and nothing else', () => {
