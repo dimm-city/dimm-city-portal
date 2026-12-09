@@ -46,7 +46,7 @@
  * @property {string} [hubPath] - The Socket.IO path of the hub. Defaults to `/portal-hub`.
  * @property {object | (() => object | Promise<object>)} [auth] - Fields merged into the Socket.IO handshake `auth` on every connect and reconnect, for the hub's `authenticate` hook (a token, say). The hub's own fields win a clash. When set, the session form does not ask for a name. When a function throws or rejects, no connection is made for that attempt: the page behaves as for a hub it cannot reach and tries again, calling the function again each time.
  * @property {string | null} [portalId] - The session to join or rejoin, normally taken from the invite link.
- * @property {string} [mode] - `'join'` opens the session form in join mode; anything else is create mode. A `portalId` means join mode whatever this says.
+ * @property {string | null} [mode] - `'join'` opens the session form in join mode; anything else is create mode. A `portalId` means join mode whatever this says.
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
  * @property {string} [assetsBase] - Where the files in the package's `assets` and `dice` folders are served, without a trailing slash. Defaults to `''` (the site root: `/assets/...`, `/dice/...`). The icon sprite has to be on the page's own origin.
  * @property {boolean} [allowHubSwitching] - A boolean value indicating whether the player can switch between hubs.
