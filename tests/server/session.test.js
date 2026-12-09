@@ -339,6 +339,23 @@ describe('presence, rejoin and cleanup', () => {
 		assert.equal(u.players[0].connected, true);
 	});
 
+	test('rejoinFailed says gone: true when there is no such session, and not when only the seat is wrong', async () => {
+		const { host, created, joined } = await hostAndPlayer(t);
+		const none = await t.connect({ ...creds(joined), sessionId: 'unknown-session-id' });
+		await settle(40);
+		assert.deepEqual(received(none, 'rejoinFailed'), [[{ sessionId: 'unknown-session-id', gone: true }]]);
+		const wrong = await t.connect({ ...creds(joined), secret: 'wrong' });
+		await settle(40);
+		assert.deepEqual(received(wrong, 'rejoinFailed'), [[{ sessionId: created.sessionId }]]);
+		assert.equal('gone' in received(wrong, 'rejoinFailed')[0][0], false);
+		// A session that has ended is no such session either.
+		host.emit('endSession');
+		await settle(100);
+		const late = await t.connect({ ...creds(joined) });
+		await settle(60);
+		assert.deepEqual(received(late, 'rejoinFailed'), [[{ sessionId: created.sessionId, gone: true }]]);
+	});
+
 	test('wrong secret, wrong player id and unknown session get rejoinFailed', async () => {
 		const { created, joined } = await hostAndPlayer(t);
 		const cases = [
@@ -354,7 +371,11 @@ describe('presence, rejoin and cleanup', () => {
 			const s = await t.connect(auth);
 			await settle(40);
 			assert.equal(received(s, 'rejoinFailed').length, 1, JSON.stringify(auth));
-			assert.deepEqual(received(s, 'rejoinFailed')[0][0], { sessionId: auth.sessionId });
+			// `gone` says there is no such session; a seat that is wrong in a session that exists does not carry it.
+			assert.deepEqual(
+				received(s, 'rejoinFailed')[0][0],
+				auth.sessionId === 'unknown-session-id' ? { sessionId: auth.sessionId, gone: true } : { sessionId: auth.sessionId }
+			);
 			assert.equal(received(s, 'sessionJoined').length, 0);
 			const read = await emitAck(s, 'commandsSince', 0);
 			assert.deepEqual(read, { commands: [], hasMore: false });

@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import ChatPanel from '../ChatPanel.svelte';
-	import { beginCommandSync, chatOpen, player } from '../PortalStore.js';
+	import { beginCommandSync, chatAnnouncement, chatOpen, player } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
 
 	let { backgroundImageUrl } = $props();
@@ -45,6 +45,7 @@
 <div class="editor-container">
 	<div bind:this={editorElement}></div>
 	{#if $chatOpen}<ChatPanel />{/if}
+	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
 </div>
 
 <style>
@@ -58,5 +59,14 @@
 		height: 100%;
 		position: relative;
 		container-type: inline-size;
+	}
+	/* Read out, never seen, and out of the layout. */
+	.chat-announcement {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>

@@ -24,3 +24,30 @@ test('the session ends while a player is reconnecting: on the form the page is c
 	expect(await ari.locator('.notice').allTextContents()).not.toContain('Cannot reach the portal hub. Retrying...');
 	expect((await toasts(ari)).length).toBeGreaterThan(0);
 });
+
+test('a page that opened an invitation and finds the portal gone after a restart gets the create form, not an invitation that leads nowhere', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	expect((await state(ari)).url).toContain(id);
+
+	// The hub restarts and has no storage: the session is gone. Ari's page is reloaded, at its invitation, with its
+	// saved seat, and its connection is held until the new hub is there.
+	let hold = true;
+	const stalled = [];
+	await ari.route('**/portal-hub/**', (route) => (hold ? stalled.push(route) : route.continue()));
+	await app.restartHub();
+	await ari.reload();
+	hold = false;
+	for (const route of stalled) await route.continue();
+
+	await expect(ari.getByText('You are no longer in that session; it may have ended. Create a new portal or join another one.')).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await expect(ari.getByText('You can join again')).toHaveCount(0);
+	await expect(ari.getByText('no longer valid')).toHaveCount(0);
+	expect((await state(ari)).inSession).toBe(false);
+});

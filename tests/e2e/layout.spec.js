@@ -159,3 +159,50 @@ test('a wrapped heading has room, and the title at 1280 px keeps its height', as
 	// 64 px is the height the title has on 75d86f0: a small line above a large one, 32 px each.
 	expect((await h1(wide)).height).toBe(64);
 });
+
+test('a name of 60 characters without a space wraps in the chat panel', async ({ participant, app }) => {
+	const name = 'Abcdefghij'.repeat(6);
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
+	await joinSession(ari, app.url, id, name);
+	await ari.getByRole('button', { name: /^chat/ }).click();
+	await ari.getByRole('textbox', { name: 'Message', exact: true }).fill('hello');
+	await ari.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
+	const who = ari.getByRole('log', { name: 'Chat messages' }).locator('.who');
+	await expect(who).toHaveText(name);
+	const fit = await who.evaluate((e) => {
+		const list = e.closest('ol');
+		const panel = e.closest('.chat-panel');
+		return {
+			right: Math.round(e.getBoundingClientRect().right),
+			panel: Math.round(panel.getBoundingClientRect().right),
+			scrollWidth: list.scrollWidth,
+			clientWidth: list.clientWidth
+		};
+	});
+	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.panel);
+	expect(fit.scrollWidth, JSON.stringify(fit)).toBeLessThanOrEqual(fit.clientWidth);
+});
+
+test('the title has the fixed line height from the width at which it first has two lines', async ({ participant, app }) => {
+	const page = await participant('title', { viewport: { width: 1280, height: 700 } });
+	await page.goto(app.url);
+	await page.locator('h1').first().waitFor();
+	// The heading font is in use: the title's lines are the font's, not the fallback's.
+	await expect
+		.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family === 'lixdu' && f.status === 'loaded')))
+		.toBe(true);
+	await page.evaluate(() => document.fonts.ready);
+	const at = async (width) => {
+		await page.setViewportSize({ width, height: 700 });
+		return page.locator('h1').first().evaluate((e) => e.getBoundingClientRect().height);
+	};
+	// Measured with the font loaded: three lines up to 662 px (105.6 px), two lines from 663 px.
+	expect(await at(662)).toBeCloseTo(105.61, 1);
+	expect(await at(663)).toBe(64);
+	expect(await at(664)).toBe(64);
+	expect(await at(671)).toBe(64);
+	expect(await at(375)).toBeCloseTo(140.81, 1);
+	expect(await at(1280)).toBe(64);
+});

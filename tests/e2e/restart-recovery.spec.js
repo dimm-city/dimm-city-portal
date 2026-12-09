@@ -22,7 +22,7 @@ const storage = {
 test.use({ hubOptions: { diceRules: dimmCityDice, storage } });
 test.afterEach(() => Object.assign(control, { loadDelayMs: 0, failLoad: false, loads: 0 }));
 
-const RESTARTED = 'The server restarted and the canvas was reloaded. The last few changes before it may be missing.';
+const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
 const restartToasts = async (page) => (await toasts(page)).filter((t) => t === RESTARTED).length;
 const connection = (page) => inApp(page, ({ m, g }) => g(m.connectionStatus));
 const built = (page) => expect.poll(() => inApp(page, ({ ed, g, m }) => !!ed && g(m.canvasCurrent))).toBe(true);

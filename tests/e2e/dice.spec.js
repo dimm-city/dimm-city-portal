@@ -2,9 +2,32 @@ import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { io as connectClient } from 'socket.io-client';
 import { test, expect } from './helpers/fixtures.js';
-import { createSession, diceButtonChanges, inApp, joinSession, recordDiceButtons, state, toasts } from './helpers/portal.js';
+import {
+	createSession,
+	diceButtonChanges,
+	drawStroke,
+	expectSameCanvas,
+	inApp,
+	joinSession,
+	recordDiceButtons,
+	state,
+	toasts
+} from './helpers/portal.js';
 
 const OUTCOMES = 'Triumph|Success|Hard Choice|Failure|Catastrophe';
+
+/**
+ * Set the hub's clock (it runs in this process) back to `at`, the time of a roll, and let it tick on from there until the
+ * returned function is called. A page that rejoins is told the hub's time and holds a roll back for what is left of
+ * its reveal time; how long the machine took to get from the roll to the rejoin is then no part of what the test sees.
+ * @param {number} at
+ */
+function hubClockFrom(at) {
+	const realNow = Date.now;
+	const start = realNow();
+	Date.now = () => at + (realNow() - start);
+	return () => (Date.now = realNow);
+}
 
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', async ({
 	participant,
@@ -51,6 +74,55 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
 });
 
+test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	// A real roll: the layer is on screen above the canvas, and it takes no pointer input.
+	await host.evaluate(() => {
+		window.__layer = [];
+		const watch = (container) => {
+			new MutationObserver(() => {
+				if (container.classList.contains('rolling')) {
+					const canvas = container.querySelector('canvas');
+					window.__layer.push({
+						container: getComputedStyle(container).pointerEvents,
+						canvas: canvas ? getComputedStyle(canvas).pointerEvents : 'none'
+					});
+				}
+			}).observe(container, { attributes: true, attributeFilter: ['class'] });
+		};
+		const find = () => {
+			const container = document.querySelector('.dice-container');
+			if (container) watch(container);
+			else requestAnimationFrame(find);
+		};
+		find();
+	});
+	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
+	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
+	await expect(host.locator('.dice-container.rolling')).toHaveCount(0, { timeout: 15_000 });
+	const layer = await host.evaluate(() => window.__layer);
+	expect(layer.length, 'the layer was rolling').toBeGreaterThan(0);
+	await host.keyboard.press('Escape');
+	for (const l of layer) expect(l).toEqual({ container: 'none', canvas: 'none' });
+
+	// How long the dice stay on screen depends on the machine, so hold the layer in its rolling state
+	// (as the roll sets it) while the stroke is drawn, and draw it where the layer lies over the canvas.
+	await host.evaluate(() => document.querySelector('.dice-container').classList.add('rolling'));
+	const top = await host.evaluate(() => {
+		const at = document.elementFromPoint(450, 300);
+		return at?.closest('.dice-container') ? 'dice' : at?.className;
+	});
+	expect(top, 'the dice layer does not take the pointer').not.toBe('dice');
+	await drawStroke(host, [[450, 300], [550, 350]]);
+	await expectSameCanvas([host, ari], 1);
+	await host.evaluate(() => document.querySelector('.dice-container').classList.remove('rolling'));
+});
+
 test('a roll shows the roller\'s name as text: a name with markup runs nothing', async ({ participant, app }) => {
 	const name = 'A&amp;<img src=x onerror="window.__ran=1">';
 	const host = await participant('host');
@@ -95,9 +167,16 @@ test('a tab that reloads while dice are rolling lists the roll only when the oth
 	await inApp(host, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d20' }));
 	await expect.poll(() => host.evaluate(() => window.__at)).toBeGreaterThan(0);
 	const at = await host.evaluate(() => window.__at);
+	// The hub tells the page the time it has when the page rejoins: it is the time of the roll, as it would be if the machine were fast.
+	const released = Date.now();
+	const restoreClock = hubClockFrom(at);
 	hold = false;
-	for (const route of stalled) await route.continue();
-	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+	try {
+		for (const route of stalled) await route.continue();
+		await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+	} finally {
+		restoreClock();
+	}
 	await inApp(ari, ({ m }) => {
 		window.__listedAt = 0;
 		m.diceRolls.subscribe((list) => {
@@ -105,11 +184,11 @@ test('a tab that reloads while dice are rolling lists the roll only when the oth
 		});
 	});
 
-	// Not listed while it is younger than the reveal time, listed within about a second after it.
-	expect(Date.now() - at).toBeLessThan(6000);
+	// Not listed while it is younger than the reveal time, listed within about a second after it. The roll was as old as
+	// the rejoin took, by the hub's clock, so it is listed about the reveal time after the release.
 	expect((await state(ari)).diceRolls).toEqual([]);
 	await expect.poll(() => ari.evaluate(() => window.__listedAt), { timeout: 15_000 }).toBeGreaterThan(0);
-	const held = (await ari.evaluate(() => window.__listedAt)) - at;
+	const held = (await ari.evaluate(() => window.__listedAt)) - released;
 	expect(held).toBeGreaterThanOrEqual(5900);
 	expect(held).toBeLessThanOrEqual(7000);
 	expect((await state(ari)).diceRolls[0].playerName).toBe('Dana');
@@ -163,8 +242,14 @@ test('a roll this page already lists stays listed across a rejoin inside the rev
 
 	await inApp(host, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d20' }));
 	await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(1);
-	await inApp(ari, ({ m }) => m.socket.io.engine.close());
-	await expect.poll(() => ari.evaluate(() => window.__joined)).not.toBeNull();
+	// The rejoin is made at the time of the roll by the hub's clock, however long the machine took to get here.
+	const restoreClock = hubClockFrom(await ari.evaluate(() => window.__at));
+	try {
+		await inApp(ari, ({ m }) => m.socket.io.engine.close());
+		await expect.poll(() => ari.evaluate(() => window.__joined)).not.toBeNull();
+	} finally {
+		restoreClock();
+	}
 	await ari.waitForTimeout(7000);
 
 	// The rejoin was inside the reveal time of the roll, and the page's list never went back to empty.
@@ -222,13 +307,18 @@ for (const how of ['reload', 'reconnect']) {
 			syncBuiltinESMExports();
 		}
 		const at = await host.evaluate(() => window.__at);
+		// The hub tells the page the time it has when the page rejoins: the time of the roll, as it would be if the machine were fast.
+		const restoreClock = hubClockFrom(at);
 		hold = false;
-		for (const route of stalled) await route.continue();
-		if (how === 'reload') await expect.poll(async () => (await state(ari)).inSession).toBe(true);
-		else await expect.poll(() => ari.evaluate(() => window.__joins)).toEqual([1]);
+		try {
+			for (const route of stalled) await route.continue();
+			if (how === 'reload') await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+			else await expect.poll(() => ari.evaluate(() => window.__joins)).toEqual([1]);
+		} finally {
+			restoreClock();
+		}
 
 		// Held back: the roll is not listed and the dice control has not been told what it made next.
-		expect(Date.now() - at).toBeLessThan(6000);
 		expect((await state(ari)).diceRolls).toEqual([]);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
 		await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();

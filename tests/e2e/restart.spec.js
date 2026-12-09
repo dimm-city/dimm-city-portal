@@ -20,8 +20,8 @@ const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 test.use({ hubOptions: { diceRules: dimmCityDice, storage: createFileStorage(dir) } });
 
-const RESTARTED = /server restarted/i;
-const RESTARTED_TEXT = 'The server restarted and the canvas was reloaded. The last few changes before it may be missing.';
+const RESTARTED = /loaded again on the server/i;
+const RESTARTED_TEXT = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
 
 async function table(participant, app) {
 	const host = await participant('host');

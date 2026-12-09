@@ -57,9 +57,9 @@
 		container-type: inline-size;
 	}
 
-	/* The pages' title, "Dimm City Portal", is on one line from this width: there it keeps the
+	/* The pages' title, "Dimm City Portal", has two lines from this width: there it keeps the
 	   fixed line height, so that it looks as it did before a wrapped title got more room. */
-	@container (min-width: 42rem) {
+	@container (min-width: 41.4375rem) {
 		.layout-container :global(h1) {
 			line-height: var(--line-height-header);
 		}

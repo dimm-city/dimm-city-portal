@@ -86,7 +86,7 @@
 
         --color-primary-text: #f3f3f3;
         /* Increased opacity for readability */
-        --color-text-muted: #c4c0c0;
+        --color-primary-text-muted: #c4c0c0;
 
         /* Accent Colors */
         --color-accent-one: #ffa600;

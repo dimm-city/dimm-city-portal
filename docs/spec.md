@@ -355,7 +355,7 @@ There is no other trigger.
 
 ### 4.4 Server to client
 
-`sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId })`,
+`sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
 `newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
@@ -367,7 +367,7 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   `auth: { sessionId, playerId, secret }`. In the `connection` handler, before any event handler
   can run: if `auth.sessionId` is a non-empty string, validate all three. Valid: bind the socket,
   join the room, emit `sessionJoined(JoinPayload)` with `rejoined: true` to it, and
-  `playersUpdated` to the others. Invalid: emit `rejoinFailed({ sessionId })`. No `sessionId` in
+  `playersUpdated` to the others. Invalid: emit `rejoinFailed({ sessionId })`, with `gone: true` added when there is no such session (never when the session exists and only the seat or the secret is wrong). No `sessionId` in
   auth: do nothing. With `authenticate`: the seat is looked up by the user's id in that session
   (found: bound as a rejoin; not found: `rejoinFailed`; a rejoin never creates a seat), and
   `playerId` and `secret` are ignored. A connection the hook answered `{ guest: true }` for is a guest: it is
@@ -696,17 +696,21 @@ entry that is not a pair of finite numbers.
   `body`, the Google font import, the `lixdu` `@font-face` for pages without a portal such as
   `/about`) are in `src/routes/page.css`; `src/app.html` gives `<body>` the class `portal-container` so the
   standalone page gets the theme. The dice container's element id is unique per page.
+  The dice layer is drawn above the canvas while dice roll (and behind it otherwise) but takes no pointer
+  input at any time: a stroke started while dice roll reaches the canvas under them.
+- Theme variables: the muted text colour is `--color-primary-text-muted` in both themes (light `#5a5a5a`, dark
+  `#c4c0c0`); there is no other name for it, and every use reads that one.
   The standalone page's own stylesheets are the Google font and the icon font of its footer, both from a CDN;
   nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and
   closes with (`slideInDown`, `slideOutUp`), so a host that embeds the portal gets the animation too.
 - Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
-  wraps (`overflow-wrap`) in the roll message, the player list and the recent rolls, so none of them is wider than
+  wraps (`overflow-wrap`) in the roll message, the player list, the recent rolls and the chat panel, so none of them is wider than
   its box or the window at 375 px. The heading of the create and join form takes the size that fits, `clamp(0.8rem,
-  (100cqi - 100px) / 14, 1.17em)`: the usual 1.17em from 362 px, smaller below, and the form is not wider than the window
+  (100cqi - 100px) / 14, 1.17em)`: the usual 1.17em from 363 px (362.08 px exactly), smaller below, and the form is not wider than the window
   at 320 px in either mode. A heading's line height is the larger of `--line-height-header` and 1.1em, so the
   lines of a wrapped `h1` do not overlap (that variable takes a length or a percentage). The standalone layout keeps
-  the fixed line height for its `h1` from a container width of 42rem, where the title "Dimm City Portal" is on
-  one line, so the title is 64 px high from there up, as it was.
+  the fixed line height for its `h1` from a container width of 663 px (41.4375rem), where the title "Dimm City Portal" first
+  has two lines (the heading font loaded), so the title is 64 px high from there up, as it was.
 - The module state is a singleton: one `Portal` per page.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
 - Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.
@@ -718,7 +722,12 @@ entry that is not a pair of finite numbers.
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
   `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
 - `host` and `players` stores come from the payload and are replaced on `playersUpdated`. The roster is how a client learns *other* players' token ids; its own comes only from the join payload and `postCommand` acks.
-- `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone.
+- `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone. A page that opened
+  an invitation (`?mode=join&session=ID`) and has no session yet is told "Your saved seat in this portal is no
+  longer valid. You can join again." and stays in join mode, because the session exists and only the seat is
+  wrong; when the payload says `gone: true` (no such session) it takes the other branch instead: the form in
+  create mode with "You are no longer in that session; it may have ended. Create a new portal or join another one."
+  (the invitation would only be answered "Invalid portal ID"). A page that had left or asked for something is not told either.
 - `sessionEnded`: clear credentials, return to the form; non-hosts are told the Dream Master ended
   it.
 - Socket `disconnect` while in a session: tell the user the connection dropped and that it is
@@ -736,8 +745,8 @@ entry that is not a pair of finite numbers.
   joined with (this page's seat, or the stored credentials the handshake used) and goes on sending it.
   With the site's `authenticate` hook there is none to keep and the seat has an empty secret. The page
   remembers the payload's `epoch`; a rejoin of the same session with a live editor and another `epoch` means the
-  hub restarted (or unloaded the session): the editor is rebuilt from the hub in the user's current view, with
-  the warning "The server restarted and the canvas was reloaded. The last few changes before it may be missing.",
+  hub restarted (or unloaded the session and loaded it again): the editor is rebuilt from the hub in the user's current view, with
+  the warning "The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.",
   instead of catching up with the old watermark. Credentials are saved from every join and rejoin payload
   that carries a seat (with `authenticate` too). A page that is in the session when its rejoin gets `rejoinUnavailable`
   shows itself offline and rejoins every 2 s (one retry pending at a time) until the hub can load the session,
@@ -945,6 +954,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
   clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
   becomes "chat, N unread" while there are unread messages (just "chat" otherwise). The history of a join or reload is not unread.
+- While the panel is closed, a message from another player is also announced: the editor's box holds an
+  element that is `aria-live="polite"`, not visible and out of the layout, and a message puts
+  `New chat message from NAME. N unread.` into it (N is the count the button names; NAME is set as text, never
+  markup). Opening the panel (or forgetting the session) empties it. Nothing is announced while the panel is
+  open (its list is a `role="log"`), nor for the page's own messages, nor for the history of a join or rejoin.
 - The panel shows each message as the sender's name, the time and the text. The text is
   rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
 - The text box has the visible label "Message", allows 500 characters, and Enter or the Send

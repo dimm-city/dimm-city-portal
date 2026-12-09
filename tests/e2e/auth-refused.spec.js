@@ -267,7 +267,7 @@ test('a Create pressed while refused does not fire later, when the kept seat tur
 		await bo.getByRole('button', { name: 'connect mode' }).click();
 		await bo.getByLabel('Portal ID').fill(id);
 		await bo.getByRole('button', { name: 'Connect', exact: true }).click();
-		await expect(bo.getByText('Your saved seat in this portal is no longer valid. You can join again.')).toBeVisible();
+		await expect(bo.getByText('You are no longer in that session; it may have ended. Create a new portal or join another one.')).toBeVisible();
 		await bo.waitForTimeout(500); // only to show that no Create follows
 		expect((await state(bo)).inSession).toBe(false);
 		expect(created).toBe(0);

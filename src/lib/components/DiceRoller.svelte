@@ -116,6 +116,8 @@
 		transition: all 200ms cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-delay: 400ms;
 		overflow: hidden;
+		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
+		pointer-events: none;
 	}
 	.dice-container.rolling {
 		z-index: unset;

@@ -86,6 +86,9 @@ export const chatOpen = writable(false);
 /** How many messages arrived while the panel was closed. */
 export const chatUnread = writable(0);
 
+/** What a screen reader is told when a message from another player came in while the panel is closed. */
+export const chatAnnouncement = writable('');
+
 /**
  * @type {import('svelte/store').Writable<DC.PortalPlayer[]|any[]>}
  */
@@ -431,6 +434,7 @@ function resetSession() {
 	chatMessages.set([]);
 	chatOpen.set(false);
 	chatUnread.set(0);
+	chatAnnouncement.set('');
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -581,7 +585,11 @@ function onSessionStarted(data) {
 function onChatMessage(message) {
 	if (!message || typeof message.text !== 'string' || !get(sessionId)) return;
 	chatMessages.update((all) => [...all, message].slice(-MAX_CHAT_MESSAGES));
-	if (!get(chatOpen)) chatUnread.update((n) => n + 1);
+	if (get(chatOpen)) return;
+	chatUnread.update((n) => n + 1);
+	if (message.playerId !== get(player)?.id) {
+		chatAnnouncement.set(`New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
+	}
 }
 
 /** @param {string} text */
@@ -625,13 +633,14 @@ function onRejoinUnavailable(data) {
 	}, REJOIN_RETRY_MS);
 }
 
-/** @param {{ sessionId: string }} data */
+/** @param {{ sessionId: string, gone?: boolean }} data */
 function onRejoinFailed(data) {
 	clearTimeout(rejoinTimer);
 	rejoining.set(false);
 	const id = data?.sessionId;
 	// A saved seat that no longer works says nothing about the session itself.
-	const invited = !get(sessionId) && id === wantedId;
+	// The hub says `gone` when there is no such session: the invitation leads nowhere either.
+	const invited = !get(sessionId) && id === wantedId && data?.gone !== true;
 	const next = afterLeave ?? pending;
 	afterLeave = null;
 	pending = null;
@@ -777,8 +786,8 @@ let run = 0;
 let SerializableCommand = null;
 /** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
-/** What the user is told when the hub restarted. */
-const RESTARTED = 'The server restarted and the canvas was reloaded. The last few changes before it may be missing.';
+/** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
+const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
 /** The hub's `epoch` for the session this page is in; another one on a rejoin means the hub restarted. */
 let epoch = '';
 

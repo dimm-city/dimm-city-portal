@@ -1,7 +1,7 @@
 <script>
 	import { onMount, tick } from 'svelte';
 	import { assetUrl } from './assets.js';
-	import { chatMessages, chatOpen, chatUnread, connectionStatus, player, sendChat } from './PortalStore.js';
+	import { chatAnnouncement, chatMessages, chatOpen, chatUnread, connectionStatus, player, sendChat } from './PortalStore.js';
 
 	const MAX_LENGTH = 500;
 
@@ -15,6 +15,7 @@
 	// Opening the panel reads what came in while it was closed.
 	onMount(() => {
 		chatUnread.set(0);
+		chatAnnouncement.set('');
 		input?.focus();
 	});
 
@@ -135,6 +136,7 @@
 		margin-bottom: 0.5rem;
 	}
 	.who {
+		overflow-wrap: anywhere;
 		font-weight: 600;
 		color: var(--color-accent-one);
 	}
@@ -144,14 +146,14 @@
 	time {
 		margin-left: 0.5rem;
 		font-size: 0.75rem;
-		color: var(--color-text-muted);
+		color: var(--color-primary-text-muted);
 	}
 	.messages p {
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
 	}
 	.empty {
-		color: var(--color-text-muted);
+		color: var(--color-primary-text-muted);
 	}
 	form {
 		padding: 0.5rem;

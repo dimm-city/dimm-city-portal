@@ -1109,7 +1109,7 @@ export function createPortalServer(io, options = {}) {
 						: undefined;
 			// With the hook, a connection with no user is not given a seat that belongs to a user.
 			if (!session || !player || (!user && ((authenticate && player.userId) || !secretMatches(auth.secret, player.secretHash)))) {
-				socket.emit('rejoinFailed', { sessionId: auth.sessionId });
+				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
 				return;
 			}
 			bind(socket, session, player);
