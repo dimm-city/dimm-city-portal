@@ -82,7 +82,7 @@
 :where(.portal-container) h5,
 :where(.portal-container) h6 {
     font-family: var(--font-header);
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
     letter-spacing: var(--spacing-letter);
     /* The header font is a little taller than its font size: lines closer than 1.1em run into
        each other, as the lines of a wrapped h1 did (its font size is --line-height-header).
@@ -96,7 +96,7 @@
 }
 
 :where(.portal-container) a:hover {
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
 }
 
 

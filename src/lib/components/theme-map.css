@@ -45,6 +45,6 @@ This file maps the portal CSS properties to the properties for other libraries/c
 }
 
 :where(.portal-container) ._toastBtn::after {
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
     content: 'X';
 }

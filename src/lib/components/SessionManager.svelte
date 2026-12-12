@@ -105,7 +105,7 @@
 							name="portal-name"
 							type="text"
 							bind:value={portalName}
-							placeholder="Enter a name for the portal"
+							placeholder="Enter a portal name"
 							maxlength="60"
 							required
 						/>
@@ -171,8 +171,11 @@
 
 		content: '';
 	}
+	/* One width in both modes, as wide as the join form's heading needs, and no wider than the screen */
 	.session-form-container {
 		display: grid;
+		width: min(100%, 34rem);
+		margin-inline: auto;
 		height: 100%;
 
 		background: var(--color-bg-secondary-transparent);
@@ -210,7 +213,7 @@
 	.switch-mode {
 		appearance: none;
 		min-height: 44px;
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 		transition: color var(--transition-speed) ease-in-out;
 		&:hover{
 			color: var(--color-accent-two);
@@ -218,7 +221,7 @@
 	}
 	.notice {
 		text-align: center;
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 	}
 	form footer {
 		width: 100%;

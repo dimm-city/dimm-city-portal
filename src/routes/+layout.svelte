@@ -79,6 +79,6 @@
 		font-size: 1.5rem;
 	}
 	footer a {
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 	}
 </style>

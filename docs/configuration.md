@@ -88,7 +88,7 @@ The portal is styled with CSS custom properties, all set on `.portal-container`,
 
 - **Fonts:** `--font-header` (the lixdu heading font), `--font-main`, `--spacing-letter` and `--line-height-header`. `--line-height-header` takes a length or a percentage (`2rem`, `150%`), not a bare number or `normal`: headings use the larger of it and 1.1em, and `max()` is not valid with those.
 - **Colours of surfaces and text:** `--color-primary` and `--color-secondary` with their `-overlay` and `-muted` variants, `--color-bg-primary`, `--color-bg-secondary`, `--color-bg-transparent`, `--color-bg-secondary-transparent`, `--color-primary-text` and `--color-primary-text-muted`.
-- **Accents:** `--color-accent-one` and `--color-accent-two`.
+- **Accents:** `--color-accent-one` and `--color-accent-two`, and `--color-accent-one-text`, the first accent's colour for text: a darker shade of it in the light set, the accent itself in the dark set.
 - **Alerts:** `--color-alert-bg`, `--color-alert-text`, `--color-alert-accent`, `--color-warning-accent` and `--color-error-accent`, with the matching `--shadow-alert`, `--shadow-warning` and `--shadow-error`.
 - **Borders, shadows and motion:** `--outline-width`, `--border-width`, `--border-radius`, `--shadow-default`, `--shadow-primary`, `--shadow-accent-one`, `--shadow-accent-two`, `--transition-speed` and `--filter-backdrop`.
 - **Toasts:** `--toastContainerTop` and the other `--toast...` properties in `theme-map.css`.

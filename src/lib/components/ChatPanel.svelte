@@ -138,7 +138,7 @@
 	.who {
 		overflow-wrap: anywhere;
 		font-weight: 600;
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 	}
 	.own .who {
 		color: var(--color-accent-two);

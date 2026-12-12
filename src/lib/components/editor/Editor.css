@@ -13,7 +13,7 @@
     --selection-background-color: var(--color-bg-secondary-transparent);
     --selection-foreground-color: var(--color-primary-text);
 
-    --primary-action-foreground-color: var(--color-accent-one);
+    --primary-action-foreground-color: var(--color-accent-one-text);
 
     --shadow-color: var(--color-accent-two);
 }
@@ -37,7 +37,7 @@
 }
 
 :where(.portal-container) .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button:hover {
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
 
 }
 
@@ -87,7 +87,7 @@
     transition-duration: var(--transition-speed);
     transition-timing-function: ease-in-out;
     border: 1px solid transparent;
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button:not(:disabled):hover {
@@ -149,7 +149,7 @@
 :where(.portal-container) div.editor-container .editor-popup-menu-option:hover,
 :where(.portal-container) .editor-popup-menu-option:focus-visible {
     background-color: var(--background-color-2);
-    color: var(--color-accent-one);
+    color: var(--color-accent-one-text);
 }
 
 /* The chat button's unread mark: a dot on its icon. */
