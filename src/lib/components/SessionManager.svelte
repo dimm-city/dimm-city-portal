@@ -206,8 +206,10 @@
 		margin: auto;
 		width: 100%;
 	}
+	/* A tap target 44 px high */
 	.switch-mode {
 		appearance: none;
+		min-height: 44px;
 		color: var(--color-accent-one);
 		transition: color var(--transition-speed) ease-in-out;
 		&:hover{
@@ -228,20 +230,22 @@
 		justify-content: space-between;
 	}
 
+	/* The label is a dark shade of the theme's second accent, 4.5 to 1 or more on the button in
+	   both themes. The button shows the page through its background at rest, not through its
+	   label. */
 	footer button.connect-button {
 		font-family: var(--font-header);
 		width: 100%;
 		padding-block: 0.7rem;
-		color: var(--color-accent-two);
-		background-color: var(--color-accent-one);
+		color: color-mix(in srgb, var(--color-accent-two) 30%, black);
+		background-color: color-mix(in srgb, var(--color-accent-one) 80%, transparent);
 		border-radius: var(--border-radius);
-		opacity: 0.8;
 		transition:
-			opacity var(--transition-speed) ease-in-out,
+			background-color var(--transition-speed) ease-in-out,
 			box-shadow var(--transition-speed) ease-in-out;
 		&:hover {
 			box-shadow: var(--show-accent-one);
-			opacity: 1;
+			background-color: var(--color-accent-one);
 		}
 	}
 
