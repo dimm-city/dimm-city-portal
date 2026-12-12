@@ -37,6 +37,9 @@
     --color-accent-one: #cc6633;
     /* Muted orange */
     --color-accent-two: #2b428f;
+    /* The first accent as text: a darker orange of the same hue, 4.5 to 1 or more on the page and
+       on the form */
+    --color-accent-one-text: #7f3300;
 
 
     /* Borders and Shadows */
@@ -92,6 +95,7 @@
         --color-accent-one: #ffa600;
         /* Muted neon green */
         --color-accent-two: #c643ff;
+        --color-accent-one-text: var(--color-accent-one);
 
     }
 }

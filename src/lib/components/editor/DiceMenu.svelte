@@ -85,7 +85,7 @@
 	}
 	.pending {
 		margin: 0 0 0.5rem;
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 	}
 	.rolls .description {
 		display: block;
@@ -93,7 +93,7 @@
 		font-size: 0.7rem;
 	}
 	.rolls .next {
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 		font-style: italic;
 	}
 	.rolls {
@@ -107,7 +107,7 @@
 		overflow-wrap: break-word;
 	}
 	.rolls .number {
-		color: var(--color-accent-one);
+		color: var(--color-accent-one-text);
 	}
 	.rolls .empty {
 		color: var(--color-primary-text-muted);
