@@ -84,11 +84,11 @@ Other fields (for example `characters` and the dice theme fields) are kept with 
 
 ## Portal Styling
 
-The portal is styled with CSS custom properties, all set on `.portal-container`, the portal's root element. They are defined in [/src/lib/components/theme.css](/src/lib/components/theme.css), which has a light set and, under `prefers-color-scheme: dark`, a dark set. `theme-map.css` (next to it) maps them onto the properties of the toast library, and `styles.css` imports both. The main ones:
+The portal is styled with CSS custom properties, all set on `.portal-container`, the portal's root element. They are defined in [/src/lib/components/theme.css](/src/lib/components/theme.css) as aliases of the roles of the Dimm City core, `@dimm-city/ui/tokens.css` (`--color-primary` is `var(--dc-surface-page)`, `--color-accent-one` is `var(--dc-accent)`, and so on). The portal's root carries `data-dc-theme="system"`, so the colours are the core's light look (`paper`), or its dark look (`neon`) where the device asks for a dark one. The page must load `tokens.css` before the portal's styles: the standalone app imports it in `src/routes/+layout.svelte`, and a site that embeds the portal imports it, or defines the same `--dc-*` roles, itself. `theme-map.css` (next to it) maps them onto the properties of the toast library, and `styles.css` imports both. The main ones:
 
 - **Fonts:** `--font-header` (the lixdu heading font), `--font-main`, `--spacing-letter` and `--line-height-header`. `--line-height-header` takes a length or a percentage (`2rem`, `150%`), not a bare number or `normal`: headings use the larger of it and 1.1em, and `max()` is not valid with those.
 - **Colours of surfaces and text:** `--color-primary` and `--color-secondary` with their `-overlay` and `-muted` variants, `--color-bg-primary`, `--color-bg-secondary`, `--color-bg-transparent`, `--color-bg-secondary-transparent`, `--color-primary-text` and `--color-primary-text-muted`.
-- **Accents:** `--color-accent-one` and `--color-accent-two`, and `--color-accent-one-text`, the first accent's colour for text: a darker shade of it in the light set, the accent itself in the dark set.
+- **Accents:** `--color-accent-one` and `--color-accent-two`, and `--color-accent-one-text`, the first accent's colour for text.
 - **Alerts:** `--color-alert-bg`, `--color-alert-text`, `--color-alert-accent`, `--color-warning-accent` and `--color-error-accent`, with the matching `--shadow-alert`, `--shadow-warning` and `--shadow-error`.
 - **Borders, shadows and motion:** `--outline-width`, `--border-width`, `--border-radius`, `--shadow-default`, `--shadow-primary`, `--shadow-accent-one`, `--shadow-accent-two`, `--transition-speed` and `--filter-backdrop`.
 - **Toasts:** `--toastContainerTop` and the other `--toast...` properties in `theme-map.css`.
@@ -109,7 +109,7 @@ To create your own theme, override the properties with your preferred values. Fo
 </style>
 ```
 
-Override them on `.portal-container` (as above) or on an element inside it; setting them on `body` has no effect. A selector that outranks `.portal-container` (such as `body .portal-container`) also wins over the dark set. Properties that the light set defines in terms of others (`--color-bg-primary` takes `--color-primary`) follow the ones they are built from.
+Override them on `.portal-container` (as above) or on an element inside it; setting them on `body` has no effect. A property you override keeps your value in both looks. Properties that are built from others (`--color-bg-primary` takes `--color-primary`) follow the ones they are built from.
 
 ## Embedding the client in another site
 

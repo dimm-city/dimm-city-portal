@@ -59,7 +59,7 @@
 	.choices button {
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
-		color: var(--color-accent-two);
+		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-one);
 		border: none;
 		border-radius: var(--border-radius);

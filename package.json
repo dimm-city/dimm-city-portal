@@ -45,6 +45,7 @@
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
+		"@dimm-city/ui": "github:dimm-city/ui#bf4e9e27dcd81c9ddd5af157edd9e693b51e28ac",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",

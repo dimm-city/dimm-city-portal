@@ -139,7 +139,7 @@
 		width: 100%;
 		padding: 0.25rem;
 		font-family: var(--font-header);
-		color: var(--color-accent-one);
+		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);
 		opacity: 0.8;

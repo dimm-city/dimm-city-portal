@@ -233,14 +233,13 @@
 		justify-content: space-between;
 	}
 
-	/* The label is a dark shade of the theme's second accent, 4.5 to 1 or more on the button in
-	   both themes. The button shows the page through its background at rest, not through its
-	   label. */
+	/* The label is the core's text on an accent, 4.5 to 1 or more on the button in both looks.
+	   The button shows the page through its background at rest, not through its label. */
 	footer button.connect-button {
 		font-family: var(--font-header);
 		width: 100%;
 		padding-block: 0.7rem;
-		color: color-mix(in srgb, var(--color-accent-two) 30%, black);
+		color: var(--dc-text-on-accent);
 		background-color: color-mix(in srgb, var(--color-accent-one) 80%, transparent);
 		border-radius: var(--border-radius);
 		transition:
