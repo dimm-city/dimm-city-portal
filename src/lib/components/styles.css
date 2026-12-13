@@ -121,4 +121,9 @@
     :where(.portal-container) .dialog-footer > button {
         border: 2px solid ButtonText;
     }
+    /* Not under :where(): the toast library's own border rule must lose */
+    .portal-container ._toastItem {
+        border: 2px solid CanvasText;
+        background-color: Canvas;
+    }
 }

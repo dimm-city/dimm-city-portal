@@ -39,7 +39,6 @@ function rgbaToJson(color) {
 export class BootstrapIconProvider extends IconProvider {
 	makeDropdownIcon() {
 		const dropdown = makeIcon('chevron-compact-up', '100%');
-		dropdown.style.color = 'var(--fourth-accent)';
 		return dropdown;
 	}
 

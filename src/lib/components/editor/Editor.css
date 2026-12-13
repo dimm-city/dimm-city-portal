@@ -78,7 +78,7 @@
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button {
-    font-family: var(--main-font-family);
+    font-family: var(--font-main);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button {

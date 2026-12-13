@@ -73,7 +73,8 @@
 	}
 	.choices button:hover:not(:disabled) {
 		opacity: 1;
-		box-shadow: var(--shadow-accent-one);
+		/* The link colour's glow, the same hue as the label and border */
+		box-shadow: var(--shadow-accent-two);
 	}
 	.status {
 		height: 1.25rem; /* the same with and without text, so nothing jumps */
