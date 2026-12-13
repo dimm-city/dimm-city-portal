@@ -123,6 +123,13 @@
     color: var(--dc-text-on-accent);
 }
 
+/* The browser's grey placeholder (#757575) is under 4.5 to 1 on the input and on the form: the muted
+   text colour reaches it in both looks (opacity 1: Firefox dims placeholders by default) */
+:where(.portal-container) ::placeholder {
+    color: var(--dc-text-muted);
+    opacity: 1;
+}
+
 /* Where the visitor's own colours replace the Portal's, a button's fill is gone: a border keeps its shape */
 @media (forced-colors: active) {
     :where(.portal-container) .connect-button,
