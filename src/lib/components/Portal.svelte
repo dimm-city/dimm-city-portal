@@ -169,6 +169,13 @@
 	.portal-toasts :global(._toastContainer) {
 		position: absolute;
 	}
+	/* A toast never runs past the window's bottom (the invite link a player copies by hand is long at a
+	   large text size): it scrolls. Its toast item scrolls, not the item round it, which hosts the
+	   close button's focus marks */
+	.portal-toasts :global(._toastContainer ._toastItem) {
+		max-height: calc(100svh - var(--toastContainerTop) - 16px);
+		overflow-y: auto;
+	}
 	.confirm-text {
 		margin: 0;
 		overflow-wrap: anywhere;

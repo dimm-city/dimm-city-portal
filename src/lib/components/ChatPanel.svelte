@@ -191,4 +191,11 @@
 		display: block;
 		margin-top: 0.25rem;
 	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates:
+	   the panel is see-through over the drawing */
+	@media (forced-colors: active) {
+		.chat-panel {
+			background: Canvas;
+		}
+	}
 </style>

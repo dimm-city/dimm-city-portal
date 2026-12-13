@@ -270,4 +270,14 @@
 	footer small {
 		padding-inline: 0.25rem;
 	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the art layer and the see-through form */
+	@media (forced-colors: active) {
+		.session-manager-container::before {
+			display: none;
+		}
+		.session-form-container {
+			background: Canvas;
+			backdrop-filter: none;
+		}
+	}
 </style>

@@ -257,4 +257,15 @@
 			position: absolute;
 		}
 	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the shade and the see-through panel */
+	@media (forced-colors: active) {
+		dialog,
+		dialog[open]::backdrop {
+			background-color: transparent;
+		}
+		.dialog-container {
+			background: Canvas;
+			backdrop-filter: none;
+		}
+	}
 </style>

@@ -40,9 +40,11 @@
 }
 
 /* The action row wraps like the tool row, so no button (Undo, its last) leaves a narrow window: its
-   seven buttons need 336px, more than a 320-360px phone has inside the padding */
+   seven buttons need 336px, more than a 320-360px phone has inside the padding. js-draw caps the row
+   at 50% (270-339px at 540-679px), under what it needs: without that cap it wraps only on a phone. */
 .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
     flex-wrap: wrap;
+    max-width: none;
 }
 
 /* Below 23em (368px at the default text size) the action row and 1rem of padding no longer fit on
@@ -53,9 +55,13 @@
     }
 }
 
-/* A narrow window with large text: a wrapped action row keeps to the right */
-@media (max-width: 19.5em) {
+/* Below 352px (seven 48px buttons and the padding, at any text size: the buttons do not grow) the
+   action row wraps. Its box is six buttons wide and centred, like the tool row's lines, and its
+   buttons keep to the right of it: Undo sits under the row's end, on the tool row's axis */
+@media (max-width: 351px) {
     .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
+        max-width: 288px;
+        margin-inline: auto;
         justify-content: flex-end;
     }
 }
@@ -108,7 +114,8 @@
 /* Over a drawing the marks take a 1px line in the page's colour on each side, so they read over any
    stroke (paper blue on a purple stroke was 1.19:1). The same corners as focus.css's marks, 2px wider
    and 1px further out each way, under them. Not a glow: a flat line, part of the mark. */
-.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before {
+.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
     --dc-focus-width: 4px;
     --dc-focus-mark: 12px;
     --dc-focus-co: max(calc(0.5858 * (var(--dc-focus-offset) + var(--dc-focus-width))),
@@ -142,8 +149,18 @@
         linear-gradient(#000 0 0) right top / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat,
         linear-gradient(#000 0 0) left bottom / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat;
 }
+/* Its backing line (the rule above) follows the same frame, 1px outside the marks */
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
+    inset: auto;
+    top: calc(var(--text-box-top, 0px) - var(--dc-focus-room) - 1px);
+    left: calc(var(--text-box-left, 0px) - var(--dc-focus-room) - 1px);
+    width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room) + 2px);
+    height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room) + 2px);
+}
+
 @media (forced-colors: active) {
-    .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before {
+    .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
+    .portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
         content: none;
     }
 }
@@ -272,11 +289,23 @@
     touch-action: pan-y;
 }
 
+/* Room inside the scroller for the marks of its last control, 3px clear of its edge (its first, the
+   drag handle, stands its marks inside itself). On its content: js-draw sets the menu's own
+   padding-bottom inline (its drag). */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>:last-child {
+    padding-block-end: calc(var(--dc-focus-room) + 3px);
+}
+/* A control scrolled into view by focus stops with its host's marks (a field's frame reaches 5px
+   past the field) 3px clear of the menu's edge */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu :is([data-dc-focus], [data-dc-focus='within'] *) {
+    scroll-margin-block: calc(2 * var(--dc-focus-room) + 3px);
+}
+
 /* Inside the scrolling menu the drag handle sits at its top (js-draw pulls it 15px up, out of view);
-   its focus marks stand inside its band, which spans the menu, instead of over the canvas above */
+   its focus marks stand 3px inside its band, which spans the menu, instead of over the canvas above */
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>button.drag-elem {
     margin-top: 0;
-    --dc-focus-host-edge: calc(-1 * var(--dc-focus-room));
+    --dc-focus-host-edge: calc(-1 * var(--dc-focus-room) - 3px);
 }
 
 /* At a large text size a menu row (a name and its colour field and eyedropper, or its font list) is
@@ -331,5 +360,16 @@
     }
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>label {
         forced-color-adjust: auto;
+    }
+    /* js-draw paints a pen's icon in the pen's colour (an inline style) */
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>svg.toolbar-icon {
+        color: HighlightText !important;
+    }
+    /* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: a tool menu's see-through panel, and js-draw's shade round it */
+    .portal-container div.toolbar-edgemenu-container {
+        background-color: transparent;
+    }
+    .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+        background-color: Canvas;
     }
 }

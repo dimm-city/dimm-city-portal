@@ -226,4 +226,11 @@
 			margin-left: 0.5rem;
 		}
 	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates */
+	@media (forced-colors: active) {
+		section {
+			background: Canvas;
+			backdrop-filter: none;
+		}
+	}
 </style>
