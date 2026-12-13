@@ -37,8 +37,26 @@
     margin-inline-start: var(--dc-focus-room);
 }
 
-/* The canvas fills the window: its focus marks sit just inside its edges, not outside them */
-.portal-container .imageEditorRenderArea[data-dc-focus]:focus-visible::after {
+/* A toolbar button's name opens under the whole toolbar, not over the next row's icons (which it
+   covered, the more so at a large text size). Fixed: the editor (a size container) is its frame;
+   it keeps its place across the row, under its button. Editor.svelte sets the line. */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
+    position: fixed;
+    top: calc(var(--dc-toolbar-bottom, 0px) + 0.5rem);
+    margin-top: 0;
+}
+
+/* Centred under its button, a row's first and last names ran past the window's edge: they line up
+   with their button's outer side instead */
+.portal-container .editor-container .toolbar-edge-toolbar>.toolbar-element>.toolbar-toolContainer:first-child .toolbar-button>label {
+    align-self: flex-start;
+}
+.portal-container .editor-container .toolbar-edge-toolbar>.toolbar-element>.toolbar-toolContainer:last-child .toolbar-button>label {
+    align-self: flex-end;
+}
+
+/* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges */
+.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {
     inset: var(--dc-focus-room);
 }
 

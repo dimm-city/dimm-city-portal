@@ -1,5 +1,5 @@
 import { test, expect } from './helpers/fixtures.js';
-import { createSession, inApp, joinIn, joinSession, layoutProblems } from './helpers/portal.js';
+import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems } from './helpers/portal.js';
 
 test('at 375 px wide a player still has a visible Roll Dice button', async ({ participant, app }) => {
 	const host = await participant('host');
@@ -308,3 +308,62 @@ for (const width of [375, 1440]) {
 		for (const state of seen) expect(state, JSON.stringify(state)).toMatchObject({ outline: false, marks: true, clipped: [] });
 	});
 }
+
+test('the canvas is one Tab stop with the marks, and its keys still reach the editor: arrows pan, Ctrl+Z undoes, the text tool types', async ({
+	participant,
+	app
+}) => {
+	const page = await participant('canvas', { viewport: { width: 1100, height: 750 } });
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	const canvas = page.locator('.imageEditorRenderArea');
+	const box = await canvas.boundingBox();
+	await drawStroke(page, [
+		[box.x + 200, box.y + 200],
+		[box.x + 300, box.y + 250]
+	]);
+
+	// js-draw's text helper follows the canvas in the Tab order: one Shift+Tab back from it reaches the
+	// canvas's keyboard field, and the canvas shows the marks
+	await page.locator('.textRendererOutputContainer > button').focus();
+	await page.keyboard.press('Shift+Tab');
+	const stop = () =>
+		page.evaluate(() => {
+			const el = document.activeElement;
+			const area = document.querySelector('.imageEditorRenderArea');
+			return {
+				inCanvas: area.contains(el) && el !== area,
+				tag: el.tagName,
+				marks: getComputedStyle(area, '::after').content !== 'none',
+				outline: getComputedStyle(el).outlineStyle
+			};
+		});
+	expect(await stop()).toEqual({ inCanvas: true, tag: 'TEXTAREA', marks: true, outline: 'none' });
+	// One more Shift+Tab leaves the canvas (the canvas itself is no second stop), and Tab comes back to the field
+	await page.keyboard.press('Shift+Tab');
+	expect(await page.evaluate(() => document.activeElement === document.querySelector('.imageEditorRenderArea'))).toBe(false);
+	expect((await stop()).inCanvas).toBe(false);
+	await page.keyboard.press('Tab');
+	expect(await stop()).toEqual({ inCanvas: true, tag: 'TEXTAREA', marks: true, outline: 'none' });
+
+	// Arrow keys pan the view
+	const view = () => inApp(page, ({ ed }) => ed.viewport.canvasToScreen({ x: 0, y: 0, z: 0, xy: [0, 0] }).x);
+	const x0 = await view();
+	await page.keyboard.press('ArrowLeft');
+	await expect.poll(view).not.toBe(x0);
+	// Ctrl+Z undoes the stroke
+	await page.keyboard.press('Control+z');
+	await expect.poll(async () => (await elementsOfKind(page, 'Stroke')).length).toBe(0);
+
+	// The next Tab leaves the canvas
+	await page.keyboard.press('Tab');
+	expect((await stop()).inCanvas).toBe(false);
+
+	// The text tool: choose it, click the canvas, type, Enter
+	await page.locator('.toolbar-internalWidgetId--text-tool-widget .toolbar-button').click();
+	await expect(page.getByRole('switch', { name: 'Text' })).toHaveAttribute('aria-checked', 'true');
+	await page.mouse.click(box.x + 400, box.y + 300);
+	await expect(page.getByRole('textbox', { name: 'Text to insert' })).toBeFocused();
+	await page.keyboard.type('Hello table');
+	await page.keyboard.press('Enter');
+	await expect.poll(async () => (await elementsOfKind(page, 'Text')).length).toBe(1);
+});

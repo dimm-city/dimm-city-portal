@@ -35,11 +35,19 @@
 	}
 
 	// js-draw builds its own controls, some only when a menu first opens: each one takes the library's
-	// focus marks (focus.css) in place of the browser's outline, the canvas included
-	// (a field is marked round its parent, its label or row)
-	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"], .imageEditorRenderArea';
+	// focus marks (focus.css) in place of the browser's outline (a field is marked round its parent, its
+	// label or row)
+	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"]';
 	const FIELD = '.toolbar-edgemenu-container :is(input, select, textarea)';
 	function markControls() {
+		// The canvas was two Tab stops: itself, then its hidden keyboard field (which a screen reader
+		// announces with js-draw's instructions). The field is the one stop; its keys reach the canvas's
+		// listeners all the same, and the canvas shows the marks round it. A click still focuses the canvas.
+		const canvas = editorElement.querySelector('.imageEditorRenderArea:not([data-dc-focus])');
+		if (canvas) {
+			canvas.setAttribute('data-dc-focus', 'within');
+			canvas.tabIndex = -1;
+		}
 		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus])`)) {
 			control.setAttribute('data-dc-focus', '');
 		}
@@ -49,13 +57,29 @@
 		}
 	}
 
+	// A toolbar button's name (js-draw's label, shown on hover and for a moment on focus) opens under
+	// the whole toolbar, clear of its icons at any text size: Editor.css places it at this line
+	function placeLabels() {
+		const toolbar = editorElement.querySelector('.toolbar-root');
+		if (!toolbar) return;
+		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
+		editorElement.style.setProperty('--dc-toolbar-bottom', `${Math.round(bottom)}px`);
+	}
+
 	onMount(() => {
 		start();
 		markControls();
-		const observer = new MutationObserver(markControls);
+		placeLabels();
+		const observer = new MutationObserver(() => {
+			markControls();
+			placeLabels();
+		});
 		observer.observe(editorElement, { childList: true, subtree: true });
+		const sizes = new ResizeObserver(placeLabels);
+		sizes.observe(editorElement);
 		return () => {
 			observer.disconnect();
+			sizes.disconnect();
 			instance?.destroy();
 		};
 	});
