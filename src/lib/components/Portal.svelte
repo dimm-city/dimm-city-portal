@@ -62,6 +62,21 @@
 	});
 	onDestroy(() => disconnectPortal());
 
+	/**
+	 * The toast library's close button (a div with role=button) has no focus mark of its own, and its
+	 * box draws the ✕: each toast is the host instead, marked while its close button has focus.
+	 * @param {HTMLElement} node
+	 */
+	function markToasts(node) {
+		const mark = () => {
+			for (const item of node.querySelectorAll('._toastContainer > li:not([data-dc-focus])'))
+				item.setAttribute('data-dc-focus', 'within');
+		};
+		const observer = new MutationObserver(mark);
+		observer.observe(node, { childList: true, subtree: true });
+		return { destroy: () => observer.disconnect() };
+	}
+
 	// A question belongs to the session it was asked in.
 	$effect(() => {
 		$inSession;
@@ -80,7 +95,7 @@
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
 	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
 		out of the window, inside the window. -->
-	<div class="portal-toasts"><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
+	<div class="portal-toasts" use:markToasts><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
 	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
 		{#snippet header()}<span></span>{/snippet}
 		{#key $question}
@@ -88,8 +103,8 @@
 		{/key}
 		{#snippet footer()}
 			<div class="confirm-buttons">
-				<button type="button" onclick={() => answer(true)}>{$question?.yes}</button>
-				<button type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
+				<button data-dc-focus type="button" onclick={() => answer(true)}>{$question?.yes}</button>
+				<button data-dc-focus type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
 			</div>
 		{/snippet}
 	</Dialog>
@@ -154,6 +169,13 @@
 	.portal-toasts :global(._toastContainer) {
 		position: absolute;
 	}
+	/* A toast never runs past the window's bottom (the invite link a player copies by hand is long at a
+	   large text size): it scrolls. Its toast item scrolls, not the item round it, which hosts the
+	   close button's focus marks */
+	.portal-toasts :global(._toastContainer ._toastItem) {
+		max-height: calc(100svh - var(--toastContainerTop) - 16px);
+		overflow-y: auto;
+	}
 	.confirm-text {
 		margin: 0;
 		overflow-wrap: anywhere;
@@ -167,6 +189,8 @@
 		flex: 1 1 8rem;
 		padding: 0.25rem;
 		font-family: var(--font-header);
+		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
+		font-size: min(1em, 6cqi);
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);
@@ -176,8 +200,8 @@
 	.confirm-buttons button:first-child {
 		background-color: var(--color-error-accent);
 	}
-	.confirm-buttons button:hover,
-	.confirm-buttons button:focus-visible {
+	/* Hover only: focus shows the marks, never a glow */
+	.confirm-buttons button:hover {
 		box-shadow: var(--shadow-accent-two);
 	}
 	.rejoining,

@@ -180,6 +180,9 @@
 		margin-top: 1rem;
 		padding: 1rem;
 		display: grid;
+		/* The window's width, not the widest word's: text wraps inside it at any text size */
+		grid-template-columns: minmax(0, 1fr);
+		overflow-wrap: break-word;
 
 		background: var(--color-bg-transparent);
 		border: 1px solid var(--color-primary-overlay);
@@ -206,7 +209,28 @@
 
 	@container (max-width: 400px) {
 		h3 {
-			font-size: 0.8rem;
+			font-size: min(0.8rem, 4.75cqi);
+		}
+	}
+	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
+	   it): the frame and the list indents give their room to the text */
+	@media (max-width: 19.5em) {
+		section {
+			margin-inline: 0.25rem;
+			padding: 0.5rem;
+		}
+		ul {
+			margin-left: 1rem;
+		}
+		li {
+			margin-left: 0.5rem;
+		}
+	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates */
+	@media (forced-colors: active) {
+		section {
+			background: Canvas;
+			backdrop-filter: none;
 		}
 	}
 </style>

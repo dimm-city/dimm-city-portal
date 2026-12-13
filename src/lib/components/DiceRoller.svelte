@@ -128,4 +128,11 @@
 		transition: all 200ms cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-timing-function: linear;
 	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the faded dice between rolls are ambient; a roll still shows. Hidden, not removed:
+	   the box measures its container when a roll starts. */
+	@media (forced-colors: active) {
+		.dice-container:not(.rolling) {
+			visibility: hidden;
+		}
+	}
 </style>

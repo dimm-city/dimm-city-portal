@@ -75,7 +75,7 @@
 			{/if}
 			<form onsubmit={submit}>
 				{#if !$signedIn}
-					<label>
+					<label data-dc-focus="within">
 						Your Name
 						<input
 							name="player-name"
@@ -88,7 +88,7 @@
 					</label>
 				{/if}
 				{#if $sessionMode === 'join'}
-					<label>
+					<label data-dc-focus="within">
 						Portal ID
 						<input
 							name="portal-id"
@@ -99,7 +99,7 @@
 						/>
 					</label>
 				{:else}
-					<label>
+					<label data-dc-focus="within">
 						Portal Name
 						<input
 							name="portal-name"
@@ -114,16 +114,16 @@
 
 				<footer>
 					{#if $sessionMode === 'join'}
-						<button class="connect-button" type="submit">Connect</button><small>
+						<button data-dc-focus class="connect-button" type="submit">Connect</button><small>
 							Switch to
-							<button class="switch-mode" type="button" onclick={() => ($sessionMode = 'create')}>
+							<button data-dc-focus class="switch-mode" type="button" onclick={() => ($sessionMode = 'create')}>
 								create mode
 							</button>
 						</small>
 					{:else}
-						<button class="connect-button" type="submit">Create</button>
+						<button data-dc-focus class="connect-button" type="submit">Create</button>
 						<small>
-							Switch to <button
+							Switch to <button data-dc-focus
 								class="switch-mode"
 								type="button"
 								onclick={() => ($sessionMode = 'join')}>connect mode</button
@@ -143,16 +143,19 @@
 	/* The form cannot be narrower than the longest word of its heading, "Connection": about 13.9
 	   times the font size wide, inside 98px of margin, padding and border at a phone's width. Below
 	   360px that is more than the screen, so the heading takes the size that fits; from 362px it is
-	   the usual size. cqi is the width of the page's container, or of the screen when the page has none. */
+	   the usual size. cqi is the width of the page's container, or of the screen when the page has none.
+	   No floor in rem: at a large text size a floor would be wider than the screen. */
 	h3 {
-		font-size: clamp(0.8rem, (100cqi - 100px) / 14, 1.17em);
+		font-size: min((100cqi - 100px) / 14, 1.17em);
 	}
+	/* The space under a field is the label's (its focus host's), not the input's, so the marks hug the
+	   field and stand clear of the button under it */
 	label {
 		width: 100%;
+		margin-bottom: 1rem;
 	}
 	input {
 		width: 100%;
-		margin-bottom: 1rem;
 	}
 	.session-manager-container {
 		justify-items: center;
@@ -174,6 +177,7 @@
 	/* One width in both modes, as wide as the join form's heading needs, and no wider than the screen */
 	.session-form-container {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		width: min(100%, 34rem);
 		margin-inline: auto;
 		height: 100%;
@@ -203,6 +207,17 @@
 		/* The heading "Portal Connection" needs the room at 375 px. */
 		.session-form {
 			padding-inline: 1rem;
+		}
+	}
+	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
+	   it): the frame gives its room to the form's text */
+	@media (max-width: 19.5em) {
+		.session-manager-container {
+			padding-inline: 0.25rem;
+		}
+		.session-form-container,
+		.session-form {
+			padding: 0.5rem;
 		}
 	}
 	.session-form > * {
@@ -237,7 +252,11 @@
 	   Hover changes the fill. */
 	footer button.connect-button {
 		font-family: var(--font-header);
+		/* Shrinks with a narrow screen at large text (unchanged at the default text size down to 230 px) */
+		font-size: min(1em, 7cqi);
 		width: 100%;
+		/* Room under the button for the switch button's focus marks, 3px clear of it */
+		margin-bottom: calc(var(--dc-focus-room) + 3px);
 		padding-block: 0.7rem;
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-one);
@@ -250,5 +269,15 @@
 
 	footer small {
 		padding-inline: 0.25rem;
+	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the art layer and the see-through form */
+	@media (forced-colors: active) {
+		.session-manager-container::before {
+			display: none;
+		}
+		.session-form-container {
+			background: Canvas;
+			backdrop-filter: none;
+		}
 	}
 </style>

@@ -63,18 +63,21 @@
 					<h4>{title}</h4>
 				{/if}
 			</div>
-			<div class="dialog-body">
-				{@render children?.()}
+			<!-- A body that scrolls (large text on a phone) is a Tab stop in some browsers: its frame shows the marks -->
+			<div class="dialog-scroll" data-dc-focus="scroll">
+				<div class="dialog-body">
+					{@render children?.()}
+				</div>
 			</div>
 			<div class="dialog-footer">
 				{#if footer}
 					{@render footer()}
 				{:else}
-					<button onclick={close}>Close</button>
+					<button data-dc-focus onclick={close}>Close</button>
 				{/if}
 			</div>
 		</div>
-		<button class="close-button" onclick={close} aria-label="Close"><svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
+		<button data-dc-focus class="close-button" onclick={close} aria-label="Close"><svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
 				><use href="{assetUrl('/assets/bootstrap-icons.svg')}#x" /></svg
 			></button
 		>
@@ -92,7 +95,8 @@
 		outline-style: solid;
 		outline-width: 1px; */
 		color: var(--color-primary-text);
-		min-width: 30ch;
+		/* No wider than the window, at any text size */
+		min-width: min(30ch, calc(100vw - 1rem));
 		min-height: 30ch;
 		margin: auto;
 	}
@@ -120,13 +124,24 @@
 	}
 	.dialog-grid {
 		display: grid;
-		grid-template-columns: 1fr;
+		/* The dialog's width, not its widest word's: at large text the question and the buttons wrap */
+		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: min-content auto min-content;
 		height: 100%;
 		overflow: hidden;
+		/* Room inside the clip for the focus marks round the buttons, without moving them; content-box,
+		   so the room does not come out of the height and the body keeps its whole row */
+		padding: var(--dc-focus-room);
+		margin: calc(-1 * var(--dc-focus-room));
+		box-sizing: content-box;
 	}
 
+	.dialog-scroll {
+		display: grid;
+		min-height: 0;
+	}
 	.dialog-body {
+		min-height: 0;
 		overflow-y: auto;
 		overflow-x: hidden;
 		margin-top: 1rem;
@@ -151,8 +166,9 @@
 		font-size: 1.5rem;
 		display: block;
 		position: absolute;
-		right: 0;
-		top: 0;
+		/* In from the corner by the room its focus marks stand in, so the dialog does not clip them */
+		right: var(--dc-focus-room);
+		top: var(--dc-focus-room);
 		padding: 0;
 		margin: 0;
 		background-color: transparent;
@@ -239,6 +255,17 @@
 			opacity: 0;
 			transform: scale(0);
 			position: absolute;
+		}
+	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the shade and the see-through panel */
+	@media (forced-colors: active) {
+		dialog,
+		dialog[open]::backdrop {
+			background-color: transparent;
+		}
+		.dialog-container {
+			background: Canvas;
+			backdrop-filter: none;
 		}
 	}
 </style>

@@ -21,7 +21,148 @@
 
 :where(.portal-container) .editor-container .toolbar-edge-toolbar {
     padding-inline: 1rem;
+    /* Room above the top row for the focus marks, which stand outside each button */
+    padding-block-start: var(--dc-focus-room);
     border-bottom: 1px solid var(--primary-action-foreground-color);
+}
+
+/* Room under the last row too, so the bottom marks stop 3px above the rule instead of lying on the canvas.
+   Not under :where(): js-draw's own padding is injected after this file in a build. */
+.portal-container .editor-container .toolbar-edge-toolbar {
+    padding-block-end: calc(var(--dc-focus-room) + 3px);
+}
+
+/* The rows carry no background of their own (the toolbar has it), so a row never covers the marks of
+   the row under it when the toolbar wraps. Not under :where(): js-draw's own row colours are injected
+   after this file in a build. */
+.portal-container .editor-container .toolbar-edge-toolbar>div.toolbar-element:is(.toolbar-action-row, .toolbar-tool-row) {
+    background-color: transparent;
+}
+
+/* The action row wraps like the tool row, so no button (Undo, its last) leaves a narrow window: its
+   seven buttons need 336px, more than a 320-360px phone has inside the padding. js-draw caps the row
+   at 50% (270-339px at 540-679px), under what it needs: without that cap it wraps only on a phone. */
+.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
+    flex-wrap: wrap;
+    max-width: none;
+}
+
+/* Below 23em (368px at the default text size) the action row and 1rem of padding no longer fit on
+   one line: less side padding, so a 360px phone keeps one line */
+@media (max-width: 23em) {
+    .portal-container .editor-container .toolbar-edge-toolbar {
+        padding-inline: 0.25rem;
+    }
+}
+
+/* Below 352px (seven 48px buttons and the padding, at any text size: the buttons do not grow) the
+   action row wraps. Its box is six buttons wide and centred, like the tool row's lines, and its
+   buttons keep to the right of it: Undo sits under the row's end, on the tool row's axis */
+@media (max-width: 351px) {
+    .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
+        max-width: 288px;
+        margin-inline: auto;
+        justify-content: flex-end;
+    }
+}
+
+/* The tool row wraps (below), so it never needs to scroll: nothing in it clips the focus marks.
+   Not under :where(): js-draw's own overflow is injected after this file in a build. */
+.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    overflow: visible;
+}
+
+/* js-draw's text and sound helpers sit at the canvas's left edge: room there for their focus marks */
+:where(.portal-container) :is(.textRendererOutputContainer, .js-draw-sound-ui-toggle)>button {
+    margin-inline-start: var(--dc-focus-room);
+}
+
+/* A toolbar button's name opens under the whole toolbar, not over the next row's icons (which it
+   covered, the more so at a large text size). Fixed: the editor (a size container) is its frame;
+   it keeps its place across the row, under its button. Editor.svelte sets the line. */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
+    position: fixed;
+    top: calc(var(--dc-toolbar-bottom, 0px) + 0.5rem);
+    margin-top: 0;
+    margin-left: 0;
+}
+
+/* Centred under its button, a row's first and last names ran past the window's edge: they line up
+   with their button's outer side instead */
+.portal-container .editor-container .toolbar-edge-toolbar>.toolbar-element>.toolbar-toolContainer:first-child .toolbar-button>label {
+    align-self: flex-start;
+}
+.portal-container .editor-container .toolbar-edge-toolbar>.toolbar-element>.toolbar-toolContainer:last-child .toolbar-button>label {
+    align-self: flex-end;
+}
+
+/* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges */
+.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {
+    inset: var(--dc-focus-room);
+}
+
+/* The text tool's box is lifted inside its overlay (the host): the marks frame the box where it is
+   drawn, from the place and size Editor.svelte reads off it, so they never cross its letters */
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::after {
+    inset: auto;
+    top: calc(var(--text-box-top, 0px) - var(--dc-focus-room));
+    left: calc(var(--text-box-left, 0px) - var(--dc-focus-room));
+    width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room));
+    height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room));
+}
+
+/* Over a drawing the marks take a 1px line in the page's colour on each side, so they read over any
+   stroke (paper blue on a purple stroke was 1.19:1). The same corners as focus.css's marks, 2px wider
+   and 1px further out each way, under them. Not a glow: a flat line, part of the mark. */
+.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
+    --dc-focus-width: 4px;
+    --dc-focus-mark: 12px;
+    --dc-focus-co: max(calc(0.5858 * (var(--dc-focus-offset) + var(--dc-focus-width))),
+            calc(2 * var(--dc-focus-offset) - 3px + 0.5858 * var(--dc-focus-width)));
+    --dc-focus-ci: calc(var(--dc-focus-co) - 0.5858 * var(--dc-focus-width));
+    --dc-focus-arm: calc(var(--dc-focus-co) + 0.6 * var(--dc-focus-mark));
+    position: absolute;
+    inset: calc(var(--dc-focus-room) - 1px);
+    z-index: var(--dc-focus-layer);
+    pointer-events: none;
+    content: '';
+    background: var(--dc-surface-page);
+    clip-path: polygon(evenodd,
+            0 0,
+            calc(100% - var(--dc-focus-co)) 0,
+            100% var(--dc-focus-co),
+            100% 100%,
+            var(--dc-focus-co) 100%,
+            0 calc(100% - var(--dc-focus-co)),
+            0 0,
+            var(--dc-focus-width) var(--dc-focus-width),
+            var(--dc-focus-width) calc(100% - var(--dc-focus-width) - var(--dc-focus-ci)),
+            calc(var(--dc-focus-width) + var(--dc-focus-ci)) calc(100% - var(--dc-focus-width)),
+            calc(100% - var(--dc-focus-width)) calc(100% - var(--dc-focus-width)),
+            calc(100% - var(--dc-focus-width)) calc(var(--dc-focus-width) + var(--dc-focus-ci)),
+            calc(100% - var(--dc-focus-width) - var(--dc-focus-ci)) var(--dc-focus-width),
+            var(--dc-focus-width) var(--dc-focus-width));
+    mask:
+        linear-gradient(#000 0 0) left top / var(--dc-focus-mark) var(--dc-focus-mark) no-repeat,
+        linear-gradient(#000 0 0) right bottom / var(--dc-focus-mark) var(--dc-focus-mark) no-repeat,
+        linear-gradient(#000 0 0) right top / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat,
+        linear-gradient(#000 0 0) left bottom / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat;
+}
+/* Its backing line (the rule above) follows the same frame, 1px outside the marks */
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
+    inset: auto;
+    top: calc(var(--text-box-top, 0px) - var(--dc-focus-room) - 1px);
+    left: calc(var(--text-box-left, 0px) - var(--dc-focus-room) - 1px);
+    width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room) + 2px);
+    height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room) + 2px);
+}
+
+@media (forced-colors: active) {
+    .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
+    .portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
+        content: none;
+    }
 }
 
 :where(.portal-container) .editor-container .toolbar-root,
@@ -41,7 +182,9 @@
 
 }
 
-:where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+/* Not under :where(): js-draw gives the row justify-content: start (and moves its button names) when it
+   thinks the row scrolls (.has-scroll), which a wrapping row never does */
+.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
     justify-content: flex-end;
 }
 
@@ -136,6 +279,45 @@
     margin-bottom: 1rem;
 }
 
+/* A tool's menu taller than the room under the toolbar (the Pen menu on a phone, more so at a large
+   text size) ran off the top of the window: it stops 3rem under the toolbar (room for a button name) and scrolls. Its drag
+   handle keeps js-draw's touch-action: none, so it still drags the menu closed.
+   Not under :where(): js-draw's own touch-action is injected after this file in a build. */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+    max-height: calc(100% - var(--dc-toolbar-bottom, 150px) - 4rem);
+    overflow-y: auto;
+    touch-action: pan-y;
+}
+
+/* Room inside the scroller for the marks of its last control, 3px clear of its edge (its first, the
+   drag handle, stands its marks inside itself). On its content: js-draw sets the menu's own
+   padding-bottom inline (its drag). */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>:last-child {
+    padding-block-end: calc(var(--dc-focus-room) + 3px);
+}
+/* A control scrolled into view by focus stops with its host's marks (a field's frame reaches 5px
+   past the field) 3px clear of the menu's edge */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu :is([data-dc-focus], [data-dc-focus='within'] *) {
+    scroll-margin-block: calc(2 * var(--dc-focus-room) + 3px);
+}
+
+/* Inside the scrolling menu the drag handle sits at its top (js-draw pulls it 15px up, out of view);
+   its focus marks stand 3px inside its band, which spans the menu, instead of over the canvas above */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>button.drag-elem {
+    margin-top: 0;
+    --dc-focus-host-edge: calc(-1 * var(--dc-focus-room) - 3px);
+}
+
+/* At a large text size a menu row (a name and its colour field and eyedropper, or its font list) is
+   wider than the menu: the control takes the next line instead of running past the window's edge */
+.portal-container .toolbar-edgemenu .toolbar-nonbutton-controls-main-list>div,
+.portal-container .toolbar-edgemenu div:has(>.color-input-container) {
+    flex-wrap: wrap;
+}
+.portal-container .toolbar-edgemenu .toolbar-nonbutton-controls-main-list select {
+    max-width: 100%;
+}
+
 :where(.portal-container) div.toolbar-edgemenu-container .toolbar-grid-selector .choice-button.checked {
     background-color: var(--selection-background-color);
     color: var(--selection-foreground-color);
@@ -165,4 +347,29 @@
     height: 0.6rem;
     border-radius: 50%;
     background-color: var(--color-accent-two);
+}
+
+/* The visitor's own colours (Windows high contrast) drop the selected tool's tile: it takes the
+   system's selection colours instead. Its name (a child) keeps the system's own colours. */
+@media (forced-colors: active) {
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button {
+        forced-color-adjust: none;
+        background-color: Highlight;
+        color: HighlightText;
+        --icon-color: HighlightText;
+    }
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>label {
+        forced-color-adjust: auto;
+    }
+    /* js-draw paints a pen's icon in the pen's colour (an inline style) */
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>svg.toolbar-icon {
+        color: HighlightText !important;
+    }
+    /* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: a tool menu's see-through panel, and js-draw's shade round it */
+    .portal-container div.toolbar-edgemenu-container {
+        background-color: transparent;
+    }
+    .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+        background-color: Canvas;
+    }
 }

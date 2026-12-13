@@ -49,7 +49,7 @@
 <section class="chat-panel" aria-label="Chat" onkeydown={keydown}>
 	<header>
 		<h4>Chat</h4>
-		<button type="button" class="close" aria-label="Close chat" onclick={() => chatOpen.set(false)}>
+		<button data-dc-focus type="button" class="close" aria-label="Close chat" onclick={() => chatOpen.set(false)}>
 			<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
 				><use href="{assetUrl('/assets/bootstrap-icons.svg')}#x" /></svg
 			>
@@ -69,7 +69,7 @@
 	<form onsubmit={submit}>
 		<label for="chat-text">Message</label>
 		<div class="row">
-			<input
+			<span class="field" data-dc-focus="within"><input
 				id="chat-text"
 				type="text"
 				autocomplete="off"
@@ -78,8 +78,8 @@
 				bind:value={text}
 				disabled={offline}
 				placeholder={offline ? 'Offline: reconnecting' : ''}
-			/>
-			<button type="submit" class="send" aria-label="Send" disabled={offline}>
+			/></span>
+			<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={offline}>
 				<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
 					><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg
 				>
@@ -111,7 +111,9 @@
 	@container (max-width: 600px) {
 		.chat-panel {
 			width: 100%;
-			height: min(45%, 18rem);
+			/* With large text the header and the form grow: the panel grows too (up to 70% of the screen,
+			   still clear of the toolbar), so the messages keep room */
+			height: max(min(45%, 18rem), min(14rem, 70%));
 		}
 	}
 	header {
@@ -167,6 +169,12 @@
 		display: flex;
 		gap: 0.5rem;
 	}
+	/* The input's frame for the focus marks */
+	.field {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+	}
 	input {
 		flex: 1;
 		min-width: 0;
@@ -182,5 +190,12 @@
 	small {
 		display: block;
 		margin-top: 0.25rem;
+	}
+	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates:
+	   the panel is see-through over the drawing */
+	@media (forced-colors: active) {
+		.chat-panel {
+			background: Canvas;
+		}
 	}
 </style>

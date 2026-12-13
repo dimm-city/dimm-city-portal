@@ -34,9 +34,79 @@
 		beginCommandSync();
 	}
 
+	// js-draw builds its own controls, some only when a menu first opens: each one takes the library's
+	// focus marks (focus.css) in place of the browser's outline (a field is marked round its parent, its
+	// label or row)
+	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"]';
+	const FIELD = '.toolbar-edgemenu-container :is(input, select, textarea)';
+	function markControls() {
+		// The canvas was two Tab stops: itself, then its hidden keyboard field (which a screen reader
+		// announces with js-draw's instructions). The field is the one stop; its keys reach the canvas's
+		// listeners all the same, and the canvas shows the marks round it. A click still focuses the canvas.
+		const canvas = editorElement.querySelector('.imageEditorRenderArea:not([data-dc-focus])');
+		if (canvas) {
+			canvas.setAttribute('data-dc-focus', 'within');
+			canvas.tabIndex = -1;
+		}
+		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus])`)) {
+			control.setAttribute('data-dc-focus', '');
+		}
+		for (const field of editorElement.querySelectorAll(FIELD)) {
+			const frame = field.parentElement;
+			if (frame && !frame.hasAttribute('data-dc-focus')) frame.setAttribute('data-dc-focus', 'within');
+		}
+		// The text tool's "Text to insert" box sits in its own overlay, outside the canvas: the overlay
+		// is its host
+		const textBox = editorElement.querySelector('.textEditorOverlay:not([data-dc-focus])');
+		if (textBox) textBox.setAttribute('data-dc-focus', 'within');
+	}
+
+	// A toolbar button's name (js-draw's label, shown on hover and for a moment on focus) opens under
+	// the whole toolbar, clear of its icons at any text size: Editor.css places it at this line
+	function placeLabels() {
+		const toolbar = editorElement.querySelector('.toolbar-root');
+		if (!toolbar) return;
+		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
+		editorElement.style.setProperty('--dc-toolbar-bottom', `${Math.round(bottom)}px`);
+	}
+
+	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
+	// the marks' host, sits a line lower than the text: the marks go round the box where it is drawn
+	/** @param {Event} event */
+	function frameTextBox(event) {
+		const box = /** @type {HTMLElement} */ (event.target);
+		if (!(box instanceof HTMLTextAreaElement) || !box.parentElement?.matches('.textEditorOverlay')) return;
+		const host = box.parentElement;
+		requestAnimationFrame(() => {
+			// The box goes when it is typed out (Enter, Escape, a click elsewhere)
+			if (!box.isConnected) return;
+			const lift = new DOMMatrix(getComputedStyle(box).transform).m42;
+			host.style.setProperty('--text-box-top', `${box.offsetTop + lift}px`);
+			host.style.setProperty('--text-box-left', `${box.offsetLeft}px`);
+			host.style.setProperty('--text-box-width', `${box.offsetWidth}px`);
+			host.style.setProperty('--text-box-height', `${box.offsetHeight}px`);
+		});
+	}
+
 	onMount(() => {
 		start();
+		// js-draw sets the box's size and lift when it opens and as it is typed in
+		editorElement.addEventListener('focusin', frameTextBox);
+		editorElement.addEventListener('input', frameTextBox);
+		markControls();
+		placeLabels();
+		const observer = new MutationObserver(() => {
+			markControls();
+			placeLabels();
+		});
+		observer.observe(editorElement, { childList: true, subtree: true });
+		const sizes = new ResizeObserver(placeLabels);
+		sizes.observe(editorElement);
 		return () => {
+			observer.disconnect();
+			sizes.disconnect();
+			editorElement.removeEventListener('focusin', frameTextBox);
+			editorElement.removeEventListener('input', frameTextBox);
 			instance?.destroy();
 		};
 	});
