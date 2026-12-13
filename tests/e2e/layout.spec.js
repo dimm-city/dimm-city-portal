@@ -367,3 +367,27 @@ test('the canvas is one Tab stop with the marks, and its keys still reach the ed
 	await page.keyboard.press('Enter');
 	await expect.poll(async () => (await elementsOfKind(page, 'Text')).length).toBe(1);
 });
+
+for (const width of [375, 1440]) {
+	test(`at ${width} px and twice the text size a toolbar button's name opens under the toolbar, inside the window`, async ({
+		participant,
+		app
+	}) => {
+		const page = await participant('names', { viewport: { width, height: 800 } });
+		await largeText(page);
+		await createSession(page, app.url, 'Dana', 'Friday Game');
+		// js-draw thinks a row that runs past its box scrolls, and then moves the names and the buttons
+		await expect(page.locator('.toolbar-tool-row')).not.toHaveClass(/has-scroll/);
+		const toolbarBottom = (await page.locator('.toolbar-root').boundingBox()).y + (await page.locator('.toolbar-root').boundingBox()).height;
+		for (const name of ['End Session', 'Eraser']) {
+			const button = page.getByRole('button', { name, exact: true });
+			await button.hover();
+			const label = button.locator('label');
+			await expect.poll(() => label.evaluate((l) => parseFloat(getComputedStyle(l).opacity))).toBeGreaterThan(0.5);
+			const box = await label.boundingBox();
+			expect(box.y, name).toBeGreaterThanOrEqual(toolbarBottom);
+			expect(box.x, name).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+		}
+	});
+}

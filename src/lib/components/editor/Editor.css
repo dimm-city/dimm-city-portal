@@ -44,6 +44,7 @@
     position: fixed;
     top: calc(var(--dc-toolbar-bottom, 0px) + 0.5rem);
     margin-top: 0;
+    margin-left: 0;
 }
 
 /* Centred under its button, a row's first and last names ran past the window's edge: they line up
@@ -77,7 +78,9 @@
 
 }
 
-:where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+/* Not under :where(): js-draw gives the row justify-content: start (and moves its button names) when it
+   thinks the row scrolls (.has-scroll), which a wrapping row never does */
+.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
     justify-content: flex-end;
 }
 
