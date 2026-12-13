@@ -730,13 +730,13 @@ entry that is not a pair of finite numbers.
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
-  (`--color-bg-primary`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,
+  (`--dc-surface-page`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,
   `body`, the `lixdu` `@font-face` rule for pages without a portal such as
   `/about`) are in `src/routes/page.css`, and `/about` declares the Titillium Web faces in its own style block; `src/app.html` gives `<body>` the class `portal-container` so the
   standalone page gets the theme. The dice container's element id is unique per page.
   The dice layer is drawn above the canvas while dice roll (and behind it otherwise) but takes no pointer
   input at any time: a stroke started while dice roll reaches the canvas under them.
-- Theme variables: the muted text colour is `--color-primary-text-muted` in both themes (light `#5a5a5a`, dark
+- Theme variables: the muted text colour is `--dc-text-muted` in both themes (light `#5a5a5a`, dark
   `#c4c0c0`); there is no other name for it, and every use reads that one.
   The standalone page's own stylesheet from a CDN is the icon font of its footer;
   nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and

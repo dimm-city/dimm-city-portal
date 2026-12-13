@@ -154,7 +154,6 @@
 
 <style>
 	.portal-container {
-		--dc-dialog-backdrop-color: transparent;
 		/* The dice are positioned against the portal, and stay inside it. */
 		position: relative;
 		isolation: isolate;
@@ -183,22 +182,22 @@
 	.confirm-buttons {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
+		gap: var(--dc-space-sm);
 	}
 	.confirm-buttons button {
 		flex: 1 1 8rem;
-		padding: 0.25rem;
+		padding: var(--dc-space-xs);
 		font-family: var(--font-header);
 		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
 		font-size: min(1em, 6cqi);
 		color: var(--dc-text-on-accent);
-		background-color: var(--color-accent-two);
-		border-radius: var(--border-radius);
+		background-color: var(--dc-link);
+		border-radius: var(--dc-card-radius);
 		transition: box-shadow var(--transition-speed) ease-in;
 	}
 	/* Every Portal question's yes ends or removes something: the danger colour */
 	.confirm-buttons button:first-child {
-		background-color: var(--color-error-accent);
+		background-color: var(--dc-danger);
 	}
 	/* Hover only: focus shows the marks, never a glow */
 	.confirm-buttons button:hover {
@@ -207,7 +206,7 @@
 	.rejoining,
 	.portal-loading {
 		text-align: center;
-		margin-block: 2rem;
+		margin-block: var(--dc-space-xl);
 	}
 	/* A name can be 60 characters with no space */
 	.roster li {

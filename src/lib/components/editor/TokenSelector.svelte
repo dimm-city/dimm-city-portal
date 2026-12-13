@@ -36,7 +36,7 @@
 	:global(:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button:has(img)) {
 		border: none;
 		margin: 0;
-		background-color: var(--color-primary-overlay);
+		background-color: var(--dc-surface-raised);
 		box-shadow: 0 1px 2px var(--shadow-accent-two);
 	}
 	img {

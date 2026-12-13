@@ -50,7 +50,7 @@
 	.fog-menu {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		gap: var(--dc-space-sm);
 		/* No wider than js-draw's menu panel, at any text size */
 		min-width: min(14rem, 100%);
 		max-width: 100%;
@@ -60,19 +60,19 @@
 		overflow-y: auto;
 		touch-action: pan-y;
 		/* Room inside the scroller for the focus marks round its buttons */
-		padding: max(0.25rem, var(--dc-focus-room));
+		padding: max(var(--dc-space-xs), var(--dc-focus-room));
 		font-size: 0.85rem;
 	}
 	fieldset {
 		display: flex;
-		gap: 1rem;
+		gap: var(--dc-space-md);
 		margin: 0;
 		padding: 0;
 		border: none;
 	}
 	legend {
 		padding: 0;
-		margin-bottom: 0.25rem;
+		margin-bottom: var(--dc-space-xs);
 	}
 	.width {
 		display: flex;
@@ -81,7 +81,7 @@
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
+		gap: var(--dc-space-sm);
 	}
 	.actions button {
 		padding: 0.4rem 0.8rem;
@@ -89,9 +89,9 @@
 		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
 		   screen at large text */
 		font-size: min(0.8rem, 6cqi);
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 		border: 1px solid currentColor;
-		border-radius: var(--border-radius);
+		border-radius: var(--dc-card-radius);
 		opacity: 0.85;
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
@@ -106,6 +106,6 @@
 	.help {
 		margin: 0;
 		font-size: 0.75rem;
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 	}
 </style>

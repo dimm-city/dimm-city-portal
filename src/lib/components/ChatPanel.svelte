@@ -102,11 +102,11 @@
 		height: min(28rem, calc(100% - 4rem));
 		display: flex;
 		flex-direction: column;
-		background: var(--color-primary-overlay);
-		border: 1px solid var(--color-secondary);
-		border-radius: var(--border-radius);
+		background: var(--dc-surface-raised);
+		border: 1px solid var(--dc-text-strong);
+		border-radius: var(--dc-card-radius);
 		box-shadow: var(--shadow-accent-two);
-		color: var(--color-primary-text);
+		color: var(--dc-text-body);
 	}
 	@container (max-width: 600px) {
 		.chat-panel {
@@ -120,11 +120,11 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		padding: 0.25rem 0.5rem;
-		border-bottom: 1px solid var(--color-secondary);
+		padding: var(--dc-space-xs) var(--dc-space-sm);
+		border-bottom: 1px solid var(--dc-text-strong);
 	}
 	.close {
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 		font-size: 1.25rem;
 	}
 	.messages {
@@ -132,34 +132,34 @@
 		min-height: 0;
 		overflow-y: auto;
 		list-style: none;
-		padding: 0.5rem;
+		padding: var(--dc-space-sm);
 	}
 	.messages li {
-		margin-bottom: 0.5rem;
+		margin-bottom: var(--dc-space-sm);
 	}
 	.who {
 		overflow-wrap: anywhere;
 		font-weight: 600;
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 	}
 	.own .who {
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 	}
 	time {
-		margin-left: 0.5rem;
+		margin-left: var(--dc-space-sm);
 		font-size: 0.75rem;
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 	}
 	.messages p {
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
 	}
 	.empty {
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 	}
 	form {
-		padding: 0.5rem;
-		border-top: 1px solid var(--color-secondary);
+		padding: var(--dc-space-sm);
+		border-top: 1px solid var(--dc-text-strong);
 	}
 	label {
 		display: block;
@@ -167,7 +167,7 @@
 	}
 	.row {
 		display: flex;
-		gap: 0.5rem;
+		gap: var(--dc-space-sm);
 	}
 	/* The input's frame for the focus marks */
 	.field {
@@ -180,7 +180,7 @@
 		min-width: 0;
 	}
 	.send {
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 		font-size: 1.25rem;
 	}
 	button:disabled {
@@ -189,7 +189,7 @@
 	}
 	small {
 		display: block;
-		margin-top: 0.25rem;
+		margin-top: var(--dc-space-xs);
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates:
 	   the panel is see-through over the drawing */

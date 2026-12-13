@@ -82,7 +82,7 @@
 		display: grid;
 		grid-auto-flow: column;
 		align-items: end;
-		gap: 1rem;
+		gap: var(--dc-space-md);
 		justify-content: center;
 		grid-template-columns: auto;
 		/* The links' focus marks hang below them: room above the window's bottom edge */
@@ -92,6 +92,6 @@
 		font-size: 1.5rem;
 	}
 	footer a {
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 	}
 </style>
