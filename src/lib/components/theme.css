@@ -1,10 +1,14 @@
 /* The lixdu font (https://www.1001fonts.com/lixdu-font.html#license) is registered from script,
    because CSS cannot read `assetsBase`: see `registerFonts` in assets.js. */
 
+/* The Portal's theme names, as aliases of the Dimm City core's roles (@dimm-city/ui tokens.css,
+   which the page loads before this file). The colours are the core's: the portal's root carries
+   data-dc-theme="system", so they are the core's paper look, or its neon look where the device
+   asks for a dark one. */
 .portal-container {
     /* Font Families */
     --font-header: 'lixdu', 'Titillium Web', sans-serif;
-    --font-main: 'Titillium Web', sans-serif;
+    --font-main: var(--dc-font-body);
 
     /* Typography */
     --spacing-letter: 1.5px;
@@ -12,47 +16,40 @@
     --line-height-header: 2rem;
 
     /* Base Colors */
-    --color-secondary: rgba(46, 46, 46, 0.8);
-    /* Dull grey with opacity */
-    --color-secondary-overlay: rgba(30, 30, 30, 0.6);
-    --color-secondary-muted: rgba(90, 90, 90, 0.8);
-    --color-primary: #d3d3d3f3;
-
-    /* Dull grey with opacity */
-    --color-primary-overlay: rgba(224, 224, 224, 0.85);
-    --color-primary-muted: rgba(160, 160, 160, 0.8);
+    --color-secondary: var(--dc-text-strong);
+    --color-secondary-overlay: var(--dc-border);
+    --color-secondary-muted: var(--dc-text-muted);
+    --color-primary: var(--dc-surface-page);
+    --color-primary-overlay: var(--dc-surface-raised);
+    --color-primary-muted: var(--dc-border);
 
     /* Background and Text */
     --color-bg-primary: var(--color-primary);
-    --color-bg-transparent: rgba(255, 255, 255, 0.1);
+    /* A light wash of the page, and of the text, laid over what is behind */
+    --color-bg-transparent: color-mix(in srgb, var(--dc-surface-page) 20%, transparent);
     --color-bg-secondary: var(--color-primary-overlay);
-    --color-bg-secondary-transparent: rgba(0, 0, 0, 0.1);
+    --color-bg-secondary-transparent: color-mix(in srgb, var(--dc-text-body) 8%, transparent);
 
-    --color-primary-text: #2e2e2e;
-
-    /* Increased opacity for readability */
-    --color-primary-text-muted: #5a5a5a;
+    --color-primary-text: var(--dc-text-body);
+    --color-primary-text-muted: var(--dc-text-muted);
 
     /* Accent Colors */
-    --color-accent-one: #cc6633;
-    /* Muted orange */
-    --color-accent-two: #2b428f;
-    /* The first accent as text: a darker orange of the same hue, 4.5 to 1 or more on the page and
-       on the form */
-    --color-accent-one-text: #7f3300;
-
+    --color-accent-one: var(--dc-accent);
+    --color-accent-two: var(--dc-link);
+    /* The first accent as text */
+    --color-accent-one-text: var(--dc-accent);
 
     /* Borders and Shadows */
-    --outline-width: 2px;
+    --outline-width: var(--dc-focus-width);
     --border-width: 1px;
-    --border-radius: 0.5rem;
+    --border-radius: var(--dc-card-radius);
     --shadow-default: 0 4px 6px var(--color-secondary-overlay);
     --shadow-primary: 0 0px 10px var(--color-secondary-overlay);
     --shadow-accent-one: 0 0px 5px var(--color-accent-one);
     --shadow-accent-two: 0 0px 10px var(--color-accent-two);
 
     /* Transition */
-    --transition-speed: 0.3s;
+    --transition-speed: var(--dc-dur-overlay);
 
     /* Filters */
     --filter-backdrop: blur(5px);
@@ -62,40 +59,14 @@
     --color-alert-bg: var(--color-primary-overlay);
     --color-alert-text: var(--color-secondary);
 
-    --color-alert-accent: var(--color-accent-one);
+    /* Status: information in the link colour, a warning in the accent, an error in danger */
+    --color-alert-accent: var(--dc-link);
     --shadow-alert: 0 0px 10px var(--color-alert-accent);
 
-    --color-warning-accent: rgb(255, 136, 0);
+    --color-warning-accent: var(--dc-accent);
     --shadow-warning: 0 0px 10px var(--color-warning-accent);
 
-    --color-error-accent: rgb(247, 33, 18);
+    --color-error-accent: var(--dc-danger);
     --shadow-error: 0 0px 10px var(--color-error-accent);
 
-}
-
-@media (prefers-color-scheme: dark) {
-    .portal-container {
-        /* Base Colors for Dark Mode */
-        --color-primary: rgb(8, 0, 15);
-        --color-primary-overlay: rgba(8, 0, 15, 0.527);
-        --color-primary-muted: rgba(75, 75, 75, 0.8);
-        --color-secondary: rgba(243, 243, 243, 0.8);
-        --color-secondary-overlay: rgba(255, 255, 255, 0.85);
-        --color-secondary-muted: rgba(196, 192, 192, 0.8);
-
-        /* Background and Text */
-        --color-bg-transparent: rgba(0, 0, 0, 0.2);
-        --color-bg-secondary-transparent: rgba(255, 255, 255, 0.05);
-
-        --color-primary-text: #f3f3f3;
-        /* Increased opacity for readability */
-        --color-primary-text-muted: #c4c0c0;
-
-        /* Accent Colors */
-        --color-accent-one: #ffa600;
-        /* Muted neon green */
-        --color-accent-two: #c643ff;
-        --color-accent-one-text: var(--color-accent-one);
-
-    }
 }

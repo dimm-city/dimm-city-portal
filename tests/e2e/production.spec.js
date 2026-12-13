@@ -117,6 +117,68 @@ test('the built app: shrinking the window from 1280 to 375 px keeps every toolba
 	}
 });
 
+/**
+ * The contrast of each element's text against what is really behind it: its own background and its ancestors',
+ * composited, with the element's opacity on the text. Only the built CSS has the production order of the rules,
+ * where a rule of js-draw's took the dice buttons' fill away.
+ */
+function contrasts(selector) {
+	const parse = (value) => {
+		const srgb = value.match(/color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)/);
+		if (srgb) return [srgb[1] * 255, srgb[2] * 255, srgb[3] * 255, srgb[4] === undefined ? 1 : +srgb[4]];
+		const [r, g, b, a = 1] = value.match(/[\d.]+/g).map(Number);
+		return [r, g, b, a];
+	};
+	const over = (top, bottom) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
+	const luminance = (c) =>
+		c
+			.slice(0, 3)
+			.map((v) => v / 255)
+			.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+			.reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+	return [...document.querySelectorAll(selector)].map((el) => {
+		const layers = [];
+		let opacity = 1;
+		for (let node = el; node; node = node.parentElement) {
+			const style = getComputedStyle(node);
+			opacity *= Number(style.opacity);
+			layers.push(parse(style.backgroundColor));
+		}
+		const back = layers.reverse().reduce((below, layer) => over(layer, below), [255, 255, 255, 1]);
+		const color = parse(getComputedStyle(el).color);
+		const text = over([color[0], color[1], color[2], color[3] * opacity], back);
+		const [hi, lo] = [luminance(text), luminance(back)].sort((a, b) => b - a);
+		return { label: el.textContent.trim(), ratio: Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100 };
+	});
+}
+
+for (const colorScheme of ['light', 'dark']) {
+	test(`the built app, ${colorScheme}: the dice choices and the fog actions are readable (4.5 to 1 or more)`, async ({
+		participant,
+		built
+	}) => {
+		const host = await participant('host', { colorScheme });
+		await host.goto(built);
+		await host.getByLabel('Your Name').fill('Dana');
+		await host.getByLabel('Portal Name').fill('Friday Game');
+		await host.getByRole('button', { name: 'Create', exact: true }).click();
+		await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+
+		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
+		const dice = await host.evaluate(contrasts, '.dice-menu .choices button');
+		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
+		for (const { label, ratio } of dice) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
+		await host.keyboard.press('Escape');
+
+		await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
+		await expect(host.locator('.fog-menu')).toBeVisible();
+		const fog = await host.evaluate(contrasts, '.fog-menu .actions button');
+		expect(fog.length).toBe(3);
+		for (const { label, ratio } of fog) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
+	});
+}
+
 test('/healthz answers 200 before the app, and the front page still comes from the app', async ({ built }) => {
 	const health = await fetch(`${built}/healthz`);
 	expect(health.status).toBe(200);

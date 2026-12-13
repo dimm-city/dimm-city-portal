@@ -2,6 +2,8 @@
 	import { page } from '$app/state';
 	import { inSession } from '../lib/components/PortalStore.js';
 
+	// The Dimm City core's tokens, before the Portal's theme, which reads them
+	import '@dimm-city/ui/tokens.css';
 	import '../lib/components/styles.css';
 	import './page.css';
 	let { children } = $props();

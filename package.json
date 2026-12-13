@@ -42,9 +42,11 @@
 		"static/assets/titillium-web-LICENSE.txt"
 	],
 	"peerDependencies": {
+		"@dimm-city/ui": "github:dimm-city/ui#58c5cdca40f1ebf815c895002cac643be12c6ef8",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
+		"@dimm-city/ui": "github:dimm-city/ui#58c5cdca40f1ebf815c895002cac643be12c6ef8",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",

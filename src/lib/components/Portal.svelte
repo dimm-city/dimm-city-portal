@@ -77,7 +77,7 @@
 	});
 </script>
 
-<div class="portal-container" class:in-session={$inSession} class:host={$isHost}>
+<div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
 	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
 		out of the window, inside the window. -->
 	<div class="portal-toasts"><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
@@ -167,18 +167,18 @@
 		flex: 1 1 8rem;
 		padding: 0.25rem;
 		font-family: var(--font-header);
-		color: var(--color-accent-one);
+		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);
-		opacity: 0.8;
-		transition:
-			box-shadow var(--transition-speed) ease-in,
-			opacity var(--transition-speed) ease-in;
+		transition: box-shadow var(--transition-speed) ease-in;
+	}
+	/* Every Portal question's yes ends or removes something: the danger colour */
+	.confirm-buttons button:first-child {
+		background-color: var(--color-error-accent);
 	}
 	.confirm-buttons button:hover,
 	.confirm-buttons button:focus-visible {
 		box-shadow: var(--shadow-accent-two);
-		opacity: 1;
 	}
 	.rejoining,
 	.portal-loading {

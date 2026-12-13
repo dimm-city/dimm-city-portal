@@ -44,7 +44,8 @@ This file maps the portal CSS properties to the properties for other libraries/c
     --toastBoxShadow: var(--shadow-error);
 }
 
+/* The close mark takes the toast's status colour (information, warning or error), like its edge */
 :where(.portal-container) ._toastBtn::after {
-    color: var(--color-accent-one-text);
+    color: var(--color-alert-accent);
     content: 'X';
 }

@@ -65,21 +65,4 @@
 	section.in-session {
 		min-height: 100dvh;
 	}
-	section.in-session::before {
-		position: absolute;
-		inset: 0;
-		content: '';
-		background-image: url('/assets/dc-banner-orange.png');
-		background-repeat: no-repeat;
-		background-position: bottom;
-		background-size: 300px auto;
-		background-color: rgba(255, 255, 255);
-		z-index: -90000;
-	}
-	@media (prefers-color-scheme: dark) {
-		section.in-session::before {
-			background-image: url('/assets/dc-banner-yellow.png');
-			background-color: rgb(0, 0, 0);
-		}
-	}
 </style>

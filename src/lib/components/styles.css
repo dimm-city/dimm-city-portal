@@ -103,7 +103,7 @@
 :where(.portal-container) input,
 :where(.portal-container) textarea {
     background-color: var(--color-bg-secondary);
-    color: var(--color-text);
+    color: var(--color-primary-text);
     border: var(--border-width) solid var(--color-accent-two);
     padding: 0.5rem;
     border-radius: var(--border-radius);
@@ -111,5 +111,19 @@
 
 :where(.portal-container) ::selection {
     background-color: var(--color-accent-two);
-    color: var(--color-secondary);
+    color: var(--dc-text-on-accent);
+}
+
+/* Where the visitor's own colours replace the Portal's, a button's fill is gone: a border keeps its shape */
+@media (forced-colors: active) {
+    :where(.portal-container) .connect-button,
+    :where(.portal-container) .confirm-buttons button,
+    :where(.portal-container) .dialog-footer > button {
+        border: 2px solid ButtonText;
+    }
+    /* Not under :where(): the toast library's own border rule must lose */
+    .portal-container ._toastItem {
+        border: 2px solid CanvasText;
+        background-color: Canvas;
+    }
 }

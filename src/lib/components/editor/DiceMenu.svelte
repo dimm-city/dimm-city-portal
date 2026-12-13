@@ -60,8 +60,7 @@
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
 		color: var(--color-accent-two);
-		background-color: var(--color-accent-one);
-		border: none;
+		border: 1px solid currentColor;
 		border-radius: var(--border-radius);
 		opacity: 0.85;
 		cursor: pointer;
@@ -74,7 +73,10 @@
 	}
 	.choices button:hover:not(:disabled) {
 		opacity: 1;
-		box-shadow: var(--shadow-accent-one);
+		/* The link colour's glow, the same hue as the label, and the border stays (the editor's hover rule
+		   would make it transparent) */
+		box-shadow: var(--shadow-accent-two);
+		border-color: currentColor;
 	}
 	.status {
 		height: 1.25rem; /* the same with and without text, so nothing jumps */

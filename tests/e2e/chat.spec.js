@@ -272,26 +272,26 @@ test('in the light scheme the chat\'s time and its empty note have the muted col
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await chatButton(host).click();
 	const colour = (selector) => host.locator(selector).first().evaluate((e) => getComputedStyle(e).color);
-	// Light theme: --color-primary-text is #2e2e2e, --color-primary-text-muted is #5a5a5a.
+	// Light look (the core's paper): --dc-text-body is #1e1d1c, --dc-text-muted is #534940.
 	await expect(log(host).locator('.empty')).toHaveText('No messages yet.');
-	expect(await colour('.chat-panel .empty')).toBe('rgb(90, 90, 90)');
+	expect(await colour('.chat-panel .empty')).toBe('rgb(83, 73, 64)');
 	await say(host, 'hello');
 	await expect(log(host).locator('time')).toHaveCount(1);
-	expect(await colour('.chat-panel time')).toBe('rgb(90, 90, 90)');
-	expect(await colour('.chat-panel p')).toBe('rgb(46, 46, 46)');
+	expect(await colour('.chat-panel time')).toBe('rgb(83, 73, 64)');
+	expect(await colour('.chat-panel p')).toBe('rgb(30, 29, 28)');
 });
 
-test('in the dark scheme the muted text of the dice menu and of the chat is #c4c0c0', async ({ participant, app }) => {
+test('in the dark scheme the muted text of the dice menu and of the chat is the core neon muted text, #c7c7cc', async ({ participant, app }) => {
 	const host = await participant('host', { colorScheme: 'dark' });
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
 	await expect(host.locator('.dice-menu .rolls .empty')).toHaveText('No rolls yet.');
-	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(196, 192, 192)');
+	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(199, 199, 204)');
 	await host.keyboard.press('Escape');
 	await chatButton(host).click();
 	await say(host, 'hello');
 	await expect(log(host).locator('time')).toHaveCount(1);
-	expect(await host.locator('.chat-panel time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(196, 192, 192)');
+	expect(await host.locator('.chat-panel time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(199, 199, 204)');
 });
 
 test('a message while the panel is closed is announced, as text, and only then', async ({ participant, app }) => {
