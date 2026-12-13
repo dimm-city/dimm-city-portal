@@ -70,8 +70,29 @@
 		editorElement.style.setProperty('--dc-toolbar-bottom', `${Math.round(bottom)}px`);
 	}
 
+	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
+	// the marks' host, sits a line lower than the text: the marks go round the box where it is drawn
+	/** @param {Event} event */
+	function frameTextBox(event) {
+		const box = /** @type {HTMLElement} */ (event.target);
+		if (!(box instanceof HTMLTextAreaElement) || !box.parentElement?.matches('.textEditorOverlay')) return;
+		const host = box.parentElement;
+		requestAnimationFrame(() => {
+			// The box goes when it is typed out (Enter, Escape, a click elsewhere)
+			if (!box.isConnected) return;
+			const lift = new DOMMatrix(getComputedStyle(box).transform).m42;
+			host.style.setProperty('--text-box-top', `${box.offsetTop + lift}px`);
+			host.style.setProperty('--text-box-left', `${box.offsetLeft}px`);
+			host.style.setProperty('--text-box-width', `${box.offsetWidth}px`);
+			host.style.setProperty('--text-box-height', `${box.offsetHeight}px`);
+		});
+	}
+
 	onMount(() => {
 		start();
+		// js-draw sets the box's size and lift when it opens and as it is typed in
+		editorElement.addEventListener('focusin', frameTextBox);
+		editorElement.addEventListener('input', frameTextBox);
 		markControls();
 		placeLabels();
 		const observer = new MutationObserver(() => {
@@ -84,6 +105,8 @@
 		return () => {
 			observer.disconnect();
 			sizes.disconnect();
+			editorElement.removeEventListener('focusin', frameTextBox);
+			editorElement.removeEventListener('input', frameTextBox);
 			instance?.destroy();
 		};
 	});

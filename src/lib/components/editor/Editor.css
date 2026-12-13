@@ -95,6 +95,16 @@
     inset: var(--dc-focus-room);
 }
 
+/* The text tool's box is lifted inside its overlay (the host): the marks frame the box where it is
+   drawn, from the place and size Editor.svelte reads off it, so they never cross its letters */
+.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::after {
+    inset: auto;
+    top: calc(var(--text-box-top, 0px) - var(--dc-focus-room));
+    left: calc(var(--text-box-left, 0px) - var(--dc-focus-room));
+    width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room));
+    height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room));
+}
+
 /* Over a drawing the marks take a 1px line in the page's colour on each side, so they read over any
    stroke (paper blue on a purple stroke was 1.19:1). The same corners as focus.css's marks, 2px wider
    and 1px further out each way, under them. Not a glow: a flat line, part of the mark. */
