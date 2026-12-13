@@ -86,10 +86,12 @@
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
 	}
-	.actions button:hover {
+	.actions button:hover:not(:disabled) {
 		opacity: 1;
-		/* The link colour's glow, the same hue as the label and border */
+		/* The link colour's glow, the same hue as the label, and the border stays (the editor's hover rule
+		   would make it transparent) */
 		box-shadow: var(--shadow-accent-two);
+		border-color: currentColor;
 	}
 	.help {
 		margin: 0;
