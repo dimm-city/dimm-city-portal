@@ -148,12 +148,14 @@
 	h3 {
 		font-size: min((100cqi - 100px) / 14, 1.17em);
 	}
+	/* The space under a field is the label's (its focus host's), not the input's, so the marks hug the
+	   field and stand clear of the button under it */
 	label {
 		width: 100%;
+		margin-bottom: 1rem;
 	}
 	input {
 		width: 100%;
-		margin-bottom: 1rem;
 	}
 	.session-manager-container {
 		justify-items: center;
@@ -253,6 +255,8 @@
 		/* Shrinks with a narrow screen at large text (unchanged at the default text size down to 230 px) */
 		font-size: min(1em, 7cqi);
 		width: 100%;
+		/* Room under the button for the switch button's focus marks, 3px clear of it */
+		margin-bottom: calc(var(--dc-focus-room) + 3px);
 		padding-block: 0.7rem;
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-one);

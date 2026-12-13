@@ -55,6 +55,10 @@
 			const frame = field.parentElement;
 			if (frame && !frame.hasAttribute('data-dc-focus')) frame.setAttribute('data-dc-focus', 'within');
 		}
+		// The text tool's "Text to insert" box sits in its own overlay, outside the canvas: the overlay
+		// is its host
+		const textBox = editorElement.querySelector('.textEditorOverlay:not([data-dc-focus])');
+		if (textBox) textBox.setAttribute('data-dc-focus', 'within');
 	}
 
 	// A toolbar button's name (js-draw's label, shown on hover and for a moment on focus) opens under

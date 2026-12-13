@@ -391,3 +391,75 @@ for (const width of [375, 1440]) {
 		}
 	});
 }
+
+for (const text of [1, 2]) {
+	test(`at ${text * 100}% text the End Session question shows whole, and its body is no Tab stop`, async ({ participant, app }) => {
+		// manualConfirm: the question waits for an answer instead of the test fixture's automatic yes
+		const page = await participant('ask', { viewport: { width: 375, height: 700 }, manualConfirm: true });
+		if (text === 2) await largeText(page);
+		await createSession(page, app.url, 'Dana', 'Friday Game');
+		await page.getByRole('button', { name: 'End Session' }).click();
+		const body = page.locator('dialog[open] .dialog-body');
+		await expect(body).toBeVisible();
+		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));
+		expect(scrollHeight).toBe(clientHeight);
+		for (let i = 0; i < 4; i++) {
+			await page.keyboard.press('Tab');
+			expect(await page.evaluate(() => document.activeElement?.className ?? '')).not.toMatch(/dialog-(body|scroll)/);
+		}
+	});
+}
+
+for (const [width, text] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
+	test(`at ${width} px and ${text * 100}% text Undo and its marks stay inside the window`, async ({ participant, app }) => {
+		const page = await participant('undo', { viewport: { width, height: 700 } });
+		if (text === 2) await largeText(page);
+		await createSession(page, app.url, 'Dana', 'Friday Game');
+		const undo = page.getByRole('button', { name: 'Undo' });
+		await undo.focus();
+		await page.keyboard.press('Shift+Tab');
+		await page.keyboard.press('Tab');
+		expect(await focusState(page)).toMatchObject({ outline: false, marks: true, clipped: [] });
+	});
+}
+
+test('at 1440 px and twice the text size the dice and fog menus fit js-draw\'s panel', async ({ participant, app }) => {
+	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
+	await largeText(page);
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	for (const [button, menu] of [['Roll Dice', '.dice-menu'], ['Fog of war', '.fog-menu']]) {
+		await page.getByRole('button', { name: button, exact: true }).click();
+		await expect(page.locator(menu)).toBeVisible();
+		const fits = await page.locator(menu).evaluate((m) => {
+			const panel = m.closest('.toolbar-edgemenu').getBoundingClientRect();
+			const r = m.getBoundingClientRect();
+			return r.left >= panel.left && r.right <= panel.right;
+		});
+		expect(fits, menu).toBe(true);
+		await page.locator('.toolbar-edgemenu > button.drag-elem').click();
+		await expect(page.locator(menu)).toBeHidden();
+	}
+});
+
+test('on a 320 px phone at twice the text size the Pen menu opens under the toolbar and inside the window', async ({ participant, app }) => {
+	const page = await participant('pen', { viewport: { width: 320, height: 640 } });
+	await largeText(page);
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	await page.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Pen 1' }).click();
+	const menu = page.locator('.toolbar-edgemenu');
+	await expect(menu).toBeVisible();
+	await page.waitForTimeout(500); // js-draw slides the menu in
+	const toolbarBottom = await page.locator('.toolbar-root').evaluate((t) => t.getBoundingClientRect().bottom);
+	const box = await menu.boundingBox();
+	expect(box.y).toBeGreaterThanOrEqual(toolbarBottom);
+	const outside = await menu.evaluate((m) =>
+		[...m.querySelectorAll('button, input, select')].filter((e) => e.offsetParent).filter((e) => {
+			const r = e.getBoundingClientRect();
+			return r.left < 0 || r.right > innerWidth;
+		}).length
+	);
+	expect(outside).toBe(0);
+	// It scrolls to its last control
+	await menu.evaluate((m) => (m.scrollTop = m.scrollHeight));
+	await expect(menu.locator('button').last()).toBeInViewport();
+});

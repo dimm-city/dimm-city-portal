@@ -63,8 +63,11 @@
 					<h4>{title}</h4>
 				{/if}
 			</div>
-			<div class="dialog-body">
-				{@render children?.()}
+			<!-- A body that scrolls (large text on a phone) is a Tab stop in some browsers: its frame shows the marks -->
+			<div class="dialog-scroll" data-dc-focus="scroll">
+				<div class="dialog-body">
+					{@render children?.()}
+				</div>
 			</div>
 			<div class="dialog-footer">
 				{#if footer}
@@ -126,12 +129,19 @@
 		grid-template-rows: min-content auto min-content;
 		height: 100%;
 		overflow: hidden;
-		/* Room inside the clip for the focus marks round the buttons, without moving them */
+		/* Room inside the clip for the focus marks round the buttons, without moving them; content-box,
+		   so the room does not come out of the height and the body keeps its whole row */
 		padding: var(--dc-focus-room);
 		margin: calc(-1 * var(--dc-focus-room));
+		box-sizing: content-box;
 	}
 
+	.dialog-scroll {
+		display: grid;
+		min-height: 0;
+	}
 	.dialog-body {
+		min-height: 0;
 		overflow-y: auto;
 		overflow-x: hidden;
 		margin-top: 1rem;

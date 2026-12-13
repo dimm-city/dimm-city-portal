@@ -85,6 +85,8 @@
 		gap: 1rem;
 		justify-content: center;
 		grid-template-columns: auto;
+		/* The links' focus marks hang below them: room above the window's bottom edge */
+		padding-bottom: var(--dc-focus-room);
 	}
 	footer a:nth-child(2) {
 		font-size: 1.5rem;

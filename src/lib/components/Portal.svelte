@@ -62,6 +62,21 @@
 	});
 	onDestroy(() => disconnectPortal());
 
+	/**
+	 * The toast library's close button (a div with role=button) has no focus mark of its own, and its
+	 * box draws the ✕: each toast is the host instead, marked while its close button has focus.
+	 * @param {HTMLElement} node
+	 */
+	function markToasts(node) {
+		const mark = () => {
+			for (const item of node.querySelectorAll('._toastContainer > li:not([data-dc-focus])'))
+				item.setAttribute('data-dc-focus', 'within');
+		};
+		const observer = new MutationObserver(mark);
+		observer.observe(node, { childList: true, subtree: true });
+		return { destroy: () => observer.disconnect() };
+	}
+
 	// A question belongs to the session it was asked in.
 	$effect(() => {
 		$inSession;
@@ -80,7 +95,7 @@
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
 	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
 		out of the window, inside the window. -->
-	<div class="portal-toasts"><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
+	<div class="portal-toasts" use:markToasts><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
 	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
 		{#snippet header()}<span></span>{/snippet}
 		{#key $question}
@@ -178,8 +193,8 @@
 	.confirm-buttons button:first-child {
 		background-color: var(--color-error-accent);
 	}
-	.confirm-buttons button:hover,
-	.confirm-buttons button:focus-visible {
+	/* Hover only: focus shows the marks, never a glow */
+	.confirm-buttons button:hover {
 		box-shadow: var(--shadow-accent-two);
 	}
 	.rejoining,

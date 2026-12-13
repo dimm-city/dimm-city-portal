@@ -40,11 +40,12 @@
 
 <style>
 	.dice-menu {
-		/* No wider than the window allows, at any text size */
-		min-width: min(14rem, 80svw);
-		max-width: 80svw;
-		/* With large text the menu can be taller than the room under the toolbar (four rows at 320 px): it scrolls */
-		max-height: calc(100svh - 300px);
+		/* No wider than js-draw's menu panel, at any text size */
+		min-width: min(14rem, 100%);
+		max-width: 100%;
+		/* With large text the menu can be taller than the room under the toolbar (its real height, so a
+		   button's name stays clear above the menu): it scrolls */
+		max-height: calc(100svh - var(--dc-toolbar-bottom, 150px) - 6rem);
 		overflow-y: auto;
 		touch-action: pan-y;
 		/* Room inside the scroller for the focus marks round its buttons */
@@ -65,8 +66,9 @@
 	.choices button {
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
-		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
-		font-size: min(1em, 6cqi);
+		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
+		   screen at large text */
+		font-size: min(0.8rem, 6cqi);
 		color: var(--color-accent-two);
 		border: 1px solid currentColor;
 		border-radius: var(--border-radius);
