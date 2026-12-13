@@ -4,6 +4,7 @@
 
 	// The Dimm City core's tokens, before the Portal's theme, which reads them
 	import '@dimm-city/ui/tokens.css';
+	import '@dimm-city/ui/focus.css';
 	import '../lib/components/styles.css';
 	import './page.css';
 	let { children } = $props();
@@ -55,8 +56,16 @@
 <style>
 	.layout-container {
 		display: grid;
+		/* The column is the window's width, not its widest content's: long words wrap or shrink inside it */
+		grid-template-columns: minmax(0, 1fr);
 		min-height: 100svh;
 		container-type: inline-size;
+	}
+
+	/* The title's longest word fits the column at any text size; at the browser's default text size it
+	   keeps its 2em down to a window of about 290 px */
+	.layout-container :global(h1) {
+		font-size: min(2em, 11cqi);
 	}
 
 	/* The pages' title, "Dimm City Portal", keeps the fixed line height from this width, so that it looks as it

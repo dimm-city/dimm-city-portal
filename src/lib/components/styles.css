@@ -90,6 +90,15 @@
     line-height: max(var(--line-height-header), 1.1em);
 }
 
+/* At large text in a narrow window a heading's word may be wider than its box: it shrinks with the
+   column (h4: a dialog's title), and a word that still does not fit breaks rather than run out */
+:where(.portal-container) h4 {
+    font-size: min(1em, 7cqi);
+}
+:where(.portal-container) :is(h1, h2, h3, h4, h5, h6) {
+    overflow-wrap: anywhere;
+}
+
 :where(.portal-container) a {
     color: var(--color-accent-two);
     transition: color var(--transition-speed) ease;

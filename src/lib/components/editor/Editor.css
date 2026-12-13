@@ -21,7 +21,25 @@
 
 :where(.portal-container) .editor-container .toolbar-edge-toolbar {
     padding-inline: 1rem;
+    /* Room above the top row for the focus marks, which stand outside each button */
+    padding-block-start: var(--dc-focus-room);
     border-bottom: 1px solid var(--primary-action-foreground-color);
+}
+
+/* The tool row wraps (below), so it never needs to scroll: nothing in it clips the focus marks.
+   Not under :where(): js-draw's own overflow is injected after this file in a build. */
+.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
+    overflow: visible;
+}
+
+/* js-draw's text and sound helpers sit at the canvas's left edge: room there for their focus marks */
+:where(.portal-container) :is(.textRendererOutputContainer, .js-draw-sound-ui-toggle)>button {
+    margin-inline-start: var(--dc-focus-room);
+}
+
+/* The canvas fills the window: its focus marks sit just inside its edges, not outside them */
+.portal-container .imageEditorRenderArea[data-dc-focus]:focus-visible::after {
+    inset: var(--dc-focus-room);
 }
 
 :where(.portal-container) .editor-container .toolbar-root,

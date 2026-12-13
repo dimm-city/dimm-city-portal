@@ -210,3 +210,101 @@ test('the title takes the fixed line height from 663 px, and is 64 px high with 
 	expect((await at(671)).height).toBe(64);
 	expect(wide.height).toBe(64);
 });
+
+/** The browser's text size at twice its default (Chromium's setting, as a visitor would change it). */
+async function largeText(page) {
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+}
+const pageWidth = (page) => page.evaluate(() => document.documentElement.scrollWidth);
+
+test('at twice the browser text size nothing runs past a 375 px window: the forms, the about page, a session, its menus and dialogs', async ({
+	participant,
+	app
+}) => {
+	const page = await participant('large', { viewport: { width: 375, height: 700 } });
+	await largeText(page);
+	await page.goto(app.url);
+	// The page follows the browser's text size: nothing pins it to 16 px
+	expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
+	expect(await pageWidth(page)).toBe(375);
+	await page.goto(`${app.url}/?mode=join`);
+	await expect(page.getByRole('heading', { name: 'Portal Connection' })).toBeVisible();
+	expect(await pageWidth(page)).toBe(375);
+	await page.goto(`${app.url}/about`);
+	expect(await pageWidth(page)).toBe(375);
+
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	expect(await pageWidth(page)).toBe(375);
+	await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await expect(page.locator('.dice-menu')).toBeVisible();
+	expect(await pageWidth(page)).toBe(375);
+	const menu = await page.locator('.dice-menu').boundingBox();
+	expect(menu.x).toBeGreaterThanOrEqual(0);
+	expect(menu.x + menu.width).toBeLessThanOrEqual(375);
+
+	await inApp(page, ({ m }) => m.showPlayerList.set(true));
+	const dialog = page.locator('dialog[open]');
+	await expect(dialog).toBeVisible();
+	const box = await dialog.boundingBox();
+	expect(box.x + box.width).toBeLessThanOrEqual(375);
+	expect(await pageWidth(page)).toBe(375);
+});
+
+/**
+ * The focused control: no outline, and the library's marks drawn round its host (the control, or the
+ * label or row round a field) with nothing round them clipping the room they stand in.
+ */
+const focusState = (page) =>
+	page.evaluate(() => {
+		const el = document.activeElement;
+		const own = el.getAttribute('data-dc-focus');
+		const host = own !== null && own !== 'within' ? el : el.closest('[data-dc-focus="within"]');
+		const s = getComputedStyle(el);
+		const outline = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0;
+		const marks = !!host && getComputedStyle(host, '::after').content !== 'none';
+		const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dc-focus-room'));
+		const r = (host ?? el).getBoundingClientRect();
+		const box = { l: r.left - room, t: r.top - room, r: r.right + room, b: r.bottom + room };
+		const clipped = [];
+		if (box.l < 0 || box.t < 0 || box.r > innerWidth) clipped.push('window');
+		for (let a = (host ?? el).parentElement; a; a = a.parentElement) {
+			const as = getComputedStyle(a);
+			if (as.overflowX === 'visible' && as.overflowY === 'visible') continue;
+			const ar = a.getBoundingClientRect();
+			const l = ar.left + a.clientLeft, t = ar.top + a.clientTop;
+			if ((as.overflowX !== 'visible' && (box.l < l - 0.5 || box.r > l + a.clientWidth + 0.5)) ||
+				(as.overflowY !== 'visible' && (box.t < t - 0.5 || box.b > t + a.clientHeight + 0.5)))
+				clipped.push(a.className);
+		}
+		const name = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 20) || el.tagName;
+		return { name, outline, marks, clipped };
+	});
+
+for (const width of [375, 1440]) {
+	test(`at ${width} px keyboard focus shows the target marks, unclipped, and never an outline: the form and the toolbar`, async ({
+		participant,
+		app
+	}) => {
+		const page = await participant('keys', { viewport: { width, height: 800 } });
+		await page.goto(app.url);
+		const seen = [];
+		// focus() from a script is not keyboard focus: one Tab back and forth after it makes it so
+		await page.getByLabel('Your Name').focus();
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Shift+Tab');
+		for (let i = 0; i < 4; i++) {
+			seen.push(await focusState(page));
+			await page.keyboard.press('Tab');
+		}
+		await createSession(page, app.url, 'Dana', 'Friday Game');
+		await page.locator('.toolbar-button').first().focus();
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Shift+Tab');
+		for (let i = 0; i < 10; i++) {
+			seen.push(await focusState(page));
+			await page.keyboard.press('Tab');
+		}
+		for (const state of seen) expect(state, JSON.stringify(state)).toMatchObject({ outline: false, marks: true, clipped: [] });
+	});
+}

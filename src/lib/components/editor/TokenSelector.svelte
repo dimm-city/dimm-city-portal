@@ -18,12 +18,12 @@
 <div class="token-selector-contianer">
 	<ul>
 		<li>
-			<button onclick={place} title="Place your token, or select it if it is already placed">
+			<button data-dc-focus onclick={place} title="Place your token, or select it if it is already placed">
 				<img src={$preview} alt="Player Token" />
 			</button>
 		</li>
 		<li>
-			<button class="choose" onclick={choose}>Choose image...</button>
+			<button data-dc-focus class="choose" onclick={choose}>Choose image...</button>
 		</li>
 	</ul>
 </div>

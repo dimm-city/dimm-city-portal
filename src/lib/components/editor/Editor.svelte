@@ -34,9 +34,28 @@
 		beginCommandSync();
 	}
 
+	// js-draw builds its own controls, some only when a menu first opens: each one takes the library's
+	// focus marks (focus.css) in place of the browser's outline, the canvas included
+	// (a field is marked round its parent, its label or row)
+	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"], .imageEditorRenderArea';
+	const FIELD = '.toolbar-edgemenu-container :is(input, select, textarea)';
+	function markControls() {
+		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus])`)) {
+			control.setAttribute('data-dc-focus', '');
+		}
+		for (const field of editorElement.querySelectorAll(FIELD)) {
+			const frame = field.parentElement;
+			if (frame && !frame.hasAttribute('data-dc-focus')) frame.setAttribute('data-dc-focus', 'within');
+		}
+	}
+
 	onMount(() => {
 		start();
+		markControls();
+		const observer = new MutationObserver(markControls);
+		observer.observe(editorElement, { childList: true, subtree: true });
 		return () => {
+			observer.disconnect();
 			instance?.destroy();
 		};
 	});

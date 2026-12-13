@@ -88,8 +88,8 @@
 		{/key}
 		{#snippet footer()}
 			<div class="confirm-buttons">
-				<button type="button" onclick={() => answer(true)}>{$question?.yes}</button>
-				<button type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
+				<button data-dc-focus type="button" onclick={() => answer(true)}>{$question?.yes}</button>
+				<button data-dc-focus type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
 			</div>
 		{/snippet}
 	</Dialog>
@@ -167,6 +167,8 @@
 		flex: 1 1 8rem;
 		padding: 0.25rem;
 		font-family: var(--font-header);
+		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
+		font-size: min(1em, 6cqi);
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);

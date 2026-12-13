@@ -27,19 +27,19 @@
 <div class="fog-menu">
 	<fieldset>
 		<legend>Brush</legend>
-		<label><input type="radio" name="fog-mode" value="paint" bind:group={mode} /> Hide</label>
-		<label><input type="radio" name="fog-mode" value="erase" bind:group={mode} /> Reveal</label>
+		<label data-dc-focus="within"><input type="radio" name="fog-mode" value="paint" bind:group={mode} /> Hide</label>
+		<label data-dc-focus="within"><input type="radio" name="fog-mode" value="erase" bind:group={mode} /> Reveal</label>
 	</fieldset>
-	<label class="width">
+	<label class="width" data-dc-focus="within">
 		Brush width
 		<input type="range" min="10" max="400" step="5" bind:value={width} />
 	</label>
 	<div class="actions">
-		<button type="button" onclick={() => act('fogAdd', { op: 'cover' })}>Cover all</button>
-		<button type="button" onclick={() => act('fogUndo')}>Undo fog</button>
-		<button type="button" onclick={clear}>Clear fog</button>
+		<button data-dc-focus type="button" onclick={() => act('fogAdd', { op: 'cover' })}>Cover all</button>
+		<button data-dc-focus type="button" onclick={() => act('fogUndo')}>Undo fog</button>
+		<button data-dc-focus type="button" onclick={clear}>Clear fog</button>
 	</div>
-	<label><input type="checkbox" bind:checked={hidden} /> Hide fog on my screen</label>
+	<label data-dc-focus="within"><input type="checkbox" bind:checked={hidden} /> Hide fog on my screen</label>
 	<p class="help">
 		Fog hides things on screen. Every player's browser still receives the whole canvas, so a player who opens
 		developer tools can see under the fog.
@@ -51,9 +51,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		min-width: 14rem;
+		/* No wider than the window allows, at any text size */
+		min-width: min(14rem, 80svw);
 		max-width: 80svw;
-		padding: 0.25rem;
+		/* With large text the menu can be taller than the room under the toolbar (four rows at 320 px): it scrolls */
+		max-height: calc(100svh - 300px);
+		overflow-y: auto;
+		touch-action: pan-y;
+		/* Room inside the scroller for the focus marks round its buttons */
+		padding: max(0.25rem, var(--dc-focus-room));
 		font-size: 0.85rem;
 	}
 	fieldset {
@@ -79,6 +85,8 @@
 	.actions button {
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
+		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
+		font-size: min(1em, 6cqi);
 		color: var(--color-accent-two);
 		border: 1px solid currentColor;
 		border-radius: var(--border-radius);

@@ -16,7 +16,7 @@
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<button type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
+				<button data-dc-focus type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
 			</li>
 		{/each}
 	</ul>
@@ -40,9 +40,15 @@
 
 <style>
 	.dice-menu {
-		min-width: 14rem;
+		/* No wider than the window allows, at any text size */
+		min-width: min(14rem, 80svw);
 		max-width: 80svw;
-		padding: 0.25rem;
+		/* With large text the menu can be taller than the room under the toolbar (four rows at 320 px): it scrolls */
+		max-height: calc(100svh - 300px);
+		overflow-y: auto;
+		touch-action: pan-y;
+		/* Room inside the scroller for the focus marks round its buttons */
+		padding: max(0.25rem, var(--dc-focus-room));
 	}
 	ul,
 	ol {
@@ -59,6 +65,8 @@
 	.choices button {
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
+		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
+		font-size: min(1em, 6cqi);
 		color: var(--color-accent-two);
 		border: 1px solid currentColor;
 		border-radius: var(--border-radius);
