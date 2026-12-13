@@ -283,7 +283,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 				outer: getComputedStyle(document.body).backgroundColor,
 				theme: (() => {
 					const probe = document.createElement('div');
-					probe.style.backgroundColor = getComputedStyle(inner).getPropertyValue('--color-bg-primary');
+					probe.style.backgroundColor = getComputedStyle(inner).getPropertyValue('--dc-surface-page');
 					document.body.append(probe);
 					const color = getComputedStyle(probe).backgroundColor;
 					probe.remove();

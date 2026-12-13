@@ -56,7 +56,7 @@
 	}
 	h1 {
 		text-align: center;
-		margin-block: 1.5rem;
+		margin-block: var(--dc-space-lg);
 	}
 
 	section {

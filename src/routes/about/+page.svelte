@@ -156,8 +156,8 @@
 
 	section {
 		min-height: 100dvh;
-		margin-inline: 1rem;
-		margin-block-end: 1rem;
+		margin-inline: var(--dc-space-md);
+		margin-block-end: var(--dc-space-md);
 		position: relative;
 		background: rgba(255, 255, 255, 0.1);
 	}
@@ -168,43 +168,43 @@
 	}
 	h1 {
 		text-align: center;
-		margin-block: 1.5rem;
+		margin-block: var(--dc-space-lg);
 	}
 	h3 {
-		margin-block: 1rem;
+		margin-block: var(--dc-space-md);
 	}
 
 	section {
 		min-height: 50svh;
 		place-self: center;
-		margin-top: 1rem;
-		padding: 1rem;
+		margin-top: var(--dc-space-md);
+		padding: var(--dc-space-md);
 		display: grid;
 		/* The window's width, not the widest word's: text wraps inside it at any text size */
 		grid-template-columns: minmax(0, 1fr);
 		overflow-wrap: break-word;
 
 		background: var(--color-bg-transparent);
-		border: 1px solid var(--color-primary-overlay);
+		border: 1px solid var(--dc-surface-raised);
 		backdrop-filter: var(--filter-backdrop);
 		box-shadow: var(--shadow-accent-two);
-		border-radius: var(--border-radius);
+		border-radius: var(--dc-card-radius);
 		transition:
 			background var(--transition-speed),
 			box-shadow var(--transition-speed);
 	}
 	p {
-		padding-left: 0.5rem;
-		padding-bottom: 1rem;
+		padding-left: var(--dc-space-sm);
+		padding-bottom: var(--dc-space-md);
 	}
 	p:first-of-type {
 		padding: 0;
 	}
 	ul {
-		margin-left: 2rem;
+		margin-left: var(--dc-space-xl);
 	}
 	li {
-		margin-left: 1rem;
+		margin-left: var(--dc-space-md);
 	}
 
 	@container (max-width: 400px) {
@@ -216,14 +216,14 @@
 	   it): the frame and the list indents give their room to the text */
 	@media (max-width: 19.5em) {
 		section {
-			margin-inline: 0.25rem;
-			padding: 0.5rem;
+			margin-inline: var(--dc-space-xs);
+			padding: var(--dc-space-sm);
 		}
 		ul {
-			margin-left: 1rem;
+			margin-left: var(--dc-space-md);
 		}
 		li {
-			margin-left: 0.5rem;
+			margin-left: var(--dc-space-sm);
 		}
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates */

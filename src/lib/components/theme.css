@@ -1,52 +1,27 @@
 /* The lixdu font (https://www.1001fonts.com/lixdu-font.html#license) is registered from script,
    because CSS cannot read `assetsBase`: see `registerFonts` in assets.js. */
 
-/* The Portal's theme names, as aliases of the Dimm City core's roles (@dimm-city/ui tokens.css,
-   which the page loads before this file). The colours are the core's: the portal's root carries
-   data-dc-theme="system", so they are the core's paper look, or its neon look where the device
-   asks for a dark one. */
+/* The Portal's own properties. The colours, the body font, the corner radius and the status colours
+   are read from the Dimm City core's roles (@dimm-city/ui tokens.css, which the page loads before
+   this file) as `--dc-*`. The portal's root carries data-dc-theme="system", so they are the core's
+   paper look, or its neon look where the device asks for a dark one. */
 .portal-container {
     /* Font Families */
     --font-header: 'lixdu', 'Titillium Web', sans-serif;
-    --font-main: var(--dc-font-body);
 
     /* Typography */
     --spacing-letter: 1.5px;
     /* A length or a percentage, not a bare number: headings use it inside max() */
     --line-height-header: 2rem;
 
-    /* Base Colors */
-    --color-secondary: var(--dc-text-strong);
-    --color-secondary-overlay: var(--dc-border);
-    --color-secondary-muted: var(--dc-text-muted);
-    --color-primary: var(--dc-surface-page);
-    --color-primary-overlay: var(--dc-surface-raised);
-    --color-primary-muted: var(--dc-border);
-
-    /* Background and Text */
-    --color-bg-primary: var(--color-primary);
     /* A light wash of the page, and of the text, laid over what is behind */
     --color-bg-transparent: color-mix(in srgb, var(--dc-surface-page) 20%, transparent);
-    --color-bg-secondary: var(--color-primary-overlay);
     --color-bg-secondary-transparent: color-mix(in srgb, var(--dc-text-body) 8%, transparent);
 
-    --color-primary-text: var(--dc-text-body);
-    --color-primary-text-muted: var(--dc-text-muted);
-
-    /* Accent Colors */
-    --color-accent-one: var(--dc-accent);
-    --color-accent-two: var(--dc-link);
-    /* The first accent as text */
-    --color-accent-one-text: var(--dc-accent);
-
     /* Borders and Shadows */
-    --outline-width: var(--dc-focus-width);
     --border-width: 1px;
-    --border-radius: var(--dc-card-radius);
-    --shadow-default: 0 4px 6px var(--color-secondary-overlay);
-    --shadow-primary: 0 0px 10px var(--color-secondary-overlay);
-    --shadow-accent-one: 0 0px 5px var(--color-accent-one);
-    --shadow-accent-two: 0 0px 10px var(--color-accent-two);
+    --shadow-accent-one: 0 0px 5px var(--dc-accent);
+    --shadow-accent-two: 0 0px 10px var(--dc-link);
 
     /* Transition */
     --transition-speed: var(--dc-dur-overlay);
@@ -54,19 +29,8 @@
     /* Filters */
     --filter-backdrop: blur(5px);
 
-
-    /* Alert Styles */
-    --color-alert-bg: var(--color-primary-overlay);
-    --color-alert-text: var(--color-secondary);
-
     /* Status: information in the link colour, a warning in the accent, an error in danger */
-    --color-alert-accent: var(--dc-link);
-    --shadow-alert: 0 0px 10px var(--color-alert-accent);
-
-    --color-warning-accent: var(--dc-accent);
-    --shadow-warning: 0 0px 10px var(--color-warning-accent);
-
-    --color-error-accent: var(--dc-danger);
-    --shadow-error: 0 0px 10px var(--color-error-accent);
-
+    --shadow-alert: 0 0px 10px var(--dc-link);
+    --shadow-warning: 0 0px 10px var(--dc-accent);
+    --shadow-error: 0 0px 10px var(--dc-danger);
 }

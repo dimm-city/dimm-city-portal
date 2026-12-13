@@ -113,7 +113,7 @@
 		filter: blur(3px);
 		transform: scale(0.8) translate3d(12px, -50px, 3em);
 		transition: all 750ms cubic-bezier(0.455, 0.03, 0.515, 0.955);
-		transition: all 200ms cubic-bezier(0.6, 0.04, 0.98, 0.335);
+		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-delay: 400ms;
 		overflow: hidden;
 		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
@@ -125,7 +125,7 @@
 		filter: blur(0px);
 		transform: scale(1);
 		transition-delay: 0ms;
-		transition: all 200ms cubic-bezier(0.6, 0.04, 0.98, 0.335);
+		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-timing-function: linear;
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the faded dice between rolls are ambient; a roll still shows. Hidden, not removed:

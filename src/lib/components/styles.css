@@ -11,11 +11,6 @@
 }
 
 
-:where(.portal-container) [data-augmented-ui] {
-
-    --aug-border-bg: var(--color-accent-two);
-}
-
 /* Basic CSS Reset */
 :where(.portal-container),
 :where(.portal-container) *,
@@ -63,9 +58,9 @@
 
 /* Theme Styles */
 .portal-container {
-    background-color: var(--color-bg-primary);
-    color: var(--color-primary-text);
-    font-family: var(--font-main);
+    background-color: var(--dc-surface-page);
+    color: var(--dc-text-body);
+    font-family: var(--dc-font-body);
     letter-spacing: var(--spacing-letter);
     line-height: 1.6;
 }
@@ -82,7 +77,7 @@
 :where(.portal-container) h5,
 :where(.portal-container) h6 {
     font-family: var(--font-header);
-    color: var(--color-accent-one-text);
+    color: var(--dc-accent);
     letter-spacing: var(--spacing-letter);
     /* The header font is a little taller than its font size: lines closer than 1.1em run into
        each other, as the lines of a wrapped h1 did (its font size is --line-height-header).
@@ -104,26 +99,26 @@
 }
 
 :where(.portal-container) a {
-    color: var(--color-accent-two);
+    color: var(--dc-link);
     transition: color var(--transition-speed) ease;
 }
 
 :where(.portal-container) a:hover {
-    color: var(--color-accent-one-text);
+    color: var(--dc-accent);
 }
 
 
 :where(.portal-container) input,
 :where(.portal-container) textarea {
-    background-color: var(--color-bg-secondary);
-    color: var(--color-primary-text);
-    border: var(--border-width) solid var(--color-accent-two);
-    padding: 0.5rem;
-    border-radius: var(--border-radius);
+    background-color: var(--dc-surface-raised);
+    color: var(--dc-text-body);
+    border: var(--border-width) solid var(--dc-link);
+    padding: var(--dc-space-sm);
+    border-radius: var(--dc-card-radius);
 }
 
 :where(.portal-container) ::selection {
-    background-color: var(--color-accent-two);
+    background-color: var(--dc-link);
     color: var(--dc-text-on-accent);
 }
 

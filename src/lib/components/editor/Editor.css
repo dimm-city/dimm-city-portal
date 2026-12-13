@@ -1,26 +1,26 @@
 /* Editor Styles */
 :where(.portal-container) .editor-container .imageEditorContainer {
-    --background-color-1: var(--color-bg-primary);
-    --foreground-color-1: var(--color-primary-text);
+    --background-color-1: var(--dc-surface-page);
+    --foreground-color-1: var(--dc-text-body);
 
-    --background-color-2: var(--color-bg-primary);
-    --foreground-color-2: var(--color-secondary);
+    --background-color-2: var(--dc-surface-page);
+    --foreground-color-2: var(--dc-text-strong);
 
-    --background-color-3: var(--color-primary-overlay);
-    --foreground-color-3: var(--color-secondary-muted);
+    --background-color-3: var(--dc-surface-raised);
+    --foreground-color-3: var(--dc-text-muted);
 
     --background-color-transparent: var(--color-bg-transparent);
     --selection-background-color: var(--color-bg-secondary-transparent);
-    --selection-foreground-color: var(--color-primary-text);
+    --selection-foreground-color: var(--dc-text-body);
 
-    --primary-action-foreground-color: var(--color-accent-one-text);
+    --primary-action-foreground-color: var(--dc-accent);
 
-    --shadow-color: var(--color-accent-two);
+    --shadow-color: var(--dc-link);
 }
 
 
 :where(.portal-container) .editor-container .toolbar-edge-toolbar {
-    padding-inline: 1rem;
+    padding-inline: var(--dc-space-md);
     /* Room above the top row for the focus marks, which stand outside each button */
     padding-block-start: var(--dc-focus-room);
     border-bottom: 1px solid var(--primary-action-foreground-color);
@@ -51,7 +51,7 @@
    one line: less side padding, so a 360px phone keeps one line */
 @media (max-width: 23em) {
     .portal-container .editor-container .toolbar-edge-toolbar {
-        padding-inline: 0.25rem;
+        padding-inline: var(--dc-space-xs);
     }
 }
 
@@ -82,7 +82,7 @@
    it keeps its place across the row, under its button. Editor.svelte sets the line. */
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
     position: fixed;
-    top: calc(var(--dc-toolbar-bottom, 0px) + 0.5rem);
+    top: calc(var(--dc-toolbar-bottom, 0px) + var(--dc-space-sm));
     margin-top: 0;
     margin-left: 0;
 }
@@ -178,7 +178,7 @@
 }
 
 :where(.portal-container) .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button:hover {
-    color: var(--color-accent-one-text);
+    color: var(--dc-accent);
 
 }
 
@@ -221,7 +221,7 @@
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button {
-    font-family: var(--font-main);
+    font-family: var(--dc-font-body);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button {
@@ -230,7 +230,7 @@
     transition-duration: var(--transition-speed);
     transition-timing-function: ease-in-out;
     border: 1px solid transparent;
-    color: var(--color-accent-one-text);
+    color: var(--dc-accent);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button:not(:disabled):hover {
@@ -239,28 +239,28 @@
     transition-duration: var(--transition-speed);
     transition-timing-function: ease-in-out;
     border: 1px solid transparent;
-    color: var(--color-accent-two);
+    color: var(--dc-link);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container {
     button.pipetteButton.active {
-        --icon-color: var(--color-accent-two);
+        --icon-color: var(--dc-link);
         background-color: inherit;
     }
 
     button.drag-elem:not(:disabled):hover,
     button.about-button:not(:disabled):hover,
     button.pipetteButton:not(:disabled):hover {
-        --icon-color: var(--color-accent-two);
+        --icon-color: var(--dc-link);
         box-shadow: none;
-        color: var(--color-accent-two);
+        color: var(--dc-link);
     }
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button[aria-checked=true] {
-    color: var(--color-accent-two);
+    color: var(--dc-link);
     box-shadow: none;
-    border: 1px solid var(--color-accent-one);
+    border: 1px solid var(--dc-accent);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container .toolbar-edgemenu {
@@ -273,10 +273,10 @@
     padding-inline: 10px;
     width: min(400px, 90vw);
     box-sizing: border-box;
-    border-radius: var(--border-radius);
+    border-radius: var(--dc-card-radius);
     transition: transform .1s ease, padding-bottom .1s ease;
 
-    margin-bottom: 1rem;
+    margin-bottom: var(--dc-space-md);
 }
 
 /* A tool's menu taller than the room under the toolbar (the Pen menu on a phone, more so at a large
@@ -322,15 +322,15 @@
     background-color: var(--selection-background-color);
     color: var(--selection-foreground-color);
     --icon-color: var(--selection-foreground-color);
-    border: 1px solid var(--color-accent-one);
-    border-radius: var(--border-radius);
+    border: 1px solid var(--dc-accent);
+    border-radius: var(--dc-card-radius);
 }
 
 /*Context Menu*/
 :where(.portal-container) div.editor-container .editor-popup-menu-option:hover,
 :where(.portal-container) .editor-popup-menu-option:focus-visible {
     background-color: var(--background-color-2);
-    color: var(--color-accent-one-text);
+    color: var(--dc-accent);
 }
 
 /* The chat button's unread mark: a dot on its icon. */
@@ -346,7 +346,7 @@
     width: 0.6rem;
     height: 0.6rem;
     border-radius: 50%;
-    background-color: var(--color-accent-two);
+    background-color: var(--dc-link);
 }
 
 /* The visitor's own colours (Windows high contrast) drop the selected tool's tile: it takes the

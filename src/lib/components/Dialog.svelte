@@ -2,7 +2,6 @@
 	import { assetUrl } from './assets.js';
 
 	let {
-		aug = '',
 		title = '',
 		show = $bindable(false),
 		onclose,
@@ -50,7 +49,6 @@
 	}}
 	class:fit
 	aria-labelledby={labelledby}
-	data-augmented-ui={aug}
 >
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -91,10 +89,10 @@
 		padding: 0;
 		position: absolute;
 		background-color: var(--color-bg-transparent);
-		/* outline-color: var(--color-accent-one);
+		/* outline-color: var(--dc-accent);
 		outline-style: solid;
 		outline-width: 1px; */
-		color: var(--color-primary-text);
+		color: var(--dc-text-body);
 		/* No wider than the window, at any text size */
 		min-width: min(30ch, calc(100vw - 1rem));
 		min-height: 30ch;
@@ -106,18 +104,18 @@
 		max-width: calc(100vw - 1rem);
 	}
 	dialog > div {
-		padding: 1em;
+		padding: var(--dc-space-md);
 		position: relative;
 		display: grid;
 		height: 100%;
 	}
 	.dialog-container {
-		background: var(--color-primary-overlay);
-		border: 1px solid var(--color-secondary);
+		background: var(--dc-surface-raised);
+		border: 1px solid var(--dc-text-strong);
 		backdrop-filter: var(--filter-backdrop);
 		box-shadow: var(--shadow-accent-two);
-		border-radius: var(--border-radius);
-		padding: 0.5rem;
+		border-radius: var(--dc-card-radius);
+		padding: var(--dc-space-sm);
 		transition:
 			background var(--transition-speed) ease-in,
 			box-shadow var(--transition-speed) ease-in-out;
@@ -144,19 +142,19 @@
 		min-height: 0;
 		overflow-y: auto;
 		overflow-x: hidden;
-		margin-top: 1rem;
-		padding-inline: 0.5rem;
+		margin-top: var(--dc-space-md);
+		padding-inline: var(--dc-space-sm);
 	}
 	.dialog-footer {
-		margin-top: 1rem;
+		margin-top: var(--dc-space-md);
 	}
 	.dialog-footer > button {
 		width: 100%;
-		padding: 0.25rem;
+		padding: var(--dc-space-xs);
 		font-family: var(--font-header);
 		color: var(--dc-text-on-accent);
-		background-color: var(--color-accent-two);
-		border-radius: var(--border-radius);
+		background-color: var(--dc-link);
+		border-radius: var(--dc-card-radius);
 		transition: box-shadow var(--transition-speed) ease-in;
 		&:hover {
 			box-shadow: var(--shadow-accent-two);
@@ -172,7 +170,7 @@
 		padding: 0;
 		margin: 0;
 		background-color: transparent;
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 	}
 	button.close-button:hover {
 		box-shadow: none;

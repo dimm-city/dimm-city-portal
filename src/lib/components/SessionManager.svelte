@@ -55,7 +55,7 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<div class="session-form" data-augmented-ui="tl-clip tr-clip bl-clip br-clip both">
+		<div class="session-form">
 			<div>
 				{#if $sessionMode === 'join'}
 					<h3>Portal Connection</h3>
@@ -137,9 +137,6 @@
 </div>
 
 <style>
-	[data-augmented-ui] {
-		--aug-border-bg: var(--color-accent-one);
-	}
 	/* The form cannot be narrower than the longest word of its heading, "Connection": about 13.9
 	   times the font size wide, inside 98px of margin, padding and border at a phone's width. Below
 	   360px that is more than the screen, so the heading takes the size that fits; from 362px it is
@@ -152,19 +149,19 @@
 	   field and stand clear of the button under it */
 	label {
 		width: 100%;
-		margin-bottom: 1rem;
+		margin-bottom: var(--dc-space-md);
 	}
 	input {
 		width: 100%;
 	}
 	.session-manager-container {
 		justify-items: center;
-		padding-inline: 1rem;
+		padding-inline: var(--dc-space-md);
 		position: relative;
 	}
 	.session-manager-container::before {
 		position: absolute;
-		inset: 0.25rem;
+		inset: var(--dc-space-xs);
 		background-size: contain;
 		/* place-self: center; */
 		opacity: 0.04;
@@ -183,11 +180,11 @@
 		height: 100%;
 
 		background: var(--color-bg-secondary-transparent);
-		border: 1px solid var(--color-primary-overlay);
+		border: 1px solid var(--dc-surface-raised);
 		backdrop-filter: var(--filter-backdrop);
 		box-shadow: var(--shadow-accent-two);
-		border-radius: var(--border-radius);
-		padding: 1rem;
+		border-radius: var(--dc-card-radius);
+		padding: var(--dc-space-md);
 		transition:
 			background var(--transition-speed),
 			box-shadow var(--transition-speed);
@@ -200,24 +197,24 @@
 		align-items: center;
 		justify-content: space-between;
 		margin: auto;
-		gap: 0.5rem;
-		padding: 2rem;
+		gap: var(--dc-space-sm);
+		padding: var(--dc-space-xl);
 	}
 	@media (max-width: 480px) {
 		/* The heading "Portal Connection" needs the room at 375 px. */
 		.session-form {
-			padding-inline: 1rem;
+			padding-inline: var(--dc-space-md);
 		}
 	}
 	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
 	   it): the frame gives its room to the form's text */
 	@media (max-width: 19.5em) {
 		.session-manager-container {
-			padding-inline: 0.25rem;
+			padding-inline: var(--dc-space-xs);
 		}
 		.session-form-container,
 		.session-form {
-			padding: 0.5rem;
+			padding: var(--dc-space-sm);
 		}
 	}
 	.session-form > * {
@@ -228,15 +225,15 @@
 	.switch-mode {
 		appearance: none;
 		min-height: 44px;
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 		transition: color var(--transition-speed) ease-in-out;
 		&:hover{
-			color: var(--color-accent-two);
+			color: var(--dc-link);
 		}
 	}
 	.notice {
 		text-align: center;
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 	}
 	form footer {
 		width: 100%;
@@ -259,8 +256,8 @@
 		margin-bottom: calc(var(--dc-focus-room) + 3px);
 		padding-block: 0.7rem;
 		color: var(--dc-text-on-accent);
-		background-color: var(--color-accent-one);
-		border-radius: var(--border-radius);
+		background-color: var(--dc-accent);
+		border-radius: var(--dc-card-radius);
 		transition: background-color var(--transition-speed) ease-in-out;
 		&:hover {
 			background-color: var(--dc-text-strong);
@@ -268,7 +265,7 @@
 	}
 
 	footer small {
-		padding-inline: 0.25rem;
+		padding-inline: var(--dc-space-xs);
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the art layer and the see-through form */
 	@media (forced-colors: active) {

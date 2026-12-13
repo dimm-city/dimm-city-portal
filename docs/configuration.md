@@ -84,32 +84,30 @@ Other fields (for example `characters` and the dice theme fields) are kept with 
 
 ## Portal Styling
 
-The portal is styled with CSS custom properties, all set on `.portal-container`, the portal's root element. They are defined in [/src/lib/components/theme.css](/src/lib/components/theme.css) as aliases of the roles of the Dimm City core, `@dimm-city/ui/tokens.css` (`--color-primary` is `var(--dc-surface-page)`, `--color-accent-one` is `var(--dc-accent)`, and so on). The portal's root carries `data-dc-theme="system"`, so the colours are the core's light look (`paper`), or its dark look (`neon`) where the device asks for a dark one. The page must load `tokens.css` before the portal's styles: the standalone app imports it in `src/routes/+layout.svelte`, and a site that embeds the portal imports it, or defines the same `--dc-*` roles, itself. `theme-map.css` (next to it) maps them onto the properties of the toast library, and `styles.css` imports both. The main ones:
+The portal reads the roles of the Dimm City core, `@dimm-city/ui/tokens.css`, directly as `--dc-*` custom properties (`--dc-surface-page`, `--dc-text-body`, `--dc-accent`, `--dc-link`, `--dc-danger`, `--dc-font-body`, `--dc-card-radius`, the `--dc-space-*` steps and so on). Its own few properties are set on `.portal-container`, the portal's root element, in [/src/lib/components/theme.css](/src/lib/components/theme.css). The portal's root carries `data-dc-theme="system"`, so the colours are the core's light look (`paper`), or its dark look (`neon`) where the device asks for a dark one. The page must load `tokens.css` before the portal's styles: the standalone app imports it in `src/routes/+layout.svelte`, and a site that embeds the portal imports it, or defines the same `--dc-*` roles, itself. `theme-map.css` (next to it) maps them onto the properties of the toast library, and `styles.css` imports both. The portal's own properties:
 
-- **Fonts:** `--font-header` (the lixdu heading font), `--font-main`, `--spacing-letter` and `--line-height-header`. `--line-height-header` takes a length or a percentage (`2rem`, `150%`), not a bare number or `normal`: headings use the larger of it and 1.1em, and `max()` is not valid with those.
-- **Colours of surfaces and text:** `--color-primary` and `--color-secondary` with their `-overlay` and `-muted` variants, `--color-bg-primary`, `--color-bg-secondary`, `--color-bg-transparent`, `--color-bg-secondary-transparent`, `--color-primary-text` and `--color-primary-text-muted`.
-- **Accents:** `--color-accent-one` and `--color-accent-two`, and `--color-accent-one-text`, the first accent's colour for text.
-- **Alerts:** `--color-alert-bg`, `--color-alert-text`, `--color-alert-accent`, `--color-warning-accent` and `--color-error-accent`, with the matching `--shadow-alert`, `--shadow-warning` and `--shadow-error`.
-- **Borders, shadows and motion:** `--outline-width`, `--border-width`, `--border-radius`, `--shadow-default`, `--shadow-primary`, `--shadow-accent-one`, `--shadow-accent-two`, `--transition-speed` and `--filter-backdrop`.
+- **Fonts:** `--font-header` (the lixdu heading font), `--spacing-letter` and `--line-height-header`. `--line-height-header` takes a length or a percentage (`2rem`, `150%`), not a bare number or `normal`: headings use the larger of it and 1.1em, and `max()` is not valid with those.
+- **Washes:** `--color-bg-transparent` and `--color-bg-secondary-transparent`, made from `--dc-surface-page` and `--dc-text-body`.
+- **Borders, shadows and motion:** `--border-width`, `--shadow-accent-one`, `--shadow-accent-two`, `--shadow-alert`, `--shadow-warning`, `--shadow-error`, `--transition-speed` and `--filter-backdrop`.
 - **Toasts:** `--toastContainerTop` and the other `--toast...` properties in `theme-map.css`.
 
-The editor's own colours (`--background-color-1` and so on, from js-draw) are set from these in `src/lib/components/editor/Editor.css`, so changing the properties above themes the toolbar too.
+The editor's own colours (`--background-color-1` and so on, from js-draw) are set from these in `src/lib/components/editor/Editor.css`, so changing the `--dc-*` roles themes the toolbar too.
 
-To create your own theme, override the properties with your preferred values. For example, in Svelte:
+To create your own theme, override the `--dc-*` roles with your preferred values. For example, in Svelte:
 
 ```css
 <style>
   :global(body .portal-container) {
-    --color-primary: #08000f;
-    --color-secondary: #f3f3f3cc;
-    --color-primary-text: #ffffffe6;
-    --color-accent-one: #e6ff00;
-    --color-accent-two: #c643ff;
+    --dc-surface-page: #08000f;
+    --dc-text-strong: #f3f3f3cc;
+    --dc-text-body: #ffffffe6;
+    --dc-accent: #e6ff00;
+    --dc-link: #c643ff;
   }
 </style>
 ```
 
-Override them on `.portal-container` (as above) or on an element inside it; setting them on `body` has no effect. A property you override keeps your value in both looks. Properties that are built from others (`--color-bg-primary` takes `--color-primary`) follow the ones they are built from.
+Override them on `.portal-container` (as above) or on an element inside it; setting them on `body` has no effect. A role you override keeps your value in both looks. The washes (`--color-bg-transparent`) follow the roles they are built from.
 
 ## Embedding the client in another site
 

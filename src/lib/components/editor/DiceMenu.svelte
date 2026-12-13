@@ -49,7 +49,7 @@
 		overflow-y: auto;
 		touch-action: pan-y;
 		/* Room inside the scroller for the focus marks round its buttons */
-		padding: max(0.25rem, var(--dc-focus-room));
+		padding: max(var(--dc-space-xs), var(--dc-focus-room));
 	}
 	ul,
 	ol {
@@ -60,8 +60,8 @@
 	.choices {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.5rem;
-		margin-bottom: 0.5rem;
+		gap: var(--dc-space-sm);
+		margin-bottom: var(--dc-space-sm);
 	}
 	.choices button {
 		padding: 0.4rem 0.8rem;
@@ -69,9 +69,9 @@
 		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
 		   screen at large text */
 		font-size: min(0.8rem, 6cqi);
-		color: var(--color-accent-two);
+		color: var(--dc-link);
 		border: 1px solid currentColor;
-		border-radius: var(--border-radius);
+		border-radius: var(--dc-card-radius);
 		opacity: 0.85;
 		cursor: pointer;
 		transition: opacity var(--transition-speed) ease-in-out;
@@ -91,37 +91,37 @@
 	.status {
 		height: 1.25rem; /* the same with and without text, so nothing jumps */
 		line-height: 1.25rem;
-		margin: 0 0 0.25rem;
+		margin: 0 0 var(--dc-space-xs);
 		font-size: 0.8rem;
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 	}
 	.pending {
-		margin: 0 0 0.5rem;
-		color: var(--color-accent-one-text);
+		margin: 0 0 var(--dc-space-sm);
+		color: var(--dc-accent);
 	}
 	.rolls .description {
 		display: block;
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 		font-size: 0.7rem;
 	}
 	.rolls .next {
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 		font-style: italic;
 	}
 	.rolls {
 		max-height: 12rem;
 		overflow-y: auto;
 		font-size: 0.8rem;
-		border-top: var(--border-width) solid var(--color-primary-muted);
+		border-top: var(--border-width) solid var(--dc-border);
 	}
 	.rolls li {
 		padding-block: 0.2rem;
 		overflow-wrap: break-word;
 	}
 	.rolls .number {
-		color: var(--color-accent-one-text);
+		color: var(--dc-accent);
 	}
 	.rolls .empty {
-		color: var(--color-primary-text-muted);
+		color: var(--dc-text-muted);
 	}
 </style>
