@@ -118,7 +118,6 @@
     color: var(--color-accent-two);
     box-shadow: none;
     border: 1px solid var(--color-accent-one);
-    background-color: var(--color-bg-primary-transparent);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container .toolbar-edgemenu {

@@ -91,7 +91,7 @@
 		/* outline-color: var(--color-accent-one);
 		outline-style: solid;
 		outline-width: 1px; */
-		color: var(--color-text);
+		color: var(--color-primary-text);
 		min-width: 30ch;
 		min-height: 30ch;
 		margin: auto;
@@ -142,12 +142,9 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);
-		opacity: 0.8;
-		transition: box-shadow var(--transition-speed) ease-in,
-			opacity var(--transition-speed) ease-in;		
+		transition: box-shadow var(--transition-speed) ease-in;
 		&:hover {
 			box-shadow: var(--shadow-accent-two);
-			opacity: 1;
 		}
 	}
 	button.close-button {

@@ -59,9 +59,8 @@
 	.choices button {
 		padding: 0.4rem 0.8rem;
 		font-family: var(--font-header);
-		color: var(--dc-text-on-accent);
-		background-color: var(--color-accent-one);
-		border: none;
+		color: var(--color-accent-two);
+		border: 1px solid currentColor;
 		border-radius: var(--border-radius);
 		opacity: 0.85;
 		cursor: pointer;

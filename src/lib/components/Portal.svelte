@@ -170,15 +170,15 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--color-accent-two);
 		border-radius: var(--border-radius);
-		opacity: 0.8;
-		transition:
-			box-shadow var(--transition-speed) ease-in,
-			opacity var(--transition-speed) ease-in;
+		transition: box-shadow var(--transition-speed) ease-in;
+	}
+	/* Every Portal question's yes ends or removes something: the danger colour */
+	.confirm-buttons button:first-child {
+		background-color: var(--color-error-accent);
 	}
 	.confirm-buttons button:hover,
 	.confirm-buttons button:focus-visible {
 		box-shadow: var(--shadow-accent-two);
-		opacity: 1;
 	}
 	.rejoining,
 	.portal-loading {

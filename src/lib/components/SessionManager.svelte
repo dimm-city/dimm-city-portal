@@ -182,7 +182,7 @@
 		border: 1px solid var(--color-primary-overlay);
 		backdrop-filter: var(--filter-backdrop);
 		box-shadow: var(--shadow-accent-two);
-		border-radius: 15px;
+		border-radius: var(--border-radius);
 		padding: 1rem;
 		transition:
 			background var(--transition-speed),
@@ -234,20 +234,17 @@
 	}
 
 	/* The label is the core's text on an accent, 4.5 to 1 or more on the button in both looks.
-	   The button shows the page through its background at rest, not through its label. */
+	   Hover changes the fill. */
 	footer button.connect-button {
 		font-family: var(--font-header);
 		width: 100%;
 		padding-block: 0.7rem;
 		color: var(--dc-text-on-accent);
-		background-color: color-mix(in srgb, var(--color-accent-one) 80%, transparent);
+		background-color: var(--color-accent-one);
 		border-radius: var(--border-radius);
-		transition:
-			background-color var(--transition-speed) ease-in-out,
-			box-shadow var(--transition-speed) ease-in-out;
+		transition: background-color var(--transition-speed) ease-in-out;
 		&:hover {
-			box-shadow: var(--show-accent-one);
-			background-color: var(--color-accent-one);
+			background-color: var(--dc-text-strong);
 		}
 	}
 

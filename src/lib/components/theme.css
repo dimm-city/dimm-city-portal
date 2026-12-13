@@ -59,7 +59,8 @@
     --color-alert-bg: var(--color-primary-overlay);
     --color-alert-text: var(--color-secondary);
 
-    --color-alert-accent: var(--color-accent-one);
+    /* Status: information in the link colour, a warning in the accent, an error in danger */
+    --color-alert-accent: var(--dc-link);
     --shadow-alert: 0 0px 10px var(--color-alert-accent);
 
     --color-warning-accent: var(--dc-accent);
