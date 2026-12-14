@@ -149,6 +149,7 @@
 		width: 100%;
 		padding: var(--dc-space-xs);
 		font-family: var(--font-header);
+		letter-spacing: var(--spacing-letter);
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-link);
 		border-radius: var(--dc-card-radius);

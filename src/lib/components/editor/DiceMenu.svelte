@@ -66,6 +66,7 @@
 	.choices button {
 		padding: var(--dc-space-sm) var(--dc-space-md);
 		font-family: var(--font-header);
+		letter-spacing: var(--spacing-letter);
 		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
 		   screen at large text */
 		font-size: min(0.8rem, 6cqi);

@@ -77,7 +77,7 @@
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
-	<ToastRegion {toasts} placement="top" />
+	<ToastRegion {toasts} placement="top" max={2} />
 	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
 		{#snippet header()}<span></span>{/snippet}
 		{#key $question}
@@ -140,9 +140,9 @@
 		position: relative;
 		isolation: isolate;
 	}
-	/* The toasts stand under the toolbar (its bottom is measured by the editor), clear of the footer and the chat */
+	/* The toasts stand under the toolbar (its bottom in the window, measured by the editor), clear of the footer and the chat */
 	.portal-container {
-		--dcg-toast-inset: calc(var(--portal-toolbar-bottom, 1rem) + 1rem);
+		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
 	}
 	.confirm-text {
 		margin: 0;
@@ -157,6 +157,7 @@
 		flex: 1 1 8rem;
 		padding: var(--dc-space-xs);
 		font-family: var(--font-header);
+		letter-spacing: var(--spacing-letter);
 		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
 		font-size: min(1em, 6cqi);
 		color: var(--dc-text-on-accent);

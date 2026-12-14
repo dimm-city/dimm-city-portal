@@ -244,6 +244,7 @@
 	   Hover changes the fill. */
 	footer button.connect-button {
 		font-family: var(--font-header);
+		letter-spacing: var(--spacing-letter);
 		/* Shrinks with a narrow screen at large text (unchanged at the default text size down to 230 px) */
 		font-size: min(1em, 7cqi);
 		width: 100%;

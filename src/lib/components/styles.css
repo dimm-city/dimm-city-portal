@@ -47,11 +47,6 @@
     font: inherit;
 }
 
-/* The buttons and headings are still set in the heading font (lixdu), with its tracking */
-:where(.portal-container) button {
-    letter-spacing: var(--spacing-letter);
-}
-
 :where(.portal-container) a {
     text-decoration: none;
     color: inherit;

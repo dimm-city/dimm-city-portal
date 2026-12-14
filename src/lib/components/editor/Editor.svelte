@@ -76,8 +76,11 @@
 		const toolbar = editorElement.querySelector('.toolbar-root');
 		if (!toolbar) return;
 		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
-		// On the portal's root: the toasts (which hang from it) stand under the toolbar too
-		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
+		editorElement.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
+		// The toasts are in the browser's top layer, so they stand against the window: the toolbar's bottom there
+		// (on the portal's root, which they hang from; it follows a scroll or a resize)
+		const inWindow = Math.max(0, Math.round(toolbar.getBoundingClientRect().bottom));
+		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-window-bottom', `${inWindow}px`);
 	}
 
 	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
@@ -112,13 +115,18 @@
 		observer.observe(editorElement, { childList: true, subtree: true });
 		const sizes = new ResizeObserver(placeLabels);
 		sizes.observe(editorElement);
+		// Any scroll that moves the toolbar in the window (the page around the portal, or a scroller in it)
+		addEventListener('scroll', placeLabels, { capture: true, passive: true });
+		addEventListener('resize', placeLabels);
 		return () => {
 			observer.disconnect();
 			sizes.disconnect();
+			removeEventListener('scroll', placeLabels, { capture: true });
+			removeEventListener('resize', placeLabels);
 			editorElement.removeEventListener('focusin', frameTextBox);
 			editorElement.removeEventListener('input', frameTextBox);
 			instance?.destroy();
-			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-bottom');
+			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-window-bottom');
 		};
 	});
 </script>
