@@ -220,6 +220,8 @@ test('Leave pressed while a retry is connecting and the load hangs: Create goes 
 	await expect.poll(() => inApp(ari, ({ m }) => m.socket?.connected), { timeout: 10_000, intervals: [50] }).toBe(false);
 	await ari.getByRole('button', { name: 'Leave Session' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
+	// The answered question fades out and the page is inert until it is gone.
+	await expect(ari.locator('dialog[open]')).toHaveCount(0);
 	await ari.getByLabel('Portal Name').fill('Another');
 	const started = Date.now();
 	await ari.getByRole('button', { name: 'Create', exact: true }).click();
