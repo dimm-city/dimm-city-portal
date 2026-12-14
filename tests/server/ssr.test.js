@@ -56,17 +56,20 @@ test('the package entry exports sessionId and invitedPortalId, which a site can 
 	assert.equal(seen, '');
 });
 
-test('Portal brings its own toast container, aimed at its own target', async () => {
+test('Portal brings its own toast region and queue, and shows a message as text', async () => {
 	const body = await renderPortal({});
-	assert.match(body, /_toastContainer/);
-	const { TOAST_TARGET, toast } = await vite.ssrLoadModule('/src/lib/components/toast.js');
-	const store = await vite.ssrLoadModule('@zerodevx/svelte-toast');
-	let shown;
-	const unsubscribe = store.toast.subscribe((items) => (shown = items));
-	toast.push('hello', { classes: ['warning'] });
-	unsubscribe();
-	assert.equal(shown[0].target, TOAST_TARGET);
-	assert.notEqual(TOAST_TARGET, 'default');
-	assert.ok(shown[0].classes.includes('warning'));
-	store.toast.pop(0);
+	assert.match(body, /dcg-toasts/);
+	const { toast, toasts } = await vite.ssrLoadModule('/src/lib/components/toast.js');
+	toast.push('a <b>name</b> & more', { classes: ['warning'] });
+	toast.push('plain');
+	toast.push('broken', { classes: ['error'] });
+	assert.deepEqual(
+		toasts.items.map((t) => [t.message, t.tone]),
+		[
+			['a <b>name</b> & more', 'warning'],
+			['plain', 'status'],
+			['broken', 'error']
+		]
+	);
+	toasts.clear();
 });

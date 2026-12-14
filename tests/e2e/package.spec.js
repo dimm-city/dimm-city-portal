@@ -12,7 +12,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await host.getByRole('button', { name: 'players', exact: true }).click();
-	await expect(host.getByRole('button', { name: 'Close' }).first()).toBeVisible();
+	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
 		[host, 'host'],
@@ -32,13 +32,13 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.length, who).toBeGreaterThan(5);
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
-	await expect(host.locator('button.close-button use').first()).toHaveAttribute(
-		'href',
-		'/assets/bootstrap-icons.svg#x'
-	);
+	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
+	await host.getByRole('button', { name: 'Close Players in Session' }).click();
+	await host.getByRole('button', { name: /^chat/ }).click();
+	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
 
-test('the portal brings its own toast container, in the portal, and its toasts go to it', async ({
+test('the portal brings its own toast region, in the portal, and its toasts go to it', async ({
 	participant,
 	app
 }) => {
@@ -49,23 +49,26 @@ test('the portal brings its own toast container, in the portal, and its toasts g
 	await host.getByRole('button', { name: 'connect mode' }).click();
 	await host.getByLabel('Portal ID').fill('no-such-session');
 	await host.getByRole('button', { name: 'Connect', exact: true }).click();
-	const container = host.locator('.portal-container:not(body) ._toastContainer');
-	await expect(container.locator('[class*="toastMsg"]').first()).toBeVisible();
-	// The page has no container of its own: the portal's is the only one.
-	await expect(host.locator('._toastContainer')).toHaveCount(1);
+	const region = host.locator('.portal-container:not(body) .dcg-toasts');
+	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
+	// The page has no region of its own: the portal's is the only one.
+	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
 });
 
-// `/about` has no Portal, so the library never registers the font there: the standalone page declares it itself.
-test('the about page, opened directly, has the heading font', async ({ page, app }) => {
+// The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
+// face, the body face and the button face load on a page with no portal as well.
+test('the about page, opened directly, has the library fonts', async ({ page, app }) => {
 	await page.goto(`${app.url}/about`);
 	await expect
 		.poll(() =>
 			page.evaluate(async () => {
 				await document.fonts.ready;
-				return [...document.fonts].filter((f) => f.family.includes('lixdu')).map((f) => f.status);
+				return ['Creaturepunk', 'Titillium Web'].map((family) =>
+					[...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded')
+				);
 			})
 		)
-		.toContain('loaded');
+		.toEqual([true, true]);
 });
 
 test('the portal paints its own background, so its text is readable on any host page', async ({
@@ -115,33 +118,26 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	const host = await participant('host');
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
-	// A header above the portal that reaches as far down as the portal's top edge, with a positive z-index.
-	const headerHeight = await host.evaluate(() => {
-		const top = Math.floor(document.querySelector('.portal-container:not(body)').getBoundingClientRect().top);
-		const header = document.createElement('div');
-		header.id = 'host-header';
-		header.style.cssText = `position:fixed;top:0;left:0;right:0;height:${top}px;z-index:10;background:#036`;
-		document.body.append(header);
-		return top;
-	});
-	expect(headerHeight).toBeGreaterThan(100);
 	await host.getByLabel('Your Name').fill('Dana');
 	await host.getByRole('button', { name: 'connect mode' }).click();
 	await host.getByLabel('Portal ID').fill('no-such-session');
 	await host.getByRole('button', { name: 'Connect', exact: true }).click();
-	const toast = host.locator('.portal-container:not(body) [class*="toastMsg"]').first();
+	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
+	await host.evaluate(() => {
+		const header = document.createElement('div');
+		header.id = 'host-header';
+		header.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:#036';
+		document.body.append(header);
+	});
+	const toast = host.locator('.portal-container:not(body) .dcg-toast').first();
 	await expect(toast).toBeVisible();
 	await host.waitForTimeout(600); // the toast flies in
 	const box = await toast.boundingBox();
-	// The header reaches down to the height the window-fixed container would put the toast at.
-	expect(box.y + box.height / 2).toBeGreaterThan(headerHeight);
-	// Toasts take no pointer events. Give them some here, so that what is hit at the toast's centre is
-	// what is drawn there: the toast itself, not the header or the portal's own content.
-	await host.addStyleTag({ content: '.portal-container ._toastContainer, .portal-container ._toastContainer * { pointer-events: auto !important }' });
 	const hit = await host.evaluate(
 		([x, y]) => {
+			// Top layer elements are drawn above the page whatever its z-index: the toast is hit first
 			const element = document.elementFromPoint(x, y);
-			return { toast: !!element?.closest('._toastContainer'), header: !!element?.closest('#host-header') };
+			return { toast: !!element?.closest('.dcg-toast'), header: !!element?.closest('#host-header') };
 		},
 		[box.x + box.width / 2, box.y + box.height / 2]
 	);
@@ -187,16 +183,33 @@ test('the portal leaves elements outside it with the browser default styles', as
 	});
 });
 
-test('the portal registers the heading font itself, next to the page\'s own declaration', async ({ page, app }) => {
-	await page.goto(`${app.url}/about`); // no portal: only the page's @font-face
-	const faces = () => page.evaluate(() => [...document.fonts].filter((f) => f.family.includes('lixdu')).length);
-	await expect.poll(faces).toBe(1);
-	await page.goto(app.url); // the portal adds its own, from `assetsBase`
+test('the portal registers no font of its own: every face on the page comes from a stylesheet', async ({ page, app }) => {
+	const own = [];
+	page.on('request', (r) => /\/assets\/(lixdu|titillium)/.test(r.url()) && own.push(r.url()));
+	await page.goto(app.url);
 	await expect(page.getByLabel('Your Name')).toBeVisible();
-	await expect.poll(faces).toBe(2);
+	await page.evaluate(() => document.fonts.ready);
+	expect(own).toEqual([]);
+	const added = await page.evaluate(() => {
+		const declared = new Set();
+		for (const sheet of document.styleSheets) {
+			let rules;
+			try {
+				rules = sheet.cssRules;
+			} catch {
+				continue; // another origin's sheet (the layout's icon font CDN link)
+			}
+			for (const rule of rules) if (rule instanceof CSSFontFaceRule) declared.add(rule.style.getPropertyValue('font-family'));
+		}
+		return [...document.fonts]
+			.map((f) => f.family.replace(/["']/g, ''))
+			// the layout's icon font comes from a CDN sheet this page may not read
+			.filter((family) => family !== 'bootstrap-icons' && ![...declared].some((d) => d.replace(/["']/g, '') === family));
+	});
+	expect(added, 'faces added from script').toEqual([]);
 });
 
-test('a portal toast stays in the window and in the portal when the portal is taller than the window', async ({
+test('a portal toast stays in the window when the portal is taller than the window', async ({
 	participant,
 	app
 }) => {
@@ -216,22 +229,21 @@ test('a portal toast stays in the window and in the portal when the portal is ta
 		.toBeLessThan(-800);
 	// A toast from the portal's own module, long-lived so it is there when it is measured.
 	await host.evaluate(async () => {
-		const { toast } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
-		toast.push('far down the page', { duration: 60000 });
+		const { toasts } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
+		toasts.push('far down the page', { timeout: 0 });
 	});
-	const toast = host.locator('.portal-container:not(body) [class*="toastMsg"]').first();
+	const toast = host.locator('.portal-container:not(body) .dcg-toast__text').first();
 	await expect(toast).toBeVisible();
 	await host.waitForTimeout(600); // the toast flies in
 	const where = await host.evaluate(() => {
-		const li = [...document.querySelectorAll('[class*="toastMsg"]')].find((n) => /far down/.test(n.textContent)).closest('li').getBoundingClientRect();
+		const li = [...document.querySelectorAll('.dcg-toast__text')].find((n) => /far down/.test(n.textContent)).closest('.dcg-toast').getBoundingClientRect();
 		const portal = document.querySelector('.portal-container:not(body)').getBoundingClientRect();
 		return {
 			inWindow: li.top >= 0 && li.bottom <= innerHeight,
-			inPortal: li.top >= portal.top && li.bottom <= portal.bottom,
 			scrolled: portal.top < -800
 		};
 	});
-	expect(where).toEqual({ inWindow: true, inPortal: true, scrolled: true });
+	expect(where).toEqual({ inWindow: true, scrolled: true });
 });
 
 test('one dice box serves every session of a page: sessions do not leave WebGL contexts behind', async ({
@@ -326,25 +338,21 @@ async function fontsOf(page) {
 }
 
 for (const assetsBase of ['', '/portal']) {
-	test(`the body font is bundled: every weight is a bundled face, with assetsBase ${JSON.stringify(assetsBase)}`, async ({
+	test(`the body font is the library's: every weight loads from the package, with assetsBase ${JSON.stringify(assetsBase)}`, async ({
 		participant,
 		app
 	}) => {
 		const page = await participant('host');
 		const asked = await fontsOf(page);
 		const files = [];
-		page.on('request', (r) => /titillium-web-.*\.woff2$/.test(r.url()) && files.push(new URL(r.url()).pathname));
+		page.on('request', (r) => /\.woff2?$/.test(r.url()) && files.push(new URL(r.url()).pathname));
 		if (assetsBase) {
-			// A site that serves the package's files from a folder of its own: the standalone page's config is
-			// given an `assetsBase`, and that folder is the app's own assets.
+			// The fonts do not depend on the base: a site with one gets the same files
 			await page.route('**/src/routes/+page.js*', async (route) => {
 				const response = await route.fetch();
 				const text = (await response.text()).replace('const portalConfig = {', `const portalConfig = { assetsBase: '${assetsBase}',`);
 				await route.fulfill({ response, body: text });
 			});
-			await page.route(`**${assetsBase}/assets/**`, (route) =>
-				route.continue({ url: route.request().url().replace(`${assetsBase}/assets/`, '/assets/') })
-			);
 		}
 		await page.goto(app.url);
 		await expect(page.getByLabel('Your Name')).toBeVisible();
@@ -361,16 +369,13 @@ for (const assetsBase of ['', '/portal']) {
 				.filter((f) => f.family.replace(/"/g, '') === 'Titillium Web')
 				.map((f) => ({ weight: f.weight, status: f.status }))
 		);
+		// Every weight is declared by the library; a face loads when the page uses it
 		for (const weight of WEIGHTS) {
-			expect(faces.filter((f) => f.weight === weight && f.status === 'loaded').length, `weight ${weight}`).toBeGreaterThan(0);
-			expect(await page.evaluate((w) => document.fonts.check(`${w} 16px "Titillium Web"`), weight)).toBe(true);
+			expect(faces.filter((f) => f.weight === weight).length, `weight ${weight}`).toBeGreaterThan(0);
 		}
-		// The library's own faces are loaded, one per weight and subset, from `assetsBase`.
-		for (const weight of WEIGHTS) {
-			for (const subset of ['latin', 'latin-ext']) {
-				expect(files, `${subset} ${weight}`).toContain(`${assetsBase}/assets/titillium-web-${subset}-${weight}-normal.woff2`);
-			}
-		}
+		expect(faces.filter((f) => f.weight === '400' && f.status === 'loaded').length).toBeGreaterThan(0);
+		// None of the files is one of the Portal's own, from the assets folder
+		expect(files.filter((f) => f.includes('/assets/')), 'the portal serves no font').toEqual([]);
 		expect(asked).toEqual([]);
 	});
 }

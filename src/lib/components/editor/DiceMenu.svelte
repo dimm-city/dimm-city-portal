@@ -1,4 +1,6 @@
 <script>
+	import { Button } from '@dimm-city/ui';
+	import { click } from '../attach.js';
 	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
 	let { hideDropdown } = $props();
 
@@ -9,14 +11,14 @@
 	}
 </script>
 
-<div class="dice-menu">
+<div class="dice-menu" data-dc-focus-room>
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<button data-dc-focus type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
+				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
 			</li>
 		{/each}
 	</ul>
@@ -45,11 +47,11 @@
 		max-width: 100%;
 		/* With large text the menu can be taller than the room under the toolbar (its real height, so a
 		   button's name stays clear above the menu): it scrolls */
-		max-height: calc(100svh - var(--dc-toolbar-bottom, 150px) - 6rem);
+		max-height: calc(100svh - var(--portal-toolbar-bottom, 150px) - 6rem);
 		overflow-y: auto;
 		touch-action: pan-y;
-		/* Room inside the scroller for the focus marks round its buttons */
-		padding: max(var(--dc-space-xs), var(--dc-focus-room));
+		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */
+		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
 	}
 	ul,
 	ol {
@@ -60,39 +62,16 @@
 	.choices {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
+		gap: var(--dc-button-row-gap);
+		/* The library's own knob for a narrow row */
+		--dc-button-padding-inline: var(--dc-space-md);
 		margin-bottom: var(--dc-space-sm);
-	}
-	.choices button {
-		padding: 0.4rem 0.8rem;
-		font-family: var(--font-header);
-		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
-		   screen at large text */
-		font-size: min(0.8rem, 6cqi);
-		color: var(--dc-link);
-		border: 1px solid currentColor;
-		border-radius: var(--dc-card-radius);
-		opacity: 0.85;
-		cursor: pointer;
-		transition: opacity var(--transition-speed) ease-in-out;
-	}
-	.choices button:disabled {
-		opacity: 0.4;
-		cursor: wait;
-		box-shadow: none;
-	}
-	.choices button:hover:not(:disabled) {
-		opacity: 1;
-		/* The link colour's glow, the same hue as the label, and the border stays (the editor's hover rule
-		   would make it transparent) */
-		box-shadow: var(--shadow-accent-two);
-		border-color: currentColor;
 	}
 	.status {
 		height: 1.25rem; /* the same with and without text, so nothing jumps */
 		line-height: 1.25rem;
 		margin: 0 0 var(--dc-space-xs);
-		font-size: 0.8rem;
+		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
 	}
 	.pending {
@@ -102,7 +81,7 @@
 	.rolls .description {
 		display: block;
 		color: var(--dc-text-muted);
-		font-size: 0.7rem;
+		font: var(--dc-type-small);
 	}
 	.rolls .next {
 		color: var(--dc-accent);
@@ -111,11 +90,11 @@
 	.rolls {
 		max-height: 12rem;
 		overflow-y: auto;
-		font-size: 0.8rem;
+		font: var(--dc-type-small);
 		border-top: var(--border-width) solid var(--dc-border);
 	}
 	.rolls li {
-		padding-block: 0.2rem;
+		padding-block: var(--dc-space-xs);
 		overflow-wrap: break-word;
 	}
 	.rolls .number {

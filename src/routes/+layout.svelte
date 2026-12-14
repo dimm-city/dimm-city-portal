@@ -4,6 +4,7 @@
 
 	// The Dimm City core's tokens, before the Portal's theme, which reads them
 	import '@dimm-city/ui/tokens.css';
+	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/focus.css';
 	import '../lib/components/styles.css';
 	import './page.css';
@@ -60,22 +61,6 @@
 		grid-template-columns: minmax(0, 1fr);
 		min-height: 100svh;
 		container-type: inline-size;
-	}
-
-	/* The title's longest word fits the column at any text size; at the browser's default text size it
-	   keeps its 2em down to a window of about 290 px */
-	.layout-container :global(h1) {
-		font-size: min(2em, 11cqi);
-	}
-
-	/* The pages' title, "Dimm City Portal", keeps the fixed line height from this width, so that it looks as it
-	   did before a wrapped title got more room. 663 px is where the title first has two lines in Chromium as
-	   measured on one machine; the exact width depends on the text rendering, and a pixel or two below 663 px
-	   a two-line title can be 70.4 px high. */
-	@container (min-width: 41.4375rem) {
-		.layout-container :global(h1) {
-			line-height: var(--line-height-header);
-		}
 	}
 
 	footer {

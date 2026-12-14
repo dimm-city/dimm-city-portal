@@ -78,6 +78,7 @@ test('after a restart a signed-in user keeps the seat through a plain reconnect'
 		expect((await state(page)).inSession).toBe(true);
 		await expect.poll(() => inApp(page, ({ g, m }) => g(m.connectionStatus))).toBe('connected');
 	}
-	await drawStroke(host, [[400, 300], [450, 350]]);
+	// Below the toasts: they stand under the toolbar, and three of them reach down to about y = 300
+	await drawStroke(host, [[400, 450], [450, 500]]);
 	await expectSameCanvas([host, laptop, phone], 2);
 });

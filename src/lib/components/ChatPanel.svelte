@@ -1,5 +1,7 @@
 <script>
 	import { onMount, tick } from 'svelte';
+	import { Field } from '@dimm-city/ui';
+	import { attach } from './attach.js';
 	import { assetUrl } from './assets.js';
 	import { chatAnnouncement, chatMessages, chatOpen, chatUnread, connectionStatus, player, sendChat } from './PortalStore.js';
 
@@ -67,24 +69,26 @@
 		{/each}
 	</ol>
 	<form onsubmit={submit}>
-		<label for="chat-text">Message</label>
-		<div class="row">
-			<span class="field" data-dc-focus="within"><input
-				id="chat-text"
-				type="text"
-				autocomplete="off"
-				maxlength={MAX_LENGTH}
-				bind:this={input}
-				bind:value={text}
-				disabled={offline}
-				placeholder={offline ? 'Offline: reconnecting' : ''}
-			/></span>
-			<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={offline}>
-				<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
-					><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg
-				>
-			</button>
-		</div>
+		<Field
+			label="Message"
+			id="chat-text"
+			autocomplete="off"
+			maxlength={MAX_LENGTH}
+			bind:value={text}
+			disabled={offline}
+			placeholder={offline ? 'Offline: reconnecting' : ''}
+			{...attach((/** @type {HTMLInputElement} */ el) => {
+				input = el;
+			})}
+		>
+			{#snippet beside()}
+				<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={offline}>
+					<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
+						><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg
+					>
+				</button>
+			{/snippet}
+		</Field>
 		{#if offline}<small role="status">You are offline. Messages cannot be sent until the connection is back.</small>{/if}
 	</form>
 </section>
@@ -105,7 +109,6 @@
 		background: var(--dc-surface-raised);
 		border: 1px solid var(--dc-text-strong);
 		border-radius: var(--dc-card-radius);
-		box-shadow: var(--shadow-accent-two);
 		color: var(--dc-text-body);
 	}
 	@container (max-width: 600px) {
@@ -147,7 +150,7 @@
 	}
 	time {
 		margin-left: var(--dc-space-sm);
-		font-size: 0.75rem;
+		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
 	}
 	.messages p {
@@ -160,24 +163,6 @@
 	form {
 		padding: var(--dc-space-sm);
 		border-top: 1px solid var(--dc-text-strong);
-	}
-	label {
-		display: block;
-		font-size: 0.8rem;
-	}
-	.row {
-		display: flex;
-		gap: var(--dc-space-sm);
-	}
-	/* The input's frame for the focus marks */
-	.field {
-		display: flex;
-		flex: 1;
-		min-width: 0;
-	}
-	input {
-		flex: 1;
-		min-width: 0;
 	}
 	.send {
 		color: var(--dc-link);

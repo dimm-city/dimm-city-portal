@@ -2,23 +2,28 @@ import { test, expect } from './helpers/fixtures.js';
 import { createSession, inApp, joinSession, placeToken, state } from './helpers/portal.js';
 
 const open = (page) => page.locator('dialog[open]');
-const buttons = (page) => open(page).locator('.confirm-buttons button');
+// The library's ConfirmDialog: the safe answer first, the confirming one last
+const buttons = (page) => open(page).locator('.dcg-dialog__footer button');
+const message = (page) => open(page).locator('.dcg-confirm__message');
+const yes = (page) => buttons(page).last();
+const no = (page) => buttons(page).first();
 
 /** The four ways to say no besides the No button itself. Each takes the page that is asked. */
 const WAYS_TO_SAY_NO = {
-	'the No button': (page) => buttons(page).last().click(),
+	'the No button': (page) => no(page).click(),
 	Escape: (page) => page.keyboard.press('Escape'),
 	'a click on the backdrop': (page) => page.mouse.click(5, 5),
-	'the close button': (page) => open(page).getByRole('button', { name: 'Close', exact: true }).click()
+	'the close button': (page) => open(page).getByRole('button', { name: /^Close/ }).click()
 };
 
-/** The dialog is the Portal's: open, modal, with the question and the two labels. */
+/** The dialog is the library's ConfirmDialog: open, modal, with the question and the two labels. */
 async function expectAsking(page, text, yes, no) {
 	await expect(open(page)).toBeVisible();
 	expect(await open(page).evaluate((d) => d.matches(':modal'))).toBe(true);
-	await expect(open(page).locator('.confirm-text')).toHaveText(text);
-	await expect(page.getByRole('dialog', { name: text })).toBeVisible();
-	await expect(buttons(page)).toHaveText([yes, no]);
+	await expect(message(page)).toHaveText(text);
+	// The dialog is named by its title, the confirming label; the question is its message
+	await expect(page.getByRole('dialog', { name: yes })).toBeVisible();
+	await expect(buttons(page)).toHaveText([no, yes]);
 }
 
 /** A host and players in one session; `manual` pages leave the Portal's questions to the test. */
@@ -72,7 +77,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 	await openFog(host);
 	await host.getByRole('button', { name: 'Clear fog' }).click();
 	await expectAsking(host, 'Clear all the fog for everyone?', 'Clear Fog', 'Cancel');
-	await buttons(host).first().click();
+	await yes(host).click();
 	await expect(open(host)).toHaveCount(0);
 	await expect.poll(() => fogList(host)).toEqual([]);
 });
@@ -95,7 +100,7 @@ test('End Session asks in the Portal dialog: yes ends it for everyone, every way
 
 	await host.getByRole('button', { name: 'End Session' }).click();
 	await expectAsking(host, 'End this session for everyone?', 'End Session', 'Cancel');
-	await buttons(host).first().click();
+	await yes(host).click();
 	await expect(host.getByLabel('Portal Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 });
@@ -115,7 +120,7 @@ test('Leave Session asks in the Portal dialog: yes leaves, every way of saying n
 
 	await ari.getByRole('button', { name: 'Leave Session' }).click();
 	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Session', 'Cancel');
-	await buttons(ari).first().click();
+	await yes(ari).click();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 });
@@ -150,7 +155,7 @@ test('a leaver\'s token is asked about in the Portal dialog: yes removes it, eve
 	const name = 'Bo';
 	const token = await playerLeaves(participant, app, id, name);
 	await expectAsking(host, 'Bo left the session. Remove their token from the board?', 'Remove Token', 'Keep Token');
-	await buttons(host).first().click();
+	await yes(host).click();
 	await expect(open(host)).toHaveCount(0);
 	await expect.poll(() => hostHas(host, token)).toBe(false);
 });
@@ -196,15 +201,15 @@ test('two players leave together: two questions, the second after the first is a
 		bo.getByRole('button', { name: 'Leave Session' }).click()
 	]);
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
-	const first = await open(host).locator('.confirm-text').textContent();
+	const first = await message(host).textContent();
 	expect(['Ari', 'Bo'].map(asked)).toContain(first);
 	await expect(open(host)).toHaveCount(1);
 	const second = first === asked('Ari') ? asked('Bo') : asked('Ari');
 	expect(await host.evaluate(() => window.__confirms)).toEqual([first]);
-	await buttons(host).last().click();
-	await expect(open(host).locator('.confirm-text')).toHaveText(second);
-	await expect(buttons(host)).toHaveText(['Remove Token', 'Keep Token']);
-	await buttons(host).last().click();
+	await no(host).click();
+	await expect(message(host)).toHaveText(second);
+	await expect(buttons(host)).toHaveText(['Keep Token', 'Remove Token']);
+	await no(host).click();
 	await expect(open(host)).toHaveCount(0);
 });
 
@@ -249,13 +254,13 @@ test('the token is already gone when yes is pressed: nothing happens and no page
 	await expect.poll(() => hostHas(tab, tokenComponentId)).toBe(false);
 	await expect.poll(() => hostHas(host, tokenComponentId)).toBe(false);
 	const before = await inApp(host, ({ ed }) => ed.history.undoStackSize ?? ed.image.getAllElements().length);
-	await buttons(host).first().click();
+	await yes(host).click();
 	await expect(open(host)).toHaveCount(0);
 	expect(await inApp(host, ({ ed }) => ed.history.undoStackSize ?? ed.image.getAllElements().length)).toBe(before);
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(0);
 });
 
-test('focus is on the No button when the question opens and back on the toolbar button when it closes', async ({
+test('focus is on the dialog when the question opens and back on the toolbar button when it closes', async ({
 	participant,
 	app
 }) => {
@@ -265,7 +270,7 @@ test('focus is on the No button when the question opens and back on the toolbar 
 	await leave.focus();
 	await leave.click();
 	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Session', 'Cancel');
-	await expect(buttons(ari).last()).toBeFocused();
+	await expect(open(ari)).toBeFocused();
 	await ari.keyboard.press('Escape');
 	await expect(open(ari)).toHaveCount(0);
 	await expect(leave).toBeFocused();
@@ -283,39 +288,34 @@ test('at 320 px the dialog and both buttons are inside the window, and a name wi
 	await placeToken(ari);
 	await ari.getByRole('button', { name: 'Leave Session' }).click();
 	const text = `${name} left the session. Remove their token from the board?`;
-	await expect(open(host).locator('.confirm-text')).toHaveText(text);
-	expect(await open(host).locator('.confirm-text b').count()).toBe(0);
+	await expect(message(host)).toHaveText(text);
+	expect(await message(host).locator('b').count()).toBe(0);
 	await host.waitForTimeout(600); // the slide-in has finished
-	for (const box of [open(host), buttons(host).first(), buttons(host).last()]) {
+	for (const box of [open(host), no(host), yes(host)]) {
 		const b = await box.boundingBox();
 		expect(b.x).toBeGreaterThanOrEqual(0);
 		expect(b.x + b.width).toBeLessThanOrEqual(320);
 		expect(b.y).toBeGreaterThanOrEqual(0);
 		expect(b.y + b.height).toBeLessThanOrEqual(640);
 	}
-	await buttons(host).last().click();
+	await no(host).click();
 });
 
-test('the player list and the session details are not fit dialogs: they keep the 30ch minimum height of Dialog.svelte', async ({
+test('the player list and the session details are the library\'s Dialog, named by their title', async ({
 	participant,
 	app
 }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	for (const store of ['showPlayerList', 'showSessionDetails']) {
+	for (const [store, title] of [
+		['showPlayerList', 'Players in Session'],
+		['showSessionDetails', 'Friday Game']
+	]) {
 		await inApp(host, ({ m }, s) => m[s].set(true), store);
 		await expect(open(host)).toBeVisible();
-		const { fit, minHeight, thirtyCh } = await open(host).evaluate((dialog) => {
-			// 30ch in this dialog's font, as the stylesheet's `min-height: 30ch` resolves it
-			const probe = document.createElement('div');
-			probe.style.width = '30ch';
-			dialog.append(probe);
-			const thirtyCh = getComputedStyle(probe).width;
-			probe.remove();
-			return { fit: dialog.classList.contains('fit'), minHeight: getComputedStyle(dialog).minHeight, thirtyCh };
-		});
-		expect(fit, store).toBe(false);
-		expect(parseFloat(minHeight), store).toBeCloseTo(parseFloat(thirtyCh), 0);
+		await expect(open(host)).toHaveClass(/dcg-dialog/);
+		await expect(open(host)).not.toHaveClass(/dcg-dialog--compact/);
+		await expect(host.getByRole('dialog', { name: title })).toBeVisible();
 		await inApp(host, ({ m }, s) => m[s].set(false), store);
 		await expect(open(host)).toHaveCount(0);
 	}

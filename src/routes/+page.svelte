@@ -50,10 +50,6 @@
 </section>
 
 <style>
-	small {
-		display: block;
-		font-size: 0.75rem;
-	}
 	h1 {
 		text-align: center;
 		margin-block: var(--dc-space-lg);

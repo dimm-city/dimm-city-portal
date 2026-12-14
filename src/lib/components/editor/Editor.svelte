@@ -46,8 +46,14 @@
 		const canvas = editorElement.querySelector('.imageEditorRenderArea:not([data-dc-focus])');
 		if (canvas) {
 			canvas.setAttribute('data-dc-focus', 'within');
+			canvas.setAttribute('data-dc-focus-backing', '');
 			canvas.tabIndex = -1;
 		}
+		// The toolbar ends at a rule, and a tool's menu is a scroller of controls (focus.css)
+		for (const bar of editorElement.querySelectorAll('.toolbar-edge-toolbar:not([data-dc-focus-bar])'))
+			bar.setAttribute('data-dc-focus-bar', '');
+		for (const menu of editorElement.querySelectorAll('.toolbar-edgemenu:not([data-dc-focus-room])'))
+			menu.setAttribute('data-dc-focus-room', '');
 		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus])`)) {
 			control.setAttribute('data-dc-focus', '');
 		}
@@ -58,7 +64,10 @@
 		// The text tool's "Text to insert" box sits in its own overlay, outside the canvas: the overlay
 		// is its host
 		const textBox = editorElement.querySelector('.textEditorOverlay:not([data-dc-focus])');
-		if (textBox) textBox.setAttribute('data-dc-focus', 'within');
+		if (textBox) {
+			textBox.setAttribute('data-dc-focus', 'within');
+			textBox.setAttribute('data-dc-focus-backing', '');
+		}
 	}
 
 	// A toolbar button's name (js-draw's label, shown on hover and for a moment on focus) opens under
@@ -67,7 +76,11 @@
 		const toolbar = editorElement.querySelector('.toolbar-root');
 		if (!toolbar) return;
 		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
-		editorElement.style.setProperty('--dc-toolbar-bottom', `${Math.round(bottom)}px`);
+		editorElement.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
+		// The toasts are in the browser's top layer, so they stand against the window: the toolbar's bottom there
+		// (on the portal's root, which they hang from; it follows a scroll or a resize)
+		const inWindow = Math.max(0, Math.round(toolbar.getBoundingClientRect().bottom));
+		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-window-bottom', `${inWindow}px`);
 	}
 
 	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
@@ -102,12 +115,18 @@
 		observer.observe(editorElement, { childList: true, subtree: true });
 		const sizes = new ResizeObserver(placeLabels);
 		sizes.observe(editorElement);
+		// Any scroll that moves the toolbar in the window (the page around the portal, or a scroller in it)
+		addEventListener('scroll', placeLabels, { capture: true, passive: true });
+		addEventListener('resize', placeLabels);
 		return () => {
 			observer.disconnect();
 			sizes.disconnect();
+			removeEventListener('scroll', placeLabels, { capture: true });
+			removeEventListener('resize', placeLabels);
 			editorElement.removeEventListener('focusin', frameTextBox);
 			editorElement.removeEventListener('input', frameTextBox);
 			instance?.destroy();
+			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-window-bottom');
 		};
 	});
 </script>

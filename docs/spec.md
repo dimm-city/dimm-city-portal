@@ -708,9 +708,8 @@ entry that is not a pair of finite numbers.
 - `Portal.svelte` takes `config` and `player` props. If `player` is given it seeds the `player`
   store, so an embedding site passes its user in.
 - `assetsBase` (default `''`) is put in front of every asset path the library uses (`/assets/...`,
-  `/dice/...`): the icon sprite, the heading font, the body font (Titillium Web, weights 400, 600 and 700, subsets `latin` and `latin-ext`, `woff2`, with its SIL OFL 1.1 licence beside the files), the token placeholder, the dice textures and
-  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). CSS cannot read it, so
-  the fonts are registered from script (`registerFonts`, the `FontFace` API; a face that fails to load warns in the console and nothing else breaks). The sprite is used with
+  `/dice/...`): the icon sprite, the token placeholder, the dice textures and
+  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). The fonts do not use it: they are the library's (`@dimm-city/ui/fonts.css`, imported by `Portal.svelte` and by the standalone layout), and the bundler serves them from the package. The sprite is used with
   an SVG `<use>` and so has to be on the page's own origin.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
@@ -719,38 +718,26 @@ entry that is not a pair of finite numbers.
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
   mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
-- Toasts: every library file imports `toast` from `toast.js`, never from `@zerodevx/svelte-toast`.
-  Its `push` adds the target `dimm-city-portal`, which is the target of the container `Portal`
-  renders, so the portal's toasts and a host site's own container never show each other's. The
-  container sits in a zero-height `position: sticky; top: 0` wrapper at the start of the portal, so
-  it stays inside the portal's box and, when the portal's top has scrolled out of the window,
-  inside the window; host chrome outside the portal cannot cover it. `push` shows a message as text,
-  by escaping `&`, `<` and `>`, because the library renders a message as HTML (a player's name is in a roll's toast).
-  The toast store is shared with the host's, so a host `toast.pop()` or `toast.pop(0)` also clears them.
-- Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
+- Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
+  `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
+  with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the editor's toolbar (the portal reads the toolbar's bottom in the window and sets `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue, so host chrome
+  cannot cover it and a host's own toasts never show in it. A message is shown as text.
+- Styles: the library's stylesheet (`styles.css`, `theme.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
   (`--dc-surface-page`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,
-  `body`, the `lixdu` `@font-face` rule for pages without a portal such as
-  `/about`) are in `src/routes/page.css`, and `/about` declares the Titillium Web faces in its own style block; `src/app.html` gives `<body>` the class `portal-container` so the
+  `body`) are in `src/routes/page.css`; `src/app.html` gives `<body>` the class `portal-container` so the
   standalone page gets the theme. The dice container's element id is unique per page.
   The dice layer is drawn above the canvas while dice roll (and behind it otherwise) but takes no pointer
   input at any time: a stroke started while dice roll reaches the canvas under them.
 - Theme variables: the muted text colour is `--dc-text-muted` in both themes (light `#5a5a5a`, dark
   `#c4c0c0`); there is no other name for it, and every use reads that one.
   The standalone page's own stylesheet from a CDN is the icon font of its footer;
-  nothing the library draws needs a stylesheet from the page. `Dialog` defines the keyframes it opens and
-  closes with (`slideInDown`, `slideOutUp`), so a host that embeds the portal gets the animation too.
+  nothing the library draws needs a stylesheet from the page. The player list, the session details and the questions are the library's `Dialog`, which plays its own entrance and exit.
 - Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
   wraps (`overflow-wrap`) in the roll message, the player list, the recent rolls and the chat panel, so none of them is wider than
-  its box or the window at 375 px. The heading of the create and join form takes the size that fits, `clamp(0.8rem,
-  (100cqi - 100px) / 14, 1.17em)`: the usual 1.17em from 363 px (362.08 px exactly), smaller below, and the form is not wider than the window
-  at 320 px in either mode. A heading's line height is the larger of `--line-height-header` and 1.1em, so the
-  lines of a wrapped `h1` do not overlap (that variable takes a length or a percentage). The standalone layout keeps
-  the fixed line height for its `h1` from a container width of 663 px (41.4375rem), where the title "Dimm City Portal" first
-  has two lines in Chromium with the heading font loaded, as measured on one machine (the exact width depends on the text
-  rendering, and a pixel or two below 663 px a two-line title can be 70.4 px high), so the title is 64 px high with two
-  lines from there up, as it was.
+  its box or the window at 375 px. The create and join form is a library `Card` with `Field`s and a `Button`, no wider than the window
+  at 320 px in either mode. Headings are the library's roles (title, heading, subheading) and break a word that does not fit (`overflow-wrap: anywhere`).
 - The module state is a singleton: one `Portal` per page.
 - Socket `auth` is a function, so each (re)connect sends the current credentials.
 - Credentials live in `localStorage` under `dc-portal:<sessionId>` as `{ playerId, secret }`.
@@ -1014,10 +1001,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   must give a working canvas and toolbar without a page reload.
 - Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
 - **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
-  in the Portal's own modal dialog (`Dialog.svelte`, rendered once by `Portal.svelte`, driven by `confirm.js`), never with
+  in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
-  End Session / Cancel, Leave Session / Cancel. Yes is the first button only; the second button, Escape, a
-  click on the backdrop and the close button are no. Focus is on the second button when it opens and returns to where it
+  End Session / Cancel, Leave Session / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, with the back mark), Escape, a
+  click on the backdrop and the close button are no. Focus is on the dialog when it opens (the library's Dialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
   checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
@@ -1182,7 +1169,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
-  lixdu.woff,missing-image.png,titillium-web-*.woff2,titillium-web-LICENSE.txt}`; files only the standalone page uses (the banner images) stay out.
+  missing-image.png}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
 - `tests/server/ssr.test.js` loads the entry through Vite's server-side module loader and renders

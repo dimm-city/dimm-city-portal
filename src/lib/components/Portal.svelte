@@ -1,8 +1,9 @@
 <script>
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { SvelteToast } from '@zerodevx/svelte-toast';
-	import Dialog from './Dialog.svelte';
+	import { ConfirmDialog, Dialog, ToastRegion } from '@dimm-city/ui/game';
+	import '@dimm-city/ui/fonts.css';
+	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
 
 	import {
@@ -22,8 +23,7 @@
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
-	import { registerFonts } from './assets.js';
-	import { TOAST_TARGET, toast } from './toast.js';
+	import { toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -44,8 +44,6 @@
 	let Editor = $state(null);
 	/** @type {import('svelte').Component<any> | null} */
 	let DiceRoller = $state(null);
-	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions} */
-	const toastOptions = { classes: ['alert'] };
 
 	/** @param {unknown} e */
 	function loadFailed(e) {
@@ -55,27 +53,11 @@
 
 	onMount(() => {
 		connectPortal(config); // Sets assetsBase, which the parts loaded below read.
-		registerFonts();
 		mounted = true;
 		import('./editor/Editor.svelte').then((m) => (Editor = m.default), loadFailed);
 		import('./DiceRoller.svelte').then((m) => (DiceRoller = m.default), loadFailed);
 	});
 	onDestroy(() => disconnectPortal());
-
-	/**
-	 * The toast library's close button (a div with role=button) has no focus mark of its own, and its
-	 * box draws the ✕: each toast is the host instead, marked while its close button has focus.
-	 * @param {HTMLElement} node
-	 */
-	function markToasts(node) {
-		const mark = () => {
-			for (const item of node.querySelectorAll('._toastContainer > li:not([data-dc-focus])'))
-				item.setAttribute('data-dc-focus', 'within');
-		};
-		const observer = new MutationObserver(mark);
-		observer.observe(node, { childList: true, subtree: true });
-		return { destroy: () => observer.disconnect() };
-	}
 
 	// A question belongs to the session it was asked in.
 	$effect(() => {
@@ -84,30 +66,26 @@
 		cancelQuestions();
 	});
 	let asking = $state(false);
-	/** @type {HTMLButtonElement | undefined} */
-	let noButton = $state();
+	// The question stays on the dialog while it fades out, after the store has let go of it
+	/** @type {{ text: string, yes: string, no: string } | null} */
+	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
-		if ($question) tick().then(() => noButton?.focus());
+		if ($question) asked = $question;
 	});
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
-	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
-		out of the window, inside the window. -->
-	<div class="portal-toasts" use:markToasts><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
-	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
-		{#snippet header()}<span></span>{/snippet}
-		{#key $question}
-			{#if $question}<p id="portal-question" class="confirm-text">{$question.text}</p>{/if}
-		{/key}
-		{#snippet footer()}
-			<div class="confirm-buttons">
-				<button data-dc-focus type="button" onclick={() => answer(true)}>{$question?.yes}</button>
-				<button data-dc-focus type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
-			</div>
-		{/snippet}
-	</Dialog>
+	<ToastRegion {toasts} placement="top" max={2} />
+	<ConfirmDialog
+		bind:open={asking}
+		title={asked?.yes ?? ''}
+		message={asked?.text ?? ''}
+		confirmLabel={asked?.yes}
+		cancelLabel={asked?.no}
+		onconfirm={() => answer(true)}
+		oncancel={() => answer(false)}
+	/>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading the portal...</p>
 	{:else if $inSession == false}
@@ -117,31 +95,25 @@
 			<SessionManager />
 		{/if}
 	{:else if $inSession}
-		<Dialog bind:show={$showPlayerList}>
-			<div>
-				<h4>Players in Session</h4>
-				<ul class="roster">
-					<li class:offline={$host && !$host.connected}>
-						{$host?.name} (Dream Master)
-						{#if $host && !$host.connected}<small>not connected</small>{/if}
+		<Dialog bind:open={$showPlayerList} title="Players in Session">
+			<ul class="roster">
+				<li class:offline={$host && !$host.connected}>
+					{$host?.name} (Dream Master)
+					{#if $host && !$host.connected}<small>not connected</small>{/if}
+				</li>
+				{#each $players as p (p.id)}
+					<li class:offline={!p.connected}>
+						{p.name}
+						{#if !p.connected}<small>not connected</small>{/if}
 					</li>
-					{#each $players as p (p.id)}
-						<li class:offline={!p.connected}>
-							{p.name}
-							{#if !p.connected}<small>not connected</small>{/if}
-						</li>
-					{/each}
-				</ul>
-			</div>
+				{/each}
+			</ul>
 		</Dialog>
-		<Dialog bind:show={$showSessionDetails}>
-			<div>
-				<h2>{$sessionName}</h2>
-				<p>
-					Invite link:
-					<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
-				</p>
-			</div>
+		<Dialog bind:open={$showSessionDetails} title={$sessionName}>
+			<p>
+				Invite link:
+				<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
+			</p>
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
@@ -158,50 +130,9 @@
 		position: relative;
 		isolation: isolate;
 	}
-	/* The toasts stay inside the portal's box, so host chrome outside it cannot cover them. */
-	.portal-toasts {
-		position: sticky;
-		top: 0;
-		height: 0;
-		z-index: var(--toastContainerZIndex, 9999);
-	}
-	.portal-toasts :global(._toastContainer) {
-		position: absolute;
-	}
-	/* A toast never runs past the window's bottom (the invite link a player copies by hand is long at a
-	   large text size): it scrolls. Its toast item scrolls, not the item round it, which hosts the
-	   close button's focus marks */
-	.portal-toasts :global(._toastContainer ._toastItem) {
-		max-height: calc(100svh - var(--toastContainerTop) - 16px);
-		overflow-y: auto;
-	}
-	.confirm-text {
-		margin: 0;
-		overflow-wrap: anywhere;
-	}
-	.confirm-buttons {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
-	}
-	.confirm-buttons button {
-		flex: 1 1 8rem;
-		padding: var(--dc-space-xs);
-		font-family: var(--font-header);
-		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
-		font-size: min(1em, 6cqi);
-		color: var(--dc-text-on-accent);
-		background-color: var(--dc-link);
-		border-radius: var(--dc-card-radius);
-		transition: box-shadow var(--transition-speed) ease-in;
-	}
-	/* Every Portal question's yes ends or removes something: the danger colour */
-	.confirm-buttons button:first-child {
-		background-color: var(--dc-danger);
-	}
-	/* Hover only: focus shows the marks, never a glow */
-	.confirm-buttons button:hover {
-		box-shadow: var(--shadow-accent-two);
+	/* The toasts stand under the toolbar (its bottom in the window, measured by the editor), clear of the footer and the chat */
+	.portal-container {
+		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
 	}
 	.rejoining,
 	.portal-loading {
@@ -209,6 +140,9 @@
 		margin-block: var(--dc-space-xl);
 	}
 	/* A name can be 60 characters with no space */
+	.roster {
+		list-style: none;
+	}
 	.roster li {
 		overflow-wrap: break-word;
 	}

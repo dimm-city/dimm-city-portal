@@ -9,16 +9,33 @@ export { expect };
 /** Collects every toast into window.__toasts, so a test can read what was shown and in what order. */
 function collectToasts() {
 	window.__toasts = [];
-	const seen = new WeakSet();
-	const scan = () => {
-		for (const n of document.querySelectorAll('[class*="toastMsg"]')) {
-			if (seen.has(n)) continue;
-			seen.add(n);
-			const text = n.textContent.trim();
-			if (text) window.__toasts.push(text);
+	const seen = new Set();
+	// The queue, not the screen: the library shows three toasts at a time and holds the rest until they leave.
+	const push = (id, message) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		const text = String(message).trim();
+		if (text) window.__toasts.push(text);
+	};
+	let queue; // the dev server serves the module; the built app does not, and is read from the screen
+	const scan = async () => {
+		try {
+			if (queue === undefined) queue = (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toasts;
+			for (const item of queue.items) push(`q${item.id}`, item.message);
+		} catch {
+			queue = null;
+			for (const n of document.querySelectorAll('.dcg-toast__text')) {
+				if (seen.has(n)) continue;
+				seen.add(n);
+				// A warning's or an error's hidden tone word ("Warning: ") is not part of the message
+				const text = n.textContent.replace(/^\s*(Warning|Error): /, '').trim();
+				if (text) window.__toasts.push(text);
+			}
 		}
 	};
-	new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+	// A test reads them through `toasts()`, which scans first, so a toast just pushed is in
+	window.__scanToasts = scan;
+	setInterval(scan, 100);
 }
 
 /**
@@ -31,13 +48,13 @@ function answerQuestions() {
 	window.__confirmAnswer = window.__manualConfirm ? 'ask' : 'yes';
 	const seen = new WeakSet();
 	const scan = () => {
-		for (const text of document.querySelectorAll('.confirm-text')) {
+		for (const text of document.querySelectorAll('.dcg-confirm__message')) {
 			if (seen.has(text)) continue;
 			seen.add(text);
 			window.__confirms.push(text.textContent);
-			const buttons = text.closest('dialog')?.querySelectorAll('.confirm-buttons button');
+			const buttons = text.closest('dialog')?.querySelectorAll('.dcg-dialog__footer button');
 			const answer = window.__confirmAnswer;
-			if (buttons && answer !== 'ask') setTimeout(() => buttons[answer === 'yes' ? 0 : 1].click(), 0);
+			if (buttons && answer !== 'ask') setTimeout(() => buttons[answer === 'yes' ? buttons.length - 1 : 0].click(), 0);
 		}
 	};
 	new MutationObserver(scan).observe(document, { childList: true, subtree: true });

@@ -103,69 +103,12 @@
 </section>
 
 <style>
-	/* The body font, for this page: it has no portal to register it. The portal's page must not declare it too,
-	   or the library's own faces and these would both be there and the font would not count as loaded. */
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 400;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-400-normal.woff2') format('woff2');
-		unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-	}
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 400;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-ext-400-normal.woff2') format('woff2');
-		unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
-	}
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 600;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-600-normal.woff2') format('woff2');
-		unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-	}
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 600;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-ext-600-normal.woff2') format('woff2');
-		unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
-	}
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 700;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-700-normal.woff2') format('woff2');
-		unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-	}
-	@font-face {
-		font-family: 'Titillium Web';
-		font-style: normal;
-		font-weight: 700;
-		font-display: swap;
-		src: url('/assets/titillium-web-latin-ext-700-normal.woff2') format('woff2');
-		unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
-	}
-
 	section {
-		min-height: 100dvh;
 		margin-inline: var(--dc-space-md);
 		margin-block-end: var(--dc-space-md);
 		position: relative;
-		background: rgba(255, 255, 255, 0.1);
 	}
 
-	small {
-		display: block;
-		font-size: 0.5rem;
-	}
 	h1 {
 		text-align: center;
 		margin-block: var(--dc-space-lg);
@@ -178,20 +121,17 @@
 		min-height: 50svh;
 		place-self: center;
 		margin-top: var(--dc-space-md);
-		padding: var(--dc-space-md);
+		padding: var(--dc-card-padding);
 		display: grid;
 		/* The window's width, not the widest word's: text wraps inside it at any text size */
 		grid-template-columns: minmax(0, 1fr);
 		overflow-wrap: break-word;
 
-		background: var(--color-bg-transparent);
-		border: 1px solid var(--dc-surface-raised);
-		backdrop-filter: var(--filter-backdrop);
-		box-shadow: var(--shadow-accent-two);
+		/* The library card's look, from its tokens: a raised fill and the accent edge at the start */
+		background: var(--dc-card-fill);
+		border: var(--dc-card-border);
+		border-inline-start: var(--dc-card-edge);
 		border-radius: var(--dc-card-radius);
-		transition:
-			background var(--transition-speed),
-			box-shadow var(--transition-speed);
 	}
 	p {
 		padding-left: var(--dc-space-sm);
@@ -207,11 +147,6 @@
 		margin-left: var(--dc-space-md);
 	}
 
-	@container (max-width: 400px) {
-		h3 {
-			font-size: min(0.8rem, 4.75cqi);
-		}
-	}
 	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
 	   it): the frame and the list indents give their room to the text */
 	@media (max-width: 19.5em) {
@@ -230,7 +165,9 @@
 	@media (forced-colors: active) {
 		section {
 			background: Canvas;
-			backdrop-filter: none;
+			/* A line all round, as the library card draws it in forced colours (its edge is only at the start) */
+			outline: var(--dc-hairline-width) solid CanvasText;
+			outline-offset: calc(-1 * var(--dc-hairline-width));
 		}
 	}
 </style>
