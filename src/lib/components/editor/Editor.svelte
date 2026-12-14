@@ -76,7 +76,8 @@
 		const toolbar = editorElement.querySelector('.toolbar-root');
 		if (!toolbar) return;
 		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
-		editorElement.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
+		// On the portal's root: the toasts (which hang from it) stand under the toolbar too
+		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
 	}
 
 	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
@@ -117,6 +118,7 @@
 			editorElement.removeEventListener('focusin', frameTextBox);
 			editorElement.removeEventListener('input', frameTextBox);
 			instance?.destroy();
+			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-bottom');
 		};
 	});
 </script>

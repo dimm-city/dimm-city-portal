@@ -3,18 +3,14 @@
    page that hosts the portal. */
 @import url('./theme.css');
 
-/* The library's motion tokens are not zeroed for reduced motion (its components handle it
-   themselves): the portal's own transitions and the dialog's slide are instant. */
+/* The library's duration tokens are not zeroed for reduced motion (its components honour it themselves).
+   The portal's own transitions and the dialog's slide read them, so under reduced motion they are 0 here. */
 @media (prefers-reduced-motion: reduce) {
-    .portal-container,
-    .portal-container *,
-    .portal-container *::before,
-    .portal-container *::after {
-        transition-duration: 0s !important;
-        animation-duration: 0s !important;
+    .portal-container {
+        --dc-dur-state: 0ms;
+        --dc-dur-overlay: 0ms;
     }
 }
-
 
 /* Basic CSS Reset */
 :where(.portal-container),

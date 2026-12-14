@@ -152,6 +152,16 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-link);
 		border-radius: var(--dc-card-radius);
+		transition:
+			background-color var(--dc-dur-state) ease-in,
+			color var(--dc-dur-state) ease-in;
+	}
+	/* The library button's hover: its fill and its label */
+	@media (hover: hover) {
+		.dialog-footer > button:hover {
+			background-color: var(--dc-button-fill-hover);
+			color: var(--dc-button-text-hover);
+		}
 	}
 	button.close-button {
 		font-size: 1.5rem;

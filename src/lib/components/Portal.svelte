@@ -77,7 +77,7 @@
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
-	<ToastRegion {toasts} />
+	<ToastRegion {toasts} placement="top" />
 	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
 		{#snippet header()}<span></span>{/snippet}
 		{#key $question}
@@ -140,6 +140,10 @@
 		position: relative;
 		isolation: isolate;
 	}
+	/* The toasts stand under the toolbar (its bottom is measured by the editor), clear of the footer and the chat */
+	.portal-container {
+		--dcg-toast-inset: calc(var(--portal-toolbar-bottom, 1rem) + 1rem);
+	}
 	.confirm-text {
 		margin: 0;
 		overflow-wrap: anywhere;
@@ -158,10 +162,20 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-link);
 		border-radius: var(--dc-card-radius);
+		transition:
+			background-color var(--dc-dur-state) ease-in,
+			color var(--dc-dur-state) ease-in;
 	}
 	/* Every Portal question's yes ends or removes something: the danger colour */
 	.confirm-buttons button:first-child {
 		background-color: var(--dc-danger);
+	}
+	/* The library button's hover: its fill and its label */
+	@media (hover: hover) {
+		.confirm-buttons button:hover {
+			background-color: var(--dc-button-fill-hover);
+			color: var(--dc-button-text-hover);
+		}
 	}
 	.rejoining,
 	.portal-loading {
