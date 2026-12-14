@@ -9,17 +9,22 @@ export { expect };
 /** Collects every toast into window.__toasts, so a test can read what was shown and in what order. */
 function collectToasts() {
 	window.__toasts = [];
-	const seen = new WeakSet();
-	const scan = () => {
-		for (const n of document.querySelectorAll('.dcg-toast__text')) {
-			if (seen.has(n)) continue;
-			seen.add(n);
-			// A warning's or an error's hidden tone word ("Warning: ") is not part of the message
-			const text = n.textContent.replace(/^\s*(Warning|Error): /, '').trim();
-			if (text) window.__toasts.push(text);
+	const seen = new Set();
+	// The queue, not the screen: the library shows three toasts at a time and holds the rest until they leave.
+	const scan = async () => {
+		try {
+			const { toasts } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
+			for (const item of toasts.items) {
+				if (seen.has(item.id)) continue;
+				seen.add(item.id);
+				const text = String(item.message).trim();
+				if (text) window.__toasts.push(text);
+			}
+		} catch {
+			// the page is not up yet
 		}
 	};
-	new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+	setInterval(scan, 40);
 }
 
 /**
