@@ -143,7 +143,7 @@ test('a roll shows the roller\'s name as text: a name with markup runs nothing',
 	await mark.waitForTimeout(1000);
 	for (const page of [host, mark, bo]) {
 		expect(await page.evaluate(() => window.__ran ?? null)).toBeNull();
-		expect(await page.locator('[class*="toastMsg"] img').count()).toBe(0);
+		expect(await page.locator('.dcg-toast img').count()).toBe(0);
 		expect((await rolled(page))[0].startsWith(`${name} rolled`)).toBe(true);
 	}
 });

@@ -21,21 +21,13 @@
 
 :where(.portal-container) .editor-container .toolbar-edge-toolbar {
     padding-inline: var(--dc-space-md);
-    /* Room above the top row for the focus marks, which stand outside each button */
-    padding-block-start: var(--dc-focus-room);
     border-bottom: 1px solid var(--primary-action-foreground-color);
 }
 
-/* Room under the last row too, so the bottom marks stop 3px above the rule instead of lying on the canvas.
-   Not under :where(): js-draw's own padding is injected after this file in a build. */
-.portal-container .editor-container .toolbar-edge-toolbar {
-    padding-block-end: calc(var(--dc-focus-room) + 3px);
-}
-
-/* The rows carry no background of their own (the toolbar has it), so a row never covers the marks of
-   the row under it when the toolbar wraps. Not under :where(): js-draw's own row colours are injected
-   after this file in a build. */
-.portal-container .editor-container .toolbar-edge-toolbar>div.toolbar-element:is(.toolbar-action-row, .toolbar-tool-row) {
+/* The toolbar's room for the focus marks is the library's (data-dc-focus-bar, set in Editor.svelte), and so are
+   its transparent rows, at zero specificity: js-draw's own row colours are injected after this file and win.
+   This puts the library's rule back on js-draw's rows. */
+.portal-container .editor-container .toolbar-edge-toolbar[data-dc-focus-bar]>div.toolbar-element:is(.toolbar-action-row, .toolbar-tool-row) {
     background-color: transparent;
 }
 
@@ -82,7 +74,7 @@
    it keeps its place across the row, under its button. Editor.svelte sets the line. */
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
     position: fixed;
-    top: calc(var(--dc-toolbar-bottom, 0px) + var(--dc-space-sm));
+    top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
     margin-top: 0;
     margin-left: 0;
 }
@@ -96,13 +88,18 @@
     align-self: flex-end;
 }
 
-/* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges */
+/* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges, and
+   so does the library's backing line (data-dc-focus-backing, 1px further out than the marks) */
 .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {
     inset: var(--dc-focus-room);
 }
+.portal-container .imageEditorRenderArea[data-dc-focus-backing]:has(> textarea:focus-visible)::before {
+    inset: calc(var(--dc-focus-room) - 1px);
+}
 
-/* The text tool's box is lifted inside its overlay (the host): the marks frame the box where it is
-   drawn, from the place and size Editor.svelte reads off it, so they never cross its letters */
+/* The text tool's box is lifted inside its overlay (the host): the marks, and their backing line 1px
+   further out, frame the box where it is drawn, from the place and size Editor.svelte reads off it, so
+   they never cross its letters */
 .portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::after {
     inset: auto;
     top: calc(var(--text-box-top, 0px) - var(--dc-focus-room));
@@ -110,59 +107,12 @@
     width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room));
     height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room));
 }
-
-/* Over a drawing the marks take a 1px line in the page's colour on each side, so they read over any
-   stroke (paper blue on a purple stroke was 1.19:1). The same corners as focus.css's marks, 2px wider
-   and 1px further out each way, under them. Not a glow: a flat line, part of the mark. */
-.portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
-.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
-    --dc-focus-width: 4px;
-    --dc-focus-mark: 12px;
-    --dc-focus-co: max(calc(0.5858 * (var(--dc-focus-offset) + var(--dc-focus-width))),
-            calc(2 * var(--dc-focus-offset) - 3px + 0.5858 * var(--dc-focus-width)));
-    --dc-focus-ci: calc(var(--dc-focus-co) - 0.5858 * var(--dc-focus-width));
-    --dc-focus-arm: calc(var(--dc-focus-co) + 0.6 * var(--dc-focus-mark));
-    position: absolute;
-    inset: calc(var(--dc-focus-room) - 1px);
-    z-index: var(--dc-focus-layer);
-    pointer-events: none;
-    content: '';
-    background: var(--dc-surface-page);
-    clip-path: polygon(evenodd,
-            0 0,
-            calc(100% - var(--dc-focus-co)) 0,
-            100% var(--dc-focus-co),
-            100% 100%,
-            var(--dc-focus-co) 100%,
-            0 calc(100% - var(--dc-focus-co)),
-            0 0,
-            var(--dc-focus-width) var(--dc-focus-width),
-            var(--dc-focus-width) calc(100% - var(--dc-focus-width) - var(--dc-focus-ci)),
-            calc(var(--dc-focus-width) + var(--dc-focus-ci)) calc(100% - var(--dc-focus-width)),
-            calc(100% - var(--dc-focus-width)) calc(100% - var(--dc-focus-width)),
-            calc(100% - var(--dc-focus-width)) calc(var(--dc-focus-width) + var(--dc-focus-ci)),
-            calc(100% - var(--dc-focus-width) - var(--dc-focus-ci)) var(--dc-focus-width),
-            var(--dc-focus-width) var(--dc-focus-width));
-    mask:
-        linear-gradient(#000 0 0) left top / var(--dc-focus-mark) var(--dc-focus-mark) no-repeat,
-        linear-gradient(#000 0 0) right bottom / var(--dc-focus-mark) var(--dc-focus-mark) no-repeat,
-        linear-gradient(#000 0 0) right top / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat,
-        linear-gradient(#000 0 0) left bottom / var(--dc-focus-arm) var(--dc-focus-arm) no-repeat;
-}
-/* Its backing line (the rule above) follows the same frame, 1px outside the marks */
-.portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
+.portal-container .textEditorOverlay[data-dc-focus-backing]:has(> textarea:focus-visible)::before {
     inset: auto;
     top: calc(var(--text-box-top, 0px) - var(--dc-focus-room) - 1px);
     left: calc(var(--text-box-left, 0px) - var(--dc-focus-room) - 1px);
     width: calc(var(--text-box-width, 100%) + 2 * var(--dc-focus-room) + 2px);
     height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room) + 2px);
-}
-
-@media (forced-colors: active) {
-    .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::before,
-    .portal-container .textEditorOverlay[data-dc-focus]:has(> textarea:focus-visible)::before {
-        content: none;
-    }
 }
 
 :where(.portal-container) .editor-container .toolbar-root,
@@ -174,7 +124,7 @@
 }
 
 :where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button {
-    font-size: 0.8rem;
+    font: var(--dc-type-small);
 }
 
 :where(.portal-container) .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button:hover {
@@ -226,17 +176,16 @@
 
 :where(.portal-container) div.toolbar-edgemenu-container button {
     box-shadow: none;
-    transition-property: box-shadow, color, border;
-    transition-duration: var(--transition-speed);
+    transition-property: color, border;
+    transition-duration: var(--dc-dur-state);
     transition-timing-function: ease-in-out;
     border: 1px solid transparent;
     color: var(--dc-accent);
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button:not(:disabled):hover {
-    box-shadow: var(--shadow-accent-one);
-    transition-property: box-shadow, color;
-    transition-duration: var(--transition-speed);
+    transition-property: color;
+    transition-duration: var(--dc-dur-state);
     transition-timing-function: ease-in-out;
     border: 1px solid transparent;
     color: var(--dc-link);
@@ -269,12 +218,11 @@
     user-select: none;
     -webkit-user-select: none;
     background-color: var(--color-bg-transparent);
-    box-shadow: var(--shadow-accent-two);
-    padding-inline: 10px;
+    padding-inline: var(--dc-space-sm);
     width: min(400px, 90vw);
     box-sizing: border-box;
     border-radius: var(--dc-card-radius);
-    transition: transform .1s ease, padding-bottom .1s ease;
+    transition: transform var(--dc-dur-state) ease, padding-bottom var(--dc-dur-state) ease;
 
     margin-bottom: var(--dc-space-md);
 }
@@ -284,21 +232,16 @@
    handle keeps js-draw's touch-action: none, so it still drags the menu closed.
    Not under :where(): js-draw's own touch-action is injected after this file in a build. */
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
-    max-height: calc(100% - var(--dc-toolbar-bottom, 150px) - 4rem);
+    max-height: calc(100% - var(--portal-toolbar-bottom, 150px) - 4rem);
     overflow-y: auto;
     touch-action: pan-y;
 }
 
-/* Room inside the scroller for the marks of its last control, 3px clear of its edge (its first, the
-   drag handle, stands its marks inside itself). On its content: js-draw sets the menu's own
-   padding-bottom inline (its drag). */
-.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>:last-child {
+/* The menu's room for the focus marks is the library's (data-dc-focus-room, set in Editor.svelte), at zero
+   specificity: js-draw sets the menu's own padding-bottom inline (its drag), which wins at the end. This
+   puts the library's room back there, on the content, as the end of the scrolled list. */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu[data-dc-focus-room]>:last-child {
     padding-block-end: calc(var(--dc-focus-room) + 3px);
-}
-/* A control scrolled into view by focus stops with its host's marks (a field's frame reaches 5px
-   past the field) 3px clear of the menu's edge */
-.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu :is([data-dc-focus], [data-dc-focus='within'] *) {
-    scroll-margin-block: calc(2 * var(--dc-focus-room) + 3px);
 }
 
 /* Inside the scrolling menu the drag handle sits at its top (js-draw pulls it 15px up, out of view);

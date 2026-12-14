@@ -42,11 +42,11 @@
 		"static/assets/titillium-web-LICENSE.txt"
 	],
 	"peerDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#58c5cdca40f1ebf815c895002cac643be12c6ef8",
+		"@dimm-city/ui": "github:dimm-city/ui#0cf6c26d5eda673d0c1392860817b0e7027f96b2",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#58c5cdca40f1ebf815c895002cac643be12c6ef8",
+		"@dimm-city/ui": "github:dimm-city/ui#0cf6c26d5eda673d0c1392860817b0e7027f96b2",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
@@ -74,7 +74,6 @@
 	},
 	"dependencies": {
 		"@3d-dice/dice-box-threejs": "^0.0.12",
-		"@zerodevx/svelte-toast": "^0.9.6",
 		"js-draw": "^1.33.0",
 		"socket.io": "^4.8.4",
 		"socket.io-client": "^4.8.4"

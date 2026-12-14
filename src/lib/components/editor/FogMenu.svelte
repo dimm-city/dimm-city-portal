@@ -24,7 +24,7 @@
 	}
 </script>
 
-<div class="fog-menu">
+<div class="fog-menu" data-dc-focus-room>
 	<fieldset>
 		<legend>Brush</legend>
 		<label data-dc-focus="within"><input type="radio" name="fog-mode" value="paint" bind:group={mode} /> Hide</label>
@@ -56,12 +56,12 @@
 		max-width: 100%;
 		/* With large text the menu can be taller than the room under the toolbar (its real height, so a
 		   button's name stays clear above the menu): it scrolls */
-		max-height: calc(100svh - var(--dc-toolbar-bottom, 150px) - 6rem);
+		max-height: calc(100svh - var(--portal-toolbar-bottom, 150px) - 6rem);
 		overflow-y: auto;
 		touch-action: pan-y;
-		/* Room inside the scroller for the focus marks round its buttons */
-		padding: max(var(--dc-space-xs), var(--dc-focus-room));
-		font-size: 0.85rem;
+		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */
+		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
+		font: var(--dc-type-small);
 	}
 	fieldset {
 		display: flex;
@@ -84,7 +84,7 @@
 		gap: var(--dc-space-sm);
 	}
 	.actions button {
-		padding: 0.4rem 0.8rem;
+		padding: var(--dc-space-sm) var(--dc-space-md);
 		font-family: var(--font-header);
 		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
 		   screen at large text */
@@ -94,18 +94,16 @@
 		border-radius: var(--dc-card-radius);
 		opacity: 0.85;
 		cursor: pointer;
-		transition: opacity var(--transition-speed) ease-in-out;
+		transition: opacity var(--dc-dur-state) ease-in-out;
 	}
 	.actions button:hover:not(:disabled) {
 		opacity: 1;
-		/* The link colour's glow, the same hue as the label, and the border stays (the editor's hover rule
-		   would make it transparent) */
-		box-shadow: var(--shadow-accent-two);
+		/* The border stays (the editor's hover rule would make it transparent) */
 		border-color: currentColor;
 	}
 	.help {
 		margin: 0;
-		font-size: 0.75rem;
+		font-size: var(--dc-size-1);
 		color: var(--dc-text-muted);
 	}
 </style>

@@ -11,10 +11,11 @@ function collectToasts() {
 	window.__toasts = [];
 	const seen = new WeakSet();
 	const scan = () => {
-		for (const n of document.querySelectorAll('[class*="toastMsg"]')) {
+		for (const n of document.querySelectorAll('.dcg-toast__text')) {
 			if (seen.has(n)) continue;
 			seen.add(n);
-			const text = n.textContent.trim();
+			// A warning's or an error's hidden tone word ("Warning: ") is not part of the message
+			const text = n.textContent.replace(/^\s*(Warning|Error): /, '').trim();
 			if (text) window.__toasts.push(text);
 		}
 	};

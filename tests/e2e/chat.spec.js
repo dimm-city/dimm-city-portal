@@ -281,17 +281,17 @@ test('in the light scheme the chat\'s time and its empty note have the muted col
 	expect(await colour('.chat-panel p')).toBe('rgb(30, 29, 28)');
 });
 
-test('in the dark scheme the muted text of the dice menu and of the chat is the core neon muted text, #c7c7cc', async ({ participant, app }) => {
+test('in the dark scheme the muted text of the dice menu and of the chat is the core neon muted text, #a0a0a0', async ({ participant, app }) => {
 	const host = await participant('host', { colorScheme: 'dark' });
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
 	await expect(host.locator('.dice-menu .rolls .empty')).toHaveText('No rolls yet.');
-	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(199, 199, 204)');
+	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
 	await host.keyboard.press('Escape');
 	await chatButton(host).click();
 	await say(host, 'hello');
 	await expect(log(host).locator('time')).toHaveCount(1);
-	expect(await host.locator('.chat-panel time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(199, 199, 204)');
+	expect(await host.locator('.chat-panel time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
 });
 
 test('a message while the panel is closed is announced, as text, and only then', async ({ participant, app }) => {

@@ -1,12 +1,17 @@
 /* What `Portal` imports. Every rule here applies only inside `.portal-container`; `:where()` keeps
    the specificity the rules had before they were scoped. Page-level rules (html, body) belong to the
    page that hosts the portal. */
-@import url('./theme-map.css');
 @import url('./theme.css');
 
-@media (prefers-reduced-motion) {
-    .portal-container {
-        --transition-speed: 0;
+/* The library's motion tokens are not zeroed for reduced motion (its components handle it
+   themselves): the portal's own transitions and the dialog's slide are instant. */
+@media (prefers-reduced-motion: reduce) {
+    .portal-container,
+    .portal-container *,
+    .portal-container *::before,
+    .portal-container *::after {
+        transition-duration: 0s !important;
+        animation-duration: 0s !important;
     }
 }
 
@@ -17,8 +22,17 @@
 :where(.portal-container) *::before,
 :where(.portal-container) *::after {
     margin: 0;
-    padding: 0;
     box-sizing: border-box;
+}
+
+/* No padding, except where the library gives a scroller or a toolbar its room for the focus marks
+   (focus.css: data-dc-focus-room, data-dc-focus-bar): both are zero-specificity, so this reset, which is
+   zero-specificity too and comes later, would take it away */
+:where(.portal-container) :where(*:not([data-dc-focus-room], [data-dc-focus-bar])),
+:where(.portal-container) *::before,
+:where(.portal-container) *::after,
+:where(.portal-container) {
+    padding: 0;
 }
 
 :where(.portal-container) img,
@@ -35,6 +49,10 @@
 :where(.portal-container) textarea,
 :where(.portal-container) select {
     font: inherit;
+}
+
+/* The buttons and headings are still set in the heading font (lixdu), with its tracking */
+:where(.portal-container) button {
     letter-spacing: var(--spacing-letter);
 }
 
@@ -60,9 +78,7 @@
 .portal-container {
     background-color: var(--dc-surface-page);
     color: var(--dc-text-body);
-    font-family: var(--dc-font-body);
-    letter-spacing: var(--spacing-letter);
-    line-height: 1.6;
+    font: var(--dc-type-body);
 }
 
 /* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
@@ -100,11 +116,11 @@
 
 :where(.portal-container) a {
     color: var(--dc-link);
-    transition: color var(--transition-speed) ease;
+    transition: color var(--dc-dur-state) ease;
 }
 
 :where(.portal-container) a:hover {
-    color: var(--dc-accent);
+    color: var(--dc-link-hover);
 }
 
 
@@ -135,10 +151,5 @@
     :where(.portal-container) .confirm-buttons button,
     :where(.portal-container) .dialog-footer > button {
         border: 2px solid ButtonText;
-    }
-    /* Not under :where(): the toast library's own border rule must lose */
-    .portal-container ._toastItem {
-        border: 2px solid CanvasText;
-        background-color: Canvas;
     }
 }

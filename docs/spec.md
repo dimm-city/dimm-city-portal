@@ -719,15 +719,11 @@ entry that is not a pair of finite numbers.
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
   mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
-- Toasts: every library file imports `toast` from `toast.js`, never from `@zerodevx/svelte-toast`.
-  Its `push` adds the target `dimm-city-portal`, which is the target of the container `Portal`
-  renders, so the portal's toasts and a host site's own container never show each other's. The
-  container sits in a zero-height `position: sticky; top: 0` wrapper at the start of the portal, so
-  it stays inside the portal's box and, when the portal's top has scrolled out of the window,
-  inside the window; host chrome outside the portal cannot cover it. `push` shows a message as text,
-  by escaping `&`, `<` and `>`, because the library renders a message as HTML (a player's name is in a roll's toast).
-  The toast store is shared with the host's, so a host `toast.pop()` or `toast.pop(0)` also clears them.
-- Styles: the library's stylesheet (`styles.css`, `theme.css`, `theme-map.css`, `editor/Editor.css`)
+- Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
+  `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
+  with the library's `ToastRegion`, a popover in the top layer at the bottom centre of the window, so host chrome
+  cannot cover it and a host's own toasts never show in it. A message is shown as text.
+- Styles: the library's stylesheet (`styles.css`, `theme.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
   (`--dc-surface-page`), except one inside another, which is transparent (so a host's wrapper carrying the class is painted once), and sets its text colour, font and line height. Page-level rules (`html`,

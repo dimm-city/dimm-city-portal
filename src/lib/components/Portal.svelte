@@ -1,7 +1,8 @@
 <script>
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { SvelteToast } from '@zerodevx/svelte-toast';
+	import { ToastRegion } from '@dimm-city/ui/game';
+	import '@dimm-city/ui/game/theme.css';
 	import Dialog from './Dialog.svelte';
 	import SessionManager from './SessionManager.svelte';
 
@@ -23,7 +24,7 @@
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
 	import { registerFonts } from './assets.js';
-	import { TOAST_TARGET, toast } from './toast.js';
+	import { toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -44,8 +45,6 @@
 	let Editor = $state(null);
 	/** @type {import('svelte').Component<any> | null} */
 	let DiceRoller = $state(null);
-	/** @type {import('@zerodevx/svelte-toast').SvelteToastOptions} */
-	const toastOptions = { classes: ['alert'] };
 
 	/** @param {unknown} e */
 	function loadFailed(e) {
@@ -61,21 +60,6 @@
 		import('./DiceRoller.svelte').then((m) => (DiceRoller = m.default), loadFailed);
 	});
 	onDestroy(() => disconnectPortal());
-
-	/**
-	 * The toast library's close button (a div with role=button) has no focus mark of its own, and its
-	 * box draws the ✕: each toast is the host instead, marked while its close button has focus.
-	 * @param {HTMLElement} node
-	 */
-	function markToasts(node) {
-		const mark = () => {
-			for (const item of node.querySelectorAll('._toastContainer > li:not([data-dc-focus])'))
-				item.setAttribute('data-dc-focus', 'within');
-		};
-		const observer = new MutationObserver(mark);
-		observer.observe(node, { childList: true, subtree: true });
-		return { destroy: () => observer.disconnect() };
-	}
 
 	// A question belongs to the session it was asked in.
 	$effect(() => {
@@ -93,9 +77,7 @@
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
-	<!-- Zero height and sticky: the toasts stay inside the portal's box and, when its top has scrolled
-		out of the window, inside the window. -->
-	<div class="portal-toasts" use:markToasts><SvelteToast target={TOAST_TARGET} options={toastOptions} /></div>
+	<ToastRegion {toasts} />
 	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
 		{#snippet header()}<span></span>{/snippet}
 		{#key $question}
@@ -158,23 +140,6 @@
 		position: relative;
 		isolation: isolate;
 	}
-	/* The toasts stay inside the portal's box, so host chrome outside it cannot cover them. */
-	.portal-toasts {
-		position: sticky;
-		top: 0;
-		height: 0;
-		z-index: var(--toastContainerZIndex, 9999);
-	}
-	.portal-toasts :global(._toastContainer) {
-		position: absolute;
-	}
-	/* A toast never runs past the window's bottom (the invite link a player copies by hand is long at a
-	   large text size): it scrolls. Its toast item scrolls, not the item round it, which hosts the
-	   close button's focus marks */
-	.portal-toasts :global(._toastContainer ._toastItem) {
-		max-height: calc(100svh - var(--toastContainerTop) - 16px);
-		overflow-y: auto;
-	}
 	.confirm-text {
 		margin: 0;
 		overflow-wrap: anywhere;
@@ -193,15 +158,10 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-link);
 		border-radius: var(--dc-card-radius);
-		transition: box-shadow var(--transition-speed) ease-in;
 	}
 	/* Every Portal question's yes ends or removes something: the danger colour */
 	.confirm-buttons button:first-child {
 		background-color: var(--dc-danger);
-	}
-	/* Hover only: focus shows the marks, never a glow */
-	.confirm-buttons button:hover {
-		box-shadow: var(--shadow-accent-two);
 	}
 	.rejoining,
 	.portal-loading {

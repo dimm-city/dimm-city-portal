@@ -73,9 +73,9 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
 	const toastFit = () =>
 		ari.evaluate((n) => {
-			const msg = [...document.querySelectorAll('[class*="toastMsg"]')].find((e) => e.textContent.includes(n));
+			const msg = [...document.querySelectorAll('.dcg-toast__text')].find((e) => e.textContent.includes(n));
 			if (!msg) return null;
-			const box = msg.closest('li').getBoundingClientRect();
+			const box = msg.closest('.dcg-toast').getBoundingClientRect();
 			return {
 				messageRight: Math.round(msg.getBoundingClientRect().right),
 				boxRight: Math.round(box.right),

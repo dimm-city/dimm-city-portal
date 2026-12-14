@@ -22,7 +22,7 @@ export default async function globalSetup() {
 		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
 		await page.getByRole('button', { name: '1d20', exact: true }).click();
 		// The 3D roller is loaded on the first roll; wait for the roll to be shown.
-		await page.locator('[class*="toastMsg"]', { hasText: 'rolled' }).waitFor({ timeout: 30_000 });
+		await page.locator('.dcg-toast__text', { hasText: 'rolled' }).waitFor({ timeout: 30_000 });
 		await page.waitForLoadState('networkidle');
 	} finally {
 		await browser.close();

@@ -155,11 +155,9 @@
 	}
 
 	section {
-		min-height: 100dvh;
 		margin-inline: var(--dc-space-md);
 		margin-block-end: var(--dc-space-md);
 		position: relative;
-		background: rgba(255, 255, 255, 0.1);
 	}
 
 	small {
@@ -184,14 +182,9 @@
 		grid-template-columns: minmax(0, 1fr);
 		overflow-wrap: break-word;
 
-		background: var(--color-bg-transparent);
-		border: 1px solid var(--dc-surface-raised);
-		backdrop-filter: var(--filter-backdrop);
-		box-shadow: var(--shadow-accent-two);
+		background: var(--dc-surface-raised);
+		border: 1px solid var(--dc-border);
 		border-radius: var(--dc-card-radius);
-		transition:
-			background var(--transition-speed),
-			box-shadow var(--transition-speed);
 	}
 	p {
 		padding-left: var(--dc-space-sm);
@@ -230,7 +223,6 @@
 	@media (forced-colors: active) {
 		section {
 			background: Canvas;
-			backdrop-filter: none;
 		}
 	}
 </style>

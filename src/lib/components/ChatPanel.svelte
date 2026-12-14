@@ -105,7 +105,6 @@
 		background: var(--dc-surface-raised);
 		border: 1px solid var(--dc-text-strong);
 		border-radius: var(--dc-card-radius);
-		box-shadow: var(--shadow-accent-two);
 		color: var(--dc-text-body);
 	}
 	@container (max-width: 600px) {
@@ -147,7 +146,7 @@
 	}
 	time {
 		margin-left: var(--dc-space-sm);
-		font-size: 0.75rem;
+		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
 	}
 	.messages p {
@@ -163,7 +162,7 @@
 	}
 	label {
 		display: block;
-		font-size: 0.8rem;
+		font: var(--dc-type-small);
 	}
 	.row {
 		display: flex;

@@ -18,19 +18,9 @@
     --color-bg-transparent: color-mix(in srgb, var(--dc-surface-page) 20%, transparent);
     --color-bg-secondary-transparent: color-mix(in srgb, var(--dc-text-body) 8%, transparent);
 
-    /* Borders and Shadows */
+    /* Borders */
     --border-width: 1px;
-    --shadow-accent-one: 0 0px 5px var(--dc-accent);
-    --shadow-accent-two: 0 0px 10px var(--dc-link);
-
-    /* Transition */
-    --transition-speed: var(--dc-dur-overlay);
 
     /* Filters */
     --filter-backdrop: blur(5px);
-
-    /* Status: information in the link colour, a warning in the accent, an error in danger */
-    --shadow-alert: 0 0px 10px var(--dc-link);
-    --shadow-warning: 0 0px 10px var(--dc-accent);
-    --shadow-error: 0 0px 10px var(--dc-danger);
 }

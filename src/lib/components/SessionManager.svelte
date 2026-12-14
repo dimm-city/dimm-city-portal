@@ -179,15 +179,10 @@
 		margin-inline: auto;
 		height: 100%;
 
-		background: var(--color-bg-secondary-transparent);
-		border: 1px solid var(--dc-surface-raised);
-		backdrop-filter: var(--filter-backdrop);
-		box-shadow: var(--shadow-accent-two);
+		background: var(--dc-surface-raised);
+		border: 1px solid var(--dc-border);
 		border-radius: var(--dc-card-radius);
 		padding: var(--dc-space-md);
-		transition:
-			background var(--transition-speed),
-			box-shadow var(--transition-speed);
 	}
 
 	.session-form {
@@ -226,9 +221,9 @@
 		appearance: none;
 		min-height: 44px;
 		color: var(--dc-accent);
-		transition: color var(--transition-speed) ease-in-out;
+		transition: color var(--dc-dur-state) ease-in-out;
 		&:hover{
-			color: var(--dc-link);
+			color: var(--dc-link-hover);
 		}
 	}
 	.notice {
@@ -254,11 +249,13 @@
 		width: 100%;
 		/* Room under the button for the switch button's focus marks, 3px clear of it */
 		margin-bottom: calc(var(--dc-focus-room) + 3px);
-		padding-block: 0.7rem;
+		padding-block: var(--dc-space-sm);
+		/* A tap target 44 px high */
+		min-height: 44px;
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-accent);
 		border-radius: var(--dc-card-radius);
-		transition: background-color var(--transition-speed) ease-in-out;
+		transition: background-color var(--dc-dur-state) ease-in-out;
 		&:hover {
 			background-color: var(--dc-text-strong);
 		}
@@ -274,7 +271,6 @@
 		}
 		.session-form-container {
 			background: Canvas;
-			backdrop-filter: none;
 		}
 	}
 </style>

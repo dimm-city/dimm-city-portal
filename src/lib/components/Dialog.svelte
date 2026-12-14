@@ -113,12 +113,9 @@
 		background: var(--dc-surface-raised);
 		border: 1px solid var(--dc-text-strong);
 		backdrop-filter: var(--filter-backdrop);
-		box-shadow: var(--shadow-accent-two);
 		border-radius: var(--dc-card-radius);
 		padding: var(--dc-space-sm);
-		transition:
-			background var(--transition-speed) ease-in,
-			box-shadow var(--transition-speed) ease-in-out;
+		transition: background var(--dc-dur-overlay) ease-in;
 	}
 	.dialog-grid {
 		display: grid;
@@ -155,10 +152,6 @@
 		color: var(--dc-text-on-accent);
 		background-color: var(--dc-link);
 		border-radius: var(--dc-card-radius);
-		transition: box-shadow var(--transition-speed) ease-in;
-		&:hover {
-			box-shadow: var(--shadow-accent-two);
-		}
 	}
 	button.close-button {
 		font-size: 1.5rem;
@@ -173,34 +166,33 @@
 		color: var(--dc-link);
 	}
 	button.close-button:hover {
-		box-shadow: none;
-		text-shadow: var(--shadow-accent-two);
+		color: var(--dc-link-hover);
 	}
 
 	dialog {
-		/* animation: fade-out var(--transition-speed) ease-out forwards; */
+		/* animation: fade-out var(--dc-dur-overlay) ease-out forwards; */
 		animation: slideOutUp;
-		animation-duration: var(--transition-speed);
+		animation-duration: var(--dc-dur-overlay);
 	}
 
 	dialog[open] {
 		display: grid;
-		/* animation: fade-in var(--transition-speed) ease-out; */
+		/* animation: fade-in var(--dc-dur-overlay) ease-out; */
 		animation: slideInDown ease-in;
-		animation-duration: var(--transition-speed);
+		animation-duration: var(--dc-dur-overlay);
 	}
 
 	dialog::backdrop {
 		display: block;
-		/* animation: backdrop-fade-out var(--transition-speed) ease-out forwards; */
+		/* animation: backdrop-fade-out var(--dc-dur-overlay) ease-out forwards; */
 		background-color: rgba(255, 0, 0, 0);
-		transition: background-color var(--transition-speed) ease-in;
+		transition: background-color var(--dc-dur-overlay) ease-in;
 	}
 
 	dialog[open]::backdrop {
 		background-color: var(--color-bg-transparent);
-		transition: background-color var(--transition-speed) ease-in;
-		/* animation: backdrop-fade-in var(--transition-speed) ease-out;  */
+		transition: background-color var(--dc-dur-overlay) ease-in;
+		/* animation: backdrop-fade-in var(--dc-dur-overlay) ease-out;  */
 	}
 
 	/* Animation keyframes */

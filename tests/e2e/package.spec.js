@@ -38,7 +38,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	);
 });
 
-test('the portal brings its own toast container, in the portal, and its toasts go to it', async ({
+test('the portal brings its own toast region, in the portal, and its toasts go to it', async ({
 	participant,
 	app
 }) => {
@@ -49,10 +49,10 @@ test('the portal brings its own toast container, in the portal, and its toasts g
 	await host.getByRole('button', { name: 'connect mode' }).click();
 	await host.getByLabel('Portal ID').fill('no-such-session');
 	await host.getByRole('button', { name: 'Connect', exact: true }).click();
-	const container = host.locator('.portal-container:not(body) ._toastContainer');
-	await expect(container.locator('[class*="toastMsg"]').first()).toBeVisible();
-	// The page has no container of its own: the portal's is the only one.
-	await expect(host.locator('._toastContainer')).toHaveCount(1);
+	const region = host.locator('.portal-container:not(body) .dcg-toasts');
+	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
+	// The page has no region of its own: the portal's is the only one.
+	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
 });
 
 // `/about` has no Portal, so the library never registers the font there: the standalone page declares it itself.
@@ -115,33 +115,26 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	const host = await participant('host');
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
-	// A header above the portal that reaches as far down as the portal's top edge, with a positive z-index.
-	const headerHeight = await host.evaluate(() => {
-		const top = Math.floor(document.querySelector('.portal-container:not(body)').getBoundingClientRect().top);
-		const header = document.createElement('div');
-		header.id = 'host-header';
-		header.style.cssText = `position:fixed;top:0;left:0;right:0;height:${top}px;z-index:10;background:#036`;
-		document.body.append(header);
-		return top;
-	});
-	expect(headerHeight).toBeGreaterThan(100);
 	await host.getByLabel('Your Name').fill('Dana');
 	await host.getByRole('button', { name: 'connect mode' }).click();
 	await host.getByLabel('Portal ID').fill('no-such-session');
 	await host.getByRole('button', { name: 'Connect', exact: true }).click();
-	const toast = host.locator('.portal-container:not(body) [class*="toastMsg"]').first();
+	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
+	await host.evaluate(() => {
+		const header = document.createElement('div');
+		header.id = 'host-header';
+		header.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:#036';
+		document.body.append(header);
+	});
+	const toast = host.locator('.portal-container:not(body) .dcg-toast').first();
 	await expect(toast).toBeVisible();
 	await host.waitForTimeout(600); // the toast flies in
 	const box = await toast.boundingBox();
-	// The header reaches down to the height the window-fixed container would put the toast at.
-	expect(box.y + box.height / 2).toBeGreaterThan(headerHeight);
-	// Toasts take no pointer events. Give them some here, so that what is hit at the toast's centre is
-	// what is drawn there: the toast itself, not the header or the portal's own content.
-	await host.addStyleTag({ content: '.portal-container ._toastContainer, .portal-container ._toastContainer * { pointer-events: auto !important }' });
 	const hit = await host.evaluate(
 		([x, y]) => {
+			// Top layer elements are drawn above the page whatever its z-index: the toast is hit first
 			const element = document.elementFromPoint(x, y);
-			return { toast: !!element?.closest('._toastContainer'), header: !!element?.closest('#host-header') };
+			return { toast: !!element?.closest('.dcg-toast'), header: !!element?.closest('#host-header') };
 		},
 		[box.x + box.width / 2, box.y + box.height / 2]
 	);
@@ -196,7 +189,7 @@ test('the portal registers the heading font itself, next to the page\'s own decl
 	await expect.poll(faces).toBe(2);
 });
 
-test('a portal toast stays in the window and in the portal when the portal is taller than the window', async ({
+test('a portal toast stays in the window when the portal is taller than the window', async ({
 	participant,
 	app
 }) => {
@@ -216,22 +209,21 @@ test('a portal toast stays in the window and in the portal when the portal is ta
 		.toBeLessThan(-800);
 	// A toast from the portal's own module, long-lived so it is there when it is measured.
 	await host.evaluate(async () => {
-		const { toast } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
-		toast.push('far down the page', { duration: 60000 });
+		const { toasts } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
+		toasts.push('far down the page', { timeout: 0 });
 	});
-	const toast = host.locator('.portal-container:not(body) [class*="toastMsg"]').first();
+	const toast = host.locator('.portal-container:not(body) .dcg-toast__text').first();
 	await expect(toast).toBeVisible();
 	await host.waitForTimeout(600); // the toast flies in
 	const where = await host.evaluate(() => {
-		const li = [...document.querySelectorAll('[class*="toastMsg"]')].find((n) => /far down/.test(n.textContent)).closest('li').getBoundingClientRect();
+		const li = [...document.querySelectorAll('.dcg-toast__text')].find((n) => /far down/.test(n.textContent)).closest('.dcg-toast').getBoundingClientRect();
 		const portal = document.querySelector('.portal-container:not(body)').getBoundingClientRect();
 		return {
 			inWindow: li.top >= 0 && li.bottom <= innerHeight,
-			inPortal: li.top >= portal.top && li.bottom <= portal.bottom,
 			scrolled: portal.top < -800
 		};
 	});
-	expect(where).toEqual({ inWindow: true, inPortal: true, scrolled: true });
+	expect(where).toEqual({ inWindow: true, scrolled: true });
 });
 
 test('one dice box serves every session of a page: sessions do not leave WebGL contexts behind', async ({
