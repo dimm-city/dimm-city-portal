@@ -11,17 +11,26 @@ function collectToasts() {
 	window.__toasts = [];
 	const seen = new Set();
 	// The queue, not the screen: the library shows three toasts at a time and holds the rest until they leave.
+	const push = (id, message) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		const text = String(message).trim();
+		if (text) window.__toasts.push(text);
+	};
+	let queue; // the dev server serves the module; the built app does not, and is read from the screen
 	const scan = async () => {
 		try {
-			const { toasts } = await import(/* @vite-ignore */ '/src/lib/components/toast.js');
-			for (const item of toasts.items) {
-				if (seen.has(item.id)) continue;
-				seen.add(item.id);
-				const text = String(item.message).trim();
+			if (queue === undefined) queue = (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toasts;
+			for (const item of queue.items) push(`q${item.id}`, item.message);
+		} catch {
+			queue = null;
+			for (const n of document.querySelectorAll('.dcg-toast__text')) {
+				if (seen.has(n)) continue;
+				seen.add(n);
+				// A warning's or an error's hidden tone word ("Warning: ") is not part of the message
+				const text = n.textContent.replace(/^\s*(Warning|Error): /, '').trim();
 				if (text) window.__toasts.push(text);
 			}
-		} catch {
-			// the page is not up yet
 		}
 	};
 	// A test reads them through `toasts()`, which scans first, so a toast just pushed is in
