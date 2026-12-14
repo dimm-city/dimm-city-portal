@@ -9,11 +9,4 @@
 
     /* Borders */
     --border-width: 1px;
-
-    /* The library sets these on :root from the looks' roles, so they resolve once, there: inside the portal's own
-       look they are set again, and a light device gets the paper card and plates and not the dark ones.
-       The plate is the accent at 48% black, which is the library's deep yellow in neon (#7a6600). */
-    --dc-card-fill: var(--dc-surface-raised);
-    --dc-card-edge: var(--dc-card-edge-width) solid var(--dc-rule-accent);
-    --dc-button-plate: color-mix(in srgb, var(--dc-accent) 48%, #000);
 }

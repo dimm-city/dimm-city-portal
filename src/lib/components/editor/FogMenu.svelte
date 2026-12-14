@@ -37,9 +37,9 @@
 	/>
 	<Range label="Brush width" min={10} max={400} step={5} bind:value={width} />
 	<div class="actions">
-		<Button variant="secondary" {...click(() => act('fogAdd', { op: 'cover' }))}>Cover all</Button>
-		<Button variant="secondary" {...click(() => act('fogUndo'))}>Undo fog</Button>
-		<Button variant="secondary" {...click(clear)}>Clear fog</Button>
+		<Button variant="outline" {...click(() => act('fogAdd', { op: 'cover' }))}>Cover all</Button>
+		<Button variant="outline" {...click(() => act('fogUndo'))}>Undo fog</Button>
+		<Button variant="outline" {...click(clear)}>Clear fog</Button>
 	</div>
 	<Switch label="Hide fog on my screen" bind:checked={hidden} />
 	<p class="help">
@@ -70,7 +70,7 @@
 		flex-wrap: wrap;
 		gap: var(--dc-button-row-gap);
 		/* The library's own knob for a narrow row: two of the three buttons fit a phone's menu side by side */
-		--dc-button-padding-inline: var(--dc-space-md);
+		--dc-button-padding-inline: var(--dc-space-sm);
 	}
 	.help {
 		margin: 0;

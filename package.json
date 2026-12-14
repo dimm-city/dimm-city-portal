@@ -39,11 +39,11 @@
 		"static/assets/missing-image.png"
 	],
 	"peerDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#0cf6c26d5eda673d0c1392860817b0e7027f96b2",
+		"@dimm-city/ui": "github:dimm-city/ui#21c3205976a8342246e439685feb16c82784da44",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#0cf6c26d5eda673d0c1392860817b0e7027f96b2",
+		"@dimm-city/ui": "github:dimm-city/ui#21c3205976a8342246e439685feb16c82784da44",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",

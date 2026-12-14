@@ -123,7 +123,7 @@
     --icon-color: var(--foreground-color-2);
 }
 
-:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button {
+:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button:not([data-dc='button']) {
     font: var(--dc-type-small);
 }
 
@@ -235,6 +235,11 @@
     max-height: calc(100% - var(--portal-toolbar-bottom, 150px) - 4rem);
     overflow-y: auto;
     touch-action: pan-y;
+    /* js-draw's edge is a 1px blurred shadow, too faint over the canvas: the library's accent rule instead
+       (the side padding gives up the line's width, so the menu keeps its inner width) */
+    box-shadow: none;
+    border: 1px solid var(--dc-rule-accent);
+    padding-inline: calc(var(--dc-space-sm) - 1px);
 }
 
 /* The menu's room for the focus marks is the library's (data-dc-focus-room, set in Editor.svelte), at zero

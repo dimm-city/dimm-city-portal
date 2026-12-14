@@ -18,7 +18,7 @@
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<Button variant="secondary" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
+				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
 			</li>
 		{/each}
 	</ul>
