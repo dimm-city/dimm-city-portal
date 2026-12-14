@@ -86,7 +86,11 @@ export const tokenInfo = (page) =>
 	});
 
 /** Every toast shown on this page so far, oldest first. @param {import('@playwright/test').Page} page */
-export const toasts = (page) => page.evaluate(() => window.__toasts.slice());
+export const toasts = (page) =>
+	page.evaluate(async () => {
+		await window.__scanToasts();
+		return window.__toasts.slice();
+	});
 
 /** The editor exists and has a canvas. @param {import('@playwright/test').Page} page */
 async function editorReady(page) {

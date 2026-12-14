@@ -24,7 +24,9 @@ function collectToasts() {
 			// the page is not up yet
 		}
 	};
-	setInterval(scan, 40);
+	// A test reads them through `toasts()`, which scans first, so a toast just pushed is in
+	window.__scanToasts = scan;
+	setInterval(scan, 100);
 }
 
 /**
