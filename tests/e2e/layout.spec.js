@@ -109,26 +109,25 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.box);
 });
 
-test('the dialog brings its own slide animation, and the page asks for no animation stylesheet', async ({ participant, app }) => {
+test('the dialog opens with the library\'s own entrance, and the page asks for no animation stylesheet', async ({ participant, app }) => {
 	const requested = [];
 	const host = await participant('host');
 	host.on('request', (r) => /animate(\.min)?\.css/.test(r.url()) && requested.push(r.url()));
 	await host.route(/animate(\.min)?\.css/, (route) => route.abort());
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	// Svelte renames the keyframes it scopes, so the name is read as it ends. Read the moment the dialog opens.
+	// The library's Dialog plays its entrance with the Web Animations API: read the moment the dialog opens.
 	await host.evaluate(() => {
-		window.__dialogAnimations = [];
+		window.__dialogAnimations = 0;
 		new MutationObserver((records) => {
 			for (const r of records) {
 				const d = /** @type {HTMLDialogElement} */ (r.target);
-				if (d.open) window.__dialogAnimations.push(...d.getAnimations().map((a) => a.animationName));
+				if (d.open) window.__dialogAnimations += d.getAnimations().length;
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
 	await host.getByRole('button', { name: 'players', exact: true }).click();
 	await expect(host.locator('dialog[open]')).toBeVisible();
-	const animations = await host.evaluate(() => window.__dialogAnimations);
-	expect(animations.some((n) => /slideInDown$/.test(n)), JSON.stringify(animations)).toBe(true);
+	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
 });
 
@@ -143,21 +142,18 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	await expectFormFits(ari, 'Portal Connection');
 });
 
-test('a wrapped heading has room, and the title at 1280 px keeps its height', async ({ participant, app }) => {
+test('a wrapped heading has room: the title\'s lines stand clear of each other at every width', async ({ participant, app }) => {
 	const h1 = (page) =>
 		page.locator('h1').first().evaluate((e) => {
 			const s = getComputedStyle(e);
 			return { lineHeight: parseFloat(s.lineHeight), fontSize: parseFloat(s.fontSize), height: e.getBoundingClientRect().height };
 		});
-	const narrow = await participant('narrow', { viewport: { width: 375, height: 700 } });
-	await narrow.goto(app.url);
-	const small = await h1(narrow);
-	expect(small.lineHeight / small.fontSize, JSON.stringify(small)).toBeGreaterThanOrEqual(1.1);
-
-	const wide = await participant('wide', { viewport: { width: 1280, height: 700 } });
-	await wide.goto(app.url);
-	// 64 px is the height the title has on 75d86f0: a small line above a large one, 32 px each.
-	expect((await h1(wide)).height).toBe(64);
+	for (const width of [320, 375, 1280]) {
+		const page = await participant(`title-${width}`, { viewport: { width, height: 700 } });
+		await page.goto(app.url);
+		const title = await h1(page);
+		expect(title.lineHeight / title.fontSize, `${width}: ${JSON.stringify(title)}`).toBeGreaterThanOrEqual(1.1);
+	}
 });
 
 test('a name of 60 characters without a space wraps in the chat panel', async ({ participant, app }) => {
@@ -185,30 +181,28 @@ test('a name of 60 characters without a space wraps in the chat panel', async ({
 	expect(fit.scrollWidth, JSON.stringify(fit)).toBeLessThanOrEqual(fit.clientWidth);
 });
 
-test('the title takes the fixed line height from 663 px, and is 64 px high with two lines', async ({ participant, app }) => {
+test('the title is in the library\'s title face, and fits the window from 320 to 1280 px', async ({ participant, app }) => {
 	const page = await participant('title', { viewport: { width: 1280, height: 700 } });
 	await page.goto(app.url);
 	await page.locator('h1').first().waitFor();
-	// The heading font is in use: the title's lines are the font's, not the fallback's.
+	// The title face is in use: the title's lines are the font's, not the fallback's.
 	await expect
-		.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family === 'lixdu' && f.status === 'loaded')))
+		.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family === 'Creaturepunk' && f.status === 'loaded')))
 		.toBe(true);
 	await page.evaluate(() => document.fonts.ready);
-	const at = async (width) => {
+	for (const width of [320, 375, 663, 1280]) {
 		await page.setViewportSize({ width, height: 700 });
-		return page.locator('h1').first().evaluate((e) => ({ lineHeight: getComputedStyle(e).lineHeight, height: e.getBoundingClientRect().height }));
-	};
-	// Where the title wraps depends on the machine's text rendering; the rule's boundary does not.
-	const narrow = await at(375);
-	const below = await at(662);
-	const above = await at(663);
-	const wide = await at(1280);
-	expect(below.lineHeight).toBe(narrow.lineHeight);
-	expect(above.lineHeight).toBe(wide.lineHeight);
-	expect(above.lineHeight).not.toBe(below.lineHeight);
-	// Two lines on every machine at 671 px (the title wraps near 663 px), so 64 px high.
-	expect((await at(671)).height).toBe(64);
-	expect(wide.height).toBe(64);
+		const fit = await page.locator('h1').first().evaluate((e) => ({
+			family: getComputedStyle(e).fontFamily,
+			scrollWidth: e.scrollWidth,
+			clientWidth: e.clientWidth,
+			page: document.documentElement.scrollWidth,
+			window: innerWidth
+		}));
+		expect(fit.family, String(width)).toMatch(/Creaturepunk/);
+		expect(fit.scrollWidth, JSON.stringify(fit)).toBeLessThanOrEqual(fit.clientWidth);
+		expect(fit.page, JSON.stringify(fit)).toBeLessThanOrEqual(fit.window);
+	}
 });
 
 /** The browser's text size at twice its default (Chromium's setting, as a visitor would change it). */
@@ -399,13 +393,13 @@ for (const text of [1, 2]) {
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
 		await page.getByRole('button', { name: 'End Session' }).click();
-		const body = page.locator('dialog[open] .dialog-body');
+		const body = page.locator('dialog[open] .dcg-dialog__body');
 		await expect(body).toBeVisible();
 		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));
 		expect(scrollHeight).toBe(clientHeight);
 		for (let i = 0; i < 4; i++) {
 			await page.keyboard.press('Tab');
-			expect(await page.evaluate(() => document.activeElement?.className ?? '')).not.toMatch(/dialog-(body|scroll)/);
+			expect(await page.evaluate(() => document.activeElement?.className ?? '')).not.toMatch(/dialog__body/);
 		}
 	});
 }

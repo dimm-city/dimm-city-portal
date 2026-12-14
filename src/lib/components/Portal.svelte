@@ -1,9 +1,9 @@
 <script>
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { ToastRegion } from '@dimm-city/ui/game';
+	import { ConfirmDialog, Dialog, ToastRegion } from '@dimm-city/ui/game';
+	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
-	import Dialog from './Dialog.svelte';
 	import SessionManager from './SessionManager.svelte';
 
 	import {
@@ -23,7 +23,6 @@
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
-	import { registerFonts } from './assets.js';
 	import { toast, toasts } from './toast.js';
 	import './styles.css';
 
@@ -54,7 +53,6 @@
 
 	onMount(() => {
 		connectPortal(config); // Sets assetsBase, which the parts loaded below read.
-		registerFonts();
 		mounted = true;
 		import('./editor/Editor.svelte').then((m) => (Editor = m.default), loadFailed);
 		import('./DiceRoller.svelte').then((m) => (DiceRoller = m.default), loadFailed);
@@ -68,28 +66,26 @@
 		cancelQuestions();
 	});
 	let asking = $state(false);
-	/** @type {HTMLButtonElement | undefined} */
-	let noButton = $state();
+	// The question stays on the dialog while it fades out, after the store has let go of it
+	/** @type {{ text: string, yes: string, no: string } | null} */
+	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
-		if ($question) tick().then(() => noButton?.focus());
+		if ($question) asked = $question;
 	});
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
 	<ToastRegion {toasts} placement="top" max={2} />
-	<Dialog bind:show={asking} fit labelledby="portal-question" onclose={() => answer(false)}>
-		{#snippet header()}<span></span>{/snippet}
-		{#key $question}
-			{#if $question}<p id="portal-question" class="confirm-text">{$question.text}</p>{/if}
-		{/key}
-		{#snippet footer()}
-			<div class="confirm-buttons">
-				<button data-dc-focus type="button" onclick={() => answer(true)}>{$question?.yes}</button>
-				<button data-dc-focus type="button" bind:this={noButton} onclick={() => answer(false)}>{$question?.no}</button>
-			</div>
-		{/snippet}
-	</Dialog>
+	<ConfirmDialog
+		bind:open={asking}
+		title={asked?.yes ?? ''}
+		message={asked?.text ?? ''}
+		confirmLabel={asked?.yes}
+		cancelLabel={asked?.no}
+		onconfirm={() => answer(true)}
+		oncancel={() => answer(false)}
+	/>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading the portal...</p>
 	{:else if $inSession == false}
@@ -99,31 +95,25 @@
 			<SessionManager />
 		{/if}
 	{:else if $inSession}
-		<Dialog bind:show={$showPlayerList}>
-			<div>
-				<h4>Players in Session</h4>
-				<ul class="roster">
-					<li class:offline={$host && !$host.connected}>
-						{$host?.name} (Dream Master)
-						{#if $host && !$host.connected}<small>not connected</small>{/if}
+		<Dialog bind:open={$showPlayerList} title="Players in Session">
+			<ul class="roster">
+				<li class:offline={$host && !$host.connected}>
+					{$host?.name} (Dream Master)
+					{#if $host && !$host.connected}<small>not connected</small>{/if}
+				</li>
+				{#each $players as p (p.id)}
+					<li class:offline={!p.connected}>
+						{p.name}
+						{#if !p.connected}<small>not connected</small>{/if}
 					</li>
-					{#each $players as p (p.id)}
-						<li class:offline={!p.connected}>
-							{p.name}
-							{#if !p.connected}<small>not connected</small>{/if}
-						</li>
-					{/each}
-				</ul>
-			</div>
+				{/each}
+			</ul>
 		</Dialog>
-		<Dialog bind:show={$showSessionDetails}>
-			<div>
-				<h2>{$sessionName}</h2>
-				<p>
-					Invite link:
-					<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
-				</p>
-			</div>
+		<Dialog bind:open={$showSessionDetails} title={$sessionName}>
+			<p>
+				Invite link:
+				<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
+			</p>
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
@@ -144,46 +134,15 @@
 	.portal-container {
 		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
 	}
-	.confirm-text {
-		margin: 0;
-		overflow-wrap: anywhere;
-	}
-	.confirm-buttons {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
-	}
-	.confirm-buttons button {
-		flex: 1 1 8rem;
-		padding: var(--dc-space-xs);
-		font-family: var(--font-header);
-		letter-spacing: var(--spacing-letter);
-		/* The label shrinks with a narrow screen at large text (unchanged at the default text size) */
-		font-size: min(1em, 6cqi);
-		color: var(--dc-text-on-accent);
-		background-color: var(--dc-link);
-		border-radius: var(--dc-card-radius);
-		transition:
-			background-color var(--dc-dur-state) ease-in,
-			color var(--dc-dur-state) ease-in;
-	}
-	/* Every Portal question's yes ends or removes something: the danger colour */
-	.confirm-buttons button:first-child {
-		background-color: var(--dc-danger);
-	}
-	/* The library button's hover: its fill and its label */
-	@media (hover: hover) {
-		.confirm-buttons button:hover {
-			background-color: var(--dc-button-fill-hover);
-			color: var(--dc-button-text-hover);
-		}
-	}
 	.rejoining,
 	.portal-loading {
 		text-align: center;
 		margin-block: var(--dc-space-xl);
 	}
 	/* A name can be 60 characters with no space */
+	.roster {
+		list-style: none;
+	}
 	.roster li {
 		overflow-wrap: break-word;
 	}

@@ -1,4 +1,6 @@
 <script>
+	import { Button } from '@dimm-city/ui';
+	import { click } from '../attach.js';
 	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
 	let { hideDropdown } = $props();
 
@@ -16,7 +18,7 @@
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<button data-dc-focus type="button" disabled={$rollBusy} onclick={() => roll(option.value)}>{option.label}</button>
+				<Button variant="secondary" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
 			</li>
 		{/each}
 	</ul>
@@ -60,32 +62,10 @@
 	.choices {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
+		gap: var(--dc-button-row-gap);
+		/* The library's own knob for a narrow row */
+		--dc-button-padding-inline: var(--dc-space-md);
 		margin-bottom: var(--dc-space-sm);
-	}
-	.choices button {
-		padding: var(--dc-space-sm) var(--dc-space-md);
-		font-family: var(--font-header);
-		letter-spacing: var(--spacing-letter);
-		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
-		   screen at large text */
-		font-size: min(0.8rem, 6cqi);
-		color: var(--dc-link);
-		border: 1px solid currentColor;
-		border-radius: var(--dc-card-radius);
-		opacity: 0.85;
-		cursor: pointer;
-		transition: opacity var(--dc-dur-state) ease-in-out;
-	}
-	.choices button:disabled {
-		opacity: 0.4;
-		cursor: wait;
-		box-shadow: none;
-	}
-	.choices button:hover:not(:disabled) {
-		opacity: 1;
-		/* The border stays (the editor's hover rule would make it transparent) */
-		border-color: currentColor;
 	}
 	.status {
 		height: 1.25rem; /* the same with and without text, so nothing jumps */

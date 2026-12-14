@@ -77,32 +77,33 @@
     background-color: transparent;
 }
 
-:where(.portal-container) h1,
-:where(.portal-container) h2,
-:where(.portal-container) h3,
-:where(.portal-container) h4,
-:where(.portal-container) h5,
-:where(.portal-container) h6 {
-    font-family: var(--font-header);
+:where(.portal-container) :is(h1, h2, h3, h4, h5, h6) {
+    /* The library's roles: a whole `font` (size, line height, face), then the capitals and the tracking of the brush face */
+    font: var(--dc-type-subheading);
     color: var(--dc-accent);
-    letter-spacing: var(--spacing-letter);
-    /* The header font is a little taller than its font size: lines closer than 1.1em run into
-       each other, as the lines of a wrapped h1 did (its font size is --line-height-header).
-       Smaller headings keep the fixed line height. */
-    line-height: max(min(var(--line-height-header), 1.7em), 1.1em);
+    letter-spacing: var(--dc-type-heading-tracking);
+    word-spacing: var(--dc-type-heading-word-spacing);
+    text-transform: var(--dc-type-heading-case);
+}
+/* At large text in a narrow window a word may be wider than its box: it breaks rather than runs out.
+   Not in a dialog: the library's own dialog title keeps its word whole and moves the close button instead */
+:where(.portal-container) :is(h1, h2, h3, h4, h5, h6):not(dialog *) {
+    overflow-wrap: anywhere;
+}
+:where(.portal-container) h1 {
+    font: var(--dc-type-title);
+}
+:where(.portal-container) h2 {
+    font: var(--dc-type-heading);
 }
 
-/* At large text in a narrow window a heading's word may be wider than its box: it shrinks with the
-   column (h4: a dialog's title), and a word that still does not fit breaks rather than run out */
-:where(.portal-container) h4 {
-    font-size: min(1em, 7cqi);
-}
-/* A dialog's title (the portal's name) shrinks with the dialog rather than break mid-word */
-:where(.portal-container) dialog h2 {
-    font-size: min(1.5em, 8cqi);
-}
-:where(.portal-container) :is(h1, h2, h3, h4, h5, h6) {
-    overflow-wrap: anywhere;
+:where(.portal-container) h1 > small {
+    /* The line above a title ("Welcome to the"): the library's label role */
+    display: block;
+    font: var(--dc-type-label);
+    letter-spacing: var(--dc-type-label-tracking);
+    text-transform: var(--dc-type-label-case);
+    word-spacing: normal;
 }
 
 :where(.portal-container) a {
@@ -115,6 +116,7 @@
 }
 
 
+/* js-draw's own inputs (its text tool); the Portal's form fields are the library's Field */
 :where(.portal-container) input,
 :where(.portal-container) textarea {
     background-color: var(--dc-surface-raised);
@@ -134,13 +136,4 @@
 :where(.portal-container) ::placeholder {
     color: var(--dc-text-muted);
     opacity: 1;
-}
-
-/* Where the visitor's own colours replace the Portal's, a button's fill is gone: a border keeps its shape */
-@media (forced-colors: active) {
-    :where(.portal-container) .connect-button,
-    :where(.portal-container) .confirm-buttons button,
-    :where(.portal-container) .dialog-footer > button {
-        border: 2px solid ButtonText;
-    }
 }

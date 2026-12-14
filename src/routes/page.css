@@ -2,13 +2,6 @@
    (colours, fonts, reset) covers the whole page, not only the portal. What follows is the part of
    the old base stylesheet that belongs to a page and not to a component. */
 
-/* The heading font. The library registers it from script for its `assetsBase`; `/about` has no
-   portal, and is rendered on the server, so the page declares the font for itself. */
-@font-face {
-	font-family: 'lixdu';
-	src: url('/assets/lixdu.woff');
-}
-
 html {
 	line-height: 1.5;
 	-webkit-text-size-adjust: 100%;

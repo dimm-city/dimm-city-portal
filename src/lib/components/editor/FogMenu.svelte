@@ -1,4 +1,6 @@
 <script>
+	import { Button, PickOne, Range, Switch } from '@dimm-city/ui';
+	import { click } from '../attach.js';
 	import { changeFog } from '../PortalStore.js';
 	import { ask } from '../confirm.js';
 	let { tool, overlay, hideDropdown } = $props();
@@ -25,21 +27,21 @@
 </script>
 
 <div class="fog-menu" data-dc-focus-room>
-	<fieldset>
-		<legend>Brush</legend>
-		<label data-dc-focus="within"><input type="radio" name="fog-mode" value="paint" bind:group={mode} /> Hide</label>
-		<label data-dc-focus="within"><input type="radio" name="fog-mode" value="erase" bind:group={mode} /> Reveal</label>
-	</fieldset>
-	<label class="width" data-dc-focus="within">
-		Brush width
-		<input type="range" min="10" max="400" step="5" bind:value={width} />
-	</label>
+	<PickOne
+		legend="Brush"
+		options={[
+			{ value: 'paint', label: 'Hide' },
+			{ value: 'erase', label: 'Reveal' }
+		]}
+		bind:value={mode}
+	/>
+	<Range label="Brush width" min={10} max={400} step={5} bind:value={width} />
 	<div class="actions">
-		<button data-dc-focus type="button" onclick={() => act('fogAdd', { op: 'cover' })}>Cover all</button>
-		<button data-dc-focus type="button" onclick={() => act('fogUndo')}>Undo fog</button>
-		<button data-dc-focus type="button" onclick={clear}>Clear fog</button>
+		<Button variant="secondary" {...click(() => act('fogAdd', { op: 'cover' }))}>Cover all</Button>
+		<Button variant="secondary" {...click(() => act('fogUndo'))}>Undo fog</Button>
+		<Button variant="secondary" {...click(clear)}>Clear fog</Button>
 	</div>
-	<label data-dc-focus="within"><input type="checkbox" bind:checked={hidden} /> Hide fog on my screen</label>
+	<Switch label="Hide fog on my screen" bind:checked={hidden} />
 	<p class="help">
 		Fog hides things on screen. Every player's browser still receives the whole canvas, so a player who opens
 		developer tools can see under the fog.
@@ -63,44 +65,12 @@
 		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
 		font: var(--dc-type-small);
 	}
-	fieldset {
-		display: flex;
-		gap: var(--dc-space-md);
-		margin: 0;
-		padding: 0;
-		border: none;
-	}
-	legend {
-		padding: 0;
-		margin-bottom: var(--dc-space-xs);
-	}
-	.width {
-		display: flex;
-		flex-direction: column;
-	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
-	}
-	.actions button {
-		padding: var(--dc-space-sm) var(--dc-space-md);
-		font-family: var(--font-header);
-		letter-spacing: var(--spacing-letter);
-		/* js-draw's menu-button size (Editor.css, which this rule outranks), shrinking with a narrow
-		   screen at large text */
-		font-size: min(0.8rem, 6cqi);
-		color: var(--dc-link);
-		border: 1px solid currentColor;
-		border-radius: var(--dc-card-radius);
-		opacity: 0.85;
-		cursor: pointer;
-		transition: opacity var(--dc-dur-state) ease-in-out;
-	}
-	.actions button:hover:not(:disabled) {
-		opacity: 1;
-		/* The border stays (the editor's hover rule would make it transparent) */
-		border-color: currentColor;
+		gap: var(--dc-button-row-gap);
+		/* The library's own knob for a narrow row: two of the three buttons fit a phone's menu side by side */
+		--dc-button-padding-inline: var(--dc-space-md);
 	}
 	.help {
 		margin: 0;

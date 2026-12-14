@@ -36,10 +36,7 @@
 		"!dist/**/*.spec.*",
 		"static/dice",
 		"static/assets/bootstrap-icons.svg",
-		"static/assets/lixdu.woff",
-		"static/assets/missing-image.png",
-		"static/assets/titillium-web-*.woff2",
-		"static/assets/titillium-web-LICENSE.txt"
+		"static/assets/missing-image.png"
 	],
 	"peerDependencies": {
 		"@dimm-city/ui": "github:dimm-city/ui#0cf6c26d5eda673d0c1392860817b0e7027f96b2",

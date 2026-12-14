@@ -12,7 +12,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await host.getByRole('button', { name: 'players', exact: true }).click();
-	await expect(host.getByRole('button', { name: 'Close' }).first()).toBeVisible();
+	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
 		[host, 'host'],
@@ -32,10 +32,10 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.length, who).toBeGreaterThan(5);
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
-	await expect(host.locator('button.close-button use').first()).toHaveAttribute(
-		'href',
-		'/assets/bootstrap-icons.svg#x'
-	);
+	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
+	await host.getByRole('button', { name: 'Close Players in Session' }).click();
+	await host.getByRole('button', { name: /^chat/ }).click();
+	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
 
 test('the portal brings its own toast region, in the portal, and its toasts go to it', async ({
@@ -55,17 +55,20 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
 });
 
-// `/about` has no Portal, so the library never registers the font there: the standalone page declares it itself.
-test('the about page, opened directly, has the heading font', async ({ page, app }) => {
+// The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
+// face, the body face and the button face load on a page with no portal as well.
+test('the about page, opened directly, has the library fonts', async ({ page, app }) => {
 	await page.goto(`${app.url}/about`);
 	await expect
 		.poll(() =>
 			page.evaluate(async () => {
 				await document.fonts.ready;
-				return [...document.fonts].filter((f) => f.family.includes('lixdu')).map((f) => f.status);
+				return ['Creaturepunk', 'Titillium Web'].map((family) =>
+					[...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded')
+				);
 			})
 		)
-		.toContain('loaded');
+		.toEqual([true, true]);
 });
 
 test('the portal paints its own background, so its text is readable on any host page', async ({
@@ -180,13 +183,30 @@ test('the portal leaves elements outside it with the browser default styles', as
 	});
 });
 
-test('the portal registers the heading font itself, next to the page\'s own declaration', async ({ page, app }) => {
-	await page.goto(`${app.url}/about`); // no portal: only the page's @font-face
-	const faces = () => page.evaluate(() => [...document.fonts].filter((f) => f.family.includes('lixdu')).length);
-	await expect.poll(faces).toBe(1);
-	await page.goto(app.url); // the portal adds its own, from `assetsBase`
+test('the portal registers no font of its own: every face on the page comes from a stylesheet', async ({ page, app }) => {
+	const own = [];
+	page.on('request', (r) => /\/assets\/(lixdu|titillium)/.test(r.url()) && own.push(r.url()));
+	await page.goto(app.url);
 	await expect(page.getByLabel('Your Name')).toBeVisible();
-	await expect.poll(faces).toBe(2);
+	await page.evaluate(() => document.fonts.ready);
+	expect(own).toEqual([]);
+	const added = await page.evaluate(() => {
+		const declared = new Set();
+		for (const sheet of document.styleSheets) {
+			let rules;
+			try {
+				rules = sheet.cssRules;
+			} catch {
+				continue; // another origin's sheet (the layout's icon font CDN link)
+			}
+			for (const rule of rules) if (rule instanceof CSSFontFaceRule) declared.add(rule.style.getPropertyValue('font-family'));
+		}
+		return [...document.fonts]
+			.map((f) => f.family.replace(/["']/g, ''))
+			// the layout's icon font comes from a CDN sheet this page may not read
+			.filter((family) => family !== 'bootstrap-icons' && ![...declared].some((d) => d.replace(/["']/g, '') === family));
+	});
+	expect(added, 'faces added from script').toEqual([]);
 });
 
 test('a portal toast stays in the window when the portal is taller than the window', async ({
@@ -318,25 +338,21 @@ async function fontsOf(page) {
 }
 
 for (const assetsBase of ['', '/portal']) {
-	test(`the body font is bundled: every weight is a bundled face, with assetsBase ${JSON.stringify(assetsBase)}`, async ({
+	test(`the body font is the library's: every weight loads from the package, with assetsBase ${JSON.stringify(assetsBase)}`, async ({
 		participant,
 		app
 	}) => {
 		const page = await participant('host');
 		const asked = await fontsOf(page);
 		const files = [];
-		page.on('request', (r) => /titillium-web-.*\.woff2$/.test(r.url()) && files.push(new URL(r.url()).pathname));
+		page.on('request', (r) => /\.woff2?$/.test(r.url()) && files.push(new URL(r.url()).pathname));
 		if (assetsBase) {
-			// A site that serves the package's files from a folder of its own: the standalone page's config is
-			// given an `assetsBase`, and that folder is the app's own assets.
+			// The fonts do not depend on the base: a site with one gets the same files
 			await page.route('**/src/routes/+page.js*', async (route) => {
 				const response = await route.fetch();
 				const text = (await response.text()).replace('const portalConfig = {', `const portalConfig = { assetsBase: '${assetsBase}',`);
 				await route.fulfill({ response, body: text });
 			});
-			await page.route(`**${assetsBase}/assets/**`, (route) =>
-				route.continue({ url: route.request().url().replace(`${assetsBase}/assets/`, '/assets/') })
-			);
 		}
 		await page.goto(app.url);
 		await expect(page.getByLabel('Your Name')).toBeVisible();
@@ -353,16 +369,13 @@ for (const assetsBase of ['', '/portal']) {
 				.filter((f) => f.family.replace(/"/g, '') === 'Titillium Web')
 				.map((f) => ({ weight: f.weight, status: f.status }))
 		);
+		// Every weight is declared by the library; a face loads when the page uses it
 		for (const weight of WEIGHTS) {
-			expect(faces.filter((f) => f.weight === weight && f.status === 'loaded').length, `weight ${weight}`).toBeGreaterThan(0);
-			expect(await page.evaluate((w) => document.fonts.check(`${w} 16px "Titillium Web"`), weight)).toBe(true);
+			expect(faces.filter((f) => f.weight === weight).length, `weight ${weight}`).toBeGreaterThan(0);
 		}
-		// The library's own faces are loaded, one per weight and subset, from `assetsBase`.
-		for (const weight of WEIGHTS) {
-			for (const subset of ['latin', 'latin-ext']) {
-				expect(files, `${subset} ${weight}`).toContain(`${assetsBase}/assets/titillium-web-${subset}-${weight}-normal.woff2`);
-			}
-		}
+		expect(faces.filter((f) => f.weight === '400' && f.status === 'loaded').length).toBeGreaterThan(0);
+		// None of the files is one of the Portal's own, from the assets folder
+		expect(files.filter((f) => f.includes('/assets/')), 'the portal serves no font').toEqual([]);
 		expect(asked).toEqual([]);
 	});
 }

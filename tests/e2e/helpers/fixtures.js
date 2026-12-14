@@ -48,13 +48,13 @@ function answerQuestions() {
 	window.__confirmAnswer = window.__manualConfirm ? 'ask' : 'yes';
 	const seen = new WeakSet();
 	const scan = () => {
-		for (const text of document.querySelectorAll('.confirm-text')) {
+		for (const text of document.querySelectorAll('.dcg-confirm__message')) {
 			if (seen.has(text)) continue;
 			seen.add(text);
 			window.__confirms.push(text.textContent);
-			const buttons = text.closest('dialog')?.querySelectorAll('.confirm-buttons button');
+			const buttons = text.closest('dialog')?.querySelectorAll('.dcg-dialog__footer button');
 			const answer = window.__confirmAnswer;
-			if (buttons && answer !== 'ask') setTimeout(() => buttons[answer === 'yes' ? 0 : 1].click(), 0);
+			if (buttons && answer !== 'ask') setTimeout(() => buttons[answer === 'yes' ? buttons.length - 1 : 0].click(), 0);
 		}
 	};
 	new MutationObserver(scan).observe(document, { childList: true, subtree: true });

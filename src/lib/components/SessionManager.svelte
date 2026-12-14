@@ -1,4 +1,5 @@
 <script>
+	import { Button, Card, Field } from '@dimm-city/ui';
 	import {
 		player,
 		sessionMode,
@@ -55,14 +56,7 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<div class="session-form">
-			<div>
-				{#if $sessionMode === 'join'}
-					<h3>Portal Connection</h3>
-				{:else}
-					<h3>Portal Creation</h3>
-				{/if}
-			</div>
+		<Card title={$sessionMode === 'join' ? 'Portal Connection' : 'Portal Creation'} headingLevel={3}>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
 			{/if}
@@ -75,85 +69,48 @@
 			{/if}
 			<form onsubmit={submit}>
 				{#if !$signedIn}
-					<label data-dc-focus="within">
-						Your Name
-						<input
-							name="player-name"
-							type="text"
-							bind:value={$player.name}
-							placeholder="Enter your name"
-							maxlength="60"
-							required
-						/>
-					</label>
+					<Field
+						label="Your Name"
+						name="player-name"
+						bind:value={$player.name}
+						placeholder="Enter your name"
+						maxlength={60}
+						required
+					/>
 				{/if}
 				{#if $sessionMode === 'join'}
-					<label data-dc-focus="within">
-						Portal ID
-						<input
-							name="portal-id"
-							type="text"
-							bind:value={portalId}
-							placeholder="Enter Portal ID"
-							required
-						/>
-					</label>
+					<Field label="Portal ID" name="portal-id" bind:value={portalId} placeholder="Enter Portal ID" required />
 				{:else}
-					<label data-dc-focus="within">
-						Portal Name
-						<input
-							name="portal-name"
-							type="text"
-							bind:value={portalName}
-							placeholder="Enter a portal name"
-							maxlength="60"
-							required
-						/>
-					</label>
+					<Field
+						label="Portal Name"
+						name="portal-name"
+						bind:value={portalName}
+						placeholder="Enter a portal name"
+						maxlength={60}
+						required
+					/>
 				{/if}
 
 				<footer>
-					{#if $sessionMode === 'join'}
-						<button data-dc-focus class="connect-button" type="submit">Connect</button><small>
-							Switch to
-							<button data-dc-focus class="switch-mode" type="button" onclick={() => ($sessionMode = 'create')}>
-								create mode
-							</button>
-						</small>
-					{:else}
-						<button data-dc-focus class="connect-button" type="submit">Create</button>
-						<small>
-							Switch to <button data-dc-focus
-								class="switch-mode"
-								type="button"
-								onclick={() => ($sessionMode = 'join')}>connect mode</button
-							>
-						</small>
-					{/if}
+					<Button type="submit" --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Connect' : 'Create'}</Button>
+					<small>
+						Switch to
+						<button
+							data-dc-focus
+							class="switch-mode"
+							type="button"
+							onclick={() => ($sessionMode = $sessionMode === 'join' ? 'create' : 'join')}
+						>
+							{$sessionMode === 'join' ? 'create mode' : 'connect mode'}
+						</button>
+					</small>
 				</footer>
 			</form>
-		</div>
+		</Card>
 	</div>
 </div>
 
 <style>
-	/* The form cannot be narrower than the longest word of its heading, "Connection": about 13.9
-	   times the font size wide, inside 98px of margin, padding and border at a phone's width. Below
-	   360px that is more than the screen, so the heading takes the size that fits; from 362px it is
-	   the usual size. cqi is the width of the page's container, or of the screen when the page has none.
-	   No floor in rem: at a large text size a floor would be wider than the screen. */
-	h3 {
-		font-size: min((100cqi - 100px) / 14, 1.17em);
-	}
-	/* The space under a field is the label's (its focus host's), not the input's, so the marks hug the
-	   field and stand clear of the button under it */
-	label {
-		width: 100%;
-		margin-bottom: var(--dc-space-md);
-	}
-	input {
-		width: 100%;
-	}
 	.session-manager-container {
 		justify-items: center;
 		padding-inline: var(--dc-space-md);
@@ -177,44 +134,25 @@
 		grid-template-columns: minmax(0, 1fr);
 		width: min(100%, 34rem);
 		margin-inline: auto;
-		height: 100%;
-
-		background: var(--dc-surface-raised);
-		border: 1px solid var(--dc-border);
-		border-radius: var(--dc-card-radius);
-		padding: var(--dc-space-md);
-	}
-
-	.session-form {
-		width: 100%;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: space-between;
-		margin: auto;
-		gap: var(--dc-space-sm);
-		padding: var(--dc-space-xl);
-	}
-	@media (max-width: 480px) {
-		/* The heading "Portal Connection" needs the room at 375 px. */
-		.session-form {
-			padding-inline: var(--dc-space-md);
-		}
 	}
 	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
-	   it): the frame gives its room to the form's text */
+	   it): the page's side room goes to the card */
 	@media (max-width: 19.5em) {
 		.session-manager-container {
 			padding-inline: var(--dc-space-xs);
 		}
-		.session-form-container,
-		.session-form {
-			padding: var(--dc-space-sm);
-		}
 	}
-	.session-form > * {
-		margin: auto;
-		width: 100%;
+	form {
+		display: flex;
+		flex-direction: column;
+		gap: var(--dc-space-md);
+		margin-top: var(--dc-space-md);
+	}
+	form footer {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--dc-space-sm);
 	}
 	/* A tap target 44 px high */
 	.switch-mode {
@@ -222,7 +160,7 @@
 		min-height: 44px;
 		color: var(--dc-accent);
 		transition: color var(--dc-dur-state) ease-in-out;
-		&:hover{
+		&:hover {
 			color: var(--dc-link-hover);
 		}
 	}
@@ -230,48 +168,13 @@
 		text-align: center;
 		color: var(--dc-accent);
 	}
-	form footer {
-		width: 100%;
-	}
-	form {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	/* The label is the core's text on an accent, 4.5 to 1 or more on the button in both looks.
-	   Hover changes the fill. */
-	footer button.connect-button {
-		font-family: var(--font-header);
-		letter-spacing: var(--spacing-letter);
-		/* Shrinks with a narrow screen at large text (unchanged at the default text size down to 230 px) */
-		font-size: min(1em, 7cqi);
-		width: 100%;
-		/* Room under the button for the switch button's focus marks, 3px clear of it */
-		margin-bottom: calc(var(--dc-focus-room) + 3px);
-		padding-block: var(--dc-space-sm);
-		/* A tap target 44 px high */
-		min-height: 44px;
-		color: var(--dc-text-on-accent);
-		background-color: var(--dc-accent);
-		border-radius: var(--dc-card-radius);
-		transition: background-color var(--dc-dur-state) ease-in-out;
-		&:hover {
-			background-color: var(--dc-text-strong);
-		}
-	}
-
 	footer small {
 		padding-inline: var(--dc-space-xs);
 	}
-	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the art layer and the see-through form */
+	/* In forced colours decorative layers behind text go */
 	@media (forced-colors: active) {
 		.session-manager-container::before {
 			display: none;
-		}
-		.session-form-container {
-			background: Canvas;
 		}
 	}
 </style>

@@ -211,7 +211,7 @@ for (const role of ['host', 'player']) {
 			if (role === 'host') {
 				// A dialog is over the panel.
 				await page.getByRole('button', { name: 'players', exact: true }).click();
-				await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).first().click();
+				await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).first().click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}
 		});

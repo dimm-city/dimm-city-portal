@@ -174,7 +174,7 @@
     font-family: var(--dc-font-body);
 }
 
-:where(.portal-container) div.toolbar-edgemenu-container button {
+:where(.portal-container) div.toolbar-edgemenu-container button:not([data-dc='button']) {
     box-shadow: none;
     transition-property: color, border;
     transition-duration: var(--dc-dur-state);
@@ -183,7 +183,7 @@
     color: var(--dc-accent);
 }
 
-:where(.portal-container) div.toolbar-edgemenu-container button:not(:disabled):hover {
+:where(.portal-container) div.toolbar-edgemenu-container button:not([data-dc='button']):not(:disabled):hover {
     transition-property: color;
     transition-duration: var(--dc-dur-state);
     transition-timing-function: ease-in-out;

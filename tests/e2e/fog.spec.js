@@ -382,6 +382,8 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 
 	await host.getByRole('button', { name: 'End Session' }).click();
 	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	// The question fades out for a moment, and the page is inert until it is gone
+	await expect(host.locator('dialog[open]')).toHaveCount(0);
 	await host.getByLabel('Portal Name').fill('Second');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(host)).sessionId).not.toBe(first);
@@ -426,6 +428,8 @@ test('at 375 px wide the host reaches every fog control', async ({ participant, 
 	await button.click();
 	const inView = async (locator) => {
 		await expect(locator).toBeVisible();
+		// The menu scrolls where its controls are taller than the room under the toolbar: reach the control
+		await locator.scrollIntoViewIfNeeded();
 		// The menu slides up into place: wait for it to stop.
 		await expect
 			.poll(async () => {
@@ -435,9 +439,10 @@ test('at 375 px wide the host reaches every fog control', async ({ participant, 
 			.toBe(true);
 	};
 	for (const name of ['Cover all', 'Undo fog', 'Clear fog']) await inView(host.getByRole('button', { name }));
-	await inView(host.getByLabel('Hide', { exact: true }));
-	await inView(host.getByLabel('Reveal'));
-	await inView(host.getByLabel('Hide fog on my screen'));
+	// The tiles of the brush choice and the switch: their inputs are the library's hidden controls, so the labels are looked at
+	await inView(host.locator('.fog-menu label', { hasText: /^\s*Hide\s*$/ }));
+	await inView(host.locator('.fog-menu label', { hasText: /^\s*Reveal\s*$/ }));
+	await inView(host.locator('.fog-menu label', { hasText: 'Hide fog on my screen' }));
 	await fogAction(host, 'Cover all');
 	await expect.poll(async () => (await fogList(ari)).length).toBe(1);
 	// The limit is stated where the controls are.

@@ -112,8 +112,14 @@ export async function createSession(page, url, name, portal) {
 	return (await state(page)).sessionId;
 }
 
+/** A question the page has just been answered fades out for a moment, and the page is inert until it is gone. @param {import('@playwright/test').Page} page */
+async function dialogsClosed(page) {
+	await expect(page.locator('dialog[open]')).toHaveCount(0);
+}
+
 /** Create a session from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function createIn(page, name, portal) {
+	await dialogsClosed(page);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByLabel('Portal Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
@@ -128,6 +134,7 @@ export async function joinSession(page, url, sessionId, name) {
 
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
+	await dialogsClosed(page);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByRole('button', { name: 'Connect', exact: true }).click();
 	await editorReady(page);
