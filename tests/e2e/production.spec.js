@@ -166,14 +166,15 @@ for (const colorScheme of ['light', 'dark']) {
 
 		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
-		const dice = await host.evaluate(contrasts, '.dice-menu .choices button');
+		const dice = await host.evaluate(contrasts, '.dice-menu .choices .dc-button__label');
 		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
+		// The library Button draws its fill on its face, inside the button: the label is what sits on it.
 		for (const { label, ratio } of dice) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
 		await host.keyboard.press('Escape');
 
 		await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
 		await expect(host.locator('.fog-menu')).toBeVisible();
-		const fog = await host.evaluate(contrasts, '.fog-menu .actions button');
+		const fog = await host.evaluate(contrasts, '.fog-menu .actions .dc-button__label');
 		expect(fog.length).toBe(3);
 		for (const { label, ratio } of fog) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
 	});
