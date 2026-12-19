@@ -95,6 +95,21 @@ describe('the pure functions', () => {
 		const token = await lost.add('operator', 'operator');
 		assert.ok(await lost.find(token));
 	});
+
+	test('a sign-in that cannot be written signs nobody else out: the ones its cap pushed out are kept, still the oldest', async () => {
+		let failing = false;
+		const signIns = createSignIns({ store: { load: async () => new Map(), save: async () => (failing ? Promise.reject(new Error('disk full')) : undefined) } });
+		const a = await signIns.add('person', 'u1', 2);
+		const b = await signIns.add('person', 'u2', 2);
+		failing = true;
+		await assert.rejects(signIns.add('person', 'u3', 2), /disk full/);
+		assert.equal((await signIns.find(a))?.subject, 'u1');
+		assert.equal((await signIns.find(b))?.subject, 'u2');
+		failing = false;
+		await signIns.add('person', 'u4', 2);
+		assert.equal(await signIns.find(a), null, 'the oldest is the one the next sign-in pushes out');
+		assert.equal((await signIns.find(b))?.subject, 'u2');
+	});
 });
 
 describe('across a restart', () => {

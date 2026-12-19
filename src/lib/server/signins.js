@@ -150,11 +150,17 @@ export function createSignIns({ store = null, now = Date.now, ttl = SIGNIN_MS } 
 		/** A new sign-in: its token (the cookie), after the store holds its hash. `max` is how many of this kind are kept. @param {string} kind @param {string} subject @param {number} [max] */
 		async add(kind, subject, max = MAX_SIGNINS) {
 			await ready;
-			const token = addSignIn(map, { kind, subject, now: now(), ttl, max });
+			const at = now();
+			const before = new Map(map);
+			const token = addSignIn(map, { kind, subject, now: at, ttl, max });
 			try {
 				await save();
 			} catch (e) {
+				// Nothing changed: the new one goes, and the ones its cap pushed out come back, still the oldest of their kind (a
+				// failed sign-in must not sign anyone else out).
 				map.delete(hashToken(token));
+				const pushedOut = [...before].filter(([hash, s]) => s.expires > at && !map.has(hash));
+				if (pushedOut.length > 0) map = new Map([...pushedOut, ...map]);
 				throw e;
 			}
 			return token;
