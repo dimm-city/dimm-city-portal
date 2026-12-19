@@ -1,0 +1,79 @@
+# Testing
+
+Two suites: the hub's tests (`node --test`, `tests/server/`) and the end-to-end tests (Playwright,
+`tests/e2e/`). Both are split by area, in a folder for each, with the same names where both have the area, so
+a change can be checked by the part it touches before the whole suite runs.
+
+## What to run
+
+| Command | What it runs | Time on 4 cores |
+| --- | --- | --- |
+| `npm run test:quick` | lint, type check and every hub test: the check to run while working | about 35 s |
+| `npm run test:server -- <area> [<area>…]` | the hub tests of those areas | 1 to 22 s an area |
+| `npm test` (or `npm run test:server`) | every hub test | about 29 s |
+| `npm run test:e2e:smoke` | ten end-to-end tests of the main paths (tagged `@smoke`) | about 35 s |
+| `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | 25 s to 2.5 min an area |
+| `npm run test:e2e` | every end-to-end test: the dev project, then the built app | about 7 min |
+| `npm run test:e2e:production` | the built app alone (`vite build` and `node server.js`) | about 40 s |
+| `npm run test:all` | lint, type check, every hub test and every end-to-end test | about 8 min |
+
+`npm run test:server` takes a file too (`npm run test:server -- tests/server/dice/dice.test.js`) and passes
+any argument that starts with `-` to `node --test` (`npm run test:server -- session --test-name-pattern="operation ids"`).
+`npm run test:e2e` passes its arguments to Playwright: a folder (`auth/`), a file, `-g "<title>"`,
+`--project=dev`.
+
+## The areas
+
+| Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
+| --- | --- | --- | --- |
+| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 74 tests, 8 s | 21 tests, 50 s |
+| `board` | the command log, permissions, compaction and snapshots, fog, the canvas kept in step | 87 tests, 9 s | 59 tests, 2.4 min |
+| `storage` | persistence, restarts, loading and unloading, ending a session | 69 tests, 8 s | 17 tests, 55 s |
+| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
+| `dice` | rolls, rulesets, the Dimm City dice | 64 tests, 6 s | 14 tests, 60 s |
+| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
+| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
+| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 53 tests, 2 s | |
+| `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |
+| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests, 56 s |
+| `production` | end-to-end only: the built app behind `server.js` | | 9 tests, 37 s (`npm run test:e2e:production`) |
+
+A hub test file that is not in an area folder still runs with `npm test`; put it in a folder.
+
+## Which to run for a change
+
+- While working: `npm run test:quick`, and the end-to-end area of what changed (`npm run test:e2e -- board/`).
+- A change to `PortalServer.js` or its helpers: `npm run test:quick`, then `npm run test:e2e:smoke`.
+- A change to a component: `npm run test:e2e -- <area>/` for the area it shows, `ui/` for its layout, and
+  `npm run test:e2e:smoke`.
+- A change to storage, restarts or sittings: `npm run test:server -- storage session` and
+  `npm run test:e2e -- storage/ session/`.
+- A change to the site API, seat tickets or participations: `npm run test:server -- api session storage`.
+- A change to the build, `server.js` or the package's files: `npm run test:e2e:production` and
+  `npm run test:server -- package`.
+- Before a push: `npm run test:all`, or `npm run test:quick` and let CI run the rest.
+
+## How they run
+
+- The hub test files run as separate processes, twice as many at once as there are cores
+  (`scripts/test-server.js`): they mostly wait on sockets and timers. The tests in a file run one after
+  another. The longest file, `limits/unread.test.js` (about 22 s), pushes hundreds of megabytes through
+  clients that do not read and is what the whole run waits for.
+- Playwright runs as many workers as there are cores (`PW_WORKERS` sets another number), and the tests of a
+  file are spread over them (`fullyParallel`). Each worker starts the app once for each set of hub options it
+  meets (`helpers/server.js`). The `production` project builds the app once and keeps its tests in one worker;
+  it runs after the `dev` project because both write under `.svelte-kit`, so `--project=production` alone
+  needs `--no-deps` (as `npm run test:e2e:production` has). Naming `production/` with the dev project
+  runs every dev test first.
+- CI runs lint, the type check and the hub tests in one job, and the end-to-end tests in four jobs at once:
+  the dev project in three shards (`--shard=1/3` …) and the production project alone.
+
+## Writing tests
+
+- Put a test in the folder of its area, next to the tests of the same thing. A new area is a new folder in both
+  suites; `scripts/test-server.js` finds the hub's folders by itself.
+- A hub test never waits a fixed time for something to happen: `once` waits for an event, `until`
+  (`tests/server/fixtures.js`) for a condition. `settle` is only for an assertion that something did not
+  happen, after a positive control.
+- An end-to-end test that shows a main path everyone should check before a push may carry `{ tag: '@smoke' }`;
+  keep the smoke run under a minute.

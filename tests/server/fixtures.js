@@ -96,6 +96,25 @@ export function received(socket, event) {
 	return /** @type {any} */ (socket).log.filter((e) => e.event === event).map((e) => e.args);
 }
 
+/**
+ * Wait until `check()` (which may be async) gives a truthy value, and return it; never a fixed time.
+ * The cap only stops a test that would otherwise hang.
+ * @template T
+ * @param {() => T | Promise<T>} check
+ * @param {string} [what]
+ * @param {number} [ms]
+ * @returns {Promise<T>}
+ */
+export async function until(check, what = 'condition', ms = 5000) {
+	const end = Date.now() + ms;
+	for (;;) {
+		const value = await check();
+		if (value) return value;
+		if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+		await new Promise((r) => setTimeout(r, 5));
+	}
+}
+
 /** Let in-flight packets land. Every assertion of absence is preceded by a positive control. */
 export const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
