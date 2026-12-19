@@ -17,7 +17,7 @@ import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pi
 import { MAX_FOG_JSON, importLimit, readExport } from './roomExport.js';
 import { installRuleSets, newestPin, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
-import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
+import { ticketIssuer, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
@@ -26,6 +26,7 @@ import { createRoomSockets } from './roomSockets.js';
 import { createSittings } from './sittings.js';
 import { createTableFiles } from './tableFiles.js';
 import { createDecisions } from './decisions.js';
+import { createAdmin } from './admin.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
 import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
@@ -523,8 +524,9 @@ export function createPortalServer(io, options = {}) {
 
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = createWriters({ storage });
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropTicketSockets, context, broadcastPlayers, sendWhere, tellHostSnapshotWanted } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers, sendWhere, tellHostSnapshotWanted } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
+	const { admin, apiIds, opening, saveAdmin, readAdmin, adminSettled, sitesCommand } = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
 	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 
@@ -638,43 +640,6 @@ export function createPortalServer(io, options = {}) {
 	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
 	// decides what the caller may do, and the write goes through `writeOp`, which stores before it confirms.
 
-	/** What belongs to no table: this Portal's id, the operator key, the sites, the room ids that are gone for good. */
-	const admin = {
-		portalId: newOpaqueId(),
-		operatorKey: '',
-		/** @type {Map<string, { id: string, name: string, keyHash: string, ticketSecret: string, revoked: boolean, createdAt: string }>} */
-		sites: new Map(),
-		/** id → the site that had opened it */
-		/** @type {Map<string, string|null>} */
-		gone: new Map(),
-		/** The receipt of each table closed from outside, kept for good: a retried close answers it, also after the table is deleted. @type {Map<string, Record<string, any>>} */
-		receipts: new Map(),
-		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
-		rooms: new Map()
-	};
-	/** API tables being opened, or deleted, that are not in `admin.rooms` at this moment: their storage key is still an API one. @type {Set<string>} */
-	const apiIds = new Set();
-	/** The tables being opened: done when the open is stored, or has failed. @type {Map<string, Promise<void>>} */
-	const opening = new Map();
-	let adminTail = Promise.resolve();
-
-	/** Write the admin state, one write at a time. Rejects when it could not be stored. */
-	function saveAdmin() {
-		if (typeof storage?.saveAdmin !== 'function') return Promise.resolve();
-		const run = adminTail.then(() =>
-			storage?.saveAdmin?.({
-				portalId: admin.portalId,
-				operatorKey: admin.operatorKey,
-				sites: [...admin.sites.values()],
-				gone: [...admin.gone],
-				receipts: [...admin.receipts],
-				rooms: [...admin.rooms]
-			})
-		);
-		adminTail = run.catch(() => {});
-		return run;
-	}
-
 	/** Resolves when the admin state is read (or made on first start: the operator key is kept in the storage's folder, never in a setting). */
 	const ready = (async () => {
 		accounts = await createAccounts({ directory: accountsFolder, clients: options.accounts?.clients, signIns }).catch(async (e) => {
@@ -682,18 +647,7 @@ export function createPortalServer(io, options = {}) {
 			console.error('Portal could not read its sign-in providers or people; accounts are off', e?.code ?? e?.name);
 			return createAccounts({ signIns });
 		});
-		const stored = await storage?.loadAdmin?.();
-		if (stored && typeof stored.operatorKey === 'string') {
-			admin.portalId = stored.portalId;
-			admin.operatorKey = stored.operatorKey;
-			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
-			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
-			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
-			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
-			return;
-		}
-		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
-		await saveAdmin();
+		await readAdmin();
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
@@ -1459,45 +1413,6 @@ export function createPortalServer(io, options = {}) {
 		if (denied) return fail(denied.status, denied.error);
 		if (command === 'account.claim') return claimSeats(/** @type {any} */ (caller).person, p);
 		return runAccountCommand(command, caller, p);
-	}
-
-	/** The operator's commands on sites. A site key is shown once; only a hash of it is kept. @param {string} command @param {Caller} caller @param {Record<string, any>} p */
-	async function sitesCommand(command, caller, p) {
-		const denied = authorize(caller, command);
-		if (denied) return fail(denied.status, denied.error);
-		if (command === 'sites.list') {
-			return { ok: true, sites: [...admin.sites.values()].map((s) => ({ site: s.id, name: s.name, revoked: s.revoked, createdAt: s.createdAt })) };
-		}
-		if (command === 'sites.create') {
-			const name = cleanName(p.name);
-			if (!name) return fail(400, 'A name of 1 to 60 characters is required.');
-			const id = randomBytes(8).toString('hex');
-			const key = `dcs_${id}_${randomBytes(24).toString('base64url')}`;
-			admin.sites.set(id, { id, name, keyHash: hashSecret(key), ticketSecret: ticketSecret(key), revoked: false, createdAt: new Date().toISOString() });
-			try {
-				await saveAdmin();
-			} catch (e) {
-				console.error('Portal could not save its sites', e);
-				admin.sites.delete(id);
-				return fail(503, 'That could not be saved. Try again.');
-			}
-			return { ok: true, site: id, name, key, portal: admin.portalId };
-		}
-		const site = typeof p.site === 'string' ? admin.sites.get(p.site) : undefined;
-		if (!site) return fail(404, 'No such site.');
-		if (!site.revoked) {
-			site.revoked = true;
-			try {
-				await saveAdmin();
-			} catch (e) {
-				console.error('Portal could not save its sites', e);
-				site.revoked = false;
-				return fail(503, 'That could not be saved. Try again.');
-			}
-			// Its tickets let nobody in now, and nobody they let in stays.
-			for (const session of sessions.values()) dropTicketSockets(session, site.id);
-		}
-		return { ok: true, site: site.id, revoked: true };
 	}
 
 	io.on('connection', (socket) => {
@@ -2409,7 +2324,7 @@ export function createPortalServer(io, options = {}) {
 		io,
 		flush: async () => {
 			await flush();
-			await adminTail;
+			await adminSettled();
 		},
 		/** Resolves when the keys are read. Await it before `operatorKey`. */
 		ready,
