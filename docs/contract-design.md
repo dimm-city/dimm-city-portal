@@ -203,6 +203,7 @@ A character leaving while its player goes on with another, in a sitting with two
   "state": "ended", "at": "2026-12-19T22:01:10Z",
   "finalSeq": 1187, "count": 6, "digest": "sha256:5b0c…",
   "export": { "digest": "sha256:c3d1…" },
+  "ruleset": { "name": "dimm-city", "version": "1.4.0" },
   "generations": [
     { "id": "g-77d0…", "firstN": 1, "lastN": 4 },
     { "id": "g-4f2a…", "firstN": 5, "lastN": 6 } ],
@@ -214,16 +215,18 @@ A character leaving while its player goes on with another, in a sitting with two
 ```json
 {"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana","incarnation":1}}
 {"n":2,"seq":1043,"op":"b20…","generation":"g-77d0…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"item.give","target":"p-81c…","data":{"item":"radio-2"}}
-{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","amount":3,"result":{"hp":4,"ap":2,"dreamCredits":1}}}
+{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","input":{"amount":3},"before":{"hp":7,"ap":2,"dreamCredits":1},"result":{"hp":4,"ap":2,"dreamCredits":1}}}
 {"n":4,"seq":1101,"op":"s-02…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.left","target":"p-81c…","data":{}}
 {"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana","incarnation":1}}
-{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","result":{"hp":9,"ap":1,"dreamCredits":0}}}
+{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"ap":3,"dreamCredits":1},"before":{"hp":9,"ap":4,"dreamCredits":1},"result":{"hp":9,"ap":1,"dreamCredits":0}}}
 ```
 
 *   `targets[].lastN` is the final accepted position for that participation: the last operation that named it, **not counting its `target.left`**. Its `target.put` counts, so a participation nothing happened to has the `n` of its put. `leftN` is where it left. Nothing after `leftN` names it.
 *   **A participation belongs to one incarnation of its seat.** A seat taken away and added again is a new incarnation, and whoever sits there cannot act for the old one's participations: such an operation is refused. Nothing moves by itself; the site puts the participation again, naming the new incarnation, if the new player is to play that character.
 *   **A generation in which nothing was recorded** is listed with `"firstN": null, "lastN": null`. Every generation of the sitting is listed, in order.
-*   A rule-set action carries `result`: the values the rule set arrived at for its target, after the action. The last one for a participation is its final values.
+*   **Where an action's result is computed.** On the Portal, by the table's rule set, in the room's one ordered queue, before the operation is stored. The rule set's action is a pure function: the target's current values and the action's input go in, the new values come out. No browser ever sends a result; one that tries has it ignored.
+*   **What an action's operation holds:** `action` (its name), `input` (what was asked, as the rule set accepted it, such as spend 3 AP), `before` (the target's values going in) and `result` (the values coming out). The header's `ruleset` names the package and version that computed them.
+*   **Checking it.** Each action explains itself: `before` and `input` must give `result` under that rule set. And the chain must hold: an action's `before` equals the `result` of the last action for the same participation, or, for its first, the values the site put on the table. A `before` that matches neither is a value no action explains. The last `result` for a participation is its final values.
 *   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation and under a new operation id (the refused one keeps its refusal). Until then the participation is still present, so the site sends it before it lets that character act. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
 
 ### The record's bytes, and the room export
