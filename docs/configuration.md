@@ -109,12 +109,16 @@ the handler at `/portal-api`; in your own server mount it where you like.
   import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned
   export const fallback = ({ request }) => portal.handler(request, { base: '/portal-api' });
   ```
-  The handler answers JSON only, sends no CORS headers (same origin), reads at most about 1 MB of a body, and wants
-  `content-type: application/json` on a body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
+  The handler answers JSON (a file, a record's operations and an export are sent as bytes), sends no CORS headers (same origin), reads at most about 1 MB of a body (a file's picture 1 MB, a room import about 40 MB), and wants
+  `content-type: application/json` on a JSON body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
   with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
 - **Settings.** `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only sites and the operator open
   tables; the default is `anyone`. A room's `settings.invites: false` turns its invite links off. Tables opened through the API are kept, and
   a sitting's End does not delete them. See `docs/spec.md` 4.11 for the routes and rules.
+- **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
+  Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
+  `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile` (the file storage does, under the room's folder); without a
+  storage the files are kept in memory, and a custom storage without them answers 501 to a file.
 
 ## Portal Styling
 

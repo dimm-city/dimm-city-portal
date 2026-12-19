@@ -1,0 +1,36 @@
+# Fixtures for a site
+
+The tests below are the "step 4 fixtures" of `docs/contract-design.md` section 5a, one test or more for each item of its list. Each
+fails if the behaviour it names breaks. Run all of them with:
+
+```
+npm run test:server -- records
+```
+
+Test names are given as they start; all files are in `tests/server/records/`. Helpers: `recordFixtures.js` (a table with seats,
+files and a pinned rule set), `tests/server/testRuleSet.js` (the small rule set the tests use: `test/use`, `test/adjust-spend`,
+`test/spend`, `test/award`, `test/attack`).
+
+| Item of the list | File | Test |
+| --- | --- | --- |
+| a two-generation sitting, and one with an empty generation | `sittings.test.js` | "a two-generation sitting…"; "a generation in which nothing was recorded…" |
+| a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left` | `sittings.test.js` | "a departure before a Pause…"; "a departure refused at a Pause…"; "a departure refused at an End…" |
+| refused after the seat's incarnation changed; person-bound, replacement holder and same person | `participations.test.js` | "a participation is refused to a seat whose incarnation changed…"; "a person-bound participation…" |
+| a fresh Start takes its starting values; a second one takes different ones | `participations.test.js` | "a fresh Start takes the starting values it is given…" |
+| admitted mid-sitting, seeded once; put with `values` for an existing id; departure and re-admission; disconnect and reconnect | `participations.test.js` | "a participation admitted mid-sitting is seeded once…"; "a departure and the same character admitted again…"; "a disconnect is not a departure…" |
+| audience narrowed; reads and the next export honour it | `participations.test.js` | "with both players seated, a participation's audience narrowed…" |
+| an HP-only Correct table value with full `before` and `result` | `participations.test.js` | "an HP-only correction names the revision…" |
+| registration all stored or none; a second put carrying a copy refused | `participations.test.js` | "registration with values, copy, basics and files is all stored or none…"; "a second put carrying a copy is refused…" |
+| a copy and totals to owner and host only, basics to everyone; sharing on and off | `frozenCopy.test.js` | "a copy and totals are seen by the owner and the host only…"; "sharing turned on and off again…" |
+| one image named by a copy and a revealed item | `frozenCopy.test.js` | "one image named by a frozen copy and by a revealed item…"; "an item's files go to the seats that may see the item…" |
+| a participation deleted, audience narrowed; the copy after Pause, Resume and return; no command removes one card | `frozenCopy.test.js` | "a participation deleted, and its audience narrowed…"; "the whole copy is still readable and usable…"; "there is no command that removes one card…" |
+| a return in the same sitting naming its predecessor; the refusals | `frozenCopy.test.js` | "a return in the same sitting after a Pause…"; "a predecessor already followed, of another person or still present is refused…" |
+| an old revision refused, a record replayed; unknown cost by hand; Adjust retried once; an overdraw refused | `actions.test.js` | "an action naming an old revision is refused…"; "an action with an unknown cost is used by hand…"; "an owner's Adjust retried under the same operation id…"; "the host's adjustment…" |
+| no command by which a site changes values during play | `participations.test.js` | "no command changes tracked values during play…" |
+| Correct table value between two actions; stale revision; not the owner | `participations.test.js` | "a correction between two actions…"; "a correction for a stale revision is refused…" |
+| an award and a spend with no site call; an action with rolls and an adjustment, replayed | `actions.test.js` | "an award and a spend with no site call…"; "an action with rolls and an adjustment is replayed…" |
+| values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version | `participations.test.js`, `export.test.js` | "a disconnect is not a departure…"; "after a Resume the participation has the values and revision it had at the Pause…"; "a Resume is refused, before anyone joins, where the pinned rule-set version is not installed…" |
+| End from Pause; an acknowledgement lost and retried; a close retried; a close during a Pause | `sittings.test.js` | "End straight from a Pause…"; "an acknowledgement must match the record; one lost and sent again…"; "a close names no generation… a retried close answers it byte for byte"; "a close during a Pause discards every Pause…" |
+
+Beside the list: the export and its digest, import on another Portal, and import refusals are in `export.test.js`; file limits and
+permissions in `frozenCopy.test.js`; rule-set refusals (no pin, not installed, paused) in `actions.test.js`.
