@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { emitAck, fenceOf, received, strokeElem } from './fixtures.js';
+import { emitAck, fenceOf, received, strokeElem, until } from './fixtures.js';
+
+export { until };
 
 /** Shared by the persistence tests. */
 
@@ -13,17 +15,6 @@ export const tmpDir = async () => {
 };
 /** Pass to `after`. */
 export const removeTmpDirs = () => Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
-
-/** Wait for a condition; never a fixed time. */
-export async function until(check, what = 'condition') {
-	const end = Date.now() + 5000;
-	for (;;) {
-		const value = await check();
-		if (value) return value;
-		if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-		await new Promise((r) => setTimeout(r, 10));
-	}
-}
 
 /** A ruleset whose state is a count, so each seat's pending state is easy to tell apart. */
 export const counting = {
