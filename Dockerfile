@@ -12,6 +12,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server.js ./
 COPY src/lib/server ./src/lib/server
+# The one file outside it that the hub reads: the file limits the browser shares.
+COPY src/lib/fileLimits.js ./src/lib/fileLimits.js
 COPY packages ./packages
 COPY --from=build /app/build ./build
 # Before VOLUME: a new named volume takes the owner of this directory.
