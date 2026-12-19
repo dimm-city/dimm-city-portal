@@ -201,6 +201,19 @@ function clearCredentials(id) {
 	}
 }
 
+/**
+ * Keep the seat an invite link names (`#seat=<id>&secret=<secret>` after the table's address) where a rejoin finds it, so the
+ * link takes its holder to their seat.
+ * @param {string} id - the table
+ * @param {string} fragment - the address's fragment, without the `#`
+ */
+export function acceptInvite(id, fragment) {
+	const named = new URLSearchParams(fragment);
+	const playerId = named.get('seat');
+	const secret = named.get('secret');
+	if (id && playerId && secret) saveCredentials(id, { playerId, secret });
+}
+
 /** What the socket sends in its handshake for the hub's own purposes. */
 function currentAuth() {
 	if (seat) return { ...seat };

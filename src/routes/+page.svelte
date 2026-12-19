@@ -1,5 +1,6 @@
 <script>
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
+	import { acceptInvite } from '../lib/components/PortalStore.js';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
@@ -11,6 +12,11 @@
 	untrack(() => {
 		data.portalConfig.portalId = page.url.searchParams?.get('session') ?? null;
 		data.portalConfig.mode = page.url.searchParams?.get('mode') ?? 'create';
+		// An invite link from the built-in screens carries the seat in its fragment: keep it, and take it out of the address.
+		if (window.location.hash) {
+			acceptInvite(data.portalConfig.portalId, window.location.hash.slice(1));
+			history.replaceState(history.state, '', window.location.pathname + window.location.search);
+		}
 	});
 	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
