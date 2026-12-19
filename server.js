@@ -7,11 +7,35 @@ import { portalTokenAuth } from './src/lib/server/token.js';
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
+// The Portal's HTTP API (rooms, sittings, seats, items, participations), at /portal-api. Set once the hub exists.
+const API_BASE = '/portal-api';
+/** @type {((request: Request, options: { base: string }) => Promise<Response>) | undefined} */
+let apiHandler;
+
+/** Node's request as a fetch `Request`. */
+function toRequest(req) {
+	const headers = new Headers();
+	for (const [name, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(name, [value].flat().join(', '));
+	const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+	return new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, { method: req.method, headers, body: hasBody ? req : undefined, duplex: 'half' });
+}
+
 // /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK.
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
 	if (req.url === '/healthz') {
 		res.writeHead(200, { 'content-type': 'text/plain' });
 		return res.end('ok');
+	}
+	if (apiHandler && (req.url === API_BASE || req.url?.startsWith(`${API_BASE}/`) || req.url?.startsWith(`${API_BASE}?`))) {
+		try {
+			const response = await apiHandler(toRequest(req), { base: API_BASE });
+			res.writeHead(response.status, Object.fromEntries(response.headers));
+			return res.end(Buffer.from(await response.arrayBuffer()));
+		} catch (e) {
+			console.error('Portal API request failed', e);
+			res.writeHead(500, { 'content-type': 'application/json' });
+			return res.end('{"ok":false,"error":"Something went wrong."}');
+		}
 	}
 	handler(req, res);
 });
@@ -59,7 +83,12 @@ const address = (handshake) => {
 const authSecret = process.env.PORTAL_AUTH_SECRET;
 const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefined;
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate });
+// WHO_MAY_OPEN: 'anyone' (the default) or 'sites': only sites and the operator open tables, through the API.
+const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
+
+const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
+apiHandler = portalServer.handler;
+// The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
 let stopping = false;
 function shutdown() {

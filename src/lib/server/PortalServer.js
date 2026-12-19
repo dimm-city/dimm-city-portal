@@ -9,17 +9,24 @@ export { createFileStorage } from './fileStorage.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
-import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
+import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS, maySee } from './items.js';
+import { decideTarget, targetFor, MAX_SHEET_JSON } from './targets.js';
+import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
+import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
+import { createApiHandler } from './http.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
 /** @typedef {import('./items.js').Item} Item */
+/** @typedef {import('./targets.js').Target} Target */
+/** @typedef {import('./callers.js').Caller} Caller */
 
 /**
  * @typedef {Object} PlayerRecord
  * @property {string} id
  * @property {string} name
  * @property {boolean} host
+ * @property {number} incarnation - 1 when the seat is made; a seat taken away and added again has the next one, so nothing said of the old seat holds for the new
  * @property {string} secretHash - SHA-256 of the seat's secret, hex; the secret itself is never kept
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} tokenComponentId
@@ -88,7 +95,12 @@ import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
  * @property {number} chatId - the id of the last public message; public ids are never reused
  * @property {Map<string, Item>} items - what the host has put on the table, by id
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
- * @property {Map<string, { digest: string, answer: Record<string, any> }>} itemOps - accepted item operations by operation id, oldest first: a repeat gets its answer, stored with the change
+ * @property {Map<string, { digest: string, answer: Record<string, any> }>} itemOps - accepted operations (items, seats, participations, sittings) by operation id, oldest first: a repeat gets its answer, stored with the change
+ * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
+ * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
+ * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
+ * @property {string|null} owner - the site that opened it (null: the operator, or a browser)
+ * @property {boolean} invites - invite links work (an API table's are off for ticket-only tables)
  * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
  * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
@@ -548,7 +560,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ privateForGuests?: boolean, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -566,21 +578,37 @@ export function createPortalServer(io, options = {}) {
 			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
 		);
 	}
-	const storage = options.storage;
+	const given = options.storage;
 	if (
-		storage !== undefined &&
-		(!storage || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof storage[k] !== 'function'))
+		given !== undefined &&
+		(!given || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof given[k] !== 'function'))
 	) {
 		throw new TypeError(
 			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
 		);
 	}
+	/** A table's id in storage: the 16 characters a browser's table has, else a hash of the id a site chose, so storage keeps its one kind of id. @param {string} id */
+	const keyOf = (id) => (SESSION_ID_PATTERN.test(id) ? id : createHash('sha256').update(id).digest('base64url').slice(0, 16));
+	const storage = given && {
+		load: (/** @type {string} */ id) => given.load(keyOf(id)),
+		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
+		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
+		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),
+		remove: (/** @type {string} */ id) => given.remove(keyOf(id)),
+		// Optional, and kept apart from the tables: the operator key, the sites, the ids that are gone for good.
+		loadAdmin: given.loadAdmin?.bind(given),
+		saveAdmin: given.saveAdmin?.bind(given),
+		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
+	};
 	const allowedOrigins = options.allowedOrigins;
 	if (
 		allowedOrigins !== undefined &&
 		(!Array.isArray(allowedOrigins) || allowedOrigins.some((o) => typeof o !== 'string'))
 	) {
 		throw new TypeError('createPortalServer: allowedOrigins must be an array of origin strings');
+	}
+	if (options.whoMayOpen !== undefined && !['anyone', 'sites'].includes(options.whoMayOpen)) {
+		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone' or 'sites'");
 	}
 	const authenticate = options.authenticate;
 	if (authenticate !== undefined && typeof authenticate !== 'function') {
@@ -778,6 +806,7 @@ export function createPortalServer(io, options = {}) {
 			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 			chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
+			targets: [...session.targets.values()].map((target) => targetFor(seat, target)).filter((target) => target !== null),
 			fog: session.fog.map((entry) => entry.op)
 		};
 	}
@@ -875,13 +904,36 @@ export function createPortalServer(io, options = {}) {
 	 * @param {Item|null} after
 	 */
 	function tellItem(session, before, after) {
+		tellView(session, itemFor, 'itemChanged', 'itemRemoved', before, after);
+	}
+
+	/**
+	 * Tell each seat what a participation change is to it, as `tellItem` does: through `targetFor` alone. A seat
+	 * that loses the copy and the totals (the audience narrowed, the participation left) is sent the smaller view.
+	 * @param {SessionRecord} session
+	 * @param {Target|null} before
+	 * @param {Target|null} after
+	 */
+	function tellTarget(session, before, after) {
+		tellView(session, targetFor, 'targetChanged', 'targetRemoved', before, after);
+	}
+
+	/**
+	 * @param {SessionRecord} session
+	 * @param {(seat: PlayerRecord, thing: any) => any} view - what a seat is sent of a thing, or null
+	 * @param {string} changed
+	 * @param {string} removed
+	 * @param {any} before
+	 * @param {any} after
+	 */
+	function tellView(session, view, changed, removed, before, after) {
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);
 			if (!seat) continue;
-			const now = itemFor(seat, after);
-			const then = itemFor(seat, before);
-			if (now && JSON.stringify(now) !== JSON.stringify(then)) s.emit('itemChanged', now);
-			else if (!now && then) s.emit('itemRemoved', { id: then.id });
+			const now = view(seat, after);
+			const then = view(seat, before);
+			if (now && JSON.stringify(now) !== JSON.stringify(then)) s.emit(changed, now);
+			else if (!now && then) s.emit(removed, { id: then.id });
 		}
 	}
 
@@ -920,7 +972,8 @@ export function createPortalServer(io, options = {}) {
 
 	/** @param {SessionRecord} session */
 	function startEmptyTimerIfNeeded(session) {
-		if (session.emptyTimer || hasBoundSockets(session)) return;
+		// Without storage a table the API opened has nowhere to come back from: it stays until it is deleted.
+		if (session.emptyTimer || hasBoundSockets(session) || (session.api && !storage)) return;
 		session.emptyTimer = setTimeout(() => {
 			session.emptyTimer = null;
 			if (sessions.get(session.sessionId) !== session) return;
@@ -953,6 +1006,8 @@ export function createPortalServer(io, options = {}) {
 		if (sessionId) socket.leave(sessionId);
 		delete socket.data.sessionId;
 		delete socket.data.playerId;
+		delete socket.data.person;
+		delete socket.data.moderate;
 	}
 
 	/**
@@ -1023,11 +1078,13 @@ export function createPortalServer(io, options = {}) {
 	 * @param {boolean} host
 	 * @param {string|null} userId
 	 * @param {string} secret - given to the client once; only its hash is kept
+	 * @param {{ id?: string, incarnation?: number }} [seat] - an id and incarnation chosen by the API
 	 * @returns {PlayerRecord}
 	 */
-	function newPlayer(name, host, userId, secret) {
+	function newPlayer(name, host, userId, secret, seat = {}) {
 		return {
-			id: randomUUID(),
+			id: seat.id ?? randomUUID(),
+			incarnation: seat.incarnation ?? 1,
 			name,
 			host,
 			secretHash: hashSecret(secret),
@@ -1201,10 +1258,12 @@ export function createPortalServer(io, options = {}) {
 	 * @param {() => void} [done] - called once the end is stored, or what is pending for the session has been tried
 	 */
 	function leave(socket, session, player, keepSeat = !!socket && users.has(socket), done) {
-		if (player.host) return destroySession(session, done);
+		// A table the API opened is the site's: its seats are the site's to add and take away, and it ends when the site deletes it.
+		if (player.host && !session.api) return destroySession(session, done);
 
 		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
-		if (!keepSeat) {
+		if (!keepSeat && !session.api) {
+			session.epochs.set(player.id, player.incarnation);
 			session.players.delete(player.id);
 			persistMeta(session);
 		}
@@ -1224,6 +1283,7 @@ export function createPortalServer(io, options = {}) {
 	/** @param {import('socket.io').Socket} socket */
 	function tryRejoin(socket) {
 		const auth = socket.handshake?.auth;
+		if (isPlainObject(auth) && typeof auth.ticket === 'string') return tryTicket(socket, auth.ticket);
 		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
 		rejoining.add(socket);
 		whenLoaded(socket, auth.sessionId, (session) => {
@@ -1241,7 +1301,7 @@ export function createPortalServer(io, options = {}) {
 						? session.players.get(auth.playerId)
 						: undefined;
 			// With the hook, a connection with no user is not given a seat that belongs to a user.
-			if (!session || !player || (!user && ((authenticate && player.userId) || !secretMatches(auth.secret, player.secretHash)))) {
+			if (!session || !player || (!user && ((authenticate && player.userId) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
 				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
 				return;
 			}
@@ -1252,6 +1312,39 @@ export function createPortalServer(io, options = {}) {
 				...playersView(session)
 			});
 		}, true);
+	}
+
+	/**
+	 * A seat ticket takes its seat: checked as `ticketSeat` says, and the seat then follows the name on the ticket.
+	 * @param {import('socket.io').Socket} socket
+	 * @param {string} token
+	 */
+	function tryTicket(socket, token) {
+		const sessionId = socket.handshake?.auth?.sessionId;
+		const refuse = () => socket.emit('rejoinFailed', { sessionId: typeof sessionId === 'string' ? sessionId : null });
+		rejoining.add(socket);
+		ticketSeat(token).then(
+			(found) => {
+				rejoining.delete(socket);
+				if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
+				if (!found) return refuse();
+				const { session, player, claims } = found;
+				bind(socket, session, player);
+				socket.data.person = claims.person;
+				socket.data.moderate = claims.moderate;
+				if (player.name !== claims.name) {
+					player.name = claims.name;
+					persistMeta(session);
+				}
+				socket.emit('sessionJoined', joinPayload(session, player, true));
+				socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
+			},
+			(e) => {
+				console.error('Portal could not check a ticket', e);
+				rejoining.delete(socket);
+				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This portal could not be loaded right now. Try again in a moment.' });
+			}
+		);
 	}
 
 	/**
@@ -1359,17 +1452,24 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
-			name: session.name,
+			name: change.name ?? session.name,
 			hostId: session.host.id,
-			sittingId: session.sittingId,
+			sittingId: change.sittingId ?? session.sittingId,
+			sittingEnded: change.sittingEnded ?? session.sittingEnded,
 			generation: change.generationId ?? session.generationId,
 			paused: change.paused ?? session.paused,
+			api: session.api,
+			owner: session.owner,
+			invites: change.invites ?? session.invites,
+			targets: [...(change.targets ?? session.targets).values()],
+			epochs: [...(change.epochs ?? session.epochs)],
 			players: (change.players ?? [...session.players.values()]).map((p) => ({
 				id: p.id,
+				incarnation: p.incarnation,
 				name: p.name,
 				host: p.host,
 				secretHash: p.secretHash,
@@ -1544,6 +1644,7 @@ export function createPortalServer(io, options = {}) {
 		for (const p of meta.players) {
 			players.set(p.id, {
 				id: p.id,
+				incarnation: p.incarnation ?? 1,
 				name: p.name,
 				host: p.host === true,
 				secretHash: p.secretHash,
@@ -1567,7 +1668,12 @@ export function createPortalServer(io, options = {}) {
 			sittingId: typeof meta.sittingId === 'string' ? meta.sittingId : newOpaqueId(),
 			generationId: typeof meta.generation === 'string' ? meta.generation : newOpaqueId(),
 			paused: meta.paused === true,
-			sittingEnded: false,
+			sittingEnded: meta.sittingEnded === true,
+			api: meta.api === true,
+			owner: typeof meta.owner === 'string' ? meta.owner : null,
+			invites: meta.invites !== false,
+			targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, t])),
+			epochs: new Map(meta.epochs ?? []),
 			epoch: randomBytes(12).toString('base64url'),
 			name: meta.name,
 			host,
@@ -1670,7 +1776,7 @@ export function createPortalServer(io, options = {}) {
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
 	const loads = new Map();
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
-	if (typeof storage?.setHeld === 'function') storage.setHeld((id) => sessions.has(id) || loads.has(id));
+	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
 
 	/**
 	 * Read a session from storage into memory. Resolves null when storage has none, rejects when it
@@ -1693,19 +1799,11 @@ export function createPortalServer(io, options = {}) {
 		return session;
 	}
 
-	/**
-	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
-	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
-	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
-	 * page answers by trying again) or as a request (`error`).
-	 * @param {import('socket.io').Socket} socket
-	 * @param {string} sessionId
-	 * @param {(session: SessionRecord|undefined) => void} then
-	 * @param {boolean} [rejoin]
-	 */
-	function whenLoaded(socket, sessionId, then, rejoin = false) {
-		const live = sessions.get(sessionId);
-		if (live || !storage || !SESSION_ID_PATTERN.test(sessionId) || ended.has(sessionId)) return then(live);
+	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
+	const loadable = (id) => SESSION_ID_PATTERN.test(id) || admin.rooms.has(id);
+
+	/** The one load of a stored session that is under way, or a new one. @param {string} sessionId */
+	function loadingOf(sessionId) {
 		let loading = loads.get(sessionId);
 		if (!loading) {
 			const attempt = { abandoned: false };
@@ -1722,7 +1820,35 @@ export function createPortalServer(io, options = {}) {
 			loads.set(sessionId, started);
 			loading = started;
 		}
-		loading
+		return /** @type {Promise<SessionRecord|null>} */ (loading);
+	}
+
+	/**
+	 * The session an id names, loaded from storage if need be: null when there is none (or it is gone for good); rejects when storage cannot be read.
+	 * @param {string} sessionId
+	 * @returns {Promise<SessionRecord|null>}
+	 */
+	async function fetchSession(sessionId) {
+		const live = sessions.get(sessionId);
+		if (live) return live;
+		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
+		return loadingOf(sessionId);
+	}
+
+	/**
+	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
+	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
+	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
+	 * page answers by trying again) or as a request (`error`).
+	 * @param {import('socket.io').Socket} socket
+	 * @param {string} sessionId
+	 * @param {(session: SessionRecord|undefined) => void} then
+	 * @param {boolean} [rejoin]
+	 */
+	function whenLoaded(socket, sessionId, then, rejoin = false) {
+		const live = sessions.get(sessionId);
+		if (live || !storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return then(live);
+		loadingOf(sessionId)
 			.then(
 				(session) => {
 					if (socket.connected) then(session ?? undefined);
@@ -1740,6 +1866,621 @@ export function createPortalServer(io, options = {}) {
 				}
 			)
 			.catch((e) => console.error('Portal handler failed', e));
+	}
+
+	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
+	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
+	// decides what the caller may do, and the write goes through `writeOp`, which stores before it confirms.
+
+	/** What belongs to no table: this Portal's id, the operator key, the sites, the room ids that are gone for good. */
+	const admin = {
+		portalId: newOpaqueId(),
+		operatorKey: '',
+		/** @type {Map<string, { id: string, name: string, keyHash: string, ticketSecret: string, revoked: boolean, createdAt: string }>} */
+		sites: new Map(),
+		/** id → the site that had opened it */
+		/** @type {Map<string, string|null>} */
+		gone: new Map(),
+		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
+		rooms: new Map()
+	};
+	let adminTail = Promise.resolve();
+
+	/** Write the admin state, one write at a time. Rejects when it could not be stored. */
+	function saveAdmin() {
+		if (typeof storage?.saveAdmin !== 'function') return Promise.resolve();
+		const run = adminTail.then(() =>
+			storage?.saveAdmin?.({
+				portalId: admin.portalId,
+				operatorKey: admin.operatorKey,
+				sites: [...admin.sites.values()],
+				gone: [...admin.gone],
+				rooms: [...admin.rooms]
+			})
+		);
+		adminTail = run.catch(() => {});
+		return run;
+	}
+
+	/** Resolves when the admin state is read (or made on first start: the operator key is kept in the storage's folder, never in a setting). */
+	const ready = (async () => {
+		const stored = await storage?.loadAdmin?.();
+		if (stored && typeof stored.operatorKey === 'string') {
+			admin.portalId = stored.portalId;
+			admin.operatorKey = stored.operatorKey;
+			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
+			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
+			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
+			return;
+		}
+		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
+		await saveAdmin();
+	})();
+	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
+
+	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @param {boolean} moderate @returns {Caller} */
+	const seatCaller = (session, player, person, moderate) => ({
+		kind: 'seat',
+		room: session.sessionId,
+		seat: player.id,
+		incarnation: player.incarnation,
+		host: player.host,
+		person,
+		moderate
+	});
+
+	/**
+	 * A seat ticket, if it is good now: signed with the key of a site that is not revoked, for this Portal, for a table
+	 * that site opened, for the sitting and generation it is in and for the seat's present incarnation, and not expired.
+	 * @param {unknown} token
+	 */
+	async function ticketSeat(token) {
+		await ready;
+		const site = admin.sites.get(ticketIssuer(token) ?? '');
+		if (!site || site.revoked) return null;
+		const claims = verifySeatTicket(token, site.ticketSecret);
+		if (!claims || claims.portal !== admin.portalId) return null;
+		const session = await fetchSession(claims.room);
+		const player = session?.players.get(claims.seat);
+		if (!session || !player || session.owner !== site.id) return null;
+		if (session.sittingEnded || session.sittingId !== claims.sitting || session.generationId !== claims.generation || player.incarnation !== claims.incarnation) return null;
+		return { session, player, claims };
+	}
+
+	/**
+	 * Who a request is from, by its `Authorization` header: `Bearer <operator key | site key | seat ticket>`, or
+	 * `Seat <table>:<seat>:<secret>` (an invite). No credential, or one that does not hold, is nobody.
+	 * @param {string|null|undefined} header
+	 * @returns {Promise<Caller>}
+	 */
+	async function identify(header) {
+		await ready;
+		if (typeof header !== 'string') return NO_CALLER;
+		const space = header.indexOf(' ');
+		const scheme = header.slice(0, space);
+		const value = header.slice(space + 1).trim();
+		if (scheme === 'Bearer') {
+			if (value.startsWith('dco_')) return secretMatches(value, hashSecret(admin.operatorKey)) ? { kind: 'operator' } : NO_CALLER;
+			const key = /^dcs_([0-9a-f]{16})_/.exec(value);
+			if (key) {
+				const site = admin.sites.get(key[1]);
+				return site && !site.revoked && secretMatches(value, site.keyHash) ? { kind: 'site', site: site.id } : NO_CALLER;
+			}
+			const found = await ticketSeat(value);
+			return found ? seatCaller(found.session, found.player, found.claims.person, found.claims.moderate) : NO_CALLER;
+		}
+		if (scheme === 'Seat') {
+			const [room, seat, secret, ...more] = value.split(':');
+			const session = more.length === 0 && ID_PATTERN.test(room ?? '') ? await fetchSession(room) : null;
+			const player = session?.players.get(seat);
+			if (!session || !player || (session.api && !session.invites) || (authenticate && player.userId)) return NO_CALLER;
+			return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null, false) : NO_CALLER;
+		}
+		return NO_CALLER;
+	}
+
+	/** @param {number} status @param {string} error @param {Record<string, any>} [more] */
+	const fail = (status, error, more = {}) => ({ ok: false, status, error, ...more });
+	/** What a socket's ack carries: the answer without the HTTP status. @param {Record<string, any>} result */
+	// eslint-disable-next-line no-unused-vars
+	const wire = ({ status: _status, ...answer }) => answer;
+
+	/**
+	 * Run a command. The one entry: a socket's handler, a function call and an HTTP request all come here.
+	 * @param {string} command - 'rooms.put', 'items.put', 'values.correct' ...
+	 * @param {Caller} caller
+	 * @param {Record<string, any>} params
+	 * @returns {Promise<Record<string, any> & { ok: boolean, status?: number }>}
+	 */
+	async function api(command, caller, params) {
+		try {
+			await ready;
+			return await dispatch(command, caller, isPlainObject(params) ? params : {});
+		} catch (e) {
+			console.error('Portal command failed', e);
+			return fail(503, 'That could not be done right now. Try again in a moment.');
+		}
+	}
+
+	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
+	async function dispatch(command, caller, p) {
+		if (command === 'rooms.list') return roomsList(caller);
+		if (command.startsWith('sites.')) return sitesCommand(command, caller, p);
+		const room = p.room;
+		if (typeof room !== 'string' || !ID_PATTERN.test(room)) {
+			const denied = authorize(caller, command);
+			if (denied) return fail(denied.status, denied.error);
+			return command === 'rooms.put' ? fail(400, 'A table id is 1 to 64 letters, digits, - or _.') : fail(404, 'No such table.');
+		}
+		const session = await fetchSession(room);
+		if (!session) {
+			const gone = admin.gone.has(room);
+			const denied = authorize(caller, command, command === 'rooms.put' ? {} : { room: gone ? { id: room, owner: admin.gone.get(room) ?? null } : null });
+			if (denied) return fail(denied.status, denied.error);
+			if (gone) return fail(410, 'That table id was used and is gone; it cannot be used again.');
+			return openRoom(caller, p);
+		}
+		// A seat that has been taken away, or replaced, is nobody.
+		if (caller.kind === 'seat' && caller.room === room) {
+			const seat = session.players.get(caller.seat);
+			if (!seat || seat.incarnation !== caller.incarnation) caller = NO_CALLER;
+		}
+		const target = command === 'values.correct' && caller.kind === 'seat' ? session.targets.get(String(p.target)) : undefined;
+		const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+		const denied = authorize(caller, command, {
+			room: { id: room, owner: session.owner },
+			target: command === 'values.correct' ? (target && seat ? { owner: owns(caller, target), canSee: maySee(seat, target) } : null) : undefined
+		});
+		if (denied) return fail(denied.status, denied.error);
+		switch (command) {
+			case 'rooms.get':
+				return roomView(session, caller);
+			case 'rooms.put':
+				return updateRoom(session, p);
+			case 'rooms.delete':
+				return deleteRoom(session);
+			case 'sittings.start':
+				return writeOp(session, caller, command, 'start', p, 'none', () => decideStart(session, p));
+			case 'sittings.change':
+				// A browser's table ends at once, ahead of what waits to be stored: what is queued behind it is refused.
+				if (p.state === 'ended' && !session.api && !session.sittingEnded && p.sitting === session.sittingId) {
+					const { answer } = /** @type {{ answer: Record<string, any> }} */ (decideSitting(session, p));
+					return new Promise((resolve) => destroySession(session, () => resolve(answer)));
+				}
+				return writeOp(session, caller, command, 'sitting', p, 'any', () => decideSitting(session, p));
+			case 'seats.put':
+				return writeOp(session, caller, command, 'seat.put', p, 'active', () => decideSeat(session, 'put', p));
+			case 'seats.delete':
+				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p));
+			case 'seats.invite':
+				return writeOp(session, caller, command, 'seat.invite', p, 'active', () => decideSeat(session, 'invite', p));
+			case 'items.put':
+			case 'items.audience':
+			case 'items.update':
+			case 'items.delete': {
+				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
+				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
+			}
+			case 'targets.put':
+			case 'targets.delete':
+			case 'targets.audience':
+			case 'values.correct': {
+				const kind = /** @type {'put'|'delete'|'audience'|'correct'} */ (command === 'values.correct' ? 'correct' : command.slice(8));
+				return writeOp(session, caller, command, `target.${kind}`, p, 'active', () => decideTargets(session, kind, p));
+			}
+			default:
+				return fail(404, 'No such command.');
+		}
+	}
+
+	/**
+	 * Decide, store and tell one operation, in the table's write order. A repeat of an accepted operation id gets
+	 * its answer again and changes nothing; the same id for another change is refused. A refused operation changes
+	 * nothing and is not remembered. Nothing is applied or told before the write has completed.
+	 * @param {SessionRecord} session
+	 * @param {Caller} caller
+	 * @param {string} command
+	 * @param {string} kind - what the operation's digest is made with
+	 * @param {Record<string, any>} p
+	 * @param {'none'|'active'|'any'} fence - what it must name: nothing (a Start), the sitting and generation being played, or those also while paused
+	 * @param {() => ({ error: string, status?: number, [k: string]: any } | { change?: Record<string, any>, answer: Record<string, any>, kept?: Record<string, any>, apply: () => void })} decide
+	 * @returns {Promise<Record<string, any>>}
+	 */
+	function writeOp(session, caller, command, kind, p, fence, decide) {
+		// eslint-disable-next-line no-unused-vars
+		const { room: _room, op, ...rest } = p;
+		const items = command.startsWith('items.');
+		if (typeof op !== 'string' || op.length < 1 || op.length > MAX_CLIENT_ID_LENGTH) return Promise.resolve(fail(400, 'Invalid operation id.'));
+		if (fence !== 'none' && (typeof p.sitting !== 'string' || typeof p.generation !== 'string')) {
+			return Promise.resolve(fail(400, items ? 'An item change names its sitting and generation.' : 'A change names its sitting and generation.'));
+		}
+		const limit = command.startsWith('targets.') ? MAX_SHEET_JSON + 3 * MAX_ITEM_JSON : 2 * MAX_ITEM_JSON;
+		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || JSON.stringify(rest).length > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
+		const player = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+		if (player) {
+			const wait = seatWait(player, items ? 'item' : 'api', player.host ? lim.hostCommands : lim.playerCommands);
+			if (wait) return Promise.resolve({ ...refusal(wait), status: 429 });
+			if (queueFull(player)) return Promise.resolve(fail(429, QUEUE_FULL, { retryAfterMs: 1000 }));
+		}
+		const digest = digestOf({ kind, ...rest });
+		return new Promise((resolve) => {
+			/** @param {(answer: Record<string, any>) => void} done */
+			const run = (done) => {
+				const seen = session.itemOps.get(op);
+				if (seen) return done(seen.digest === digest ? seen.answer : fail(409, 'That operation id was already used for a different change.'));
+				if (fence !== 'none') {
+					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.'));
+					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.'));
+					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.'));
+				}
+				const decided = decide();
+				if ('error' in decided) {
+					const { error, status, ...more } = decided;
+					return done(fail(status ?? 400, error, more));
+				}
+				const itemOps = new Map(session.itemOps).set(op, { digest, answer: decided.kept ?? decided.answer });
+				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
+				return store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps })),
+					() => {
+						decided.apply();
+						session.itemOps = itemOps;
+						done(decided.answer);
+					},
+					() => done(fail(503, 'That change could not be saved. Try again.'))
+				);
+			};
+			inOrder(
+				session,
+				() =>
+					Promise.resolve()
+						.then(() => run(resolve))
+						.catch((e) => {
+							console.error('Portal command failed', e);
+							resolve(fail(503, 'That could not be done right now. Try again in a moment.'));
+						}),
+				player
+			);
+		});
+	}
+
+	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} change */
+	const commitMeta = (session, change) =>
+		new Promise((resolve) =>
+			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
+		);
+
+	/** @param {Record<string, any>} p @returns {{ error: string }|{ name?: string, invites?: boolean }} */
+	function roomSettings(p) {
+		const out = /** @type {{ name?: string, invites?: boolean }} */ ({});
+		if (p.name !== undefined) {
+			const name = cleanName(p.name);
+			if (!name) return { error: 'A name of 1 to 60 characters is required.' };
+			out.name = name;
+		}
+		if (p.settings !== undefined) {
+			if (!isPlainObject(p.settings) || (p.settings.invites !== undefined && typeof p.settings.invites !== 'boolean')) return { error: 'Settings are { invites: true or false }.' };
+			out.invites = p.settings.invites;
+		}
+		return out;
+	}
+
+	/** Open a table through the API. @param {Caller} caller @param {Record<string, any>} p */
+	async function openRoom(caller, p) {
+		const settings = roomSettings(p);
+		if ('error' in settings) return fail(400, settings.error);
+		const hostName = p.hostName === undefined ? 'Host' : cleanName(p.hostName);
+		if (!hostName) return fail(400, 'A name of 1 to 60 characters is required.');
+		const host = newPlayer(hostName, true, null, newSecret(), { id: 'host' });
+		/** @type {SessionRecord} */
+		const session = {
+			sessionId: p.room,
+			sittingId: '',
+			generationId: '',
+			paused: false,
+			sittingEnded: true,
+			api: true,
+			owner: caller.kind === 'site' ? caller.site : null,
+			invites: settings.invites ?? true,
+			targets: new Map(),
+			epochs: new Map([['host', 1]]),
+			epoch: randomBytes(12).toString('base64url'),
+			name: settings.name ?? p.room,
+			host,
+			players: new Map([[host.id, host]]),
+			diceRolls: [],
+			chat: [],
+			chatId: 0,
+			items: new Map(),
+			itemsGone: new Set(),
+			itemOps: new Map(),
+			commands: [],
+			commandSizes: [],
+			commandCosts: [],
+			lastId: 0,
+			logBytes: 0,
+			snapshot: null,
+			upload: null,
+			elements: new Map(),
+			fog: [],
+			fogBytes: 0,
+			emptyTimer: null,
+			wanted: false
+		};
+		sessions.set(session.sessionId, session);
+		trackWriter(session);
+		const undo = () => {
+			sessions.delete(session.sessionId);
+			writers.delete(session.sessionId);
+			admin.rooms.delete(session.sessionId);
+		};
+		if (!(await commitMeta(session, {}))) {
+			undo();
+			return fail(503, 'That could not be saved. Try again.');
+		}
+		admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
+		try {
+			await saveAdmin();
+		} catch (e) {
+			console.error('Portal could not save its tables', e);
+			undo();
+			storage?.remove(session.sessionId).catch(() => {});
+			return fail(503, 'That could not be saved. Try again.');
+		}
+		return roomView(session, caller);
+	}
+
+	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
+	async function updateRoom(session, p) {
+		const settings = roomSettings(p);
+		if ('error' in settings) return fail(400, settings.error);
+		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
+		if (settings.name !== undefined) session.name = settings.name;
+		if (settings.invites !== undefined) session.invites = settings.invites;
+		if (session.api && admin.rooms.has(session.sessionId)) {
+			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
+			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
+		}
+		return roomView(session, { kind: 'operator' });
+	}
+
+	/** Remove a table and everything in it. Its id is never used again. @param {SessionRecord} session */
+	async function deleteRoom(session) {
+		const id = session.sessionId;
+		admin.gone.set(id, session.owner);
+		admin.rooms.delete(id);
+		try {
+			await saveAdmin();
+		} catch (e) {
+			console.error('Portal could not save its tables', e);
+			admin.gone.delete(id);
+			if (session.api) admin.rooms.set(id, { owner: session.owner, name: session.name });
+			return fail(503, 'That could not be done right now. Try again in a moment.');
+		}
+		return new Promise((resolve) => destroySession(session, () => resolve({ ok: true, room: id, deleted: true })));
+	}
+
+	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
+	function roomView(session, caller) {
+		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
+		const staff = seat.host;
+		return {
+			ok: true,
+			room: session.sessionId,
+			name: session.name,
+			state: !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active',
+			sitting: session.sittingId || null,
+			generation: session.generationId || null,
+			settings: { invites: session.invites },
+			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
+			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
+			targets: [...session.targets.values()].map((target) => targetFor(seat, target)).filter((target) => target !== null)
+		};
+	}
+
+	/** @param {Caller} caller */
+	function roomsList(caller) {
+		const denied = authorize(caller, 'rooms.list');
+		if (denied) return fail(denied.status, denied.error);
+		const rooms = [...admin.rooms]
+			.filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site))
+			.map(([room, r]) => ({ room, name: r.name, ...(caller.kind === 'operator' ? { owner: r.owner } : {}) }));
+		return { ok: true, rooms };
+	}
+
+	/** The operator's commands on sites. A site key is shown once; only a hash of it is kept. @param {string} command @param {Caller} caller @param {Record<string, any>} p */
+	async function sitesCommand(command, caller, p) {
+		const denied = authorize(caller, command);
+		if (denied) return fail(denied.status, denied.error);
+		if (command === 'sites.list') {
+			return { ok: true, sites: [...admin.sites.values()].map((s) => ({ site: s.id, name: s.name, revoked: s.revoked, createdAt: s.createdAt })) };
+		}
+		if (command === 'sites.create') {
+			const name = cleanName(p.name);
+			if (!name) return fail(400, 'A name of 1 to 60 characters is required.');
+			const id = randomBytes(8).toString('hex');
+			const key = `dcs_${id}_${randomBytes(24).toString('base64url')}`;
+			admin.sites.set(id, { id, name, keyHash: hashSecret(key), ticketSecret: ticketSecret(key), revoked: false, createdAt: new Date().toISOString() });
+			try {
+				await saveAdmin();
+			} catch (e) {
+				console.error('Portal could not save its sites', e);
+				admin.sites.delete(id);
+				return fail(503, 'That could not be saved. Try again.');
+			}
+			return { ok: true, site: id, name, key, portal: admin.portalId };
+		}
+		const site = typeof p.site === 'string' ? admin.sites.get(p.site) : undefined;
+		if (!site) return fail(404, 'No such site.');
+		if (!site.revoked) {
+			site.revoked = true;
+			try {
+				await saveAdmin();
+			} catch (e) {
+				console.error('Portal could not save its sites', e);
+				site.revoked = false;
+				return fail(503, 'That could not be saved. Try again.');
+			}
+		}
+		return { ok: true, site: site.id, revoked: true };
+	}
+
+	const isoNow = () => new Date().toISOString();
+
+	/** A sitting begins in a table with none under way. Items and participations start empty: the site puts them. @param {SessionRecord} session @param {Record<string, any>} p */
+	function decideStart(session, p) {
+		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
+		const sitting = newOpaqueId();
+		const generation = newOpaqueId();
+		const items = new Map();
+		const itemsGone = new Set();
+		const targets = new Map();
+		return {
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, items, itemsGone, targets },
+			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow() },
+			apply() {
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, items, itemsGone, targets });
+				for (const s of socketsInRoom(session.sessionId)) {
+					const seat = session.players.get(s.data.playerId);
+					if (seat) s.emit('sittingStarted', sessionState(session, seat));
+				}
+			}
+		};
+	}
+
+	/** Pause, resume (the same sitting, a new generation) or end. @param {SessionRecord} session @param {Record<string, any>} p */
+	function decideSitting(session, p) {
+		const { state } = p;
+		if (!['paused', 'active', 'ended'].includes(state)) return { error: 'A sitting is changed to paused, active or ended.', status: 400 };
+		if (state === 'paused' && session.paused) return { error: 'The sitting is already paused.', status: 409 };
+		if (state === 'active' && !session.paused) return { error: 'The sitting is not paused.', status: 409 };
+		const generation = state === 'active' ? newOpaqueId() : session.generationId;
+		const answer = { ok: true, op: p.op, room: session.sessionId, sitting: session.sittingId, generation, state, paused: state === 'paused', at: isoNow() };
+		if (state === 'ended' && !session.api) return { answer, apply() {} };
+		const change = state === 'ended' ? { sittingEnded: true, paused: false } : { paused: state === 'paused', generationId: generation };
+		return {
+			change,
+			answer,
+			apply() {
+				if (state === 'ended') Object.assign(session, { sittingEnded: true, paused: false });
+				else Object.assign(session, { paused: state === 'paused', generationId: generation });
+				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: session.paused, ...(state === 'ended' ? { ended: true } : {}) });
+			}
+		};
+	}
+
+	/** Seats: add or rename, take away, a new invite. @param {SessionRecord} session @param {'put'|'delete'|'invite'} kind @param {Record<string, any>} p */
+	function decideSeat(session, kind, p) {
+		const id = p.seat;
+		if (typeof id !== 'string' || !ID_PATTERN.test(id)) return { error: 'A seat id is 1 to 64 letters, digits, - or _.', status: 400 };
+		const seat = session.players.get(id);
+		if (kind === 'put') {
+			const name = p.name === undefined && seat ? seat.name : cleanName(p.name);
+			if (!name) return { error: 'A name of 1 to 60 characters is required.', status: 400 };
+			if (seat) {
+				if (p.host === true && !seat.host) return { error: 'A table has one host seat.', status: 409 };
+				return {
+					change: { players: [...session.players.values()].map((q) => (q === seat ? { ...q, name } : q)) },
+					answer: { ok: true, seat: id, incarnation: seat.incarnation },
+					apply() {
+						seat.name = name;
+						broadcastPlayers(session);
+					}
+				};
+			}
+			if (p.host === true) return { error: 'A table has one host seat.', status: 409 };
+			let others = 0;
+			for (const q of session.players.values()) if (!q.host) others += 1;
+			if (others >= MAX_PLAYERS) return { error: 'This session is full.', status: 409 };
+			const incarnation = (session.epochs.get(id) ?? 0) + 1;
+			const player = newPlayer(name, false, null, newSecret(), { id, incarnation });
+			const epochs = new Map(session.epochs).set(id, incarnation);
+			return {
+				change: { players: [...session.players.values(), player], epochs },
+				answer: { ok: true, seat: id, incarnation },
+				apply() {
+					session.players.set(id, player);
+					session.epochs = epochs;
+					broadcastPlayers(session);
+				}
+			};
+		}
+		if (!seat) return { error: 'No such seat.', status: 404 };
+		if (kind === 'delete') {
+			if (seat.host) return { error: 'The host seat cannot be taken away.', status: 409 };
+			const epochs = new Map(session.epochs).set(id, seat.incarnation);
+			return {
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs },
+				answer: { ok: true, seat: id },
+				apply() {
+					session.players.delete(id);
+					session.epochs = epochs;
+					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
+					for (const s of socketsInRoom(session.sessionId)) {
+						if (s.data.playerId !== id) continue;
+						s.emit('seatRemoved', { sessionId: session.sessionId });
+						unbind(s);
+						s.disconnect(true);
+					}
+					seat.connections = 0;
+					broadcastPlayers(session);
+					startEmptyTimerIfNeeded(session);
+				}
+			};
+		}
+		if (session.api && !session.invites) return { error: 'Invite links are off for this table: it is joined by ticket.', status: 403 };
+		const secret = newSecret();
+		const secretHash = hashSecret(secret);
+		return {
+			change: { players: [...session.players.values()].map((q) => (q === seat ? { ...q, secretHash } : q)) },
+			answer: { ok: true, seat: id, incarnation: seat.incarnation, secret },
+			// The secret is shown once: only its hash, and not the secret, is kept to answer a repeat.
+			kept: { ok: true, seat: id, incarnation: seat.incarnation, secret: null },
+			apply() {
+				seat.secretHash = secretHash;
+			}
+		};
+	}
+
+	/** @param {SessionRecord} session @param {'put'|'audience'|'update'|'delete'} kind @param {Record<string, any>} p */
+	function decideItems(session, kind, p) {
+		const decided = decideItem(session, kind, p, countJsonNodes);
+		if ('error' in decided) return decided;
+		const { before, after, answer } = decided;
+		const items = new Map(session.items);
+		const itemsGone = new Set(session.itemsGone);
+		if (after) items.set(after.id, after);
+		else {
+			items.delete(/** @type {Item} */ (before).id);
+			itemsGone.add(/** @type {Item} */ (before).id);
+		}
+		return {
+			change: { items, itemsGone },
+			answer,
+			apply() {
+				session.items = items;
+				session.itemsGone = itemsGone;
+				tellItem(session, before, after);
+			}
+		};
+	}
+
+	/** @param {SessionRecord} session @param {'put'|'delete'|'audience'|'correct'} kind @param {Record<string, any>} p */
+	function decideTargets(session, kind, p) {
+		const decided = decideTarget(session, kind, p, countJsonNodes);
+		if ('error' in decided) return decided;
+		const { before, after, also, answer } = decided;
+		const targets = new Map(session.targets).set(after.id, after);
+		if (also) targets.set(also.id, also);
+		return {
+			change: { targets },
+			answer,
+			apply() {
+				session.targets = targets;
+				tellTarget(session, before, after);
+			}
+		};
 	}
 
 	io.on('connection', (socket) => {
@@ -1783,6 +2524,7 @@ export function createPortalServer(io, options = {}) {
 			if (socket.data.sessionId) return sendError('Already in a session.');
 			const user = users.get(socket);
 			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
+			if (options.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
 			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
 				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
 			}
@@ -1801,6 +2543,11 @@ export function createPortalServer(io, options = {}) {
 				generationId: newOpaqueId(),
 				paused: false,
 				sittingEnded: false,
+				api: false,
+				owner: null,
+				invites: true,
+				targets: new Map(),
+				epochs: new Map(),
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				host,
@@ -1851,7 +2598,8 @@ export function createPortalServer(io, options = {}) {
 			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
 			whenLoaded(socket, sessionId, (session) => {
 				if (socket.data.sessionId) return sendError('Already in a session.');
-				if (!session) return sendError('Invalid portal ID');
+				// The seats of a table the API opened are the site's to make.
+				if (!session || session.api) return sendError('Invalid portal ID');
 				const user = users.get(socket);
 				const seat = user ? seatOf(session, user.id) : undefined;
 				if (!seat) {
@@ -1904,46 +2652,38 @@ export function createPortalServer(io, options = {}) {
 			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
 		});
 
-		on('endSession', () => {
-			const ctx = context(socket);
-			if (!ctx || !ctx.player.host) return;
-			destroySession(ctx.session);
-		});
+		/** A caller for the seat this socket is bound to. @param {{ session: SessionRecord, player: PlayerRecord }} ctx @returns {Caller} */
+		const callerOf = ({ session, player }) => seatCaller(session, player, socket.data.person ?? null, socket.data.moderate === true);
 
 		/**
-		 * The host pauses the sitting (nothing more is accepted in this generation) or resumes it (the
-		 * same sitting, a new generation). The table is told once it is stored.
+		 * Run a command for this socket's seat through `api`, the one code path, and answer the ack with what it answered.
 		 * @param {string} event
-		 * @param {boolean} pause
+		 * @param {string} name
+		 * @param {(payload: Record<string, any>, session: SessionRecord) => Record<string, any>} [shape] - what the event's payload becomes
+		 * @param {(answer: Record<string, any>) => Record<string, any>} [short] - what the ack carries of an answer
 		 */
-		const onPause = (event, pause) =>
+		const through = (event, name, shape = (payload) => payload, short = (answer) => answer) =>
 			on(event, (...args) => {
-				const ack = args.at(-1); // no payload: the ack comes first
+				const ack = args.at(-1); // an event with no payload has the ack first
 				const ctx = context(socket);
 				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
-				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can pause or resume the sitting.' });
-				const { session } = ctx;
-				if (queueFull(ctx.player)) return reply(ack, { ok: false, error: QUEUE_FULL });
-				inOrder(session, () => {
-					if (session.sittingEnded) return reply(ack, { ok: false, error: 'That sitting has ended.' });
-					if (session.paused === pause) return reply(ack, { ok: false, error: pause ? 'The sitting is already paused.' : 'The sitting is not paused.' });
-					const change = { paused: pause, generationId: pause ? session.generationId : newOpaqueId() };
-					return store(
-						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, change)),
-						() => {
-							session.paused = pause;
-							session.generationId = change.generationId;
-							const now = { sitting: session.sittingId, generation: session.generationId, paused: pause };
-							io.to(session.sessionId).emit('sittingChanged', now);
-							reply(ack, { ok: true, ...now });
-						},
-						() => reply(ack, { ok: false, error: 'That could not be saved. Try again.' })
-					);
-				}, ctx.player);
+				const payload = isPlainObject(args[0]) ? args[0] : {};
+				api(name, callerOf(ctx), { ...shape(payload, ctx.session), room: ctx.session.sessionId }).then((answer) => reply(ack, short(wire(answer))));
 			});
-		onPause('pauseSitting', true);
-		onPause('resumeSitting', false);
+
+		// The browser's Pause, Resume and End carry no operation id or generation yet: the hub makes them, so a repeat is not recognised.
+		/** @param {'paused'|'active'|'ended'} state */
+		const sitting = (state) => (/** @type {Record<string, any>} */ payload, /** @type {SessionRecord} */ session) => ({
+			op: typeof payload.op === 'string' ? payload.op : newOpaqueId(),
+			sitting: session.sittingId,
+			generation: typeof payload.generation === 'string' ? payload.generation : session.generationId,
+			state
+		});
+		/** The browser's ack for a sitting change: the sitting, the generation, whether it is paused. @param {Record<string, any>} a */
+		const shortSitting = (a) => (a.ok ? { ok: true, sitting: a.sitting, generation: a.generation, paused: a.paused } : a);
+		through('pauseSitting', 'sittings.change', sitting('paused'), shortSitting);
+		through('resumeSitting', 'sittings.change', sitting('active'), shortSitting);
+		through('endSession', 'sittings.change', sitting('ended'), shortSitting);
 
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
@@ -2139,71 +2879,13 @@ export function createPortalServer(io, options = {}) {
 
 		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
 
-		/**
-		 * The host changes an item. Stored with the operation id before anyone is told or the host is answered. A
-		 * repeat of an accepted operation gets its answer again and changes nothing; the operation names its
-		 * sitting and generation as a command does. A refused operation changes nothing and is not remembered.
-		 * @param {string} event
-		 * @param {'put'|'audience'|'update'|'delete'} kind
-		 */
-		const onItem = (event, kind) =>
-			on(event, (payload, ack) => {
-				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
-				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change items.' });
-				const { session, player } = ctx;
-				if (!isPlainObject(payload) || typeof payload.op !== 'string' || payload.op.length < 1 || payload.op.length > MAX_CLIENT_ID_LENGTH) {
-					return reply(ack, { ok: false, error: 'Invalid operation id.' });
-				}
-				if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string') {
-					return reply(ack, { ok: false, error: 'An item change names its sitting and generation.' });
-				}
-				if (countJsonNodes(payload, MAX_JSON_DEPTH) < 0 || JSON.stringify(payload).length > 2 * MAX_ITEM_JSON) {
-					return reply(ack, { ok: false, error: 'Invalid item change.' });
-				}
-				const wait = seatWait(player, 'item', lim.hostCommands);
-				if (wait) return reply(ack, refusal(wait));
-				if (queueFull(player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
-				const { op, ...rest } = payload;
-				const digest = digestOf({ kind, ...rest });
-				inOrder(session, () => {
-					const seen = session.itemOps.get(op);
-					if (seen) {
-						return reply(ack, seen.digest === digest ? seen.answer : { ok: false, error: 'That operation id was already used for a different change.' });
-					}
-					if (session.sittingEnded || payload.sitting !== session.sittingId) return reply(ack, { ok: false, error: 'That sitting has ended.' });
-					if (session.paused) return reply(ack, { ok: false, error: 'The sitting is paused.' });
-					if (payload.generation !== session.generationId) return reply(ack, { ok: false, error: 'That generation is over: the table was resumed.' });
-					const decided = decideItem(session, kind, payload, countJsonNodes);
-					if ('error' in decided) return reply(ack, { ok: false, error: decided.error });
-					const { before, after, answer } = decided;
-					const items = new Map(session.items);
-					const itemsGone = new Set(session.itemsGone);
-					if (after) items.set(after.id, after);
-					else {
-						items.delete(/** @type {Item} */ (before).id);
-						itemsGone.add(/** @type {Item} */ (before).id);
-					}
-					const itemOps = new Map(session.itemOps).set(op, { digest, answer });
-					while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
-					return store(
-						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { items, itemsGone, itemOps })),
-						() => {
-							session.items = items;
-							session.itemsGone = itemsGone;
-							session.itemOps = itemOps;
-							tellItem(session, before, after);
-							reply(ack, answer);
-						},
-						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
-					);
-				}, player);
-			});
-		onItem('itemPut', 'put');
-		onItem('itemAudience', 'audience');
-		onItem('itemUpdate', 'update');
-		onItem('itemDelete', 'delete');
+		// The host changes items; the commands name their operation, sitting and generation (see `writeOp`).
+		through('itemPut', 'items.put');
+		through('itemAudience', 'items.audience');
+		through('itemUpdate', 'items.update');
+		through('itemDelete', 'items.delete');
+		// A seat's owner corrects a tracked value of a participation of its own.
+		through('valuesCorrect', 'values.correct');
 
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
@@ -2565,9 +3247,46 @@ export function createPortalServer(io, options = {}) {
 		});
 	});
 
+	const call = (/** @type {string} */ name) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api(name, caller, params);
+	const sittingTo = (/** @type {"paused"|"active"|"ended"} */ to) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api('sittings.change', caller, { ...params, state: to });
+
+	/** The HTTP layer: `(Request) => Promise<Response>`, for a SvelteKit `+server` file or Node's http server. */
+	const handler = createApiHandler({ api, identify, portal: () => ({ portal: admin.portalId, version: '0.1.0' }) });
+
 	return {
 		version: '0.1.0',
 		io,
-		flush
+		flush: async () => {
+			await flush();
+			await adminTail;
+		},
+		/** Resolves when the keys are read. Await it before `operatorKey`. */
+		ready,
+		/** The operator key, kept in the storage's folder (`operator` callers present it as `Authorization: Bearer <key>`). */
+		get operatorKey() {
+			return admin.operatorKey;
+		},
+		/** This Portal's id, which a seat ticket names. */
+		get portalId() {
+			return admin.portalId;
+		},
+		identify,
+		handler,
+		/** The same commands as the HTTP routes, as functions: `(caller, params) => answer`. `caller` comes from `identify` or `callers`. */
+		api: {
+			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), delete: call('rooms.delete') },
+			sittings: { start: call('sittings.start'), pause: sittingTo('paused'), resume: sittingTo('active'), end: sittingTo('ended') },
+			seats: { put: call('seats.put'), delete: call('seats.delete'), invite: call('seats.invite') },
+			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete') },
+			targets: { put: call('targets.put'), delete: call('targets.delete'), audience: call('targets.audience') },
+			values: { correct: call('values.correct') },
+			sites: { create: call('sites.create'), list: call('sites.list'), revoke: call('sites.revoke') }
+		},
+		/** Callers this process may name itself: the code that imports the Portal is trusted. */
+		callers: {
+			operator: /** @type {Caller} */ ({ kind: 'operator' }),
+			/** @param {string} site */
+			site: (site) => /** @type {Caller} */ ({ kind: 'site', site })
+		}
 	};
 }
