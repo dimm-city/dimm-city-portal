@@ -733,7 +733,7 @@ before the next Start; a room no site owns (the operator's, or opened in a brows
 before, and Pause, Resume and End are unchanged for everyone. `GET /rooms/{room}` answers `managed: true` for a room a site
 opened, which is how the built-in screens know not to offer Start. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
-content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (read no further), 415 a body that is not
+content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (a picture 5 MB, a room import what an export can be), read no further, 415 a body that is not
 `application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit. No CORS header is sent: the API
 answers its own origin only. The operator key is made on first start and kept in `DATA_DIR/admin.json` (mode 0600, set again on
 every write); it is never logged. Only a SHA-256 hash of each site key is kept for checking it, plus the secret tickets are signed with
@@ -971,7 +971,7 @@ the id in: each is 400.
 **What an export can be, and what an import takes.** Every room this Portal accepted exports to a document its import takes: the
 import reads up to `importLimit(maxLogBytes)` bytes (`roomExport.js`), the sum of what each part of an export can be at the limits the
 hub holds a table to while it is played, and nothing is refused at Pause, End or a close for size. The limits it sums, each checked
-when the table is written: files 20 MB (26.7 MB as base64); the frozen copies and basics of every participation of the table, left
+when the table is written: files 50 MB (66.7 MB as base64); the frozen copies and basics of every participation of the table, left
 ones and returns included, 20 000 000 bytes as exported (`MAX_TABLE_COPY_BYTES`: a registration or a return past it is 413 and
 changes nothing; a return writes its predecessor's copy again, so it counts again), and the rest of each of 200 participations; 100
 items and 1000 item ids; a sitting's record, 5000 lines and 8 000 000 bytes (written twice over at worst inside the export's JSON);
@@ -989,8 +989,8 @@ the board under it. So its host draws, erases the old pictures (an erase carries
 limit. What an operator does with such a table: let the host erase old pictures and compact (put again as files, they cost next to
 nothing), or run with a larger `maxLogBytes` until they have, knowing the import limit grows with it (2.25 bytes for each).
 
-**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
-table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
+**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 5 MB, 100 a
+table and 50 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
 puts never pass a limit); the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
 of the body is read, and the body is cut at the limit whether a length was sent or not (413). A file is put once: a put of a held id
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
@@ -1547,7 +1547,7 @@ portrait, a handout's image, a picture in an item or in a participation's basics
 command, snapshot, item, target or chat message, and a new write that carries one (`data:image/` in an image component's `src`, in an item's
 `data`, or in a participation's basics or copy) is refused with "A picture is a file of the table: put it as a file first, then name it
 by its id. A data URL is not accepted (a picture a table saved that way can be moved or erased, not added again)." (`pictures.js`).
-- **Putting.** Through the one files command (`files.put`: `authorize`, `writeOp`, magic-byte type, 1 MB, 100 files, 20 MB), by HTTP, by the
+- **Putting.** Through the one files command (`files.put`: `authorize`, `writeOp`, magic-byte type, 5 MB, 100 files, 50 MB), by HTTP, by the
   socket event `filePut` (`{ op?, file, type, bytes }`, acked `{ ok, … }`) or the function. A client uploads first, then refers. A file a
   seat puts is marked with the seat (`by`).
 - **A player's token.** **Deviation from the design's table**, which gives `files.put` to the host, the site and the operator: players

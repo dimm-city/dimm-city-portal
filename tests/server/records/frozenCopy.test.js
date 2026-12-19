@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { MAX_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { world, SHEET, png, putFile, getRaw, opId } from './recordFixtures.js';
 import { received, settle } from '../fixtures.js';
 import { until } from '../storeFixtures.js';
@@ -99,12 +100,12 @@ describe('files follow what refers to them', () => {
 		await t.close();
 	});
 
-	test('files are pictures of at most a megabyte and at most a hundred, put by the site, the operator, the host or a player for their token, and taken away by the first three', async () => {
+	test('files are pictures of at most 5 MB and at most a hundred, put by the site, the operator, the host or a player for their token, and taken away by the first three', async () => {
 		const t = await world();
 		const put = (id, bytes, type, key) => putFile(t.api, t.table, id, bytes, key, type);
 		assert.equal((await put('text', Buffer.from('<script>alert(1)</script>'), 'image/png')).status, 400, 'bytes that are not the picture they say');
 		assert.equal((await put('svg', Buffer.from('<svg/>'), 'image/svg+xml')).status, 400);
-		assert.equal((await put('big', Buffer.concat([png(), Buffer.alloc(1_000_001)]), 'image/png')).status, 413);
+		assert.equal((await put('big', Buffer.concat([png(), Buffer.alloc(MAX_FILE_BYTES + 1 - png().length)]), 'image/png')).status, 413);
 		assert.equal((await put('p1', png(3), 'image/png', t.asHost())).status, 200, 'the host may');
 		assert.equal((await put('p-bo1', png(1), 'image/png', t.asBo())).status, 200, 'a player puts the picture of their token');
 		assert.equal((await put('p-bo2', png(2), 'image/png', t.asBo())).status, 200, 'and replaces it');

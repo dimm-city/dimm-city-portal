@@ -9,6 +9,7 @@ import { startApi, newSite } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { CODES } from '../../../src/lib/server/codes.js';
 import { FIELD_MAX, MAX_RECORD_BYTES, MAX_RECORD_OPS, REDUCTION_LINE_MAX, append, hidesItem, narrowsTarget, newRecord, reserveOf, takes } from '../../../src/lib/server/records.js';
+import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { readExport } from '../../../src/lib/server/roomExport.js';
 import { decideItem } from '../../../src/lib/server/items.js';
 import { decideTarget } from '../../../src/lib/server/targets.js';
@@ -224,8 +225,8 @@ describe('the codes of the refusals a site must tell apart', () => {
 		assert.deepEqual([refused.status, refused.body.code], [413, CODES.filesFull]);
 		await t.close();
 		const b = await fullTable();
-		const big = (mark) => Buffer.concat([png(mark), Buffer.alloc(1_000_000 - png(mark).length)]);
-		for (let i = 0; i < 19; i++) assert.equal((await putFile(b.api, b.table, `big${i}`, big(i))).status, 200);
+		const big = (mark) => Buffer.concat([png(mark), Buffer.alloc(MAX_FILE_BYTES - png(mark).length)]);
+		for (let i = 0; i < MAX_TABLE_FILE_BYTES / MAX_FILE_BYTES - 1; i++) assert.equal((await putFile(b.api, b.table, `big${i}`, big(i))).status, 200);
 		const over = await putFile(b.api, b.table, 'one-more', big(99)); // the table's two small pictures count too
 		assert.deepEqual([over.status, over.body.code], [413, CODES.filesFull]);
 		await b.close();

@@ -2,7 +2,8 @@
 // refused with the limit, the pictures a board command adds are found as the hub finds them, and a saved scene says what it left out.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addedImages, fitPicture, inlinePictures } from '../../../src/lib/components/pictureFit.js';
+import { MAX_FILE_BYTES } from '../../../src/lib/fileLimits.js';
+import { MAX_PICTURE_BYTES, addedImages, fitPicture, inlinePictures } from '../../../src/lib/components/pictureFit.js';
 import {
 	addElement,
 	erase,
@@ -17,32 +18,42 @@ const blob = (size, type = 'image/png') => new Blob([new Uint8Array(size)], { ty
 
 describe('a picture is made to fit the table', () => {
 	test('one that fits is put as it is; a larger one is made smaller step by step until it fits', async () => {
-		const small = blob(900_000);
+		const small = blob(MAX_PICTURE_BYTES - 100_000);
 		const asked = [];
 		const encode = async (scale) => {
 			asked.push(scale);
-			return blob(Math.round(3_000_000 * scale * scale), 'image/webp');
+			return blob(Math.round(MAX_PICTURE_BYTES * 3 * scale * scale), 'image/webp');
 		};
-		assert.equal((await fitPicture(small, 1_000_000, encode)).blob, small);
+		assert.equal((await fitPicture(small, MAX_PICTURE_BYTES, encode)).blob, small);
 		assert.deepEqual(asked, [], 'nothing is made again');
-		const fitted = await fitPicture(blob(5_000_000), 1_000_000, encode);
+		const fitted = await fitPicture(blob(MAX_PICTURE_BYTES + 4_000_000), MAX_PICTURE_BYTES, encode);
 		assert.equal(fitted.ok, true);
 		assert.equal(fitted.blob.type, 'image/webp');
-		assert.ok(fitted.blob.size <= 1_000_000);
+		assert.ok(fitted.blob.size <= MAX_PICTURE_BYTES);
 		assert.deepEqual(asked, [1, 0.85, 0.7, 0.6, 0.5]);
-		const other = await fitPicture(blob(10, 'image/bmp'), 1_000_000, async () =>
+		const other = await fitPicture(blob(10, 'image/bmp'), MAX_PICTURE_BYTES, async () =>
 			blob(10, 'image/webp')
 		);
 		assert.equal(other.blob.type, 'image/webp', 'a type the table does not take is made again too');
 	});
 
+	test('the fitting target is the hub\u2019s file limit, and a 4 MB picture is left untouched', async () => {
+		assert.equal(MAX_PICTURE_BYTES, MAX_FILE_BYTES);
+		const map = blob(4_000_000);
+		const fitted = await fitPicture(map, MAX_PICTURE_BYTES, async () => assert.fail('a picture that fits is not drawn again'));
+		assert.equal(fitted.ok && fitted.blob, map);
+		const atLimit = blob(MAX_FILE_BYTES);
+		assert.equal((await fitPicture(atLimit, MAX_PICTURE_BYTES, async () => null)).blob, atLimit);
+		assert.equal((await fitPicture(blob(MAX_FILE_BYTES + 1), MAX_PICTURE_BYTES, async () => null)).ok, false);
+	});
+
 	test('one that does not fit even made small, or cannot be read, is refused with a message that says the limit', async () => {
-		const huge = await fitPicture(blob(50_000_000), 1_000_000, async () =>
-			blob(2_000_000, 'image/jpeg')
+		const huge = await fitPicture(blob(50_000_000), MAX_PICTURE_BYTES, async () =>
+			blob(MAX_PICTURE_BYTES * 2, 'image/jpeg')
 		);
 		assert.equal(huge.ok, false);
-		assert.match(huge.error, /at most 1000 KB/);
-		const unread = await fitPicture(blob(5_000_000), 1_000_000, async () => {
+		assert.match(huge.error, /at most 5 MB/);
+		const unread = await fitPicture(blob(MAX_PICTURE_BYTES + 4_000_000), MAX_PICTURE_BYTES, async () => {
 			throw new Error('no decoder');
 		});
 		assert.equal(unread.ok, false);

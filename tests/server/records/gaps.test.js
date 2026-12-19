@@ -4,6 +4,7 @@ import { world, digest, opId, getRaw, putFile, png, SHEET } from './recordFixtur
 import { startApi } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { received } from '../fixtures.js';
+import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { readFile, readdir } from 'node:fs/promises';
@@ -12,6 +13,8 @@ import path from 'node:path';
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 const give = (t, id, body = {}, key = t.site.key) => t.table.send('POST', `/items/${id}/give`, { target: 'hero', ...body }, key);
 /** A picture of exactly `size` bytes. */
+/** The pictures of full size that leave room for the two small ones the world holds. */
+const FULL = MAX_TABLE_FILE_BYTES / MAX_FILE_BYTES - 1;
 const big = (mark, size) => Buffer.concat([png(mark), Buffer.alloc(size - png(mark).length)]);
 
 describe('item.give', () => {
@@ -316,23 +319,23 @@ describe('files in an export and at a table', () => {
 		await t.close();
 	});
 
-	test('20 MB is the limit, not one byte past it, and the 101st file is refused whatever its size', async () => {
+	test('50 MB is the limit, not one byte past it, and the 101st file is refused whatever its size', async () => {
 		const t = await world();
 		const held = png().length + png(1).length;
-		for (let i = 0; i < 19; i++) assert.equal((await putFile(t.api, t.table, `m${i}`, big(i, 1_000_000))).status, 200);
-		assert.equal((await putFile(t.api, t.table, 'one-byte-over', big(50, 1_000_000 - held + 1))).status, 413);
-		assert.equal((await putFile(t.api, t.table, 'exactly', big(51, 1_000_000 - held))).status, 200, 'exactly 20 000 000 bytes');
-		for (const id of ['exactly', ...Array.from({ length: 19 }, (_, i) => `m${i}`)]) assert.equal((await t.table.send('DELETE', `/files/${id}`)).status, 200);
+		for (let i = 0; i < FULL; i++) assert.equal((await putFile(t.api, t.table, `m${i}`, big(i, MAX_FILE_BYTES))).status, 200);
+		assert.equal((await putFile(t.api, t.table, 'one-byte-over', big(50, MAX_FILE_BYTES - held + 1))).status, 413);
+		assert.equal((await putFile(t.api, t.table, 'exactly', big(51, MAX_FILE_BYTES - held))).status, 200, 'exactly MAX_TABLE_FILE_BYTES');
+		for (const id of ['exactly', ...Array.from({ length: FULL }, (_, i) => `m${i}`)]) assert.equal((await t.table.send('DELETE', `/files/${id}`)).status, 200);
 		for (let i = 0; i < 97; i++) assert.equal((await putFile(t.api, t.table, `s${i}`, png(i))).status, 200);
 		const racing = await Promise.all([0, 1, 2].map((i) => putFile(t.api, t.table, `race${i}`, png(200 + i))));
 		assert.deepEqual(racing.map((r) => r.status).sort(), [200, 413, 413], 'of three parallel puts for the last place one is taken');
 		await t.close();
 	});
 
-	test('a table holds 100 files and 20 MB: past either the put is refused with 413, and a table of 19 MB of pictures still exports and imports', async () => {
+	test('a table holds 100 files and 50 MB: past either the put is refused with 413, and a table of 45 MB of pictures still exports and imports', async () => {
 		const t = await world();
-		for (let i = 0; i < 19; i++) assert.equal((await putFile(t.api, t.table, `m${i}`, big(i, 1_000_000))).status, 200, `picture ${i}`);
-		const over = await putFile(t.api, t.table, 'over', big(99, 1_000_000));
+		for (let i = 0; i < FULL; i++) assert.equal((await putFile(t.api, t.table, `m${i}`, big(i, MAX_FILE_BYTES))).status, 200, `picture ${i}`);
+		const over = await putFile(t.api, t.table, 'over', big(99, MAX_FILE_BYTES));
 		assert.equal(over.status, 413, JSON.stringify(over.body));
 		assert.equal((await putFile(t.api, t.table, 'small', png(5))).status, 200, 'what still fits');
 		await t.pause();
@@ -341,8 +344,8 @@ describe('files in an export and at a table', () => {
 		const other = await startApi({ ruleSets: [testRuleSet] });
 		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', JSON.parse(exported.text))).status, 200, 'the import limit admits it');
 		const crowded = JSON.parse(exported.text);
-		crowded.files.push({ id: 'one-more', type: 'image/png', sha256: digest(big(98, 1_000_000)), data: big(98, 1_000_000).toString('base64') });
-		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x2/export', crowded)).status, 400, 'an import over 20 MB');
+		crowded.files.push({ id: 'one-more', type: 'image/png', sha256: digest(big(98, MAX_FILE_BYTES)), data: big(98, MAX_FILE_BYTES).toString('base64') });
+		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x2/export', crowded)).status, 400, 'an import over the table\u2019s files');
 		await other.close();
 		await t.close();
 	});

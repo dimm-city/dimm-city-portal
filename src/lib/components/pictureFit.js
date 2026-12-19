@@ -1,9 +1,11 @@
-// A picture as the table takes it (a file of at most 1 000 000 bytes: PNG, JPEG, WebP or GIF), and the pictures a board command
+import { MAX_FILE_BYTES, megabytes } from '../fileLimits.js';
+
+// A picture as the table takes it (a file of at most `MAX_FILE_BYTES`: PNG, JPEG, WebP or GIF), and the pictures a board command
 // adds. Pure but for `canvasEncoder`, which runs in a browser only when it is called, so the rest is tested alone
 // (tests/server/pictures/pictureFit.test.js).
 
-/** What a file of the table may be (the hub's `MAX_FILE_BYTES`). */
-export const MAX_PICTURE_BYTES = 1_000_000;
+/** What a file of the table may be: the hub's `MAX_FILE_BYTES`, one constant for both (`fileLimits.js`). */
+export const MAX_PICTURE_BYTES = MAX_FILE_BYTES;
 const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 /** How much smaller each try makes the picture's sides: a map of 4000 pixels a side ends at 1000 at the last. */
 const SCALES = [1, 0.85, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25];
@@ -30,7 +32,7 @@ export async function fitPicture(blob, limit, encode) {
 	}
 	return {
 		ok: false,
-		error: `That picture is too large for the table, even made a quarter of its size: a picture is at most ${Math.floor(limit / 1000)} KB.`
+		error: `That picture is too large for the table, even made a quarter of its size: a picture is at most ${megabytes(limit)}.`
 	};
 }
 

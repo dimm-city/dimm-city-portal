@@ -7,9 +7,9 @@
 import { maySee } from './items.js';
 import { basicsFiles, mayRead, targetFiles } from './targets.js';
 
-export const MAX_FILE_BYTES = 1_000_000;
-export const MAX_FILES = 100;
-export const MAX_TABLE_FILE_BYTES = 20_000_000;
+import { MAX_FILE_BYTES, MAX_FILES, MAX_TABLE_FILE_BYTES, megabytes } from '../fileLimits.js';
+
+export { MAX_FILE_BYTES, MAX_FILES, MAX_TABLE_FILE_BYTES };
 /**
  * What a player seat may hold: the picture of its own token, replaced rather than kept (a put frees the seat's earlier pictures that
  * nothing names any more), so 3 covers a token changed twice before the host's canvas is compacted. The players' files together
@@ -28,8 +28,16 @@ const MAGIC = /** @type {Record<string, (b: Buffer) => boolean>} */ ({
 	'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'
 });
 
-/** Whether bytes are a picture of the type given. @param {unknown} type @param {unknown} bytes */
-export const isPicture = (type, bytes) => typeof type === 'string' && Object.hasOwn(MAGIC, type) && Buffer.isBuffer(bytes) && bytes.length > 0 && MAGIC[type](bytes);
+/** Whether bytes are a picture of the type given, within the size of one file. @param {unknown} type @param {unknown} bytes */
+export const isPicture = (type, bytes) =>
+	typeof type === 'string' && Object.hasOwn(MAGIC, type) && Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= MAX_FILE_BYTES && MAGIC[type](bytes);
+
+/** What a refused file is told: the types and the size of one file, from the constants. */
+export const PICTURE_REFUSAL = `A file is a PNG, JPEG, WebP or GIF picture of at most ${megabytes(MAX_FILE_BYTES)}.`;
+/** What a put past the table's files is told. */
+export const TABLE_FILES_REFUSAL = `The table\u2019s files may be ${megabytes(MAX_TABLE_FILE_BYTES)} in all.`;
+/** What a put past the players' share is told. @param {number} files @param {number} bytes */
+export const playersFilesRefusal = (files, bytes) => `The players\u2019 pictures at this table are at their limit (${files} files, ${megabytes(bytes)} in all).`;
 
 /** The files an item names. @param {{ files?: string[] }} item */
 export const itemFiles = (item) => item.files ?? [];

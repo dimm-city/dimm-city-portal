@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, png } from './recordFixtures.js';
+import { MAX_FILE_BYTES } from '../../../src/lib/server/files.js';
 
 /** A body of `size` bytes sent with no content-length, counting what the Portal reads of it. */
 function counted(size, head = Buffer.alloc(0)) {
@@ -46,9 +47,9 @@ describe('a large body is read only for a caller who may send it', () => {
 	test('a picture with no content-length is cut off at its limit', async () => {
 		const t = await world();
 		const query = new URLSearchParams({ op: 'op-y', ...t.table.fence });
-		const r = await send(t, `/rooms/c12/files/big?${query}`, t.site.key, 5_000_000, 'image/png', png());
+		const r = await send(t, `/rooms/c12/files/big?${query}`, t.site.key, 2 * MAX_FILE_BYTES, 'image/png', png());
 		assert.equal(r.status, 413);
-		assert.ok(r.read < 1_200_000, `${r.read} bytes read`);
+		assert.ok(r.read < MAX_FILE_BYTES + 200_000, `${r.read} bytes read`);
 		await t.close();
 	});
 });

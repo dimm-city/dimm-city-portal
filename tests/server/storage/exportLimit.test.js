@@ -1,6 +1,7 @@
 // Every room this Portal can export, its import takes: the import limit is the sum of what each part of an export can be at
 // the limits the hub holds a table to (`importLimit`, roomExport.js), and a table driven to those limits goes round.
 import { test, describe } from 'node:test';
+import { constants } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, putFile, png, getRaw, opId, sitWith, ticketFor } from '../apiFixtures.js';
 import { addElement, strokeElem, emitAck } from '../fixtures.js';
@@ -8,7 +9,7 @@ import { sender } from '../storeFixtures.js';
 import { EXPORT_BOUNDS, MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, importLimit } from '../../../src/lib/server/roomExport.js';
 import { MAX_TABLE_COPY_BYTES, MAX_TARGETS } from '../../../src/lib/server/targets.js';
 import { MAX_ITEMS, MAX_ITEM_IDS, MAX_ITEM_JSON } from '../../../src/lib/server/items.js';
-import { MAX_FILES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
+import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS } from '../../../src/lib/server/records.js';
 
 const bytes = (/** @type {unknown} */ v) => Buffer.byteLength(JSON.stringify(v)) + 1; // and the comma after it
@@ -70,12 +71,12 @@ describe('a table at its limits goes round', () => {
 	// A frozen copy of just under 100 000 characters of JSON, three bytes each: about 300 000 bytes as exported.
 	const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, '\u20ac') } });
 
-	test('files at 20 MB, copies at their budget with a chain of returns: it exports, imports on another Portal and resumes with the same digest; one more copy is refused and changes nothing', { timeout: 120_000 }, async () => {
+	test('files at 50 MB, copies at their budget with a chain of returns: it exports, imports on another Portal and resumes with the same digest; one more copy is refused and changes nothing', { timeout: 120_000 }, async () => {
 		const api = await startApi({ maxLogBytes: 1_000_000 });
 		const site = await newSite(api);
 		const table = await openTable(api, site, 'c12');
 		await table.seat('ana');
-		for (let i = 0; i < 20; i++) assert.equal((await putFile(api, table, `f${i}`, big(i, 1_000_000))).status, 200);
+		for (let i = 0; i < MAX_TABLE_FILE_BYTES / MAX_FILE_BYTES; i++) assert.equal((await putFile(api, table, `f${i}`, big(i, MAX_FILE_BYTES))).status, 200);
 
 		const put = (id, body) => table.send('PUT', `/targets/${id}`, { seat: 'ana', incarnation: 1, person: 'p-ana', ...body });
 		// A chain: a character leaves and returns three times, each return holding its predecessor's copy again.
@@ -103,7 +104,7 @@ describe('a table at its limits goes round', () => {
 		assert.equal(paused.status, 200, 'a Pause at capacity');
 		const exported = await getRaw(api, site.key, `/rooms/c12/export?sitting=${table.sitting}`);
 		assert.equal(exported.status, 200);
-		assert.ok(exported.bytes.length > 40_000_000, `${exported.bytes.length} bytes: more than the old fixed limit`);
+		assert.ok(exported.bytes.length > (MAX_TABLE_FILE_BYTES * 4) / 3, `${exported.bytes.length} bytes: the files as base64 and more`);
 		assert.ok(exported.bytes.length <= importLimit(1_000_000));
 
 		const other = await startApi({ maxLogBytes: 1_000_000 });
@@ -151,7 +152,7 @@ describe('a board at its bound goes round', () => {
 		assert.equal(exported.status, 200);
 		assert.ok(exported.bytes.length > 16_000_000, `${exported.bytes.length} bytes: the board is in it`);
 		assert.ok(exported.bytes.length <= importLimit(16 * 1024 * 1024), 'within what an import takes');
-		assert.ok(importLimit(16 * 1024 * 1024) < 128 * 1024 * 1024, 'a string a Portal can read whole');
+		assert.ok(importLimit(16 * 1024 * 1024) < constants.MAX_STRING_LENGTH / 2, 'a string a Portal can read whole, with room for the copies of it');
 
 		const other = await startApi(options, { maxHttpBufferSize: 10e6 });
 		const otherSite = await newSite(other);

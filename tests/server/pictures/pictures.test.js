@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startApi, newSite, openTable, putFile, png, sitWith, ticketFor, getFile } from '../apiFixtures.js';
 import { startHub, createSession, emitAck, received, imageElem, addElement, erase, inverse, strokeElem, post, settle, union } from '../fixtures.js';
-import { MAX_FILE_BYTES } from '../../../src/lib/server/files.js';
+import { MAX_FILE_BYTES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { compact, removeTmpDirs, sender, tmpDir } from '../storeFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 
@@ -120,13 +120,14 @@ describe('who puts a file', () => {
 	test('the players\u2019 pictures together are at most half of the table\u2019s, so the host always has the other half', async () => {
 		const t = await world();
 		const big = (n) => Buffer.concat([png(n), Buffer.alloc(MAX_FILE_BYTES - png(n).length)]);
-		const seats = Array.from({ length: 11 }, (_, i) => `p${i}`);
+		const half = MAX_PLAYERS_FILE_BYTES / MAX_FILE_BYTES; // 5 pictures of 5 MB: 25 MB, half of 50
+		const seats = Array.from({ length: half + 1 }, (_, i) => `p${i}`);
 		for (const seat of seats) await t.table.seat(seat);
 		for (const [i, seat] of seats.entries()) {
 			const status = (await putFile(t.api, t.table, `f-${seat}`, big(i), ticketFor(t.table, seat, 1, `person-${seat}`))).status;
-			assert.equal(status, i < 10 ? 200 : 413, seat);
+			assert.equal(status, i < half ? 200 : 413, seat);
 		}
-		for (let i = 0; i < 10; i++) assert.equal((await t.put(`host-${i}`, big(i))).status, 200, `the host's file ${i}`);
+		for (let i = 0; i < (MAX_TABLE_FILE_BYTES - MAX_PLAYERS_FILE_BYTES) / MAX_FILE_BYTES; i++) assert.equal((await t.put(`host-${i}`, big(i))).status, 200, `the host's file ${i}`);
 		await t.close();
 	});
 

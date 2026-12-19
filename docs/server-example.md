@@ -147,6 +147,11 @@ Notes:
   limits its size. Players are capped lower: a player's command may not exceed 1,000,000
   characters of JSON, whatever `maxHttpBufferSize` allows. Each client is told the limit that
   applies to it. If you omit `maxHttpBufferSize`, Socket.IO's default is 1 MB.
+- A picture put by the `filePut` event travels as one binary message, so `maxHttpBufferSize` must be above
+  the largest picture (5 MB, `MAX_FILE_BYTES`) for the socket to carry one: the 10e6 above does. With less,
+  the browser makes a picture smaller to fit what the connection carries (the limit the client is told),
+  and a site that sets `maxHttpBufferSize` above 5 MB needs nothing else for pictures. The HTTP route and
+  the transport are limited separately, so a picture of 5 MB is accepted by both.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat. With `storage`

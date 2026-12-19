@@ -12,7 +12,7 @@ import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
 import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, reserveMissing, restrictsNothing, resumed, sha256, storedLines, takes } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles, retiredFiles } from './files.js';
+import { FILE_ID_PATTERN, PICTURE_REFUSAL, TABLE_FILES_REFUSAL, playersFilesRefusal, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles, retiredFiles } from './files.js';
 import { EMBEDDED, FILE_SRC, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
@@ -3132,7 +3132,7 @@ export function createPortalServer(io, options = {}) {
 			};
 		}
 		if (files.has(id)) return { error: 'That file is at the table already; a file id is put once.', status: 409 };
-		if (!isPicture(p.type, p.bytes)) return { error: 'A file is a PNG, JPEG, WebP or GIF picture of at most 1 000 000 bytes.', status: 400 };
+		if (!isPicture(p.type, p.bytes)) return { error: PICTURE_REFUSAL, status: 400 };
 		// A seat's file is marked with the seat: board material (a token, a map), which a player may place too (`pictureRefusal`).
 		const by = caller.kind === 'seat' ? caller.seat : undefined;
 		/** @type {string[]} */
@@ -3145,11 +3145,11 @@ export function createPortalServer(io, options = {}) {
 			}
 			const players = [...files.values()].filter((f) => f.by !== undefined && f.by !== session.host.id);
 			if (players.length >= MAX_PLAYERS_FILES || players.reduce((n, f) => n + f.size, p.bytes.length) > MAX_PLAYERS_FILE_BYTES) {
-				return { error: `The players\u2019 pictures at this table are at their limit (${MAX_PLAYERS_FILES} files, ${MAX_PLAYERS_FILE_BYTES / 1_000_000} MB in all).`, status: 413, code: CODES.filesFull };
+				return { error: playersFilesRefusal(MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES), status: 413, code: CODES.filesFull };
 			}
 		}
 		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413, code: CODES.filesFull };
-		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: 'The table\u2019s files may be 20 MB in all.', status: 413, code: CODES.filesFull };
+		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: TABLE_FILES_REFUSAL, status: 413, code: CODES.filesFull };
 		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
 		return {
 			change: { files },

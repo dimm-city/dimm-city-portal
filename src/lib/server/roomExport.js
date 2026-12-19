@@ -9,6 +9,7 @@
 
 import { MAX_ITEMS, MAX_ITEM_IDS } from './items.js';
 import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, copyBytes, valuesOk } from './targets.js';
+import { megabytes } from '../fileLimits.js';
 import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, protectedFiles } from './files.js';
 import { namedFiles } from './pictures.js';
 import { targetFiles } from './targets.js';
@@ -151,7 +152,7 @@ export function readExport(doc) {
 		if (!bytes || typeof f.id !== 'string' || !ID.test(f.id) || files.has(f.id) || bytes.length > MAX_FILE_BYTES || !isPicture(f.type, bytes) || f.sha256 !== sha256(bytes)) return no('a file, or its sha256');
 		files.set(f.id, { type: f.type, bytes });
 	}
-	if ([...files.values()].reduce((n, f) => n + f.bytes.length, 0) > MAX_TABLE_FILE_BYTES) return no('its files are more than 20 MB');
+	if ([...files.values()].reduce((n, f) => n + f.bytes.length, 0) > MAX_TABLE_FILE_BYTES) return no(`its files are more than ${megabytes(MAX_TABLE_FILE_BYTES)}`);
 	if ([...d.items.map(itemFiles), ...d.targets.map(targetFiles)].flat().some((f) => !files.has(f))) return no('it names a file it does not hold');
 	const b = d.board;
 	if (!plain(b) || !whole(b.uptoId, 0) || !whole(b.ownersUptoId, 0) || !Array.isArray(b.elements) || !plain(b.tokens) || !Array.isArray(b.owners) || !Array.isArray(b.commands)) return no('its board');

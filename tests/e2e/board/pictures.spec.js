@@ -81,7 +81,7 @@ test('a picture the host puts on the board as its own (Insert image, a paste) is
 			(await (await fetch(ed.image.lookupElement(elementId).image.image.src)).blob()).size,
 		added.id
 	);
-	expect(size).toBeLessThanOrEqual(1_000_000);
+	expect(size).toBeLessThanOrEqual(5_000_000);
 });
 
 test('a picture this seat could not read is asked for again when it comes back', async ({
