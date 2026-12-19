@@ -740,7 +740,7 @@ every write); it is never logged. Only a SHA-256 hash of each site key is kept f
 (an HMAC of the key, which does not give the key back: whoever reads it can sign tickets for that site's tables, but cannot call the
 API as the site; whoever reads the folder has the operator key anyway, so the folder is the secret).
 
-**Routes.** `GET /portal` (open: `{ portal, version, contract, whoMayOpen }`), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
+**Routes.** `GET /portal` (open: `{ portal, version, contract, whoMayOpen, accounts }`, `accounts` the names of the providers that are on), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
 `{ name, settings: { invites, privateForGuests, autoEndDays, autoDeleteDays, contract } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
@@ -863,9 +863,9 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   export`, `Acknowledge`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End and Revoke open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
-- `/tables` ("Your tables", linked from the front page) is a visitor's, with no key and no account: the tables this browser holds the
-  host seat of. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
+- `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
+  host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
   the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
@@ -880,7 +880,7 @@ DELETE answers what the first did; a deleted id is 410 for every PUT, the operat
 and is not idempotent: if its answer is lost, the operator lists the sites, revokes the one whose key never arrived and asks again.
 A room opened through the API has a host seat `host` and no sitting; it is kept when a sitting ends and when the host disconnects. Start
 (the site's alone, on a room a site opened) begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
-opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone` or `sites`) says who may open one.
+opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone`, `sites` or `people`: only signed-in people, where accounts are on, 4.12) says who may open one.
 An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
 the API are not counted in the `sessions` limit and are not swept by the retention: there is no bound on how many a site opens
 other than the operator revoking its key and deleting its rooms; each room is bounded (seats, items, participations, sizes).
@@ -1007,6 +1007,55 @@ before it answers. `result` is every tracked value after the action (the Portal 
 500 and nothing changes) and `input` is recorded as it was asked. `rev` moves by one and `before` is the last `result`, so a
 Console can replay the chain. A `cost: null` action is used by hand and debits nothing; `cost` is otherwise opaque to the Portal. Start
 may pin `ruleset: { name, version }` (409 if not installed); the pin is in the export and the record's header.
+
+### 4.12 Accounts on a standalone Portal
+
+Design: `docs/contract-design.md` section 9a; for the operator, `docs/accounts.md`. Off until the operator turns a provider on; a Portal
+with none on is as it was. A site that runs tables brings its own people (tickets, `authenticate`) and never uses this: a hub with
+`authenticate` keeps no accounts, and one with no data folder (`storage.directory`, the file storage's folder) cannot keep any.
+Code: `src/lib/server/accounts/`.
+
+- **Providers** (`providers.js`): Google (client id and client secret) and itch.io (client id), entered by the operator
+  (`GET /accounts/providers`, `PUT|DELETE /accounts/providers/{google|itch}`; the operator alone; `PUT` replaces, a Google secret left out keeps the
+  saved one; `DELETE` turns it off and forgets what it issued). Kept in `providers.json` of the data folder, mode 0600, replaced in one step; never read
+  from an environment variable; a saved secret is never in an answer (the list says `secretSet`), a log or an error.
+- **A person** (`people.js`, `people.json`): an id the Portal made (`u` and 32 hex, never derived from the provider's), the provider, the
+  provider's id for the account, a display name (1 to 60 characters; the provider's name at the first sign-in, then the person's own: `PATCH
+  /accounts/me { name }`), and the tables they have a seat at. No email address, no token, nobody matched by address or name: a second
+  provider's account is a second person.
+- **Sign-in** (`service.js`, `oauth.js`, `routes.js`): `GET /accounts/{provider}/start?next=<path>` makes a state and a PKCE verifier (256 random bits
+  each), keeps them with the redirect address and `next` in one HttpOnly, SameSite=Lax cookie (`portal_oauth`, 10 minutes, Path `<base>/accounts`: Lax
+  because the provider's redirect back is a cross-site navigation) and sends the browser (303) to the provider with the S256 challenge.
+  `GET /accounts/{provider}/callback` refuses (303 to `/account?signin=failed`) a missing cookie, a flow for another provider or past its time, a
+  state that is missing or not the cookie's (compared in constant time), a state already used, a provider that is off by now (also one turned off
+  while its answer was awaited) and anything the provider did not confirm; else it trades the code, makes or finds the person, sets the session
+  cookie (`portal_person`: HttpOnly, SameSite=Strict, Path `/`, 12 hours, a random token of which only the hash is kept, in memory behind
+  `add`, `find`, `drop`) and sends the browser to `next` if it is a path on this Portal (no scheme, host, `//` or backslash), else `/tables`. Both
+  addresses are throttled by client address as the operator's sign-in is. Google (`google.js`): the OpenID Connect endpoints with scope `openid
+  profile`; who the person is comes from the userinfo endpoint with the access token the token endpoint gave over TLS (the id token is not read,
+  so no signature or nonce check is needed), and the token is dropped. itch.io (`itch.js`): the authorization code with PKCE at itch.io's OAuth
+  address (scope `profile:me`), the token traded at `api.itch.io/oauth/token`, the account's number and display name read from `api.itch.io/profile`,
+  and the token dropped. Each provider is one module with `start` and `finish`, which the tests replace (the `accounts: { clients }` option of
+  `createPortalServer`).
+- **The caller** (`callers.js`): `{ kind: 'person', person }`, from `Authorization: Person <token>` or the cookie where the request asks as the
+  person (an `/accounts/...` address, or the screens' `X-Portal-As: person`, so a browser that is also signed in as the operator or a host asks as the one
+  it means). A write by cookie must come from the Portal's own origin, as the operator's must. `authorize` decides: at a table whose host seat is
+  bound to them a person is a host, at one with another seat bound to them a player, anywhere else 404; a table a site runs is never theirs; with no
+  table in question they may list their tables (`GET /accounts/rooms`, `GET /rooms` as a person: `{ room, name, state, role }`) and do what is about
+  themselves (`account.get`, `.rename`, `.signout`, `.claim`: `GET|PATCH|DELETE /accounts/me`, `POST /accounts/claim`). The hub then runs the command as that seat, so
+  nothing else checks a person. The operator's and a site's keys are unchanged, and only the site starts a sitting on its table.
+- **What a person gets.** A table opened on the front page by a signed-in person has its host seat bound to them (`userId` of the seat, with the person's id; the
+  seat follows their name). A seat taken with an invite link (a connection that shows the seat's id and secret) is bound to the person who takes it
+  if nobody has bound it, at a table no site runs that still takes invite links. A bound seat is the person's alone: its secret (a link, `Seat
+  room:seat:secret`) gets a guest and another person nothing (401 as a credential, `rejoinFailed` at the socket), and the person rejoins from any
+  device with no secret. `POST /accounts/claim { seats: [{ room, seat, secret }] }` (at most 50) binds each unbound seat whose secret is shown, at a table no site runs
+  where the person has no seat yet, and nothing else; the screens send what the browser holds on sign-in. The socket carries the cookie, so a
+  signed-in person's connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin work as they do with a hook); a
+  connection from another origin than the page's is a guest. Sign-out ends the session and the person's connections.
+- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest is told to sign
+  in); sites and the operator still open tables through the API.
+- **Screens.** `/account` (name, sign out, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
+  `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/admin`. The front page does not ask a signed-in person for a name.
 
 ## 5. Client behaviour
 

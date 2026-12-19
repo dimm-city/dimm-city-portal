@@ -122,7 +122,8 @@ the handler at `/portal-api`; in your own server mount it where you like.
   with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
 - **Settings** (design, section 8). Each is set on the server and, for a table, with `PUT /rooms/{room}` `{ name, settings }` (the operator or
   the site that opened it; a host changes none). `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only
-  sites and the operator open tables through the API; the default is `anyone`. A table's `settings`: `invites: false` turns its invite links
+  sites and the operator open tables through the API; the default is `anyone`; `people` lets signed-in people open tables on the front page too
+  (accounts, [accounts.md](accounts.md)). A table's `settings`: `invites: false` turns its invite links
   off (joined by ticket only); `privateForGuests: false` refuses private messages and rolls from or to a guest at that table (the hub option
   `privateForGuests` is the default for new tables); `autoEndDays` ends a sitting with no activity for that many days, and `autoDeleteDays`
   deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
@@ -154,6 +155,13 @@ the handler at `/portal-api`; in your own server mount it where you like.
   sitting)` and `removeRecord(room, sitting)` (the file storage does, under the room's folder: `files/` and `records/<sitting>.ndjson`);
   without a storage both are kept in memory. A custom storage without the file functions answers 501 to a file, and one without the record
   functions answers 501 to a Start and an import of an API table.
+
+## Sign-in on a standalone Portal
+
+A Portal that runs alone can let people sign in with Google or itch.io, so a host finds their tables and a player their seat on any device. It is
+off until the operator turns a provider on at `/admin`, which needs a data folder (`DATA_DIR`); the settings are never environment variables. A
+Portal whose people a site signs in (`authenticate`, `PORTAL_AUTH_SECRET`) keeps no accounts of its own. `createPortalServer(io, { storage:
+createFileStorage(dir) })` has them; its `accounts: { clients }` option replaces a provider's module (for tests). See [accounts.md](accounts.md).
 
 ## Portal Styling
 
