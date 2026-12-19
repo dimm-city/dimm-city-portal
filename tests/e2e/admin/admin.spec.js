@@ -289,7 +289,7 @@ test.describe('your tables, for a visitor with no key', () => {
 });
 
 test.describe('a table a site runs', () => {
-	test('neither the operator\u2019s page nor the host\u2019s offers Start: the site starts the sitting, and Pause is still offered', async ({ participant, app }) => {
+	test('neither the operator\u2019s page nor the host\u2019s offers Start or Resume: the site starts and resumes the sitting, and Pause is still offered', async ({ participant, app }) => {
 		await app.hub.ready;
 		const { api, callers } = app.hub;
 		const site = await api.sites.create(callers.operator, { name: 'A site' });
@@ -313,5 +313,14 @@ test.describe('a table a site runs', () => {
 		await host.reload();
 		await expect(stateOf(host)).toHaveText('active');
 		await expect(host.getByRole('button', { name: 'Pause' })).toBeVisible();
+		// Paused, it is the site that resumes it: neither page offers Resume.
+		await host.getByRole('button', { name: 'Pause' }).click();
+		await expect(stateOf(host)).toHaveText('paused');
+		await expect(host.getByTestId('site-resumes')).toContainText('The site that runs this table resumes the sitting');
+		await expect(host.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+		await operator.reload();
+		await expect(operator.getByTestId('site-resumes')).toBeVisible();
+		await expect(operator.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+		await expect(operator.getByRole('button', { name: 'End the sitting' })).toBeVisible();
 	});
 });

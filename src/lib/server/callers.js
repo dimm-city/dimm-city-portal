@@ -58,16 +58,20 @@ export const COMMANDS = Object.keys(WHO).concat(['values.correct', 'actions.use'
 /** What a refusal says when a host or the operator tries to start a sitting at a table a site runs. */
 export const SITE_STARTS = 'This table\u2019s sittings are started by the site that runs it.';
 
+/** What a refusal says when a host or the operator tries to resume a sitting at a table a site runs. */
+export const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
+
 /** What a refusal says where the browser's screens show it. */
 const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the sitting.' });
 
 /**
  * @param {Caller} caller
  * @param {string} command
- * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[] }} [about]
+ * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[], state?: unknown }} [about]
  *   `room`: for a command about one room, the room (null: there is none; `host` the person the host seat is bound to and `bound` the people the other seats are bound to, on a table no site runs). `target`: for `values.correct` and `actions.use`, the
  *   participation (null: there is none), whether the caller owns it and whether it may see it. `who`: for `actions.use`, the
- *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself.
+ *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself. `state`: for
+ *   `sittings.change`, the state asked for.
  * @returns {{ status: number, error: string }|null} null when allowed, else the refusal: 401 no credential,
  *   403 not allowed, 404 unknown or not visible (the same answer for both)
  */
@@ -95,6 +99,8 @@ export function authorize(caller, command, about = {}) {
 	// A site that manages a table stores the ended sitting's export and commits its digest before the next Start, so on a table a
 	// site opened the site starts the sittings, and nobody else (docs/contract-design.md, section 5a).
 	if (command === 'sittings.start' && room && room.owner !== null && caller.kind !== 'site') return { status: 403, error: SITE_STARTS };
+	// And the site resumes them, nobody else (the same section): Pause and End stay with the host and the operator.
+	if (command === 'sittings.change' && about.state === 'active' && room && room.owner !== null && caller.kind !== 'site') return { status: 403, error: SITE_RESUMES };
 	return WHO[command]?.includes(role) ? null : { status: 403, error: WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
 }
 

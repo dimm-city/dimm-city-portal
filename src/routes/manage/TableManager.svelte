@@ -266,6 +266,8 @@
 					{:else}
 						{#if sitting === 'active'}
 							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The sitting is paused.'))}>Pause</Button>
+						{:else if view.managed}
+							<p data-testid="site-resumes">The site that runs this table resumes the sitting.</p>
 						{:else}
 							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The sitting is resumed.'))}>Resume</Button>
 						{/if}

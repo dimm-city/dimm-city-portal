@@ -85,7 +85,8 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 		const denied = authorize(asked, command, {
 			room: roomAbout(session),
 			...(command === 'values.correct' || command === 'actions.use' ? { target: correctable(session, asked, p.target) } : {}),
-			...(command === 'actions.use' ? { who: actionWho(session, p.action) } : {})
+			...(command === 'actions.use' ? { who: actionWho(session, p.action) } : {}),
+			...(command === 'sittings.change' ? { state: p.state } : {})
 		});
 		if (denied) return fail(denied.status, denied.error);
 		if (caller.kind === 'person') caller = seat ?? NO_CALLER;

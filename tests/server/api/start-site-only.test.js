@@ -1,12 +1,14 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
+import { startApi, newSite, openTable, opId, ticketFor, sitWith } from '../apiFixtures.js';
+import { emitAck } from '../fixtures.js';
 import { removeTmpDirs } from '../storeFixtures.js';
 import { authorize } from '../../../src/lib/server/callers.js';
 
 after(removeTmpDirs);
 
 const SITE_STARTS = 'This table\u2019s sittings are started by the site that runs it.';
+const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
 
 /** The host's HTTP credential: an invite secret for the host seat, made by whoever may. */
 async function hostCredential(api, room, key, fence = {}) {
@@ -47,21 +49,65 @@ describe('only the site starts a sitting on a table it runs', () => {
 		assert.equal(authorize({ kind: 'site', site: 's1' }, 'sittings.start', { room: siteRoom }), null);
 		assert.equal(authorize(host, 'sittings.start', { room: { id: 'r', owner: null } }), null);
 		assert.equal(authorize({ kind: 'operator' }, 'sittings.start', { room: { id: 'r', owner: null } }), null);
-		// Pause, Resume and End are unchanged.
-		assert.equal(authorize(host, 'sittings.change', { room: siteRoom }), null);
-		assert.equal(authorize({ kind: 'operator' }, 'sittings.change', { room: siteRoom }), null);
+		// Pause and End stay with the host and the operator; Resume, like Start, is the site's.
+		for (const state of ['paused', 'ended']) {
+			assert.equal(authorize(host, 'sittings.change', { room: siteRoom, state }), null);
+			assert.equal(authorize({ kind: 'operator' }, 'sittings.change', { room: siteRoom, state }), null);
+		}
+		assert.deepEqual(authorize(host, 'sittings.change', { room: siteRoom, state: 'active' }), { status: 403, error: SITE_RESUMES });
+		assert.deepEqual(authorize({ kind: 'operator' }, 'sittings.change', { room: siteRoom, state: 'active' }), { status: 403, error: SITE_RESUMES });
+		assert.equal(authorize({ kind: 'site', site: 's1' }, 'sittings.change', { room: siteRoom, state: 'active' }), null);
+		assert.equal(authorize(host, 'sittings.change', { room: { id: 'r', owner: null }, state: 'active' }), null);
+		assert.equal(authorize({ kind: 'operator' }, 'sittings.change', { room: { id: 'r', owner: null }, state: 'active' }), null);
 	});
 
-	test('the host and the operator still pause, resume and end a sitting on a site table', async () => {
+	test('on a site table the host and the operator pause and end a sitting, the site alone resumes it (HTTP)', async () => {
 		const t = await siteTableBetweenSittings();
 		const started = await t.call(t.site.key, 'POST', '/rooms/c12/sittings', { op: opId() });
 		const path = `/rooms/c12/sittings/${started.body.sitting}`;
 		const paused = await t.call(t.host, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: started.body.generation, state: 'paused' });
 		assert.equal(paused.status, 200, JSON.stringify(paused));
-		const resumed = await t.call(t.operator, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: paused.body.generation, state: 'active' });
+		const fence = { sitting: started.body.sitting, generation: paused.body.generation };
+		for (const who of [t.host, t.operator]) {
+			const refused = await t.call(who, 'PATCH', path, { op: opId(), ...fence, state: 'active' });
+			assert.equal(refused.status, 403);
+			assert.equal(refused.body.error, SITE_RESUMES);
+		}
+		const resumed = await t.call(t.site.key, 'PATCH', path, { op: opId(), ...fence, state: 'active' });
 		assert.equal(resumed.status, 200, JSON.stringify(resumed));
-		const ended = await t.call(t.host, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: resumed.body.generation, state: 'ended' });
+		const pausedAgain = await t.call(t.operator, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: resumed.body.generation, state: 'paused' });
+		assert.equal(pausedAgain.status, 200, JSON.stringify(pausedAgain));
+		const ended = await t.call(t.host, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: pausedAgain.body.generation, state: 'ended' });
 		assert.equal(ended.status, 200, JSON.stringify(ended));
+		await t.close();
+	});
+
+	test('a host seat\u2019s socket on a site table pauses, and its Resume is refused the same way', async () => {
+		const t = await startApi();
+		const site = await newSite(t, 'Site A');
+		const table = await openTable(t, site, 'c12');
+		const { socket, failed } = await sitWith(t, ticketFor(table, 'host', 1, 'p-host'));
+		assert.equal(failed, false);
+		assert.equal((await emitAck(socket, 'pauseSitting')).ok, true);
+		const refused = await emitAck(socket, 'resumeSitting');
+		assert.equal(refused.ok, false);
+		assert.equal(refused.error, SITE_RESUMES);
+		const view = await t.call(site.key, 'GET', '/rooms/c12');
+		assert.equal(view.body.state, 'paused');
+		await t.close();
+	});
+
+	test('a host still resumes a table no site runs (over HTTP; a browser\u2019s table by socket is in the session tests)', async () => {
+		const t = await startApi();
+		assert.equal((await t.call(t.operator, 'PUT', '/rooms/own', { name: 'Own' })).status, 200);
+		const host = await hostCredential(t, 'own', t.operator);
+		const started = await t.call(host, 'POST', '/rooms/own/sittings', { op: opId() });
+		assert.equal(started.status, 200, JSON.stringify(started));
+		const path = `/rooms/own/sittings/${started.body.sitting}`;
+		const paused = await t.call(host, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: started.body.generation, state: 'paused' });
+		assert.equal(paused.status, 200, JSON.stringify(paused));
+		const resumed = await t.call(host, 'PATCH', path, { op: opId(), sitting: started.body.sitting, generation: paused.body.generation, state: 'active' });
+		assert.equal(resumed.status, 200, JSON.stringify(resumed));
 		await t.close();
 	});
 

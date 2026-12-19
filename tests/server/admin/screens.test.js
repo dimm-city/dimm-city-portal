@@ -99,7 +99,10 @@ describe('the screens\u2019 sign-in (a cookie for the operator key or a host lin
 		// A new invite for the host makes the old link, and so the cookie made from it, worthless.
 		const again = await table.send('POST', '/seats/host/invite', {}).catch(() => null);
 		assert.equal(again?.status, 409, 'a paused sitting takes no invite');
-		const resumed = await browser(api, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { cookie, body: { op: opId(), ...table.fence, state: 'active' } });
+		// On a table a site runs, the site resumes the sitting: the host's Resume is refused.
+		assert.equal((await browser(api, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { cookie, body: { op: opId(), ...table.fence, state: 'active' } })).status, 403);
+		const resumed = await browser(api, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { authorization: `Bearer ${site.key}`, body: { op: opId(), ...table.fence, state: 'active' } });
+		assert.equal(resumed.status, 200);
 		const next = { sitting: table.sitting, generation: resumed.body.generation };
 		const fresh = await browser(api, 'POST', '/rooms/c12/seats/host/invite', { authorization: `Bearer ${site.key}`, body: { op: opId(), ...next } });
 		assert.equal(fresh.status, 200);

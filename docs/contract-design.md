@@ -87,7 +87,7 @@ One set of commands. **Who is calling decides what they may do**, not which scre
 | `GET /rooms` | The tables this caller may manage. |
 | `PUT /rooms/{room}` | Open a table or change its settings (section 8). |
 | `GET /rooms/{room}` | The table as it stands, as this caller may see it. |
-| `POST /rooms/{room}/sittings` | Start a sitting (on a table a site opened, only that site may; the host and the operator are refused 403). Pause, resume and end it with `PATCH /rooms/{room}/sittings/{sitting}`. |
+| `POST /rooms/{room}/sittings` | Start a sitting (on a table a site opened, only that site may; the host and the operator are refused 403). Pause, resume and end it with `PATCH /rooms/{room}/sittings/{sitting}`; on a table a site opened only that site resumes it, and Pause and End stay with the host and the operator. |
 | `PATCH /rooms/{room}` `{ state: "closed" }` | Close it: refuse every later command and discard the unfinished sitting. It answers a receipt; the sitting cannot be read. |
 | `DELETE /rooms/{room}` | Remove it and everything in it. |
 | `GET` / `PUT /rooms/{room}/export` | The whole room, board and files included, to keep or to resume on another Portal. |
