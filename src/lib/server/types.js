@@ -18,6 +18,7 @@
  * @property {number} incarnation - 1 when the seat is made; a seat taken away and added again has the next one, so nothing said of the old seat holds for the new
  * @property {string} secretHash - SHA-256 of the seat's secret, hex; the secret itself is never kept
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
+ * @property {string|null} [person] - the person a ticket named when the seat was first entered with one (the site's opaque id); never sent to a client; none until someone is known, and a seat added again starts with none
  * @property {string|null} tokenComponentId
  * @property {number} connections
  * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number, digest: string }>} sequences - per client id: the last `seq` (the operation id) processed, its answer, the id of the last command accepted from that client id (0 when none) and a digest of what it asked, oldest use first. Stored with the change, so a repeat is answered the same after a restart

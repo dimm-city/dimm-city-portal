@@ -68,6 +68,7 @@ the operator open tables through the API as before. Guests can still join a tabl
   it: **Your account** shows how many tables and seats the browser holds and a button **Keep as <their name>**. Only that press binds them, never a
   sign-in or a return to the table, so a browser signed in to someone else's account by a trick gives that account nothing unasked. Once kept, a seat
   is theirs alone: a guest or another person holding the same link is refused.
+- A seat bound to a person acts as that person wherever it is reached from: the signed-in cookie, a socket, or the Portal's own checks on a request made as the person. Nothing else gives anyone that seat: its link is refused to everyone else.
 - One person's list holds at most 200 tables. A person whose list is full is told so when they open or join one more; you, the operator, can delete the
   tables they no longer need at `/admin`.
 - A site's tables are never listed for, opened by or hosted by a person: there a signed-in person is a guest. The operator's key and a site's key

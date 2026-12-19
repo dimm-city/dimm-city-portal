@@ -6,7 +6,7 @@
 import { MAX_TABLES } from './accounts/people.js';
 import { ID_PATTERN } from './callers.js';
 import { MAX_CLAIMS } from './limits.js';
-import { seatOf } from './seats.js';
+import { personOf, seatOf } from './seats.js';
 import { fail, isPlainObject, secretMatches } from './values.js';
 import { stateOf } from './views.js';
 
@@ -39,14 +39,14 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 		...(accountsOf()?.kept ? { host: session.host.userId, bound: [...session.players.values()].flatMap((q) => (!q.host && q.userId ? [q.userId] : [])) } : {})
 	});
 
-	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
+	/** The caller a seat is: its person is the credential's (`person`), else the seat's (`personOf`). @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
 	const seatCaller = (session, player, person) => ({
 		kind: 'seat',
 		room: session.sessionId,
 		seat: player.id,
 		incarnation: player.incarnation,
 		host: player.host,
-		person
+		person: personOf(player, person)
 	});
 
 	/** Whether a person's list of tables holds as many as it may (`MAX_TABLES`): a table they opened or joined beyond it would be lost to them. @param {string} person */
@@ -91,6 +91,29 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 	}
 
 	/**
+	 * A seat first entered with a ticket that names a person remembers them, stored before it is confirmed, so that entering it later
+	 * with its invite secret acts as that person. A seat that has a person or a user already keeps them (a ticket naming another
+	 * person is acted on as it says for its connection, and rebinds nothing). `then` runs when the seat is as it should be, stored or
+	 * not (a failed write leaves it unremembered: the ticket still acts).
+	 * @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @param {() => void} then
+	 */
+	function rememberPerson(session, player, person, then) {
+		if (!person || player.person || player.userId) return then();
+		inOrder(session, () => {
+			if (player.person || session.players.get(player.id) !== player) return then();
+			store(
+				session,
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, person } : q)) })),
+				() => {
+					player.person = person;
+					then();
+				},
+				then
+			);
+		});
+	}
+
+	/**
 	 * A guest who signs in keeps what their browser holds: each seat they can show the secret of, at a table no site runs, that nobody
 	 * has bound, and where they have no seat yet, becomes theirs. Nothing else is touched.
 	 * @param {string} person @param {Record<string, any>} p
@@ -108,5 +131,5 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 		return { ok: true, claimed };
 	}
 
-	return { personSeat, roomAbout, seatCaller, listFull, personRooms, bindSeat, claimSeats };
+	return { personSeat, roomAbout, seatCaller, listFull, personRooms, bindSeat, rememberPerson, claimSeats };
 }

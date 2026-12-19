@@ -18,6 +18,15 @@ export const newSecret = () => randomBytes(24).toString('base64url');
 export const newOpaqueId = () => randomBytes(12).toString('base64url');
 
 /**
+ * Who a seat's holder is: the person the credential names (a ticket's `person`), else the person the seat is bound to (a site's user
+ * with the hook, a signed-in person's id, or the person a ticket first named), else nobody. The one rule every seat caller and
+ * every viewer takes its person from, so entering with an invite secret acts as the seat's person as a ticket or a sign-in does.
+ * @param {{ person?: string|null, userId: string|null }} player @param {string|null|undefined} [named] - what the credential names
+ * @returns {string|null}
+ */
+export const personOf = (player, named) => named ?? player.person ?? player.userId ?? null;
+
+/**
  * @param {string} name
  * @param {boolean} host
  * @param {string|null} userId
@@ -33,6 +42,7 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 		host,
 		secretHash: hashSecret(secret),
 		userId,
+		person: null,
 		tokenComponentId: null,
 		diceState: '',
 		connections: 0,

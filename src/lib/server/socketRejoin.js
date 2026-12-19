@@ -25,10 +25,11 @@ import { playersView } from './views.js';
  *   joinPayload: ReturnType<typeof import('./seatPayload.js').createJoinPayload>,
  *   identity: ReturnType<typeof import('./identity.js').createIdentity>,
  *   persistMeta: (session: SessionRecord) => void,
- *   leaving: ReturnType<typeof import('./leaving.js').createLeaving>
+ *   leaving: ReturnType<typeof import('./leaving.js').createLeaving>,
+ *   rememberPerson: ReturnType<typeof import('./tablePeople.js').createTablePeople>['rememberPerson']
  * }} deps - `gone`: the ids that are gone for good (the admin state's); `loader`: loader.js
  */
-export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, leaving }) {
+export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson }) {
 	const { loadingOf, loadable } = loader;
 	const { bind, context } = sockets;
 	const { ticketSeat, ticketHolds } = identity;
@@ -91,8 +92,12 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 					player.name = claims.name;
 					persistMeta(session);
 				}
-				socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
-				socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
+				// The seat remembers the person the ticket names, stored before the holder is told they are in.
+				rememberPerson(session, player, claims.person, () => {
+					if (!socket.connected) return;
+					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
+					socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
+				});
 			},
 			(e) => {
 				console.error('Portal could not check a ticket', e);

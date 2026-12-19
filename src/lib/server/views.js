@@ -7,6 +7,7 @@ import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { ruleSetFor } from './rulesets.js';
 import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_PLAYERS } from './limits.js';
+import { personOf } from './seats.js';
 import { fail } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -93,13 +94,13 @@ export function trimFeed(feed, max, seats) {
 }
 
 /**
- * Who reads, for `itemFor` and `targetFor`: a seat, as the person its ticket named (null without one). `staff` marks a site or an
+ * Who reads, for `itemFor` and `targetFor`: a seat, as the person its credential named, else the seat's own (`personOf`), else nobody. `staff` marks a site or an
  * operator over the API, read as the host seat but no seat: it still sees the participations that have left.
  * @param {PlayerRecord} seat
  * @param {string|null} [person]
  * @param {boolean} [staff]
  */
-export const viewer = (seat, person = null, staff = false) => ({ id: seat.id, host: seat.host, incarnation: seat.incarnation, person: person ?? null, ...(staff ? { staff } : {}) });
+export const viewer = (seat, person = null, staff = false) => ({ id: seat.id, host: seat.host, incarnation: seat.incarnation, person: staff ? (person ?? null) : personOf(seat, person), ...(staff ? { staff } : {}) });
 
 /**
  * What a seat is sent of the table's state: its history is what it was shown, nothing more.

@@ -224,8 +224,8 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secretHash, userId, tokenComponentId, diceState, connections, sequences }`
-  per player (`diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
+- The server stores only `{ id, name, host, secretHash, userId, person, tokenComponentId, diceState, connections, sequences }`
+  per player (`person` is the person a ticket first named for the seat, see "Who a seat's holder is" below; `diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
   command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
   It never stores or echoes other client-supplied player fields.
 - **The secret is kept only as its SHA-256 hash** (`secretHash`, hex) and compared as hashes in constant
@@ -915,7 +915,7 @@ and generation like any write, while paused it is refused, and between sittings 
 key, naming site (`iss`), Portal (`aud`), room, sitting, generation, seat, incarnation, person (`sub`), name, `mod` and an expiry
 (five minutes by default). `mod` must be true for the host seat and false for any other. It is checked when the socket connects
 (`auth: { ticket }`) and for each HTTP request, and refused if the site is revoked, or the room, sitting, generation or seat
-incarnation is not the current one. A connected seat follows the name on the ticket. A ticket admits; it is not checked again while
+incarnation is not the current one. A connected seat follows the name on the ticket. **Who a seat's holder is** is one rule, however the seat was entered: the person the credential names (a ticket's `person`), else the person the seat is bound to, else nobody. The seat is bound to a person by a site's user with `authenticate` (`userId`), by a signed-in person of a standalone Portal (`userId`, a `PERSON_ID`), or by the first ticket that names a person for it (`person`, stored with the seat before the ticket's holder is told they are in; a seat that has a person or a user keeps them, so a ticket naming another person is acted on as it says for its own connection and rebinds nothing). So a holder who enters with the seat's invite secret (a link over the socket, or `Seat room:seat:secret`) acts as that person: the record's `actor.person`, a person-bound participation's owner check and what the seat is sent follow it. A seat nobody is known for stays `person: null` (a guest by link is a guest), a seat taken away and added again (a new incarnation) starts with no person, and a new invite (`seats.invite`) replaces the secret. A site and the operator are staff, never a seat's person. A ticket admits; it is not checked again while
 the socket stays, so its expiry does not disconnect anyone. What makes it no longer good does: deleting the seat (`seatRemoved`),
 Resume, End (`ticketEnded`: a new generation or no sitting) and revoking the site (`ticketEnded`) disconnect the sockets it let in at
 once, and they come back with a fresh ticket. Pause keeps the generation and keeps them. A seat taken away and added again inherits
