@@ -11,6 +11,10 @@ export const MAX_ITEM_JSON = 10000;
 export const MAX_ITEM_OPS = 500;
 const MAX_ID_LENGTH = 128;
 const MAX_TYPE_LENGTH = 64;
+const MAX_ITEM_FILES = 16;
+
+/** The files an item names, when they are well formed and all in the table. @param {unknown} files @param {Map<string, unknown>} have */
+const filesOk = (files, have) => Array.isArray(files) && files.length <= MAX_ITEM_FILES && files.every((f) => typeof f === 'string' && have.has(f));
 
 /**
  * @typedef {Object} Item
@@ -18,6 +22,7 @@ const MAX_TYPE_LENGTH = 64;
  * @property {string} type
  * @property {'everyone'|'host'|string[]} audience - `'everyone'`, `'host'`, or seat ids
  * @property {string[]} [audiences] - the audiences the host may give it (a site sets this)
+ * @property {string[]} [files] - the files of the table this item names: they follow the item's audience (`files.js`)
  * @property {Record<string, number>} [inc] - for a list audience: the incarnation each named seat had when it was named. A seat taken away and added again is a new incarnation and is not in the audience
  * @property {number} version - up by one with every accepted change
  * @property {unknown} data
@@ -78,7 +83,7 @@ const dataOk = (data, countNodes) => countNodes(data ?? null, 64) >= 0 && JSON.s
 
 /**
  * Decide an item operation against the table as it stands. Changes nothing.
- * @param {{ items: Map<string, Item>, itemsGone: Set<string>, players: Map<string, any> }} session
+ * @param {{ items: Map<string, Item>, itemsGone: Set<string>, players: Map<string, any>, files: Map<string, unknown> }} session
  * @param {'put'|'audience'|'update'|'delete'} kind
  * @param {Record<string, any>} p - the operation
  * @param {(value: unknown, depth: number) => number} countNodes
@@ -91,7 +96,7 @@ export function decideItem(session, kind, p, countNodes) {
 	const before = items.get(id) ?? null;
 
 	if (kind === 'put') {
-		const { type, audience, audiences, data } = p.item;
+		const { type, audience, audiences, data, files } = p.item;
 		if (typeof type !== 'string' || type.length < 1 || type.length > MAX_TYPE_LENGTH) return { error: 'An item needs a type of 1 to 64 characters.', status: 400 };
 		if (itemsGone.has(id)) return { error: 'That item was deleted; its id cannot be used again.', status: 409 };
 		if (before) return { error: 'That item already exists.', status: 409 };
@@ -102,9 +107,10 @@ export function decideItem(session, kind, p, countNodes) {
 			return { error: 'Invalid list of allowed audiences.', status: 400 };
 		}
 		if (!dataOk(data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
+		if (files !== undefined && !filesOk(files, session.files)) return { error: 'An item names up to 16 files, all of them at the table.', status: 409 };
 		const inc = incarnationsOf(clean, session.players);
 		/** @type {Item} */
-		const after = { id, type, audience: clean, ...(inc ? { inc } : {}), ...(audiences ? { audiences: [...audiences] } : {}), version: 1, data: data ?? null };
+		const after = { id, type, audience: clean, ...(inc ? { inc } : {}), ...(audiences ? { audiences: [...audiences] } : {}), ...(files ? { files: [...files] } : {}), version: 1, data: data ?? null };
 		if (!allowed(after, clean)) return { error: 'The host may not give this item that audience.', status: 403 };
 		return { before: null, after, answer: { ok: true, id, version: 1 } };
 	}
@@ -118,7 +124,8 @@ export function decideItem(session, kind, p, countNodes) {
 	if (!hide && p.version !== before.version) return { error: 'That item has changed since: its version is not the one you named.', status: 409 };
 	if (kind === 'update') {
 		if (!dataOk(p.data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
-		const after = { ...before, data: p.data ?? null, version: before.version + 1 };
+		if (p.files !== undefined && !filesOk(p.files, session.files)) return { error: 'An item names up to 16 files, all of them at the table.', status: 409 };
+		const after = { ...before, data: p.data ?? null, ...(p.files ? { files: [...p.files] } : {}), version: before.version + 1 };
 		return { before, after, answer: { ok: true, id, version: after.version } };
 	}
 	const audience = cleanAudience(p.audience, session.players);

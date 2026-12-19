@@ -10,6 +10,7 @@ import path from 'node:path';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
+const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
@@ -125,6 +126,24 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			const kept = (await readCommands(log)).filter((c) => c.id > snapshot.uptoId);
 			await writeFile(log + '.tmp', kept.map((c) => '\n' + JSON.stringify(c)).join(''));
 			await rename(log + '.tmp', log);
+		},
+		/** A table's file (a picture): its bytes in `files/<name>`, replaced in one step. @param {string} id @param {string} name @param {Buffer} bytes */
+		async saveFile(id, name, bytes) {
+			const dir = path.join(dirOf(id), 'files');
+			if (!FILE_ID_PATTERN.test(name)) throw new Error('Invalid file name');
+			await mkdir(dir, { recursive: true });
+			await writeFile(path.join(dir, name + '.tmp'), bytes);
+			await rename(path.join(dir, name + '.tmp'), path.join(dir, name));
+		},
+		/** @param {string} id @param {string} name @returns {Promise<Buffer|null>} */
+		async loadFile(id, name) {
+			if (!FILE_ID_PATTERN.test(name)) return null;
+			return readFile(path.join(dirOf(id), 'files', name)).catch((e) => (e?.code === 'ENOENT' ? null : Promise.reject(e)));
+		},
+		/** @param {string} id @param {string} name */
+		async removeFile(id, name) {
+			if (!FILE_ID_PATTERN.test(name)) return;
+			await rm(path.join(dirOf(id), 'files', name), { force: true });
 		},
 		/** @param {string} id */
 		async remove(id) {

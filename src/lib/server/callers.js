@@ -15,6 +15,15 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'rooms.put': ['operator', 'site'],
 	'rooms.get': ['operator', 'site', 'host', 'player'],
 	'rooms.delete': ['operator', 'site'],
+	'rooms.close': ['operator', 'site'],
+	'rooms.export': ['operator', 'site'],
+	'rooms.import': ['operator', 'site'],
+	'records.header': ['operator', 'site'],
+	'records.operations': ['operator', 'site'],
+	'sittings.ack': ['operator', 'site'],
+	'files.put': ['operator', 'site', 'host'],
+	'files.delete': ['operator', 'site', 'host'],
+	'files.get': ['operator', 'site', 'host', 'player'],
 	'sittings.start': ['operator', 'site', 'host'],
 	'sittings.change': ['operator', 'site', 'host'],
 	'seats.put': ['operator', 'site', 'host'],
@@ -38,16 +47,17 @@ const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can c
 /**
  * @param {Caller} caller
  * @param {string} command
- * @param {{ room?: { id: string, owner: string|null }|null, target?: { owner: boolean, canSee: boolean }|null }} [about]
- *   `room`: for a command about one room, the room (null: there is none). `target`: for `values.correct`, the
- *   participation (null: there is none), whether the caller owns it and whether it may see it.
+ * @param {{ room?: { id: string, owner: string|null }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[] }} [about]
+ *   `room`: for a command about one room, the room (null: there is none). `target`: for `values.correct` and `actions.use`, the
+ *   participation (null: there is none), whether the caller owns it and whether it may see it. `who`: for `actions.use`, the
+ *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself.
  * @returns {{ status: number, error: string }|null} null when allowed, else the refusal: 401 no credential,
  *   403 not allowed, 404 unknown or not visible (the same answer for both)
  */
 export function authorize(caller, command, about = {}) {
 	if (caller.kind === 'none') return { status: 401, error: 'A credential is required.' };
 	const role = caller.kind === 'seat' ? (caller.host ? 'host' : 'player') : caller.kind;
-	const { room, target } = about;
+	const { room, target, who } = about;
 	if (room !== undefined) {
 		const visible = room !== null && (caller.kind === 'operator' || (caller.kind === 'site' && room.owner === caller.site) || (caller.kind === 'seat' && caller.room === room.id));
 		if (!visible) return { status: 404, error: 'No such table.' };
@@ -56,6 +66,11 @@ export function authorize(caller, command, about = {}) {
 		if (caller.kind !== 'seat') return { status: 403, error: 'Only the participation\u2019s owner at the table may correct its values.' };
 		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
 		return target.owner ? null : { status: 403, error: 'Only the participation\u2019s owner may correct its values.' };
+	}
+	if (command === 'actions.use') {
+		if (caller.kind !== 'seat') return { status: 403, error: 'Only a seat at the table acts for a participation.' };
+		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
+		return who === undefined || (who.includes('owner') && target.owner) || (who.includes('host') && caller.host) ? null : { status: 403, error: 'The rule set does not let this seat take that action.' };
 	}
 	return WHO[command]?.includes(role) ? null : { status: 403, error: WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
 }

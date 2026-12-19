@@ -11,6 +11,10 @@ import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
 import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFor, MAX_SHEET_JSON } from './targets.js';
+import { MAX_RECORD_OPS, MAX_UNACKNOWLEDGED, actorOf, append, freezeHeader, newRecord, operationsText, receiptOf, resumed, sha256 } from './records.js';
+import { FILE_ID_PATTERN, MAX_FILES, isPicture, mayReadFile } from './files.js';
+import { exportText, readExport } from './roomExport.js';
+import { decideAction, installRuleSets, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
@@ -20,6 +24,7 @@ import { createApiHandler } from './http.js';
 /** @typedef {import('./items.js').Item} Item */
 /** @typedef {import('./targets.js').Target} Target */
 /** @typedef {import('./callers.js').Caller} Caller */
+/** @typedef {import('./records.js').SittingRecord} SittingRecord */
 
 /**
  * @typedef {Object} PlayerRecord
@@ -98,6 +103,11 @@ import { createApiHandler } from './http.js';
  * @property {Map<string, { digest: string, answer: Record<string, any> }>} itemOps - accepted operations (items, seats, participations, sittings) by operation id, oldest first: a repeat gets its answer, stored with the change
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
+ * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
+ * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
+ * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
+ * @property {Map<string, { type: string, size: number, sha256: string }>} files - the files at the table; the bytes are in storage
+ * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
  * @property {string|null} owner - the site that opened it (null: the operator, or a browser)
  * @property {boolean} invites - invite links work (an API table's are off for ticket-only tables)
@@ -568,6 +578,8 @@ export function createPortalServer(io, options = {}) {
 	const compactAfterCommands = options.compactAfterCommands ?? DEFAULT_COMPACT_AFTER_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 	const rules = options.diceRules ?? null;
+	/** The rule sets this Portal has, by `name@version`: a sitting names one at Start and keeps it. */
+	const ruleSets = installRuleSets(options.ruleSets);
 	if (
 		rules !== null &&
 		(typeof rules !== 'object' ||
@@ -598,12 +610,30 @@ export function createPortalServer(io, options = {}) {
 		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
 		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
 		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),
+		// Optional: a storage that cannot keep files refuses them.
+		saveFile: given.saveFile && ((/** @type {string} */ id, /** @type {string} */ file, /** @type {Buffer} */ bytes) => given.saveFile(keyOf(id), file, bytes)),
+		loadFile: given.loadFile && ((/** @type {string} */ id, /** @type {string} */ file) => given.loadFile(keyOf(id), file)),
+		removeFile: given.removeFile && ((/** @type {string} */ id, /** @type {string} */ file) => given.removeFile(keyOf(id), file)),
 		remove: (/** @type {string} */ id) => given.remove(keyOf(id)),
 		// Optional, and kept apart from the tables: the operator key, the sites, the ids that are gone for good.
 		loadAdmin: given.loadAdmin?.bind(given),
 		saveAdmin: given.saveAdmin?.bind(given),
 		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
 	};
+	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
+	const fileBytes = !storage
+		? (() => {
+				/** @type {Map<string, Buffer>} */
+				const held = new Map();
+				return {
+					put: async (room, id, bytes) => void held.set(`${room}/${id}`, bytes),
+					get: async (room, id) => held.get(`${room}/${id}`) ?? null,
+					drop: async (room, id) => void held.delete(`${room}/${id}`)
+				};
+			})()
+		: storage.saveFile && storage.loadFile && storage.removeFile
+			? { put: storage.saveFile, get: storage.loadFile, drop: storage.removeFile }
+			: null;
 	const allowedOrigins = options.allowedOrigins;
 	if (
 		allowedOrigins !== undefined &&
@@ -1502,7 +1532,7 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
@@ -1532,6 +1562,11 @@ export function createPortalServer(io, options = {}) {
 			items: [...(change.items ?? session.items).values()],
 			itemsGone: [...(change.itemsGone ?? session.itemsGone)],
 			itemOps: [...(change.itemOps ?? session.itemOps)],
+			seq: change.seq ?? session.seq,
+			records: [...(change.records ?? session.records)],
+			ruleset: change.ruleset === undefined ? session.ruleset : change.ruleset,
+			files: [...(change.files ?? session.files)],
+			closed: change.closed ?? session.closed,
 			fog: (change.fog ?? session.fog).map((entry) => entry.op)
 		};
 	}
@@ -1734,6 +1769,11 @@ export function createPortalServer(io, options = {}) {
 			items: new Map((meta.items ?? []).map((/** @type {Item} */ item) => [item.id, item])),
 			itemsGone: new Set(meta.itemsGone ?? []),
 			itemOps: new Map(meta.itemOps ?? []),
+			seq: Number.isSafeInteger(meta.seq) ? meta.seq : 0,
+			records: new Map(meta.records ?? []),
+			ruleset: meta.ruleset ?? null,
+			files: new Map(meta.files ?? []),
+			closed: meta.closed ?? null,
 			commands: [],
 			commandSizes: [],
 			commandCosts: [],
@@ -1934,6 +1974,8 @@ export function createPortalServer(io, options = {}) {
 		/** id → the site that had opened it */
 		/** @type {Map<string, string|null>} */
 		gone: new Map(),
+		/** The receipt of each table closed from outside, kept for good: a retried close answers it, also after the table is deleted. @type {Map<string, Record<string, any>>} */
+		receipts: new Map(),
 		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
 		rooms: new Map()
 	};
@@ -1952,6 +1994,7 @@ export function createPortalServer(io, options = {}) {
 				operatorKey: admin.operatorKey,
 				sites: [...admin.sites.values()],
 				gone: [...admin.gone],
+				receipts: [...admin.receipts],
 				rooms: [...admin.rooms]
 			})
 		);
@@ -1967,6 +2010,7 @@ export function createPortalServer(io, options = {}) {
 			admin.operatorKey = stored.operatorKey;
 			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
 			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
+			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
 			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
 			return;
 		}
@@ -2091,12 +2135,14 @@ export function createPortalServer(io, options = {}) {
 		const session = await fetchSession(room);
 		if (!session) {
 			const gone = admin.gone.has(room);
-			const denied = authorize(caller, command, command === 'rooms.put' ? {} : { room: gone ? { id: room, owner: admin.gone.get(room) ?? null } : null });
+			const opens = command === 'rooms.put' || command === 'rooms.import';
+			const denied = authorize(caller, command, opens ? {} : { room: gone ? { id: room, owner: admin.gone.get(room) ?? null } : null });
 			if (denied) return fail(denied.status, denied.error);
-			// A repeated delete answers as the first did.
+			// A repeated delete answers as the first did, and so does a repeated close, with its receipt.
 			if (gone && command === 'rooms.delete') return deleted(room);
+			if (gone && command === 'rooms.close' && admin.receipts.has(room)) return admin.receipts.get(room) ?? fail(410, 'That table id was used and is gone.');
 			if (gone) return fail(410, 'That table id was used and is gone; it cannot be used again.');
-			return openRoom(caller, p);
+			return command === 'rooms.import' ? importRoom(caller, p) : openRoom(caller, p);
 		}
 		// A seat that has been taken away, or replaced, is nobody.
 		if (caller.kind === 'seat' && caller.room === room) {
@@ -2105,7 +2151,8 @@ export function createPortalServer(io, options = {}) {
 		}
 		const denied = authorize(caller, command, {
 			room: { id: room, owner: session.owner },
-			...(command === 'values.correct' ? { target: correctable(session, caller, p.target) } : {})
+			...(command === 'values.correct' || command === 'actions.use' ? { target: correctable(session, caller, p.target) } : {}),
+			...(command === 'actions.use' ? { who: actionWho(session, p.action) } : {})
 		});
 		if (denied) return fail(denied.status, denied.error);
 		switch (command) {
@@ -2119,12 +2166,35 @@ export function createPortalServer(io, options = {}) {
 				return updateRoom(session, p);
 			case 'rooms.delete':
 				return deleteRoom(session);
+			case 'rooms.close':
+				return writeOp(session, caller, command, 'close', p, 'none', () => decideClose(session, p));
+			case 'rooms.import':
+				return fail(409, 'That table id is in use.');
+			case 'rooms.export':
+				return exportRoom(session, p);
+			case 'records.header':
+			case 'records.operations':
+				return readRecord(session, command, p);
+			case 'sittings.ack':
+				return writeOp(session, caller, command, 'ack', p, 'none', () => decideAck(session, p));
+			case 'files.get':
+				return readFile(session, caller, p);
+			case 'files.put':
+			case 'files.delete': {
+				if (!fileBytes) return fail(501, 'This storage cannot keep files.');
+				const { bytes, ...rest } = p;
+				if (command === 'files.put' && !Buffer.isBuffer(bytes)) return fail(400, 'A file is sent as its bytes.');
+				const named = command === 'files.put' ? { ...rest, size: bytes.length, sha256: sha256(bytes) } : rest;
+				return writeOp(session, caller, command, command, named, 'active', () => decideFile(session, command === 'files.put' ? 'put' : 'delete', p));
+			}
+			case 'actions.use':
+				return writeOp(session, caller, command, 'target.action', p, 'active', () => decideActionOp(session, caller, p));
 			case 'sittings.start':
 				return writeOp(session, caller, command, 'start', p, 'none', () => decideStart(session, p));
 			case 'sittings.change':
 				// A browser's table ends at once, ahead of what waits to be stored: what is queued behind it is refused.
 				if (p.state === 'ended' && !session.api && !session.sittingEnded && p.sitting === session.sittingId) {
-					const { answer } = /** @type {{ answer: Record<string, any> }} */ (decideSitting(session, p));
+					const { answer } = /** @type {{ answer: Record<string, any> }} */ (await decideSitting(session, p));
 					return new Promise((resolve) => destroySession(session, () => resolve(answer)));
 				}
 				return writeOp(session, caller, command, 'sitting', p, 'any', () => decideSitting(session, p));
@@ -2163,7 +2233,8 @@ export function createPortalServer(io, options = {}) {
 	 * @param {string} kind - what the operation's digest is made with
 	 * @param {Record<string, any>} p
 	 * @param {'none'|'active'|'any'} fence - what it must name: nothing (a Start), the sitting and generation being played, or those also while paused
-	 * @param {() => ({ error: string, status?: number, [k: string]: any } | { change?: Record<string, any>, answer: Record<string, any>, kept?: Record<string, any>, apply: () => void })} decide
+	 * @param {() => ({ error: string, status?: number, [k: string]: any } | { change?: Record<string, any>, answer: Record<string, any>, kept?: Record<string, any>, record?: { type: string, target?: string, data: Record<string, any> }, prepare?: () => Promise<void>, apply: () => void }) | Promise<any>} decide
+	 *   `record`: what the sitting's record holds of it (an operation line, `records.js`); `prepare`: stored first, before the change (a file's bytes)
 	 * @returns {Promise<Record<string, any>>}
 	 */
 	function writeOp(session, caller, command, kind, p, fence, decide) {
@@ -2184,27 +2255,39 @@ export function createPortalServer(io, options = {}) {
 		const digest = digestOf({ kind, ...rest });
 		return new Promise((resolve) => {
 			/** @param {(answer: Record<string, any>) => void} done */
-			const run = (done) => {
+			const run = async (done) => {
 				const seen = session.itemOps.get(op);
 				if (seen) return done(seen.digest === digest ? seen.answer : fail(409, 'That operation id was already used for a different change.'));
+				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
+				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.'));
 				if (fence !== 'none') {
 					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.'));
 					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.'));
 					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.'));
 				}
-				const decided = decide();
+				const decided = await decide();
 				if ('error' in decided) {
 					const { error, status, ...more } = decided;
 					return done(fail(status ?? 400, error, more));
 				}
 				const itemOps = new Map(session.itemOps).set(op, { digest, answer: decided.kept ?? decided.answer });
 				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
+				// A write inside a sitting takes the room's next number; one the record holds also takes the sitting's next `n`.
+				const seq = fence === 'active' ? session.seq + 1 : session.seq;
+				let records = decided.change?.records ?? session.records;
+				if (decided.record && session.api) {
+					const rec = records.get(session.sittingId) ?? newRecord(session.generationId);
+					if (rec.lines.length >= MAX_RECORD_OPS) return done(fail(409, 'This sitting\u2019s record is full: end the sitting.'));
+					const entry = { seq, op, generation: session.generationId, at: isoNow(), actor: actorOf(caller), ...decided.record };
+					records = new Map(records).set(session.sittingId, append(rec, entry));
+				}
+				await decided.prepare?.();
 				return store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps })),
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records })),
 					() => {
 						decided.apply();
-						session.itemOps = itemOps;
+						Object.assign(session, { itemOps, seq, records });
 						done(decided.answer);
 					},
 					() => done(fail(503, 'That change could not be saved. Try again.'))
@@ -2276,6 +2359,11 @@ export function createPortalServer(io, options = {}) {
 			items: new Map(),
 			itemsGone: new Set(),
 			itemOps: new Map(),
+			seq: 0,
+			records: new Map(),
+			ruleset: null,
+			files: new Map(),
+			closed: null,
 			commands: [],
 			commandSizes: [],
 			commandCosts: [],
@@ -2289,7 +2377,15 @@ export function createPortalServer(io, options = {}) {
 			emptyTimer: null,
 			wanted: false
 		};
-		// Nobody finds the table until it is stored: a command for its id meanwhile waits for the open (`fetchSession`).
+		return admit(session, caller);
+	}
+
+	/**
+	 * Make a table that has just been built exist: stored first, then listed, then found. Nobody finds it until it is
+	 * stored: a command for its id meanwhile waits for the open (`fetchSession`).
+	 * @param {SessionRecord} session @param {Caller} caller @param {() => Promise<void>} [prepare] - stored first (an import's files)
+	 */
+	async function admit(session, caller, prepare) {
 		const id = session.sessionId;
 		/** @type {() => void} */
 		let opened = () => {};
@@ -2297,11 +2393,13 @@ export function createPortalServer(io, options = {}) {
 		apiIds.add(id);
 		trackWriter(session);
 		try {
+			await prepare?.();
 			if (await commitMeta(session, {})) {
 				admin.rooms.set(id, { owner: session.owner, name: session.name });
 				try {
 					await saveAdmin();
 					sessions.set(id, session);
+					persistSnapshot(session);
 					return roomView(session, caller);
 				} catch (e) {
 					console.error('Portal could not save its tables', e);
@@ -2311,6 +2409,11 @@ export function createPortalServer(io, options = {}) {
 			}
 			writers.delete(id);
 			return fail(503, 'That could not be saved. Try again.');
+		} catch (e) {
+			console.error('Portal could not open a table', e);
+			writers.delete(id);
+			await storage?.remove(id).catch(() => {});
+			return fail(503, 'That could not be saved. Try again.');
 		} finally {
 			apiIds.delete(id);
 			opening.delete(id);
@@ -2318,8 +2421,78 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
+	/**
+	 * Open a table from a room export (`PUT …/export`): the site's, as it stood at a Pause or an End, on this Portal or another.
+	 * A paused one is paused here, in the same generation, until the site resumes it; the seats get new secrets.
+	 * @param {Caller} caller @param {Record<string, any>} p
+	 */
+	async function importRoom(caller, p) {
+		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.import', caller, p);
+		const { room, name, settings, ...document } = p;
+		const read = readExport(document);
+		if ('error' in read) return fail(400, read.error);
+		const given = roomSettings({ name, settings });
+		if ('error' in given) return fail(400, given.error);
+		const { doc } = read;
+		const paused = doc.state === 'paused';
+		const meta = {
+			name: given.name ?? room,
+			hostId: 'host',
+			sittingId: doc.sitting,
+			sittingEnded: !paused,
+			generation: doc.generation,
+			paused,
+			api: true,
+			owner: caller.kind === 'site' ? caller.site : null,
+			invites: given.invites ?? true,
+			targets: doc.targets,
+			epochs: doc.epochs,
+			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
+			diceRolls: [],
+			chat: [],
+			chatId: 0,
+			items: doc.items,
+			itemsGone: doc.itemsGone,
+			itemOps: [],
+			fog: [],
+			seq: doc.seq,
+			records: paused ? [[doc.sitting, { state: 'paused', lines: doc.record.lines, generations: doc.record.generations, header: null }]] : [],
+			ruleset: doc.ruleset,
+			files: [...read.files].map(([id, f]) => [id, { type: f.type, size: f.bytes.length, sha256: sha256(f.bytes) }]),
+			closed: null
+		};
+		const snapshot = doc.board ? { uptoId: 0, elements: doc.board.elements, owners: [], ownersUptoId: 0, tokens: {}, commands: [], sequences: [] } : null;
+		let session;
+		try {
+			session = restore(room, { meta, snapshot });
+		} catch (e) {
+			console.error('Portal could not read a room export', e);
+			return fail(400, 'That is not a room export this Portal can open.');
+		}
+		return admit(session, caller, async () => {
+			for (const [id, f] of read.files) await fileBytes?.put(room, id, f.bytes);
+			if (!paused) return;
+			// The record's header is made again here, for the room as it now stands: its export digest pairs with this Portal's own export.
+			const rec = /** @type {SittingRecord} */ (session.records.get(doc.sitting));
+			const header = freezeHeader(rec, {
+				op: doc.pause.op,
+				room,
+				sitting: doc.sitting,
+				generation: doc.generation,
+				state: 'paused',
+				at: doc.pause.at,
+				finalSeq: doc.seq,
+				exportDigest: sha256(await exportDoc(session, 'paused', rec, doc.pause)),
+				ruleset: doc.ruleset,
+				targets: session.targets.values()
+			});
+			session.records.set(doc.sitting, { ...rec, header });
+		});
+	}
+
 	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
 	async function updateRoom(session, p) {
+		if (session.closed) return fail(409, 'That table is closed.');
 		const settings = roomSettings(p);
 		if ('error' in settings) return fail(400, settings.error);
 		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
@@ -2342,11 +2515,13 @@ export function createPortalServer(io, options = {}) {
 		if (session.api) apiIds.add(id);
 		admin.gone.set(id, session.owner);
 		admin.rooms.delete(id);
+		if (session.closed) admin.receipts.set(id, session.closed);
 		try {
 			await saveAdmin();
 		} catch (e) {
 			console.error('Portal could not save its tables', e);
 			admin.gone.delete(id);
+			admin.receipts.delete(id);
 			if (session.api) admin.rooms.set(id, { owner: session.owner, name: session.name });
 			apiIds.delete(id);
 			return fail(503, 'That could not be done right now. Try again in a moment.');
@@ -2368,7 +2543,8 @@ export function createPortalServer(io, options = {}) {
 			ok: true,
 			room: session.sessionId,
 			name: session.name,
-			state: !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active',
+			state: session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active',
+			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
 			settings: { invites: session.invites },
@@ -2431,19 +2607,27 @@ export function createPortalServer(io, options = {}) {
 
 	/**
 	 * A sitting begins in a table with none under way. The items are the table's material and stay (a deleted one stays
-	 * deleted); participations belong to one sitting, so it starts with none: the site registers them.
+	 * deleted); participations belong to one sitting, so it starts with none: the site registers them. The sitting may pin a
+	 * rule set this Portal has (`ruleset: { name, version }`): it keeps it to its end, here or on another Portal.
 	 * @param {SessionRecord} session @param {Record<string, any>} p
 	 */
 	function decideStart(session, p) {
 		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
+		if ([...session.records.values()].filter((r) => r.state === 'ended').length >= MAX_UNACKNOWLEDGED) return { error: 'Too many ended sittings are not acknowledged: acknowledge them first.', status: 409 };
+		const pin = p.ruleset;
+		if (pin !== undefined && !(isPlainObject(pin) && typeof pin.name === 'string' && typeof pin.version === 'string' && ruleSets.has(pinKey(/** @type {any} */ (pin))))) {
+			return { error: 'This Portal does not have that rule set at that version.', status: 409 };
+		}
+		const ruleset = pin === undefined ? null : { name: pin.name, version: pin.version };
 		const sitting = newOpaqueId();
 		const generation = newOpaqueId();
 		const targets = new Map();
+		const records = new Map(session.records).set(sitting, newRecord(generation));
 		return {
-			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets },
-			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow() },
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, ruleset, records },
+			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow(), ...(ruleset ? { ruleset } : {}) },
 			apply() {
-				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets });
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, ruleset });
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
 					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person));
@@ -2452,16 +2636,36 @@ export function createPortalServer(io, options = {}) {
 		};
 	}
 
-	/** Pause, resume (the same sitting, a new generation) or end. @param {SessionRecord} session @param {Record<string, any>} p */
-	function decideSitting(session, p) {
+	/**
+	 * Pause, resume (the same sitting, a new generation) or end. A Pause or an End freezes the sitting's record: its header
+	 * (with the digest of the operations and of the room export it pairs with) is made and stored with the change, so a
+	 * retry answers the same. A Resume is refused when the sitting's rule set is not installed here.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	async function decideSitting(session, p) {
 		const { state } = p;
 		if (!['paused', 'active', 'ended'].includes(state)) return { error: 'A sitting is changed to paused, active or ended.', status: 400 };
 		if (state === 'paused' && session.paused) return { error: 'The sitting is already paused.', status: 409 };
 		if (state === 'active' && !session.paused) return { error: 'The sitting is not paused.', status: 409 };
+		if (state === 'active' && session.ruleset && !ruleSets.has(pinKey(session.ruleset))) {
+			return { error: `This Portal does not have the rule set ${pinKey(session.ruleset)}: the sitting cannot be resumed here.`, status: 409 };
+		}
 		const generation = state === 'active' ? newOpaqueId() : session.generationId;
-		const answer = { ok: true, op: p.op, room: session.sessionId, sitting: session.sittingId, generation, state, paused: state === 'paused', at: isoNow() };
+		const at = isoNow();
+		let answer = { ok: true, op: p.op, room: session.sessionId, sitting: session.sittingId, generation, state, paused: state === 'paused', at };
 		if (state === 'ended' && !session.api) return { answer, apply() {} };
-		const change = state === 'ended' ? { sittingEnded: true, paused: false } : { paused: state === 'paused', generationId: generation };
+		const rec = session.records.get(session.sittingId) ?? newRecord(session.generationId);
+		let frozen = rec;
+		if (state === 'active') frozen = resumed(rec, generation);
+		else {
+			const pause = state === 'paused' ? { op: p.op, at } : null;
+			const exportDigest = sha256(await exportDoc(session, state, rec, pause));
+			const header = freezeHeader(rec, { op: p.op, room: session.sessionId, sitting: session.sittingId, generation, state, at, finalSeq: session.seq, exportDigest, ruleset: session.ruleset, targets: session.targets.values() });
+			frozen = { ...rec, state, header };
+			answer = { ...receiptOf(header), paused: state === 'paused' };
+		}
+		const records = new Map(session.records).set(session.sittingId, frozen);
+		const change = { ...(state === 'ended' ? { sittingEnded: true, paused: false } : { paused: state === 'paused', generationId: generation }), records };
 		return {
 			change,
 			answer,
@@ -2471,6 +2675,191 @@ export function createPortalServer(io, options = {}) {
 				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: session.paused, ...(state === 'ended' ? { ended: true } : {}) });
 				// A ticket names its sitting and generation: once they are over, the sockets it let in go (Pause keeps both).
 				if (state !== 'paused') dropTicketSockets(session);
+			}
+		};
+	}
+
+	/**
+	 * Close the table from outside: nothing more is accepted, the unfinished sitting is discarded whole (its record, its
+	 * participations, every Pause) and the receipt, which holds no gameplay, is the only evidence. It names no generation and
+	 * works in any state. A repeat answers the first receipt.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	function decideClose(session, p) {
+		if (session.closed) return { answer: session.closed, apply() {} };
+		if (p.state !== 'closed') return { error: 'A close is { op, state: "closed" }.', status: 400 };
+		const unfinished = !!session.sittingId && !session.sittingEnded;
+		const receipt = { ok: true, op: p.op, room: session.sessionId, sitting: session.sittingId || null, generation: session.generationId || null, state: 'closed', at: isoNow(), finalSeq: session.seq, discarded: unfinished };
+		const records = new Map(session.records);
+		if (unfinished) records.delete(session.sittingId);
+		const targets = new Map();
+		return {
+			change: { closed: receipt, sittingEnded: true, paused: false, targets, records },
+			answer: receipt,
+			apply() {
+				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets });
+				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: false, ended: true });
+				for (const s of socketsInRoom(session.sessionId)) dropSocket(session, s, 'ticketEnded');
+				broadcastPlayers(session);
+				startEmptyTimerIfNeeded(session);
+			}
+		};
+	}
+
+	/**
+	 * The site has committed an ended sitting's record. It must name the record's generation, final sequence and digest; the
+	 * lines are then dropped and the header stays, `acknowledged`, for good. The same acknowledgement again answers the same.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	function decideAck(session, p) {
+		const rec = typeof p.sitting === 'string' ? session.records.get(p.sitting) : undefined;
+		if (!rec || !rec.header) return { error: 'No such sitting record.', status: 404 };
+		if (rec.state === 'active' || rec.state === 'paused') return { error: 'Only an ended sitting is acknowledged; a Pause is not.', status: 409 };
+		const h = rec.header;
+		if (p.generation !== h.generation || p.finalSeq !== h.finalSeq || p.digest !== h.digest) return { error: 'That is not the record\u2019s generation, final sequence and digest.', status: 409 };
+		const answer = { ok: true, op: p.op, room: session.sessionId, sitting: p.sitting, state: 'acknowledged' };
+		if (rec.state === 'acknowledged') return { answer, apply() {} };
+		const records = new Map(session.records).set(p.sitting, { ...rec, state: 'acknowledged', lines: [] });
+		return { change: { records }, answer, apply() {} };
+	}
+
+	/**
+	 * A frozen sitting's record: its header, or its operations as the bytes the digest was made over.
+	 * @param {SessionRecord} session @param {'records.header'|'records.operations'} command @param {Record<string, any>} p
+	 */
+	function readRecord(session, command, p) {
+		const rec = typeof p.sitting === 'string' ? session.records.get(p.sitting) : undefined;
+		if (!rec) return fail(404, 'No such sitting record.');
+		if (rec.state === 'active' || !rec.header) return fail(409, 'The sitting is not frozen: pause or end it to read its record.');
+		if (command === 'records.header') return { ok: true, ...rec.header, state: rec.state === 'acknowledged' ? 'acknowledged' : rec.header.state };
+		if (rec.state === 'acknowledged') return fail(410, 'That record was acknowledged; only its header is kept.');
+		return { ok: true, raw: { type: 'application/x-ndjson', body: operationsText(rec.lines, p.after, p.limit) } };
+	}
+
+	/**
+	 * The room as one export document: what a frozen sitting stood at, as bytes (`roomExport.js`). A pause also carries the
+	 * sitting's record so far, so another Portal's End covers the whole sitting.
+	 * @param {SessionRecord} session @param {'paused'|'ended'} state @param {SittingRecord} rec @param {{ op: string, at: string }|null} pause
+	 */
+	async function exportDoc(session, state, rec, pause) {
+		const files = [];
+		for (const [id, f] of session.files) files.push({ id, type: f.type, data: ((await fileBytes?.get(session.sessionId, id)) ?? Buffer.alloc(0)).toString('base64') });
+		return exportText({
+			room: session.sessionId,
+			sitting: session.sittingId,
+			generation: session.generationId,
+			state,
+			seq: session.seq,
+			ruleset: session.ruleset,
+			seats: [...session.players.values()].map((q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host })),
+			epochs: [...session.epochs],
+			items: [...session.items.values()],
+			itemsGone: [...session.itemsGone],
+			targets: [...session.targets.values()],
+			files,
+			board: session.snapshot ? { elements: session.snapshot.elements } : null,
+			pause,
+			record: pause ? { lines: rec.lines, generations: rec.generations } : null
+		});
+	}
+
+	/**
+	 * `GET …/export`: the frozen sitting's room, as the bytes whose digest the record's header carries. Only the room's own
+	 * paused or ended sitting can be exported; a closed table exports nothing.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	function exportRoom(session, p) {
+		return new Promise((resolve) =>
+			inOrder(session, async () => {
+				const rec = session.records.get(session.sittingId);
+				if (session.closed || !rec?.header || rec.state === 'active' || (p.sitting !== undefined && p.sitting !== session.sittingId)) {
+					return resolve(fail(409, 'Only the room\u2019s paused or ended sitting can be exported.'));
+				}
+				const pause = rec.header.state === 'paused' ? { op: rec.header.op, at: rec.header.at } : null;
+				resolve({ ok: true, raw: { type: 'application/json', body: await exportDoc(session, session.paused ? 'paused' : 'ended', rec, pause) } });
+			})
+		);
+	}
+
+	/**
+	 * A file as a caller may read it now: staff read every file at the table; a seat reads one only while it may see something
+	 * that names it (`files.js`), asked again for every request.
+	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
+	 */
+	async function readFile(session, caller, p) {
+		const meta = typeof p.file === 'string' ? session.files.get(p.file) : undefined;
+		const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+		if (seat) {
+			const wait = seatWait(seat, 'read', lim.reads);
+			if (wait) return { ...refusal(wait), status: 429 };
+		}
+		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values() }))) return fail(404, 'No such file.');
+		const body = await fileBytes?.get(session.sessionId, p.file);
+		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
+	}
+
+	/** Put a file at the table, or take it away. @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p */
+	function decideFile(session, kind, p) {
+		const id = p.file;
+		if (typeof id !== 'string' || !FILE_ID_PATTERN.test(id)) return { error: 'A file id is 1 to 128 letters, digits, - or _.', status: 400 };
+		const files = new Map(session.files);
+		if (kind === 'delete') {
+			if (!files.delete(id)) return { error: 'No such file.', status: 404 };
+			return {
+				change: { files },
+				answer: { ok: true, file: id },
+				apply() {
+					session.files = files;
+					fileBytes?.drop(session.sessionId, id).catch((e) => console.error('Portal could not remove a file', e));
+				}
+			};
+		}
+		if (!isPicture(p.type, p.bytes)) return { error: 'A file is a PNG, JPEG, WebP or GIF picture of at most 1 000 000 bytes.', status: 400 };
+		if (!files.has(id) && files.size >= MAX_FILES) return { error: 'The table has as many files as it can hold.', status: 409 };
+		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes) });
+		return {
+			change: { files },
+			answer: { ok: true, file: id, size: p.bytes.length, sha256: sha256(p.bytes) },
+			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
+			apply() {
+				session.files = files;
+			}
+		};
+	}
+
+	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
+	function actionWho(session, action) {
+		const rules = session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined;
+		return rules && typeof action === 'string' && Object.hasOwn(rules.actions, action) ? rules.actions[action].who : undefined;
+	}
+
+	/** The values of `expression`'s dice as they fell, or null for an expression that is not dice. @param {string} expression */
+	function rollValues(expression) {
+		const rolled = parseDice(expression);
+		return 'error' in rolled ? null : Array.from({ length: rolled.count }, () => randomInt(1, rolled.sides + 1));
+	}
+
+	/**
+	 * A rule-set action on a participation: allowed to the roles the rule set names (checked again in its turn), computed here
+	 * by the rule set's pure function, and recorded with the dice as they fell. Nothing a client sends is a result.
+	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
+	 */
+	function decideActionOp(session, caller, p) {
+		const target = typeof p.target === 'string' ? session.targets.get(p.target) : undefined;
+		const denied = authorize(caller, 'actions.use', { target: correctable(session, caller, p.target), who: actionWho(session, p.action) });
+		if (denied) return denied;
+		if (!target || target.state === 'left') return { error: 'That participation has left.', status: 409 };
+		const rules = (session.ruleset && ruleSets.get(pinKey(session.ruleset))) || null;
+		const decided = decideAction({ rules, target, p, roll: rollValues });
+		if ('error' in decided) return decided;
+		const targets = new Map(session.targets).set(target.id, decided.after);
+		return {
+			change: { targets },
+			answer: decided.answer,
+			record: decided.record,
+			apply() {
+				session.targets = targets;
+				tellTarget(session, decided.before, decided.after);
 			}
 		};
 	}
@@ -2488,6 +2877,7 @@ export function createPortalServer(io, options = {}) {
 				return {
 					change: { players: [...session.players.values()].map((q) => (q === seat ? { ...q, name } : q)) },
 					answer: { ok: true, seat: id, incarnation: seat.incarnation },
+					record: { type: 'seat.put', data: { seat: id, incarnation: seat.incarnation, name } },
 					apply() {
 						seat.name = name;
 						broadcastPlayers(session);
@@ -2504,6 +2894,7 @@ export function createPortalServer(io, options = {}) {
 			return {
 				change: { players: [...session.players.values(), player], epochs },
 				answer: { ok: true, seat: id, incarnation },
+				record: { type: 'seat.put', data: { seat: id, incarnation, name } },
 				apply() {
 					session.players.set(id, player);
 					session.epochs = epochs;
@@ -2522,6 +2913,7 @@ export function createPortalServer(io, options = {}) {
 			return {
 				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls },
 				answer: { ok: true, seat: id },
+				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				apply() {
 					session.players.delete(id);
 					Object.assign(session, { epochs, chat, diceRolls });
@@ -2559,9 +2951,14 @@ export function createPortalServer(io, options = {}) {
 			items.delete(/** @type {Item} */ (before).id);
 			itemsGone.add(/** @type {Item} */ (before).id);
 		}
+		/** What the record holds of it: the item's id and what changed, never its data. */
+		const record = after
+			? { type: `item.${kind}`, data: { item: after.id, ...(kind === 'put' ? { type: after.type, audience: after.audience } : kind === 'audience' ? { audience: after.audience } : { version: after.version }) } }
+			: { type: 'item.removed', data: { item: /** @type {Item} */ (before).id } };
 		return {
 			change: { items, itemsGone },
 			answer,
+			record,
 			apply() {
 				session.items = items;
 				session.itemsGone = itemsGone;
@@ -2593,9 +2990,18 @@ export function createPortalServer(io, options = {}) {
 		const { before, after, also, answer } = decided;
 		const targets = new Map(session.targets).set(after.id, after);
 		if (also) targets.set(also.id, also);
+		const who = { seat: after.seat, incarnation: after.incarnation, person: after.person };
+		const data = {
+			put: before ? who : { ...who, rev: 1, result: after.values, ...(after.predecessor ? { predecessor: after.predecessor } : {}) },
+			audience: { audience: after.audience },
+			delete: {},
+			correct: { expect: p.expect, set: p.set, rev: after.rev, before: before?.values, result: after.values }
+		}[kind];
+		const type = { put: before ? 'target.move' : 'target.put', audience: 'target.audience', delete: 'target.left', correct: 'values.correct' }[kind];
 		return {
 			change: { targets },
 			answer,
+			record: { type, target: after.id, data },
 			apply() {
 				session.targets = targets;
 				tellTarget(session, before, after);
@@ -2678,6 +3084,11 @@ export function createPortalServer(io, options = {}) {
 				items: new Map(),
 				itemsGone: new Set(),
 				itemOps: new Map(),
+				seq: 0,
+				records: new Map(),
+				ruleset: null,
+				files: new Map(),
+				closed: null,
 				commands: [],
 				commandSizes: [],
 				commandCosts: [],

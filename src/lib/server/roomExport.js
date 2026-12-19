@@ -1,0 +1,95 @@
+/**
+ * The room export (design section 4 and 5a): a frozen sitting's room as one JSON document, to keep or to resume on
+ * another Portal. It holds the seats, participations, items, files, the board's final picture and, for a pause, the
+ * sitting's record so far. It holds no stroke history, chat, private message or private roll, and no secret: an
+ * imported seat gets a new one. `readExport` is the one place an imported document is checked.
+ */
+
+import { cleanAudience } from './items.js';
+import { MAX_ITEMS } from './items.js';
+import { MAX_TARGETS, valuesOk } from './targets.js';
+import { MAX_FILES, MAX_FILE_BYTES, isPicture } from './files.js';
+import { MAX_RECORD_OPS } from './records.js';
+
+export const FORMAT = 'dimm-city-portal-room/1';
+/** What an import may be as sent: a room's files are most of it. */
+export const MAX_IMPORT_BYTES = 40_000_000;
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** @param {unknown} v */
+const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** @param {unknown} v @param {number} min */
+const whole = (v, min) => Number.isSafeInteger(v) && /** @type {number} */ (v) >= min;
+/** The `n` an operation's line says it is. @param {string} line */
+function numberOf(line) {
+	try {
+		return JSON.parse(line)?.n;
+	} catch {
+		return null;
+	}
+}
+/** @param {unknown} v @param {number} max */
+const list = (v, max) => Array.isArray(v) && v.length <= max;
+
+/**
+ * The document as text. The same facts give the same bytes, so the digest of what is served pairs with the record's header.
+ * @param {Record<string, any>} doc
+ */
+export const exportText = (doc) => JSON.stringify({ format: FORMAT, ...doc });
+
+/**
+ * Check an imported document. Returns the document with its files decoded, or the first thing wrong with it.
+ * @param {unknown} doc
+ * @returns {{ error: string } | { doc: Record<string, any>, files: Map<string, { type: string, bytes: Buffer }> }}
+ */
+export function readExport(doc) {
+	const no = (/** @type {string} */ why) => ({ error: `That is not a room export: ${why}.` });
+	if (!plain(doc)) return no('it is not an object');
+	const d = /** @type {Record<string, any>} */ (doc);
+	if (d.format !== FORMAT) return no('its format is not this Portal\u2019s');
+	if (!['paused', 'ended'].includes(d.state)) return no('its state is paused or ended');
+	if (![d.sitting, d.generation].every((x) => typeof x === 'string' && ID.test(x))) return no('it names no sitting and generation');
+	if (!whole(d.seq, 0)) return no('it has no sequence');
+	if (d.ruleset !== null && !(plain(d.ruleset) && typeof d.ruleset.name === 'string' && typeof d.ruleset.version === 'string')) return no('its rule set is a name and a version');
+
+	if (!list(d.seats, 65) || d.seats.length < 1) return no('its seats');
+	/** @type {Map<string, any>} */
+	const seats = new Map();
+	for (const s of d.seats) {
+		if (!plain(s) || typeof s.id !== 'string' || !ID.test(s.id) || seats.has(s.id) || !whole(s.incarnation, 1) || typeof s.name !== 'string' || s.name.length < 1 || s.name.length > 60 || typeof s.host !== 'boolean') return no('a seat');
+		seats.set(s.id, s);
+	}
+	if ([...seats.values()].filter((s) => s.host).length !== 1 || !seats.get('host')?.host) return no('it needs exactly the host seat');
+	if (!list(d.epochs, 1000) || d.epochs.some((e) => !Array.isArray(e) || typeof e[0] !== 'string' || !whole(e[1], 1))) return no('its seat incarnations');
+
+	if (!list(d.items, MAX_ITEMS) || !list(d.itemsGone, 1000) || d.itemsGone.some((/** @type {unknown} */ id) => typeof id !== 'string')) return no('its items');
+	for (const i of d.items) {
+		if (!plain(i) || typeof i.id !== 'string' || typeof i.type !== 'string' || !whole(i.version, 1) || !cleanAudience(i.audience, seats)) return no('an item');
+		if (i.files !== undefined && !(list(i.files, 16) && i.files.every((/** @type {unknown} */ f) => typeof f === 'string'))) return no('an item\u2019s files');
+	}
+	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
+	for (const t of d.targets) {
+		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || !seats.has(t.seat) || !whole(t.incarnation, 1) || !['present', 'left'].includes(t.state)) return no('a participation');
+		if (!whole(t.rev, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !cleanAudience(t.audience, seats) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
+		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s copy');
+	}
+
+	/** @type {Map<string, { type: string, bytes: Buffer }>} */
+	const files = new Map();
+	if (!list(d.files, MAX_FILES)) return no('its files');
+	for (const f of d.files) {
+		const bytes = plain(f) && typeof f.data === 'string' ? Buffer.from(f.data, 'base64') : null;
+		if (!bytes || typeof f.id !== 'string' || !ID.test(f.id) || files.has(f.id) || bytes.length > MAX_FILE_BYTES || !isPicture(f.type, bytes)) return no('a file');
+		files.set(f.id, { type: f.type, bytes });
+	}
+	if (d.board !== null && !(plain(d.board) && Array.isArray(d.board.elements))) return no('its board');
+
+	if (d.state === 'paused') {
+		const r = d.record;
+		if (!plain(d.pause) || typeof d.pause.op !== 'string' || typeof d.pause.at !== 'string') return no('a paused room names the operation that paused it');
+		if (!plain(r) || !list(r.lines, MAX_RECORD_OPS) || !list(r.generations, 1000)) return no('a paused room carries its record');
+		if (r.lines.some((/** @type {unknown} */ l, /** @type {number} */ i) => typeof l !== 'string' || numberOf(l) !== i + 1)) return no('its record\u2019s operations are not numbered from 1');
+		if (r.generations.some((/** @type {any} */ g) => !plain(g) || typeof g.id !== 'string')) return no('its record\u2019s generations');
+	}
+	return { doc: d, files };
+}

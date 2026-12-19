@@ -69,6 +69,15 @@ export function targetFor(viewer, target) {
 	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet };
 }
 
+/** The files a participation's basics name: a value written `file:<id>`. Every seat sees the basics. @param {Record<string, any>} basics */
+export const basicsFiles = (basics) =>
+	Object.values(basics ?? {})
+		.filter((v) => typeof v === 'string' && v.startsWith('file:'))
+		.map((v) => v.slice(5));
+
+/** Every file a participation names: its copy's and its basics'. @param {Target} target */
+export const targetFiles = (target) => [...(target.sheet?.files ?? []), ...basicsFiles(target.basics)];
+
 /** The same participation with new values and the next revision. An action will change values through this too. @param {Target} target @param {Record<string, number>} values */
 export const withValues = (target, values) => ({ ...target, values, rev: target.rev + 1 });
 
@@ -80,7 +89,7 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const jsonOk = (v, max, countNodes) => countNodes(v, 64) >= 0 && JSON.stringify(v).length <= max;
 
 /** @param {unknown} values @param {Set<string>|null} known - the names allowed; null: any valid name */
-function valuesOk(values, known) {
+export function valuesOk(values, known) {
 	if (!plain(values)) return false;
 	const names = Object.keys(/** @type {object} */ (values));
 	return names.length <= MAX_VALUES && names.every((n) => (known ? known.has(n) : VALUE_NAME.test(n)) && finite(/** @type {any} */ (values)[n]));
@@ -102,7 +111,7 @@ const conflict = (error, more = {}) => ({ error, status: 409, ...more });
 
 /**
  * Decide a participation operation against the table as it stands. Changes nothing.
- * @param {{ targets: Map<string, Target>, players: Map<string, any> }} session
+ * @param {{ targets: Map<string, Target>, players: Map<string, any>, files: Map<string, unknown> }} session
  * @param {'put'|'delete'|'audience'|'correct'} kind
  * @param {Record<string, any>} p - the operation: `target` is the id
  * @param {(value: unknown, depth: number) => number} countNodes
@@ -154,6 +163,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (basics !== undefined && !(plain(basics) && jsonOk(basics, MAX_BASICS_JSON, countNodes))) return bad('Basics are a small plain object.');
 		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
 		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, sheet: sheet ?? null };
+		if (!targetFiles(after).every((f) => session.files.has(f))) return conflict('A file the participation names is not at the table: put the files first.');
 		return { before: null, after, answer: { ok: true, target: id, rev: 1 } };
 	}
 
