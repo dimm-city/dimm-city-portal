@@ -94,6 +94,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 	setInterval(() => sweep(), SWEEP_EVERY_MS).unref();
 
 	return {
+		/** The data folder, where accounts (accounts/) keep their own files. */
+		directory,
 		/** @param {string} id */
 		async load(id) {
 			const dir = dirOf(id);

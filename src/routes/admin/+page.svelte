@@ -5,6 +5,7 @@
 	import { Button, Card, Field } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from '../manage/Ask.svelte';
+	import ProvidersCard from './ProvidersCard.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import SignIn from '../manage/SignIn.svelte';
 	import { call } from '../manage/api.js';
@@ -179,6 +180,8 @@
 				<Button type="submit">Issue a site key</Button>
 			</form>
 		</Card>
+
+		<ProvidersCard onerror={(message) => (error = message)} />
 	{/if}
 </Shell>
 

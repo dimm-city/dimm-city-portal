@@ -68,7 +68,8 @@ const address = (handshake) => {
 const authSecret = process.env.PORTAL_AUTH_SECRET;
 const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefined;
 
-// WHO_MAY_OPEN: 'anyone' (the default) or 'sites': only sites and the operator open tables, through the API.
+// WHO_MAY_OPEN: 'anyone' (the default), 'sites' (only sites and the operator open tables, through the API) or 'people' (only
+// signed-in people open them on the front page; accounts, docs/accounts.md).
 const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
 
 const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });

@@ -8,17 +8,25 @@
 	import { heldSeats } from '../../lib/components/PortalStore.js';
 	import Ask from '../manage/Ask.svelte';
 	import Shell from '../manage/Shell.svelte';
+	import SignInLinks from '../manage/SignInLinks.svelte';
 	import { call, opId } from '../manage/api.js';
+	import { providersOn, signOut, whoAmI } from '../manage/account.js';
 
-	/** @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, as: string }[]|null} */
+	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's). @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, as?: string, role?: string }[]|null} */
 	let tables = $state(null);
 	let mayOpen = $state(false);
+	/** The ways to sign in that are on, and who is signed in. @type {string[]} */
+	let providers = $state([]);
+	/** @type {{ name: string }|null} */
+	let me = $state(null);
 	let error = $state('');
 	let notice = $state('');
 	/** @type {Ask} */
 	let ask;
 
 	onMount(async () => {
+		providers = await providersOn();
+		me = providers.length > 0 ? await whoAmI() : null;
 		const [about, ...answers] = await Promise.all([
 			call('GET', '/portal'),
 			...heldSeats().map(async ({ room, playerId, secret }) => {
@@ -28,9 +36,26 @@
 				return host ? { room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, as } : null;
 			})
 		]);
-		mayOpen = about.whoMayOpen !== 'sites';
-		tables = answers.filter((t) => t !== null);
+		mayOpen = about.whoMayOpen === 'anyone' || (about.whoMayOpen === 'people' && !!me);
+		const held = answers.filter((t) => t !== null);
+		// A signed-in person's tables, on any device: each read as the person, and none twice.
+		const listed = me ? ((await call('GET', '/accounts/rooms')).rooms ?? []) : [];
+		const theirs = (
+			await Promise.all(
+				listed.map(async (/** @type {{ room: string, role: string }} */ r) => {
+					const answer = await call('GET', `/rooms/${encodeURIComponent(r.room)}`);
+					return answer.ok && !held.some((h) => h.room === r.room) ? { room: r.room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, role: r.role } : null;
+				})
+			)
+		).filter((t) => t !== null);
+		tables = [...held, ...theirs];
 	});
+
+	async function leave() {
+		await signOut();
+		me = null;
+		tables = (tables ?? []).filter((t) => t.as);
+	}
 
 	/** @param {NonNullable<typeof tables>[number]} table */
 	async function end(table) {
@@ -57,21 +82,27 @@
 </svelte:head>
 
 <Ask bind:this={ask} />
-<Shell title="Your tables" signedIn={false} onsignout={() => {}}>
+<Shell title="Your tables" signedIn={!!me} onsignout={leave}>
 	{#if error}<p class="refusal" role="alert">{error}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if tables === null}
 		<p role="status">Loading…</p>
 	{:else}
-		<Card title="Tables you host in this browser" headingLevel={2}>
+		{#if !me && providers.length > 0}
+			<Card title="Sign in" headingLevel={2}>
+				<p>Sign in to find your tables on any device. Your tables here stay yours.</p>
+				<SignInLinks {providers} next="/tables" />
+			</Card>
+		{/if}
+		<Card title={me ? `Tables of ${me.name}` : 'Tables you host in this browser'} headingLevel={2}>
 			<ul class="rows" aria-label="Your tables">
 				{#each tables as table (table.room)}
 					<li data-table={table.room}>
 						<strong>{table.name}</strong>
-						<small>{table.state === 'active' ? 'under way' : table.state}</small>
+						<small>{table.state === 'active' ? 'under way' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
 						<ButtonRow>
 							<Button variant="primary" href="/?mode=join&session={encodeURIComponent(table.room)}">Come back to {table.name}</Button>
-							{#if table.state === 'active' || table.state === 'paused'}
+							{#if table.role !== 'player' && (table.state === 'active' || table.state === 'paused')}
 								<Button variant="outline" {...click(() => end(table))}>End {table.name}</Button>
 							{/if}
 						</ButtonRow>
@@ -81,6 +112,8 @@
 				{/each}
 			</ul>
 			{#if mayOpen}<p><Button variant="secondary" href="/">Open a table</Button></p>{/if}
+			{#if !mayOpen && !me && providers.length > 0}<p><small>Tables here are opened by people who are signed in.</small></p>{/if}
+			{#if me}<p><Button variant="outline" href="/account">Your account</Button></p>{/if}
 		</Card>
 	{/if}
 </Shell>

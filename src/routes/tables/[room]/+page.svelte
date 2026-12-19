@@ -4,6 +4,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { call } from '../../manage/api.js';
+	import { providersOn, signOut as signOutPerson, whoAmI } from '../../manage/account.js';
+	import SignInLinks from '../../manage/SignInLinks.svelte';
 	import Shell from '../../manage/Shell.svelte';
 	import SignIn from '../../manage/SignIn.svelte';
 	import TableManager from '../../manage/TableManager.svelte';
@@ -13,6 +15,10 @@
 	let signedIn = $state(null);
 	let expired = $state(false);
 	let refused = $state(false);
+	/** Signed in as a person who hosts this table (no host link), and the ways to sign in. */
+	let person = $state(false);
+	/** @type {string[]} */
+	let providers = $state([]);
 
 	/** The host link as pasted, or as the address gave it, is `seat:secret`: the table is this page's. @param {string} typed */
 	const credential = (typed) => `${room}:${typed.includes('#') ? typed.slice(typed.indexOf('#') + 1) : typed}`;
@@ -28,10 +34,19 @@
 		const answer = fragment ? await call('POST', '/session', { credential: credential(fragment) }) : await call('GET', '/session');
 		signedIn = answer.ok && answer.role === 'host' && answer.room === room;
 		refused = !!fragment && !signedIn;
+		providers = await providersOn();
+		if (!signedIn && providers.length > 0 && (await whoAmI())) {
+			// A person who hosts this table needs no host link: their cookie stands for them here (the Portal's fixed rule, docs/accounts.md).
+			const mine = await call('GET', '/accounts/rooms');
+			person = signedIn = !!mine.rooms?.some((/** @type {{ room: string, role: string }} */ r) => r.room === room && r.role === 'host');
+		}
 	});
 
 	async function signOut() {
-		await call('DELETE', '/session');
+		if (person) {
+			await signOutPerson();
+			person = false;
+		} else await call('DELETE', '/session');
 		signedIn = false;
 		expired = false;
 	}
@@ -56,5 +71,6 @@
 			normalize={credential}
 			onsignin={(who) => (signedIn = who.role === 'host')}
 		/>
+		{#if providers.length > 0}<p>Or sign in, if this is your table.</p><SignInLinks {providers} next="/tables/{encodeURIComponent(room)}" />{/if}
 	{/if}
 </Shell>

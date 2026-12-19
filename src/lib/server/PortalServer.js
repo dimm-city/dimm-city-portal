@@ -20,6 +20,11 @@ import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
+import { accountCommands } from './accounts/commands.js';
+import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
+import { readCookie } from './accounts/oauth.js';
+import { createAccounts } from './accounts/service.js';
+import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -172,6 +177,10 @@ const MAX_COMMAND_DEPTH = 8;
 const MAX_JSON_DEPTH = 64;
 const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
 const MAX_PLAYERS = 64;
+/** What a person whose list of tables is full is told when they open or join one more. */
+const LIST_FULL = `You have as many tables as one person may keep (${MAX_TABLES}). Ask the operator to delete the ones you no longer need.`;
+/** The most seats one `account.claim` names. */
+const MAX_CLAIMS = 50;
 const MAX_PLAYER_COMMAND_JSON = 1000000;
 const PAGE_BYTES = 8 * 1024 * 1024;
 const MAX_ELEMENT_ID_LENGTH = 128;
@@ -591,7 +600,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', accounts?: { clients?: Record<string, any> }, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -664,8 +673,8 @@ export function createPortalServer(io, options = {}) {
 	) {
 		throw new TypeError('createPortalServer: allowedOrigins must be an array of origin strings');
 	}
-	if (options.whoMayOpen !== undefined && !['anyone', 'sites'].includes(options.whoMayOpen)) {
-		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone' or 'sites'");
+	if (options.whoMayOpen !== undefined && !['anyone', 'sites', 'people'].includes(options.whoMayOpen)) {
+		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone', 'sites' or 'people'");
 	}
 	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
 	// opened (not a site) is deleted after 30 days with no change. `null` turns each off.
@@ -736,8 +745,22 @@ export function createPortalServer(io, options = {}) {
 	// with neither option behaves exactly as before. The messages are short and say nothing about why.
 	// What the hook said about each socket. Kept here, not on `socket.data`, which a site's own
 	// middleware may write to.
-	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean }>} */
+	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean, person?: string }>} */
 	const users = new WeakMap();
+	/**
+	 * Accounts on a standalone Portal (accounts/service.js): null until the data folder is read. A Portal whose people a site signs in
+	 * (`authenticate`) has none of its own, and one with no data folder cannot keep any.
+	 * @type {Awaited<ReturnType<typeof createAccounts>>|null}
+	 */
+	let accounts = null;
+	const accountsFolder = authenticate ? undefined : /** @type {any} */ (given)?.directory;
+	/**
+	 * Whether a seat is held back from whoever has only its secret: it belongs to a site's user (with the hook) or to a person of this
+	 * Portal (an id of `PERSON_ID`'s shape). Read from the seat alone, so a file of people that cannot be read gives nobody a bound seat
+	 * back; a seat a site's user had is given back by its secret once the hook is gone, as before.
+	 * @param {PlayerRecord} player
+	 */
+	const isBound = (player) => !!player.userId && (!!authenticate || PERSON_ID.test(player.userId));
 
 	if (allowedOrigins || authenticate) {
 		io.use(async (socket, next) => {
@@ -781,6 +804,27 @@ export function createPortalServer(io, options = {}) {
 				console.error('Portal connection check failed');
 				next(new Error('Authentication failed'));
 			}
+		});
+	}
+
+	// A signed-in person's connection: the session cookie names them, as `authenticate` names a site's user. Their id, and the name
+	// they have now, are what seats are bound by. A connection from another origin is a guest: the cookie is for this Portal's own page.
+	if (typeof accountsFolder === 'string') {
+		io.use(async (socket, next) => {
+			try {
+				const { headers } = socket.handshake;
+				const token = readCookie(headers?.cookie, PERSON_COOKIE);
+				if (!token) return next();
+				const origin = headers.origin;
+				if (origin !== undefined && (() => { try { return new URL(origin).host; } catch { return null; } })() !== headers.host) return next();
+				await ready;
+				const found = accounts?.sessions.find(token);
+				const person = found && accounts?.people?.get(found.person);
+				if (found && person) users.set(socket, { id: person.id, name: person.name, canCreate: true, person: found.key });
+			} catch {
+				console.error('Portal sign-in check failed');
+			}
+			next();
 		});
 	}
 
@@ -1379,13 +1423,11 @@ export function createPortalServer(io, options = {}) {
 	 * @param {{ playerId?: string, secret?: string, userId?: string }} intent
 	 */
 	function applyLeave(session, intent) {
-		const player = intent.userId
-			? seatOf(session, intent.userId)
-			: typeof intent.playerId === 'string'
-				? session.players.get(intent.playerId)
-				: undefined;
-		// With the hook, a seat that belongs to a user is only given to that user.
-		if (player && (intent.userId || ((!authenticate || !player.userId) && secretMatches(intent.secret, player.secretHash)))) leave(null, session, player, !!intent.userId);
+		const mine = intent.userId ? seatOf(session, intent.userId) : undefined;
+		// With the hook a user has only their own seat; a signed-in person with none here may leave a guest seat they hold the secret of.
+		const held = !mine && !(intent.userId && authenticate) && typeof intent.playerId === 'string' ? session.players.get(intent.playerId) : undefined;
+		if (mine) leave(null, session, mine, true);
+		else if (held && !isBound(held) && secretMatches(intent.secret, held.secretHash)) leave(null, session, held, false);
 	}
 
 	/**
@@ -1396,7 +1438,7 @@ export function createPortalServer(io, options = {}) {
 	 * @param {boolean} [keepSeat] - with a hook the seat stays
 	 * @param {() => void} [done] - called once the end is stored, or what is pending for the session has been tried
 	 */
-	function leave(socket, session, player, keepSeat = !!socket && users.has(socket), done) {
+	function leave(socket, session, player, keepSeat = !!socket && !!player.userId && users.get(socket)?.id === player.userId, done) {
 		// A table the API opened is the site's: its seats are the site's to add and take away, and it ends when the site deletes it.
 		if (player.host && !session.api) return destroySession(session, done);
 
@@ -1431,16 +1473,11 @@ export function createPortalServer(io, options = {}) {
 			if (leftWhileLoading.delete(socket)) return;
 			if (socket.data.sessionId) return;
 			const user = users.get(socket);
-			// With a hook the seat belongs to the user; playerId and secret are not looked at.
-			const player = !session
-				? undefined
-				: user
-					? seatOf(session, user.id)
-					: typeof auth.playerId === 'string'
-						? session.players.get(auth.playerId)
-						: undefined;
-			// With the hook, a connection with no user is not given a seat that belongs to a user.
-			if (!session || !player || (!user && ((authenticate && player.userId) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
+			// With a hook the seat belongs to the user; playerId and secret are not looked at. A signed-in person comes back to the seat bound
+			// to them, or, with none here, to a guest seat by its secret as a guest does: coming back binds nothing (only `account.claim` does).
+			const mine = session && user ? seatOf(session, user.id) : undefined;
+			const player = mine ?? (session && (!user || user.person) && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined);
+			if (!session || !player || (!mine && (isBound(player) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
 				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
 				return;
 			}
@@ -2109,6 +2146,11 @@ export function createPortalServer(io, options = {}) {
 
 	/** Resolves when the admin state is read (or made on first start: the operator key is kept in the storage's folder, never in a setting). */
 	const ready = (async () => {
+		accounts = await createAccounts({ directory: accountsFolder, clients: options.accounts?.clients }).catch(async (e) => {
+			// An unreadable file of providers or people must not take the whole Portal down, and nothing is written over it.
+			console.error('Portal could not read its sign-in providers or people; accounts are off', e?.code ?? e?.name);
+			return createAccounts({});
+		});
 		const stored = await storage?.loadAdmin?.();
 		if (stored && typeof stored.operatorKey === 'string') {
 			admin.portalId = stored.portalId;
@@ -2123,6 +2165,20 @@ export function createPortalServer(io, options = {}) {
 		await saveAdmin();
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
+
+	/** The caller a person is at a table: its host seat if they host it, else the seat bound to them; null at a table that is none of theirs or a site's. @param {SessionRecord} session @param {string} person @returns {Caller|null} */
+	function personSeat(session, person) {
+		if (session.owner !== null || !accounts?.kept) return null;
+		const seat = session.host.userId === person ? session.host : seatOf(session, person);
+		return seat ? seatCaller(session, seat, person) : null;
+	}
+
+	/** What `authorize` needs of a table to place a person at it. @param {SessionRecord} session */
+	const roomAbout = (session) => ({
+		id: session.sessionId,
+		owner: session.owner,
+		...(accounts?.kept ? { host: session.host.userId, bound: [...session.players.values()].flatMap((q) => (!q.host && q.userId ? [q.userId] : [])) } : {})
+	});
 
 	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
 	const seatCaller = (session, player, person) => ({
@@ -2185,6 +2241,10 @@ export function createPortalServer(io, options = {}) {
 		const space = header.indexOf(' ');
 		const scheme = header.slice(0, space);
 		const value = header.slice(space + 1).trim();
+		if (scheme === 'Person') {
+			const person = accounts?.personOf(value);
+			return person ? { kind: 'person', person: person.id } : NO_CALLER;
+		}
 		if (scheme === 'Bearer') {
 			if (value.startsWith('dco_')) return secretMatches(value, hashSecret(admin.operatorKey)) ? { kind: 'operator' } : NO_CALLER;
 			const key = /^dcs_([0-9a-f]{16})_/.exec(value);
@@ -2199,7 +2259,7 @@ export function createPortalServer(io, options = {}) {
 			const [room, seat, secret, ...more] = value.split(':');
 			const session = more.length === 0 && ID_PATTERN.test(room ?? '') ? await fetchSession(room) : null;
 			const player = session?.players.get(seat);
-			if (!session || !player || (session.api && !session.invites) || (authenticate && player.userId)) return NO_CALLER;
+			if (!session || !player || (session.api && !session.invites) || isBound(player)) return NO_CALLER;
 			return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null) : NO_CALLER;
 		}
 		return NO_CALLER;
@@ -2239,6 +2299,7 @@ export function createPortalServer(io, options = {}) {
 	async function dispatch(command, caller, p) {
 		if (command === 'rooms.list') return roomsList(caller);
 		if (command.startsWith('sites.')) return sitesCommand(command, caller, p);
+		if (command.startsWith('account.') || command.startsWith('providers.')) return accountCommand(command, caller, p);
 		const room = p.room;
 		if (typeof room !== 'string' || !ID_PATTERN.test(room)) {
 			const denied = authorize(caller, command);
@@ -2263,12 +2324,19 @@ export function createPortalServer(io, options = {}) {
 			// And a table closed from outside sends no seat anything, an invite link's included.
 			if (!seat || seat.incarnation !== caller.incarnation || session.closed) caller = NO_CALLER;
 		}
-		const denied = authorize(caller, command, {
-			room: { id: room, owner: session.owner },
-			...(command === 'values.correct' || command === 'actions.use' ? { target: correctable(session, caller, p.target) } : {}),
+		// A signed-in person is placed at the table (`authorize` says whether they may), and from there acts as the seat that is theirs.
+		// Where that table sends no seat anything (closed), they are nobody, as a seat is.
+		const seat = caller.kind === 'person' ? personSeat(session, caller.person) : null;
+		if (caller.kind === 'person' && seat && session.closed) caller = NO_CALLER;
+		// A command that is about a seat's own participation is asked of the seat the person is.
+		const asked = seat && caller.kind === 'person' && (command === 'values.correct' || command === 'actions.use') ? seat : caller;
+		const denied = authorize(asked, command, {
+			room: roomAbout(session),
+			...(command === 'values.correct' || command === 'actions.use' ? { target: correctable(session, asked, p.target) } : {}),
 			...(command === 'actions.use' ? { who: actionWho(session, p.action) } : {})
 		});
 		if (denied) return fail(denied.status, denied.error);
+		if (caller.kind === 'person') caller = seat ?? NO_CALLER;
 		switch (command) {
 			case 'rooms.get': {
 				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
@@ -2776,6 +2844,7 @@ export function createPortalServer(io, options = {}) {
 	async function roomsList(caller) {
 		const denied = authorize(caller, 'rooms.list');
 		if (denied) return fail(denied.status, denied.error);
+		if (caller.kind === 'person') return personRooms(caller.person);
 		const listed = [...admin.rooms].filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site));
 		// Each with where it stands, so a screen needs no read of each table; one that cannot be loaded now has no state.
 		const rooms = await Promise.all(
@@ -2785,6 +2854,82 @@ export function createPortalServer(io, options = {}) {
 			})
 		);
 		return { ok: true, rooms };
+	}
+
+	/** Whether a person's list of tables holds as many as it may (`MAX_TABLES`): a table they opened or joined beyond it would be lost to them. @param {string} person */
+	const listFull = (person) => (accounts?.people?.tablesOf(person).length ?? 0) >= MAX_TABLES;
+
+	/** The tables a person hosts or has a seat at, wherever they sign in; one that is gone, or no longer theirs, is forgotten. @param {string} person */
+	async function personRooms(person) {
+		/** @type {Record<string, any>[]} */
+		const rooms = [];
+		for (const room of accounts?.people?.tablesOf(person) ?? []) {
+			const session = await fetchSession(room).catch(() => undefined);
+			const as = session && !session.closed ? personSeat(session, person) : null;
+			if (session === undefined) continue; // not readable now: kept
+			if (!session || !as) {
+				await accounts?.people?.dropTable(person, room);
+				continue;
+			}
+			rooms.push({ room, name: session.name, state: stateOf(session), role: session.host.userId === person ? 'host' : 'player' });
+		}
+		return { ok: true, rooms };
+	}
+
+	/**
+	 * Make a seat a person's, stored before it is confirmed: the table's change is written, then the seat is theirs and their list
+	 * has it. Refused (`failed`) when the seat is another's by then.
+	 * @param {SessionRecord} session @param {PlayerRecord} player @param {string} person @param {() => void} then @param {() => void} failed
+	 */
+	function bindSeat(session, player, person, then, failed) {
+		inOrder(session, () => {
+			if (player.userId && player.userId !== person) return failed();
+			store(
+				session,
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) })),
+				() => {
+					player.userId = person;
+					accounts?.people?.addTable(person, session.sessionId);
+					then();
+				},
+				failed
+			);
+		});
+	}
+
+	/**
+	 * A guest who signs in keeps what their browser holds: each seat they can show the secret of, at a table no site runs, that nobody
+	 * has bound, and where they have no seat yet, becomes theirs. Nothing else is touched.
+	 * @param {string} person @param {Record<string, any>} p
+	 */
+	async function claimSeats(person, p) {
+		if (!Array.isArray(p.seats) || p.seats.length > MAX_CLAIMS) return fail(400, `Name at most ${MAX_CLAIMS} seats.`);
+		let claimed = 0;
+		for (const c of p.seats) {
+			if (!isPlainObject(c) || typeof c.room !== 'string' || !ID_PATTERN.test(c.room) || typeof c.seat !== 'string') continue;
+			const session = await fetchSession(c.room).catch(() => null);
+			const player = session?.players.get(c.seat);
+			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || listFull(person)) continue;
+			await new Promise((done) => bindSeat(session, player, person, () => ((claimed += 1), done(undefined)), () => done(undefined)));
+		}
+		return { ok: true, claimed };
+	}
+
+	const runAccountCommand = accountCommands({
+		get accounts() {
+			return /** @type {any} */ (accounts);
+		},
+		why: authenticate ? 'site' : accountsFolder ? 'unreadable' : 'memory',
+		dropSockets: (key) => {
+			for (const s of io.sockets.sockets.values()) if (users.get(s)?.person === key) s.disconnect(true);
+		}
+	});
+	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
+	async function accountCommand(command, caller, p) {
+		const denied = authorize(caller, command);
+		if (denied) return fail(denied.status, denied.error);
+		if (command === 'account.claim') return claimSeats(/** @type {any} */ (caller).person, p);
+		return runAccountCommand(command, caller, p);
 	}
 
 	/** The operator's commands on sites. A site key is shown once; only a hash of it is kept. @param {string} command @param {Caller} caller @param {Record<string, any>} p */
@@ -3405,6 +3550,8 @@ export function createPortalServer(io, options = {}) {
 			const user = users.get(socket);
 			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
 			if (options.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
+			if (options.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
+			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
 				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
 			}
@@ -3473,7 +3620,10 @@ export function createPortalServer(io, options = {}) {
 				store(
 					session,
 					() => storage?.saveMeta(session.sessionId, metaOf(session)),
-					() => socket.emit('sessionCreated', joinPayload(session, host, false, secret)),
+					() => {
+						socket.emit('sessionCreated', joinPayload(session, host, false, secret));
+						if (user?.person) accounts?.people?.addTable(user.id, session.sessionId);
+					},
 					() => {
 						sessions.delete(session.sessionId);
 						writers.delete(session.sessionId);
@@ -3502,9 +3652,11 @@ export function createPortalServer(io, options = {}) {
 				}
 				const playerName = user ? user.name : cleanName(data?.player?.name);
 				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
+				if (!seat && user?.person && listFull(user.id)) return sendError(LIST_FULL);
 
 				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
 					bind(socket, session, player);
+					if (user?.person) accounts?.people?.addTable(user.id, session.sessionId);
 					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret));
 					socket.to(session.sessionId).emit('playersUpdated', {
 						sessionId: session.sessionId,
@@ -4240,7 +4392,7 @@ export function createPortalServer(io, options = {}) {
 		await ready;
 		const session = typeof room === 'string' && ID_PATTERN.test(room) ? await fetchSession(room) : null;
 		if (command === 'rooms.import' && !session) return authorize(caller, command);
-		return authorize(caller, command, { room: session && { id: room, owner: session.owner } });
+		return authorize(caller, command, { room: session && roomAbout(session) });
 	}
 	// A sign-in from the built-in screens is limited by address as a join is: a sign-in replaces the oldest when the handler holds
 	// as many as it keeps, so this bounds how fast anyone can push others out. No address known: no limit to share.
@@ -4251,7 +4403,15 @@ export function createPortalServer(io, options = {}) {
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */
+	let accountRoutesOf = null;
+	const accountRoutes = async (/** @type {Request} */ request, /** @type {string[]} */ parts, /** @type {any} */ where) => {
+		if (parts[0] !== 'accounts') return null;
+		await ready;
+		accountRoutesOf ??= createAccountRoutes({ accounts: /** @type {any} */ (accounts), signInWait });
+		return accountRoutesOf(request, parts, where);
+	};
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',

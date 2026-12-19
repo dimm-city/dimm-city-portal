@@ -3,7 +3,7 @@
  * socket, a function call or an HTTP request, asks it before anything else.
  */
 
-/** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null }} Caller */
+/** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null } | { kind: 'person', person: string }} Caller */
 
 export const NO_CALLER = /** @type {Caller} */ ({ kind: 'none' });
 /** What a room, a seat and an id of one's own may look like: they are in addresses, file names and tickets. */
@@ -11,7 +11,7 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Which roles may run each command. A seat is `host` or `player`. `values.correct` is decided by ownership, below. */
 const WHO = /** @type {Record<string, string[]>} */ ({
-	'rooms.list': ['operator', 'site'],
+	'rooms.list': ['operator', 'site', 'person'],
 	'rooms.put': ['operator', 'site'],
 	'rooms.get': ['operator', 'site', 'host', 'player'],
 	'events.read': ['operator', 'site', 'host', 'player'],
@@ -41,8 +41,19 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'targets.audience': ['operator', 'site'],
 	'sites.create': ['operator'],
 	'sites.list': ['operator'],
-	'sites.revoke': ['operator']
+	'sites.revoke': ['operator'],
+	// A signed-in person (accounts on a standalone Portal, docs/accounts.md) acts for themselves; the providers are the operator's.
+	'account.get': ['person'],
+	'account.rename': ['person'],
+	'account.signout': ['person'],
+	'account.claim': ['person'],
+	'providers.list': ['operator'],
+	'providers.put': ['operator'],
+	'providers.delete': ['operator']
 });
+
+/** Every command the gate knows. */
+export const COMMANDS = Object.keys(WHO).concat(['values.correct', 'actions.use']);
 
 /** What a refusal says when a host or the operator tries to start a sitting at a table a site runs. */
 export const SITE_STARTS = 'This table\u2019s sittings are started by the site that runs it.';
@@ -53,8 +64,8 @@ const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can c
 /**
  * @param {Caller} caller
  * @param {string} command
- * @param {{ room?: { id: string, owner: string|null }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[] }} [about]
- *   `room`: for a command about one room, the room (null: there is none). `target`: for `values.correct` and `actions.use`, the
+ * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[] }} [about]
+ *   `room`: for a command about one room, the room (null: there is none; `host` the person the host seat is bound to and `bound` the people the other seats are bound to, on a table no site runs). `target`: for `values.correct` and `actions.use`, the
  *   participation (null: there is none), whether the caller owns it and whether it may see it. `who`: for `actions.use`, the
  *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself.
  * @returns {{ status: number, error: string }|null} null when allowed, else the refusal: 401 no credential,
@@ -62,10 +73,13 @@ const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can c
  */
 export function authorize(caller, command, about = {}) {
 	if (caller.kind === 'none') return { status: 401, error: 'A credential is required.' };
-	const role = caller.kind === 'seat' ? (caller.host ? 'host' : 'player') : caller.kind;
 	const { room, target, who } = about;
+	// A person is the host of the table whose host seat is bound to them, the player of one with a seat bound to them, and nothing at any other.
+	// A table a site runs is never theirs. With no table in question they are just a person.
+	const personRole = caller.kind === 'person' && room ? (room.owner !== null ? null : room.host === caller.person ? 'host' : room.bound?.includes(caller.person) ? 'player' : null) : null;
+	const role = caller.kind === 'seat' ? (caller.host ? 'host' : 'player') : caller.kind === 'person' && room ? (personRole ?? 'none') : caller.kind;
 	if (room !== undefined) {
-		const visible = room !== null && (caller.kind === 'operator' || (caller.kind === 'site' && room.owner === caller.site) || (caller.kind === 'seat' && caller.room === room.id));
+		const visible = room !== null && (caller.kind === 'operator' || (caller.kind === 'site' && room.owner === caller.site) || (caller.kind === 'seat' && caller.room === room.id) || personRole !== null);
 		if (!visible) return { status: 404, error: 'No such table.' };
 	}
 	if (command === 'values.correct') {
