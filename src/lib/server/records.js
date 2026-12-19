@@ -14,6 +14,71 @@ export const MAX_RECORD_OPS = 5000;
 export const MAX_RECORD_BYTES = 8_000_000;
 
 /**
+ * The reserve (design section 5a). A record is full for ordinary operations before it is full: the last operations and bytes are
+ * kept for the ones that REDUCE access, so a full record never leaves something open that a site could have closed. For each
+ * participation present: one final narrowing and one departure; for each seat (the host's cannot be removed): one removal; for
+ * each item: one Hide and one removal. The reserve is worked out from what the table holds when an operation is decided, and an
+ * operation that adds one of those (a registration, a seat, an item) must leave its own reserve free, so it is refused instead.
+ * Each line is held to the worst it can be: the fields' own limits below, written the way JSON writes the longest.
+ */
+const FIELD_MAX = { op: 64, seat: 64, person: 128, target: 128, item: 128, generation: 128 };
+const SIX = '\u0001'; // JSON writes it as six bytes: the most one character can be
+/** The longest line of each type a reduction can be, in UTF-8 bytes (no line feed). */
+export const REDUCTION_LINE_MAX = (() => {
+	const make = (type, target, data) =>
+		Buffer.byteLength(
+			JSON.stringify({
+				n: MAX_RECORD_OPS, seq: Number.MAX_SAFE_INTEGER, op: SIX.repeat(FIELD_MAX.op), generation: 'g'.repeat(FIELD_MAX.generation), at: '2000-01-01T00:00:00.000Z',
+				actor: { seat: 's'.repeat(FIELD_MAX.seat), incarnation: Number.MAX_SAFE_INTEGER, person: SIX.repeat(FIELD_MAX.person) },
+				type, ...(target ? { target: 't'.repeat(FIELD_MAX.target) } : {}), data
+			})
+		);
+	const seat = 's'.repeat(FIELD_MAX.seat);
+	const item = SIX.repeat(FIELD_MAX.item);
+	return /** @type {Record<string, number>} */ ({
+		'target.audience': make('target.audience', true, { audience: [seat], audienceVersion: Number.MAX_SAFE_INTEGER }),
+		'target.left': make('target.left', true, {}),
+		'seat.delete': make('seat.delete', false, { seat, incarnation: Number.MAX_SAFE_INTEGER }),
+		'item.audience': make('item.audience', false, { item, audience: 'host', version: Number.MAX_SAFE_INTEGER }),
+		'item.removed': make('item.removed', false, { item })
+	});
+})();
+const L = REDUCTION_LINE_MAX;
+
+/** What the reserve is for a table holding `participations` present participations, `seats` removable seats and `items` items. @param {{ participations: number, seats: number, items: number }} held */
+export const reserveOf = ({ participations, seats, items }) => ({
+	ops: 2 * participations + seats + 2 * items,
+	bytes: participations * (L['target.audience'] + L['target.left']) + seats * L['seat.delete'] + items * (L['item.audience'] + L['item.removed'])
+});
+
+/** An audience no narrower is wanted than: the host alone, or the owner's seat (and the host, who always sees). @param {unknown} audience @param {string} seat */
+const final = (audience, seat) => audience === 'host' || (Array.isArray(audience) && audience.length === 1 && audience[0] === seat);
+/**
+ * Whether a change of a participation's audience is a reduction: it ends at the owner and the host, or the host alone, and
+ * did not start there. Anything else, a narrowing to some other list too, is ordinary. At most once for a participation
+ * once the budget is used (a widening is ordinary, so it cannot be undone), which is what the reserve holds for.
+ * @param {{ seat: string, audience: unknown }} before @param {{ audience: unknown }} after
+ */
+export const narrowsTarget = (before, after) => final(after.audience, before.seat) && !final(before.audience, before.seat);
+/** Whether a change of an item's audience is a Hide: it ends at the host alone and did not start there. @param {{ audience: unknown }} before @param {{ audience: unknown }} after */
+export const hidesItem = (before, after) => after.audience === 'host' && before.audience !== 'host';
+
+/**
+ * Whether a record takes one more line. An ordinary operation must leave the reserve of the table as it will be; a reduction
+ * (which is a line no longer than `REDUCTION_LINE_MAX` says) only the caps themselves, which stay the hard ceiling.
+ * @param {SittingRecord} rec @param {string} line @param {{ participations: number, seats: number, items: number }} held - the table after the operation
+ * @param {string|null} reduction - the line type of a reduction, null for an ordinary operation
+ */
+export function takes(rec, line, held, reduction) {
+	const count = rec.count + 1;
+	const bytes = bytesOf(rec) + Buffer.byteLength(line);
+	if (count > MAX_RECORD_OPS || bytes > MAX_RECORD_BYTES) return false;
+	if (reduction) return Buffer.byteLength(line) <= (L[reduction] ?? 0);
+	const reserve = reserveOf(held);
+	return count + reserve.ops <= MAX_RECORD_OPS && bytes + reserve.bytes <= MAX_RECORD_BYTES;
+}
+
+/**
  * @typedef {Object} SittingRecord
  * @property {'active'|'paused'|'ended'|'acknowledged'} state
  * @property {number} count - the operations it holds

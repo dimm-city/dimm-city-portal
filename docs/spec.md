@@ -744,6 +744,38 @@ or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{ta
 files routes are in the paragraphs below. `GET /rooms` answers each table's `state` (`none`, `active`, `paused`, `ended`, `closed`,
 as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table.
 
+**Refusal codes.** A refusal a site must tell apart carries `code` beside `error` (the text and the HTTP status are as they were); the
+names are the constants of `src/lib/server/codes.js`. No other refusal has one: a site goes by the status and the text.
+
+| `code` | Status | Meaning |
+| --- | --- | --- |
+| `record_full` | 409 | The sitting's record is at its ordinary budget (below): this operation is not recorded. Only a reduction is accepted now; End the sitting. |
+| `copy_budget_full` | 413 | The table's frozen copies and basics would pass 20 MB (a registration or a return). |
+| `files_full` | 413 | The table already holds the most files, or the most bytes of them, it may (a file put). |
+| `stale_audience_version` | 409 | A change of a participation's audience named a version that is not the current one; the answer carries `audienceVersion`. |
+| `stale_generation` | 409 | The command names a sitting that is not the table's current one, or a generation that is over. |
+| `sitting_paused` | 409 | The sitting is paused; a command that needs play is refused. |
+| `sitting_ended` | 409 | The sitting has ended. |
+| `room_closed` | 409 | The table was closed from outside; nothing but the close again and an acknowledgement is accepted. |
+
+Without a code: an operation id used for different content, a retry of an operation of a sitting that is over, a table id in use,
+Pause of a paused sitting and Resume of one that is not paused, a Resume that this Portal's rule sets cannot play, an item's version that is
+not the one named, a participation that has left, a table with its most participations, seats or items, a record not frozen, an
+export of a sitting that is not frozen, a file still named by something, a file put twice, a second host seat, the host seat taken away
+and a full table of seats (all 409), and a request body over its limit (413).
+
+**The record's reserve.** The sitting's record holds at most 5,000 operations and 8,000,000 bytes (the ceiling the export's limits are
+computed from), but an ordinary operation is recorded only while the record stays at or under the *ordinary budget*, the cap less a reserve
+that the table's present state needs to close what is open: for each present participation one final narrowing and one departure, for
+each seat but the host's one removal, for each item one Hide and one removal, in operations and in bytes (each line at the worst it can be:
+`REDUCTION_LINE_MAX` in `records.js`, from the field limits). It is worked out from the table as the operation leaves it, so registering a
+participation, putting a seat or an item is itself refused (`record_full`) when the reserve it would need is no longer free. Past the budget only
+a **reduction** is accepted, and recorded: a `DELETE` of a participation or of a seat; an item's removal; an audience change of an item that
+ends at the host alone and did not start there (a Hide); an audience change of a participation that ends at its owner's seat alone (the owner
+and the host, who always sees) or at the host alone and did not start at one of those. Every other change, a narrowing to some other list too,
+is ordinary; since a widening is ordinary, a participation or an item is reduced once past the budget, which is what the reserve holds. Pause,
+Resume, End and a close record nothing and work at any size.
+
 **Events** (`GET /rooms/{room}/events?after=n`, `events.read`; the operator, the owning site and any seat of the table). What was said
 and rolled at the table, oldest first, as this caller may see it, by the one rule the socket feed follows: a seat gets the public messages
 and rolls and the private ones it is in (as sender or recipient); the operator and a site, who hold no seat, the public ones. A private

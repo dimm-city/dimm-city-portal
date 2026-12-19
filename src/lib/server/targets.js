@@ -5,6 +5,7 @@
  * `targetFor` is the one way a participation leaves the hub. The hub never reads `sheet.data`.
  */
 
+import { CODES } from './codes.js';
 import { cleanAudience, incarnationsOf, maySee } from './items.js';
 
 export const MAX_TARGETS = 200;
@@ -178,7 +179,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (targets.size >= MAX_TARGETS) return conflict('The table has as many participations as it can hold.');
 		/** Refused, 413, when the table's copies would pass their budget. @param {Target} t */
 		const overBudget = (t) => [...targets.values()].reduce((n, x) => n + copyBytes(x), copyBytes(t)) > MAX_TABLE_COPY_BYTES;
-		const full = { error: `The table's frozen copies and basics may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413 };
+		const full = { error: `The table's frozen copies and basics may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
 		/** @type {Target} */
 		let after;
 		if (predecessor !== undefined) {
@@ -212,7 +213,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (!Number.isSafeInteger(p.expect)) return bad('A change of audience names the audience version it expects.');
 		const clean = cleanAudience(p.audience, players);
 		if (!clean) return bad('That is not an audience.');
-		if (p.expect !== before.audienceVersion) return conflict('That participation’s audience has changed since: its audience version is not the one you named.', { audienceVersion: before.audienceVersion });
+		if (p.expect !== before.audienceVersion) return conflict('That participation’s audience has changed since: its audience version is not the one you named.', { audienceVersion: before.audienceVersion, code: CODES.staleAudienceVersion });
 		const { inc: _i, ...rest } = before;
 		const inc = incarnationsOf(clean, players);
 		const after = { ...rest, audience: clean, ...(inc ? { inc } : {}), audienceVersion: before.audienceVersion + 1 };
