@@ -2187,6 +2187,14 @@ export function createPortalServer(io, options = {}) {
 
 	/** @param {number} status @param {string} error @param {Record<string, any>} [more] */
 	const fail = (status, error, more = {}) => ({ ok: false, status, error, ...more });
+	/**
+	 * The code of the refusal "That sitting has ended.": `sitting_ended` when the command names the table's current sitting and
+	 * it has ended, `stale_generation` when it names another (an earlier one, or none the table has).
+	 * @param {SessionRecord} session @param {unknown} sitting
+	 */
+	const endedCode = (session, sitting) => (sitting === session.sittingId ? CODES.sittingEnded : CODES.staleGeneration);
+	/** The code of a socket's "The sitting is paused." on a sitting that is paused or, on an API table, ended. @param {SessionRecord} session */
+	const frozenCode = (session) => (session.paused ? CODES.sittingPaused : CODES.sittingEnded);
 	/** What a socket's ack carries: the answer without the HTTP status. @param {Record<string, any>} result */
 	const wire = ({ status: _status, ...answer }) => answer;
 
@@ -2366,7 +2374,7 @@ export function createPortalServer(io, options = {}) {
 				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
 				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.', { code: CODES.roomClosed }));
 				if (fence !== 'none') {
-					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.', { code: session.sittingEnded ? CODES.sittingEnded : CODES.staleGeneration }));
+					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.', { code: endedCode(session, p.sitting) }));
 					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.', { code: CODES.sittingPaused }));
 					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.', { code: CODES.staleGeneration }));
 				}
@@ -3524,11 +3532,11 @@ export function createPortalServer(io, options = {}) {
 				// A command names its sitting and generation; one for another sitting, an old generation, or a
 				// sitting that is ended or paused changes nothing.
 				if (session.sittingEnded || payload.sitting !== session.sittingId) {
-					return answer({ ok: false, error: 'That sitting has ended.' });
+					return answer({ ok: false, error: 'That sitting has ended.', code: endedCode(session, payload.sitting) });
 				}
-				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.' });
+				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
 				if (payload.generation !== session.generationId) {
-					return answer({ ok: false, error: 'That generation is over: the table was resumed.' });
+					return answer({ ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
 				}
 				const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
 				if (wait) return answer(refusal(wait));
@@ -3627,7 +3635,7 @@ export function createPortalServer(io, options = {}) {
 				const { session } = ctx;
 				inOrder(session, () => {
 					// A frozen sitting's export must stay the bytes its record names: an API table's fog waits for the Resume too.
-					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, error: 'The sitting is paused.' });
+					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, error: 'The sitting is paused.', code: frozenCode(session) });
 					const result = apply(session, args[0]);
 					if ('error' in result) return reply(ack, { ok: false, error: result.error });
 					return store(
@@ -3725,8 +3733,8 @@ export function createPortalServer(io, options = {}) {
 		 */
 		const uploader = (ack) => {
 			const ctx = context(socket);
-			const refuse = (/** @type {string} */ error) =>
-				reply(ack, { ok: false, error, wanted: ctx ? wantsSnapshot(ctx.session) : false });
+			const refuse = (/** @type {string} */ error, more = {}) =>
+				reply(ack, { ok: false, error, ...more, wanted: ctx ? wantsSnapshot(ctx.session) : false });
 			if (!ctx || !ctx.player.host) {
 				refuse('Only the host can send a snapshot.');
 				return null;
@@ -3739,7 +3747,7 @@ export function createPortalServer(io, options = {}) {
 			if (!up) return;
 			const { session, refuse } = up;
 			// A frozen sitting of an API table keeps its board as its export holds it.
-			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.');
+			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
 			const mine = session.upload?.socket === socket;
 			if (session.upload && !mine) return refuse('Another snapshot is being uploaded.');
 			session.upload = null;
@@ -3807,7 +3815,7 @@ export function createPortalServer(io, options = {}) {
 			const upload = session.upload;
 			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
 			session.upload = null;
-			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.');
+			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
 			if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
 
 			// Everything is checked before anything changes. Nothing the hub already knows about an
@@ -3852,8 +3860,8 @@ export function createPortalServer(io, options = {}) {
 			const wait = seatWait(player, 'dice', lim.diceRolls);
 			if (wait) return tooFast('requestDiceRoll', wait);
 			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.');
-				if (session.api && session.sittingEnded) return sendError('The sitting has ended.');
+				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
+				if (session.api && session.sittingEnded) return sendError('The sitting has ended.', { code: CODES.sittingEnded });
 				const asked = parseDice(data?.expression);
 				if ('error' in asked) return sendError(asked.error);
 
@@ -3963,7 +3971,7 @@ export function createPortalServer(io, options = {}) {
 				let line = null;
 				if (session.api && !to) {
 					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
-					if (!added) return sendError('This sitting\u2019s record is full: end the sitting.');
+					if (!added) return sendError('This sitting\u2019s record is full: end the sitting.', { code: CODES.recordFull });
 					({ line, records } = added);
 				}
 				return store(
@@ -3990,7 +3998,7 @@ export function createPortalServer(io, options = {}) {
 			const wait = seatWait(player, 'chat', lim.chat);
 			if (wait) return tooFast('sendChat', wait);
 			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.');
+				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
 				if (to && 'error' in to) return sendError(to.error);
 				const text = typeof data?.text === 'string' ? data.text.trim() : '';

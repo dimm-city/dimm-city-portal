@@ -8,7 +8,13 @@ import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { startApi, newSite } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { CODES } from '../../../src/lib/server/codes.js';
-import { MAX_RECORD_BYTES, MAX_RECORD_OPS, REDUCTION_LINE_MAX, append, hidesItem, narrowsTarget, newRecord, reserveOf, takes } from '../../../src/lib/server/records.js';
+import { FIELD_MAX, MAX_RECORD_BYTES, MAX_RECORD_OPS, REDUCTION_LINE_MAX, append, hidesItem, narrowsTarget, newRecord, reserveOf, takes } from '../../../src/lib/server/records.js';
+import { readExport } from '../../../src/lib/server/roomExport.js';
+import { decideItem } from '../../../src/lib/server/items.js';
+import { decideTarget } from '../../../src/lib/server/targets.js';
+import { createSeatTicket, verifySeatTicket, ticketSecret } from '../../../src/lib/server/token.js';
+import { emitAck, fenceOf, addElement, strokeElem, received } from '../fixtures.js';
+import { until as waitFor } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 
@@ -226,22 +232,53 @@ describe('the codes of the refusals a site must tell apart', () => {
 });
 
 describe('the reserve is pure arithmetic over fixed worst-case lines', () => {
-	/** A line as long as a line of that type can be: every free field at its limit, each character six bytes. */
+	/** A line as long as a line of that type can be: every free field at its limit, each character of a free text six bytes. */
 	const worstLine = (type, target, data) =>
-		append(newRecord('g'.repeat(128)), {
-			seq: Number.MAX_SAFE_INTEGER, op: '\u0001'.repeat(64), actor: { seat: 's'.repeat(64), incarnation: Number.MAX_SAFE_INTEGER, person: '\u0001'.repeat(128) }, type, ...(target ? { target: 't'.repeat(128) } : {}), data
+		append({ ...newRecord('g'), count: MAX_RECORD_OPS - 1 }, {
+			seq: Number.MAX_SAFE_INTEGER, op: '\u0001'.repeat(FIELD_MAX.op), generation: 'g'.repeat(FIELD_MAX.generation), at: new Date(0).toISOString(), actor: { seat: 's'.repeat(FIELD_MAX.seat), incarnation: Number.MAX_SAFE_INTEGER, person: '\ud800'.repeat(FIELD_MAX.person) }, type, ...(target ? { target: 't'.repeat(FIELD_MAX.target) } : {}), data
 		}).line;
-	const seat = 's'.repeat(64);
 
-	test('no reduction line the hub can write is longer than the maximum the reserve assumes', () => {
+	test('no reduction line the hub can write is longer than the maximum the reserve assumes, an imported seat id of 128 included', () => {
+		const seat = 's'.repeat(128); // what an import takes (`roomExport.js`): the hub's own seats are 64
+		const item = '"'.repeat(64) + '\\'.repeat(64); // escaped as two bytes each; a control character as six
 		const lines = {
 			'target.audience': worstLine('target.audience', true, { audience: [seat], audienceVersion: Number.MAX_SAFE_INTEGER }),
 			'target.left': worstLine('target.left', true, {}),
 			'seat.delete': worstLine('seat.delete', false, { seat, incarnation: Number.MAX_SAFE_INTEGER }),
-			'item.audience': worstLine('item.audience', false, { item: '\u0001'.repeat(128), audience: 'host', version: Number.MAX_SAFE_INTEGER }),
-			'item.removed': worstLine('item.removed', false, { item: '\u0001'.repeat(128) })
+			'item.audience': worstLine('item.audience', false, { item: '\u001f'.repeat(128), audience: 'host', version: Number.MAX_SAFE_INTEGER }),
+			'item.removed': worstLine('item.removed', false, { item: '\u0000'.repeat(128) })
 		};
 		for (const [type, line] of Object.entries(lines)) assert.ok(Buffer.byteLength(line) <= REDUCTION_LINE_MAX[type], `${type}: ${Buffer.byteLength(line)} <= ${REDUCTION_LINE_MAX[type]}`);
+		assert.ok(Buffer.byteLength(worstLine('item.removed', false, { item })) <= REDUCTION_LINE_MAX['item.removed']);
+	});
+
+	test('the field limits the reserve assumes are the validators’ own: one more is refused everywhere', async () => {
+		const count = () => 1;
+		const players = new Map([['host', { id: 'host', host: true, incarnation: 1 }], ['ana', { id: 'ana', host: false, incarnation: 1 }]]);
+		const session = { items: new Map(), itemsGone: new Set(), players, files: new Map(), targets: new Map() };
+		const item = (id) => decideItem(session, 'put', { item: { id, type: 'handout', audience: 'host' } }, count);
+		assert.ok(!('error' in item('\u0001'.repeat(FIELD_MAX.item))));
+		assert.equal(item('\u0001'.repeat(FIELD_MAX.item + 1)).status, 400, 'an item id');
+		const target = (id) => decideTarget(session, 'put', { target: id, seat: 'ana', incarnation: 1 }, count);
+		assert.ok(!('error' in target('t'.repeat(FIELD_MAX.target))));
+		assert.equal(target('t'.repeat(FIELD_MAX.target + 1)).status, 400, 'a participation id');
+		assert.equal(target('\u00e9').status, 400, 'a participation id is ASCII');
+		const key = 'k'.repeat(43);
+		const claims = (person) => ({ site: 's', portal: 'p', room: 'r', sitting: 's', generation: 'g', seat: 'ana', incarnation: 1, person, name: 'Ana' });
+		assert.ok(verifySeatTicket(createSeatTicket(claims('\u0001'.repeat(FIELD_MAX.person)), key), ticketSecret(key)));
+		assert.throws(() => createSeatTicket(claims('p'.repeat(FIELD_MAX.person + 1)), key), 'a person');
+
+		const t = await world();
+		assert.equal((await t.table.send('PUT', '/items/a', { op: '\u0001'.repeat(FIELD_MAX.op), type: 'handout', audience: 'host', data: {} })).status, 200);
+		assert.equal((await t.table.send('PUT', '/items/b', { op: 'o'.repeat(FIELD_MAX.op + 1), type: 'handout', audience: 'host', data: {} })).status, 400, 'an operation id');
+		assert.equal((await t.table.send('PUT', `/seats/${'s'.repeat(65)}`, { name: 'S' })).status, 400, 'a seat id the hub puts');
+		await t.pause();
+		const doc = JSON.parse((await t.exported()).text);
+		const withSeat = (id) => readExport({ ...doc, seats: [...doc.seats, { id, incarnation: 1, name: 'S', host: false }] });
+		assert.ok(!('error' in withSeat('s'.repeat(FIELD_MAX.seat))), 'an imported seat id of 128');
+		assert.match(/** @type {any} */ (withSeat('s'.repeat(FIELD_MAX.seat + 1))).error, /a seat/);
+		assert.match(/** @type {any} */ (readExport({ ...doc, generation: 'g'.repeat(FIELD_MAX.generation + 1) })).error, /generation/);
+		await t.close();
 	});
 
 	test('the reserve is two lines for each participation, one for each seat, two for each item, and a reduction longer than its maximum is not taken', () => {
@@ -256,14 +293,20 @@ describe('the reserve is pure arithmetic over fixed worst-case lines', () => {
 		assert.equal(takes(rec, 'x'.repeat(REDUCTION_LINE_MAX['target.left'] + 1), { participations: 0, seats: 0, items: 0 }, 'target.left'), false, 'a reduction line is held to its maximum');
 	});
 
-	test('what is a reduction: an audience that ends at the owner and the host, or the host alone, and did not start there', () => {
-		const at = (audience) => ({ seat: 'ana', audience });
+	test('what is a final narrowing: to the owner (its seat at its incarnation) when the owner was in it, or to the host alone, from an audience that was not final', () => {
+		/** Ana's participation, played from ana at incarnation 1; a list audience at the incarnations given (1 by default). */
+		const at = (audience, inc = {}) => ({ seat: 'ana', incarnation: 1, audience, ...(Array.isArray(audience) ? { inc: Object.fromEntries(audience.map((s) => [s, inc[s] ?? 1])) } : {}) });
 		assert.equal(narrowsTarget(at('everyone'), at(['ana'])), true);
 		assert.equal(narrowsTarget(at(['ana', 'bo']), at(['ana'])), true);
 		assert.equal(narrowsTarget(at(['ana', 'bo']), at('host')), true);
-		assert.equal(narrowsTarget(at(['bo']), at(['ana'])), true, 'the owner and the host: final');
+		assert.equal(narrowsTarget(at(['bo']), at('host')), true);
+		assert.equal(narrowsTarget(at(['bo']), at(['ana'])), false, 'it would let the owner in: ordinary');
+		assert.equal(narrowsTarget(at(['ana', 'bo'], { ana: 2 }), at(['ana'])), false, 'the owner was not in it: ana at another incarnation is not the owner');
+		assert.equal(narrowsTarget(at('everyone'), at(['ana'], { ana: 2 })), false, 'ana at another incarnation is not the owner: not final');
+		assert.equal(narrowsTarget(at(['ana'], { ana: 2 }), at('host')), true, 'the seat at another incarnation was not final');
 		assert.equal(narrowsTarget(at(['ana']), at('host')), false, 'already final: one reduction a participation');
 		assert.equal(narrowsTarget(at(['ana']), at(['ana'])), false, 'no change');
+		assert.equal(narrowsTarget(at('host'), at('host')), false, 'no change');
 		assert.equal(narrowsTarget(at('everyone'), at(['ana', 'bo'])), false, 'narrower, but not final: ordinary');
 		assert.equal(narrowsTarget(at(['ana']), at('everyone')), false, 'a widening');
 		assert.equal(narrowsTarget(at('host'), at(['ana'])), false, 'a widening');
@@ -271,5 +314,88 @@ describe('the reserve is pure arithmetic over fixed worst-case lines', () => {
 		assert.equal(hidesItem({ audience: ['ana'] }, { audience: 'host' }), true);
 		assert.equal(hidesItem({ audience: 'host' }, { audience: 'host' }), false);
 		assert.equal(hidesItem({ audience: 'everyone' }, { audience: ['ana'] }), false);
+	});
+});
+
+describe('past the budget a reduction never lets anyone in', () => {
+	test('a participation shared with bo alone is not "narrowed" to its owner past the budget: that is ordinary; to the host alone it is the reduction', { timeout: 120_000 }, async () => {
+		const t = await fullTable();
+		assert.equal((await t.register('other', { audience: ['bo'] })).status, 200);
+		await until(t.update);
+		const widen = await t.table.send('PATCH', '/targets/other', { audience: ['ana'], expect: 1 });
+		assert.deepEqual([widen.status, widen.body.code], [409, CODES.recordFull], 'ana would be let in');
+		assert.equal((await t.table.send('PATCH', '/targets/other', { audience: 'host', expect: 1 })).status, 200);
+		assert.equal((await t.table.send('PATCH', '/targets/other', { audience: 'host', expect: 2 })).body.code, CODES.recordFull, 'final already: no second reduction');
+		await t.close();
+	});
+
+	test('a participation whose seat came back as a new incarnation, its audience that seat, still has its final narrowing past the budget', { timeout: 120_000 }, async () => {
+		const t = await fullTable();
+		assert.equal((await t.table.send('DELETE', '/seats/ana')).status, 200);
+		const back = await t.table.send('PUT', '/seats/ana', { name: 'Ana' });
+		assert.equal(back.body.incarnation, t.ana.incarnation + 1);
+		// The new holder of ana is not hero's owner: this audience is not final, and lets someone other than the owner in.
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: ['ana'], expect: 1 })).status, 200);
+		await until(t.update);
+		const hidden = await t.table.send('PATCH', '/targets/hero', { audience: 'host', expect: 2 });
+		assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
+		await t.close();
+	});
+});
+
+describe('a record already past its budget, with no reserve (made before the reserve existed)', () => {
+	test('imported: ordinary operations are refused, reductions are taken up to the caps; at the caps a reduction too is refused record_full, and End is accepted', { timeout: 120_000 }, async () => {
+		const t = await fullTable();
+		assert.equal((await t.pause()).status, 200);
+		const doc = JSON.parse((await t.exported()).text);
+		const generation = doc.record.generations.at(-1).id;
+		const lines = [...doc.record.lines];
+		// One line short of the cap: room for one reduction and no more.
+		for (let n = lines.length + 1; n < MAX_RECORD_OPS; n++) lines.push(JSON.stringify({ n, seq: n, op: `pad-${n}`, generation, at: '2026-01-01T00:00:00.000Z', actor: { caller: 'site' }, type: 'item.update', data: { item: 'note', version: n } }));
+		const padded = { ...doc, record: { ...doc.record, lines } };
+		const other = await startApi({ ruleSets: [testRuleSet] });
+		const site = await newSite(other);
+		assert.equal((await other.call(site.key, 'PUT', '/rooms/c12/export', padded)).status, 200);
+		const sitting = t.table.sitting;
+		const resumed = await other.call(site.key, 'PATCH', `/rooms/c12/sittings/${sitting}`, { op: opId(), generation: t.table.generation, state: 'active' });
+		assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+		const send = (method, path, body = {}) => other.call(site.key, method, `/rooms/c12${path}`, { op: opId(), sitting, generation: resumed.body.generation, ...body });
+		assert.equal((await send('PATCH', '/items/note', { version: 1, data: {} })).body.code, CODES.recordFull, 'ordinary');
+		assert.equal((await send('PATCH', '/targets/hero', { audience: 'host', expect: 1 })).status, 200, 'a reduction, past the budget');
+		const departure = await send('DELETE', '/targets/hero');
+		assert.deepEqual([departure.status, departure.body.code], [409, CODES.recordFull], 'at the cap a reduction is refused: it is not applied unrecorded');
+		const ended = await other.call(site.key, 'PATCH', `/rooms/c12/sittings/${sitting}`, { op: opId(), generation: resumed.body.generation, state: 'ended' });
+		assert.equal(ended.status, 200, 'End records nothing: it is what stops the sitting, and every ticket of it, at the cap');
+		assert.equal(ended.body.count, MAX_RECORD_OPS);
+		await other.close();
+		await t.close();
+	});
+});
+
+describe('the codes of the refusals, on the socket and for another sitting', () => {
+	test('a command naming another sitting than the table’s ended one is stale_generation; naming the ended one, sitting_ended', async () => {
+		const t = await fullTable();
+		await t.end();
+		const elsewhere = await t.table.send('PATCH', '/items/note', { version: 1, data: {}, sitting: 'no-such-sitting' });
+		assert.deepEqual([elsewhere.status, elsewhere.body.error, elsewhere.body.code], [409, 'That sitting has ended.', CODES.staleGeneration]);
+		const ended = await t.table.send('PATCH', '/items/note', { version: 1, data: {} });
+		assert.deepEqual([ended.status, ended.body.error, ended.body.code], [409, 'That sitting has ended.', CODES.sittingEnded]);
+		await t.close();
+	});
+
+	test('a socket gets the same codes: a public roll past the budget record_full, a board command sitting_paused and stale_generation', { timeout: 120_000 }, async () => {
+		const t = await fullTable();
+		const host = await t.sit('host', 1, 'p-host');
+		await waitFor(() => received(host, 'sessionJoined').length, 'the host to join');
+		await until(t.update);
+		host.emit('requestDiceRoll', { expression: '1d6' });
+		await waitFor(() => received(host, 'error').length, 'the refusal');
+		assert.deepEqual(received(host, 'error')[0][0], { message: 'This sitting\u2019s record is full: end the sitting.', code: CODES.recordFull });
+		const draw = (seq, fence = {}) => emitAck(host, 'postCommand', { data: addElement(strokeElem(`e${seq}`)), clientId: 'c1', seq, ...fenceOf(host), ...fence });
+		assert.deepEqual(await draw(1, { generation: 'over' }), { ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
+		assert.deepEqual(await draw(2, { sitting: 'no-such-sitting' }), { ok: false, error: 'That sitting has ended.', code: CODES.staleGeneration });
+		assert.equal((await t.pause()).status, 200);
+		assert.deepEqual(await draw(3), { ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+		await t.close();
 	});
 });

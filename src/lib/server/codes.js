@@ -3,7 +3,7 @@
  * not change). Only these refusals carry one; the table is in `docs/spec.md` (4.11).
  */
 export const CODES = Object.freeze({
-	/** The sitting's record is at its ordinary budget (`records.js`): only reductions are recorded now. */
+	/** The sitting's record does not take the operation (`records.js`): an ordinary one past the ordinary budget, a reduction past the caps. */
 	recordFull: 'record_full',
 	/** The table's frozen copies and basics are at their 20 MB budget. */
 	copyBudgetFull: 'copy_budget_full',
@@ -14,6 +14,7 @@ export const CODES = Object.freeze({
 	/** The command names a sitting that is not the table's current one, or a generation that is over. */
 	staleGeneration: 'stale_generation',
 	sittingPaused: 'sitting_paused',
+	/** The command names the table's current sitting, and it has ended (another sitting is `staleGeneration`). */
 	sittingEnded: 'sitting_ended',
 	roomClosed: 'room_closed'
 });
