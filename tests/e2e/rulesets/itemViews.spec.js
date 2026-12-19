@@ -9,6 +9,7 @@ import { testRuleSet } from '../../server/testRuleSet.js';
 const views = {
 	items: {
 		...testRuleSet.views.items,
+		loot: { give: true },
 		note: {
 			fields: [
 				{ field: 'a', label: 'Note' },
@@ -117,4 +118,33 @@ test.describe('a view whose fields share a label', () => {
 		const shown = ana.locator('[data-item="n1"]');
 		await expect(shown.locator('dd')).toHaveText(['First', 'Second']);
 	});
+});
+
+test('a gift view lets the host choose a character and leaves ordinary item controls alone', async ({ participant, app }) => {
+	await app.hub.ready;
+	const { api, callers } = app.hub;
+	const room = 'gift';
+	const as = callers.operator;
+	expect((await api.rooms.put(as, { room, name: 'Gifts', settings: { ruleset: 'test' } })).ok).toBe(true);
+	const { sitting, generation } = await api.sittings.start(as, { room, op: 'start' });
+	const fence = { room, sitting, generation };
+	const { incarnation } = await api.seats.put(as, { ...fence, op: 'seat', seat: 'ana', name: 'Ana' });
+	const target = { target: 'rook', seat: 'ana', incarnation, basics: { name: 'Rook' } };
+	expect((await api.targets.put(as, { ...fence, op: 'register', ...target })).ok).toBe(true);
+	for (const type of ['loot', 'note']) {
+		const item = { id: type, type, audience: 'host', data: { title: type } };
+		expect((await api.items.put(as, { ...fence, op: type, item })).ok).toBe(true);
+	}
+	const invite = await api.seats.invite(as, { ...fence, op: 'invite', seat: 'host' });
+	const host = await participant('host');
+	await host.goto(`${app.url}/?mode=join&session=${room}#seat=host&secret=${encodeURIComponent(invite.secret)}`);
+	await host.locator('.items-panel > summary').click();
+	await expect(host.locator('[data-item="note"]').getByRole('button', { name: 'Show to everyone' })).toBeVisible();
+	const item = host.locator('[data-item="loot"]');
+	const give = item.getByRole('button', { name: 'Give', exact: true });
+	await expect(give).toBeDisabled();
+	await item.getByLabel('Give loot to').selectOption({ label: 'Rook' });
+	await give.click();
+	await expect(item.getByRole('status')).toContainText('Given to Rook.');
+	await expect(give).toBeDisabled();
 });

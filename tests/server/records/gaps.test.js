@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw, putFile, png, SHEET } from './recordFixtures.js';
 import { startApi } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
-import { received } from '../fixtures.js';
+import { emitAck, received } from '../fixtures.js';
 import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
@@ -79,19 +79,19 @@ describe('item.give: when it is refused, and where it is', () => {
 		await t.close();
 	});
 
-	test('a gift is not a socket event: the host’s screens give nothing, and an itemGive is not answered or recorded', async () => {
+	test('a gift over the socket does not reveal a private item to its recipient', async (ctx) => {
 		const t = await world();
+		ctx.after(() => t.close());
 		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: { title: 'Hidden' } });
 		const host = await t.sit('host', 1, 'p-host');
-		await until(() => received(host, 'sessionJoined').length, 'the host to join');
-		let answered = null;
-		host.emit('itemGive', { op: opId(), ...t.table.fence, id: 'radio-2', target: 'hero' }, (a) => (answered = a));
-		await new Promise((r) => setTimeout(r, 200));
-		assert.equal(answered, null);
+		const player = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const answer = await emitAck(host, 'itemGive', { op: opId(), ...t.table.fence, id: 'radio-2', target: 'hero' });
+		assert.equal(answer.ok, true);
 		await t.pause();
-		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 0);
-		await t.close();
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 1);
+		assert.deepEqual(received(player, 'itemChanged'), []);
+		assert.deepEqual((await t.api.call(t.asAna(), 'GET', '/rooms/c12')).body.items, []);
 	});
 });
 

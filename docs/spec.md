@@ -696,8 +696,9 @@ in all (deleted ones count).
   accepted change adds 1. **Hiding wins**: a change of audience to `'host'` applies whatever version it names, so a Show made
   against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
   put) brings it back.
-- **A gift** is `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` (the design names no route; this is the
-  Portal's, and there is no socket event for it), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
+- **A gift** uses `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` for the operator, a site or the host.
+  A host socket uses `itemGive { op, sitting, generation, id, target }`, where `id` names the item. Both paths write the same
+  `item.give` operation without moving or sharing the item. In the sitting's
   record, `target` the receiving participation and `data: { item }`, its actor whoever gave it. An unknown item or participation is
   404, a deleted item or a participation that has left 409, and a gift on a paused or ended sitting 409. Put (`{ item, type,
   audience }`), audience (`{ item, audience, version }`), update (`{ item, version }`) and removal (`item.removed { item }`) of an
