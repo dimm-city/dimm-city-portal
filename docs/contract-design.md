@@ -176,7 +176,7 @@ PATCH /rooms/c12
   "state": "closed", "at": "2026-12-19T21:40:02Z", "finalSeq": 1160, "discarded": true }
 ```
 
-No operations, no export, no record to fetch. A close names no generation: it must work when the site has lost track of the room, and it always wins.
+No operations, no export, no record to fetch. A close names no generation: it must work when the site has lost track of the room, and it always wins. It works from any state, during a Pause too, and after it the Portal accepts nothing for that sitting or that room.
 
 **How the site knows a record is complete, without seeing private events.**
 
@@ -320,8 +320,9 @@ The Portal accepts it only when the predecessor is in this room and this sitting
 
 *   An action is named by three ids the site supplies and keeps stable: the ability's id, the frozen revision of that ability, and the action's id, which survives reordering and rewording for the ability's lifetime. They are recorded beside, and apart from, the operation id used for retries.
 *   Using an action names all three. One that names a revision other than the frozen copy's is refused.
+*   A `cost` is the rule set's to read, like the rest of the copy: the Portal never looks inside it. So a rule set may give a range (`{ "ap": { "min": 1, "max": 3 } }`), and the amount chosen goes in the operation's `input`.
 *   A cost the site marks as unknown or conflicting (`"cost": null`) switches automatic spending off for that action only. It can still be used by hand: the use is recorded with no debit.
-*   The owner may **adjust their own spend**, with a reason. The host sees it; nobody approves it. It is recorded once, with the real actor and the actual debit, and a retry under the same operation id answers the first result. A spend that would take a value below zero is refused. Nothing changes the frozen card.
+*   The owner may **adjust their own spend**, with a reason. The host sees it; nobody approves it. It is recorded once, with the real actor and the actual debit, and a retry under the same operation id answers the first result. A spend that would take a value below zero is refused. Nothing changes the frozen card. The host's adjustment is recorded the same way: one operation, the real actor, the actual debit and a note, with no approval step.
 
 ```json
 {"n":13,"seq":1204,"op":"u-17…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/use","ref":{"abilityId":"ab-207","revision":3,"actionId":"act-1"},"input":{},"rolls":[],"rev":19,"before":{"hp":6,"ap":4,"dreamCredits":3},"result":{"hp":6,"ap":2,"dreamCredits":3}}}
