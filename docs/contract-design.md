@@ -41,16 +41,18 @@ dimm.city would replace four: who people are, tables, seats (from campaigns) and
 
 **The Portal writes a change to its storage before it confirms it.** Then it shows the change to the table. A confirmed change survives a crash or restart of the Portal. A change that was never confirmed may be lost, and its sender retries it.
 
-**Every command carries an operation id** chosen by the caller, the sitting it belongs to and, for an item, the version it expects to change. The Portal remembers each operation's answer across restarts:
+**Every command carries an operation id** chosen by the caller, the sitting and generation it belongs to and, for an item, the version it expects to change. The Portal remembers each operation's answer across restarts:
 
 *   the same id with the same content gets the same answer, and changes nothing twice;
 *   the same id with different content is refused;
-*   a command for an older version of an item, or for an ended sitting, is refused and says why;
+*   a command for an older version of an item, for an ended sitting or for an older generation is refused and says why;
 *   a deletion is remembered, so a delayed Show or update can never bring an item back.
 
 Two identical gifts meant twice are two operations with two ids.
 
 **A sitting** is one session of play at a table, from Start to End. Pause keeps it; Resume continues it. Each sitting has its own id, and a host whose sitting has ended cannot write to the next one.
+
+**A generation** is one stretch of a sitting between a Start or Resume and the next Pause, End or close. The sitting keeps its id across a Resume; the room gets a new generation each time, also when the Resume happens on another Portal from an export. The Portal makes the generation, an opaque id, and answers it to whoever resumed. Tickets, commands, events, exports, records and acknowledgements all name their generation, and the Portal refuses any that names one that is not the room's current one. A refused stale message changes nothing: a retried old acknowledgement cannot advance, end or close the resumed room. Generations are compared only for equality, so two Resumes of one export on two Portals can never produce the same one; the site records which is current.
 
 * * *
 
@@ -59,13 +61,13 @@ Two identical gifts meant twice are two operations with two ids.
 A site that wants the lasting copy of a table (dimm.city keeps campaigns indefinitely) does not need the Portal to call it, and does not need to watch every change:
 
 1.  **Start or Resume.** The site puts the table, seats and items, and may import a whole room it exported earlier.
-2.  **During play** the site sends commands when its own facts change: a player admitted or removed, a sheet refreshed, a table closed. The Portal never asks the site anything.
-3.  **Pause.** The site reads the sitting's events and exports the room as a point to resume from, on this Portal or another. Nothing is committed yet.
-4.  **End.** The site reads the sitting, commits it once and acknowledges by command. The Portal keeps the sitting's record until it is acknowledged, also when the Portal ended it by itself. Reading twice changes nothing.
+2.  **During play** the site sends commands when its own facts change: a player admitted or removed, a table closed. It does not send character values during play (section 5a). The Portal never asks the site anything.
+3.  **Pause.** The Portal freezes the sitting: nothing more is accepted in this generation. The site reads the sitting's record (section 5a) and exports the room as a point to resume from, on this Portal or another. Nothing is committed yet, and a Pause is not acknowledged.
+4.  **End.** The Portal freezes the sitting for good. The site reads the record, commits it in one transaction of its own, and only then acknowledges. The Portal keeps the record until it is acknowledged, also when the Portal ended the sitting by itself. Reading twice changes nothing.
 
 What this costs: during a sitting, the Portal's storage is the only copy of tonight's play. If that storage is lost, play since the last Pause or End is lost; the site keeps everything before it.
 
-**Closing a table from outside.** A site that loses the right to a table (a refund, an operator's override) sends a close command. The Portal refuses everything after it. The unfinished sitting is never committed, earlier Pauses included: the site keeps its record privately, for review, and applies none of it. Earlier ended sittings stay as they were.
+**Closing a table from outside.** A site that loses the right to a table (a refund that ends play, a Founder's override) sends a close command. The Portal stops accepting commands, discards the whole unfinished sitting, its earlier Pauses and every award the room confirmed in it included, and answers with a receipt that holds no gameplay. Nothing of that sitting is exported or can be read afterwards. The receipt is the only evidence, and the site keeps it privately. Sittings that ended before, and anything the site changed by itself (a character edited on its own page), stand. The Portal does not rewind the board: a site that lets the table play again deletes the room and imports its last committed export.
 
 * * *
 
@@ -86,15 +88,16 @@ One set of commands. **Who is calling decides what they may do**, not which scre
 | `PUT /rooms/{room}` | Open a table or change its settings (section 8). |
 | `GET /rooms/{room}` | The table as it stands, as this caller may see it. |
 | `POST /rooms/{room}/sittings` | Start a sitting. Pause, resume and end it with `PATCH /rooms/{room}/sittings/{sitting}`. |
-| `PATCH /rooms/{room}` `{ state: "closed" }` | Close it: end any sitting and refuse every later command. It can still be read. |
+| `PATCH /rooms/{room}` `{ state: "closed" }` | Close it: refuse every later command and discard the unfinished sitting. It answers a receipt; the sitting cannot be read. |
 | `DELETE /rooms/{room}` | Remove it and everything in it. |
 | `GET` / `PUT /rooms/{room}/export` | The whole room, board and files included, to keep or to resume on another Portal. |
 | `PUT` / `DELETE /rooms/{room}/seats/{seat}` | Add or rename a seat; take it away. Taking it away disconnects whoever sits there and ends that seat's tickets. |
 | `POST /rooms/{room}/seats/{seat}/invite` | A fresh invite link for that seat, where invite links are on. The old one stops working. |
 | `PUT` / `PATCH` / `DELETE /rooms/{room}/items/{item}` | Put a thing on the table; show or hide it; take it off. |
 | `PUT` / `DELETE /rooms/{room}/files/{file}` | A picture an item or the board refers to. |
-| `GET /rooms/{room}/events?after=n` | What happened at this table, in order, as this caller may see it. |
-| `POST /rooms/{room}/events/ack` `{ upTo: n }` | The site has kept everything up to `n`. |
+| `GET /rooms/{room}/events?after=n` | What happened at this table, in order, as this caller may see it. For screens; a site reconciles from the record. |
+| `GET /rooms/{room}/sittings/{sitting}/record` | The frozen record of a paused or ended sitting (section 5a). |
+| `POST /rooms/{room}/sittings/{sitting}/ack` | The site has committed an ended sitting's record (section 5a). |
 
 **An item** is the one shape for everything put on a table:
 
@@ -115,12 +118,209 @@ A **target** is an opaque reference the site or rule set chose, such as one char
 
 * * *
 
+## 5a\. Reconciliation: Pause, End and a forced stop
+
+A site reconciles from a **record**, never from the live feed. A record exists only for a frozen sitting, so it cannot change while it is read.
+
+**Pause.** The site sends:
+
+```json
+PATCH /rooms/c12/sittings/s3
+{ "op": "9c1e…", "generation": "g-4f2a…", "state": "paused" }
+```
+
+and the Portal answers, then and on every retry of the same `op`:
+
+```json
+{ "op": "9c1e…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
+  "state": "paused", "at": "2026-12-19T22:01:10Z",
+  "finalSeq": 1187, "count": 3, "digest": "sha256:5b0c…" }
+```
+
+`GET /rooms/c12/sittings/s3/record` then gives the same header, and `…/record/operations` the operations (shown here together, for reading; the exact form is under "The record's bytes"):
+
+```json
+{ "op": "9c1e…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
+  "state": "paused", "at": "2026-12-19T22:01:10Z",
+  "finalSeq": 1187, "count": 3, "digest": "sha256:5b0c…",
+  "generations": [ { "id": "g-77d0…", "firstN": 1, "lastN": 2 }, { "id": "g-4f2a…", "firstN": 3, "lastN": 3 } ],
+  "operations": [
+    { "n": 1, "seq": 1042, "op": "a7f…", "generation": "g-77d0…", "at": "…",
+      "actor": { "seat": "host", "incarnation": 1, "person": "u-19…" },
+      "type": "item.audience", "data": { "item": "handout-7", "audience": ["ana", "host"] } },
+    { "n": 2, "seq": 1043, "op": "b20…", "generation": "g-77d0…", "at": "…",
+      "actor": { "seat": "host", "incarnation": 1, "person": "u-19…" },
+      "type": "item.give", "target": "p-81c…", "data": { "item": "radio-2" } },
+    { "n": 3, "seq": 1171, "op": "c9d…", "generation": "g-4f2a…", "at": "…",
+      "actor": { "seat": "ana", "incarnation": 2, "person": "u-52…" },
+      "type": "action", "target": "p-81c…", "data": { "action": "dimm-city/spend", "item": "radio-2" } }
+  ] }
+```
+
+**Ordinary End** is the same command with `"state": "ended"` and the same record with `"state": "ended"`. It covers the whole sitting from Start, across every Pause and generation. After its own transaction succeeds, the site acknowledges:
+
+```json
+POST /rooms/c12/sittings/s3/ack
+{ "op": "e41b…", "generation": "g-4f2a…", "finalSeq": 1187, "digest": "sha256:5b0c…" }
+```
+
+The Portal answers `{ "state": "acknowledged" }` when all three match the frozen record, the same on a retry. An acknowledgement that names another generation, sequence or digest is refused and changes nothing.
+
+**Forced stop.** The site sends, and gets back, only this:
+
+```json
+PATCH /rooms/c12
+{ "op": "f003…", "state": "closed" }
+
+{ "op": "f003…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
+  "state": "closed", "at": "2026-12-19T21:40:02Z", "finalSeq": 1160, "discarded": true }
+```
+
+No operations, no export, no record to fetch. A close names no generation: it must work when the site has lost track of the room, and it always wins.
+
+**How the site knows a record is complete, without seeing private events.**
+
+*   `n` runs from 1 to `count` with no gap, in the order things happened. A record is complete when it holds `count` operations numbered 1 to `count` and their digest matches.
+*   `seq` is the room-wide number and may skip: the numbers between belong to things that are not in the record. Nothing about those is sent, not their kind and not who took part. `finalSeq` is the last number the room gave out before it froze.
+*   `digest` is SHA-256 over the operations' bytes as served (below). The header carries it, so a record read in pages or twice can be checked.
+*   What is in a record: seat changes, item changes (put, audience, removed), gifts and rule-set actions, and public rolls. What is never in it: private messages, private rolls, chat text and board strokes.
+
+**Operation ids** are the caller's and never change on a retry; a reused id with different content is refused (section 3).
+
+### Participations
+
+A **participation** is a target the site registers: one character taking part at this table, played from one seat. One seat may hold several, at once or one after another.
+
+| Command | Meaning |
+| --- | --- |
+| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, audience?, values? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named. `values` are its starting tracked values and are taken only when the id is new. |
+| `PATCH /rooms/{room}/targets/{target}` `{ audience }` | Who may see its tracked values. It changes no value and no revision. |
+| `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
+
+A character leaving while its player goes on with another, in a sitting with two generations:
+
+```json
+{ "op": "71aa…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
+  "state": "ended", "at": "2026-12-19T22:01:10Z",
+  "finalSeq": 1187, "count": 6, "digest": "sha256:5b0c…",
+  "export": { "digest": "sha256:c3d1…" },
+  "ruleset": { "name": "dimm-city", "version": "1.4.0" },
+  "generations": [
+    { "id": "g-77d0…", "firstN": 1, "lastN": 4 },
+    { "id": "g-4f2a…", "firstN": 5, "lastN": 6 } ],
+  "targets": [
+    { "target": "p-81c…", "seat": "ana", "incarnation": 1, "person": "u-52…", "state": "left", "leftN": 4, "lastN": 3,
+      "rev": 2, "values": { "hp": 4, "ap": 2, "dreamCredits": 1 } },
+    { "target": "p-9e07…", "seat": "ana", "incarnation": 1, "person": "u-52…", "state": "present", "lastN": 6,
+      "rev": 2, "values": { "hp": 9, "ap": 1, "dreamCredits": 0 } } ] }
+```
+
+```json
+{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana","incarnation":1,"person":"u-52…","rev":1,"result":{"hp":7,"ap":2,"dreamCredits":1}}}
+{"n":2,"seq":1043,"op":"b20…","generation":"g-77d0…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"item.give","target":"p-81c…","data":{"item":"radio-2"}}
+{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":2,"before":{"hp":7,"ap":2,"dreamCredits":1},"result":{"hp":4,"ap":2,"dreamCredits":1}}}
+{"n":4,"seq":1101,"op":"s-02…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.left","target":"p-81c…","data":{}}
+{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana","incarnation":1,"person":"u-52…","rev":1,"result":{"hp":9,"ap":4,"dreamCredits":1}}}
+{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"ap":3,"dreamCredits":1},"rolls":[],"rev":2,"before":{"hp":9,"ap":4,"dreamCredits":1},"result":{"hp":9,"ap":1,"dreamCredits":0}}}
+```
+
+*   `targets[].lastN` is the final accepted position for that participation: the last operation that named it, **not counting its `target.left`**. Its `target.put` counts, so a participation nothing happened to has the `n` of its put. `leftN` is where it left. Nothing after `leftN` names it.
+*   **Who may act for a participation is the site's policy; the Portal only holds to it.** The Portal never moves a participation. Where the site named a `person`, only a seat holder whose ticket names that person may act for it, so the same person reconnecting goes on and nobody else can, also if the seat is handed to them. A site whose game lets a character pass to another player puts the participation again for the new holder; a site like Dimm City's registers a fresh participation for a new admission and leaves the old one as it was.
+*   **A participation belongs to one incarnation of its seat.** A seat taken away and added again is a new incarnation, and whoever sits there cannot act for the old one's participations: such an operation is refused. Nothing moves by itself; the site puts the participation again, naming the new incarnation, if the new player is to play that character.
+*   **A generation in which nothing was recorded** is listed with `"firstN": null, "lastN": null`. Every generation of the sitting is listed, in order.
+*   **Where an action's result is computed.** On the Portal, by the table's rule set, in the room's one ordered queue, before the operation is stored. The rule set's action is a pure function: the target's current values and the action's input go in, the new values come out. No browser ever sends a result; one that tries has it ignored.
+*   **What an action's operation holds:** `action` (its name), `input` (what was asked, as the rule set accepted it, such as spend 3 AP), `before` (the target's values going in) and `result` (the values coming out). The header's `ruleset` names the package and version that computed them.
+*   **Checking it.** Each action explains itself: `before` and `input` must give `result` under that rule set. And the chain must hold: an action's `before` equals the `result` of the last action for the same participation, or, for its first, the values the site put on the table. A `before` that matches neither is a value no action explains. The last `result` for a participation is its final values.
+*   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation and under a new operation id (the refused one keeps its refusal). Until then the participation is still present, so the site sends it before it lets that character act. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
+
+### Tracked values at the table
+
+**Tracked values** are the numbers a rule set says it keeps for a participation (for Dimm City: HP, AP, Dream Credits). They live on the participation and belong to the table for the length of the sitting.
+
+*   **A fresh Start** takes them from the site: each `target.put` carries the starting values the site read from the personal sheet at that moment. That is revision 1.
+*   **During play the site sends no values.** A personal edit or a grant made outside play stays on the site and does not reach the table. There is no refresh, no mirrored grant and nothing to match up.
+*   **Resume** starts from the frozen values and revisions in the Pause's export, here or on another Portal. The site does not send values again. A reconnect changes nothing.
+*   **An ordinary End** leaves the results and the gear earned in the record. The site shows them beside its own editor and the player decides what to carry forward. The Portal writes no personal sheet, ever.
+*   **A forced close** discards the whole unfinished sitting, every Pause included.
+
+Only table actions change tracked values, each one an operation in the record with its real actor:
+
+1.  a rule-set **action** (damage, spend, the host's award, the host's adjustment), allowed to whoever the rule set says;
+2.  **Correct table value**: the participation's owner sets a value by hand, naming the revision they are looking at.
+
+Each participation has a **revision**, up by one with every accepted change. A correction that names an older revision is refused, with the current revision and values.
+
+Damage takes HP from 8 to 5, the owner corrects HP alone to 6, and the next action starts at 6 (lines from a longer record, later in a sitting). The correction names only `hp`; its `before` and `result` are the full values, with AP and Dream Credits unchanged:
+
+```json
+{"n":7,"seq":1180,"op":"d60…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":13,"before":{"hp":8,"ap":1,"dreamCredits":0},"result":{"hp":5,"ap":1,"dreamCredits":0}}}
+{"n":8,"seq":1183,"op":"k-88…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"values.correct","target":"p-9e07…","data":{"expect":13,"set":{"hp":6},"rev":14,"before":{"hp":5,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":1,"dreamCredits":0}}}
+{"n":9,"seq":1186,"op":"d61…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/attack","input":{"ap":1,"adjust":{"damage":1,"note":"house rule: high ground"}},"rolls":[{"dice":"1d20","values":[14]}],"rev":15,"before":{"hp":6,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":0}}}
+```
+
+**An award at the table, then a spend.** The rule set says who may take each action; an award is the host's. The Portal checks that and computes the result itself. Nothing calls the site.
+
+```json
+{"n":10,"seq":1190,"op":"h-31…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/award","input":{"dreamCredits":2,"note":"a clever plan"},"rolls":[],"rev":16,"before":{"hp":6,"ap":0,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":2}}}
+{"n":11,"seq":1194,"op":"d62…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"dreamCredits":1},"rolls":[],"rev":17,"before":{"hp":6,"ap":0,"dreamCredits":2},"result":{"hp":6,"ap":0,"dreamCredits":1}}}
+```
+
+**The chain.** A participation's `target.put` sets its starting values and is revision 1; it has a `result` and no `before`. From the next change on, every operation that changes its tracked values (`action`, `values.correct`) has a `rev` one higher than the last and a `before` equal to the last one's `result`. A break in either is a value nothing explains. Operations that change no tracked value (a gift of an item) carry no `rev`.
+
+**The rule set is pinned for the sitting.** Its name and version are fixed at Start, written in the export and the record's header, and a Resume, on this Portal or another, is refused before anyone joins if that exact version is not installed.
+
+**Replaying an action.** An action's operation holds everything that went in: `input` as the rule set accepted it, `rolls` with the dice as they fell, and any `adjust` the host made, with its note. The rule set's function is pure, so the same `before`, `input` and `rolls` under the pinned version give the same `result`. A house rule is an explicit `adjust`: it shows as a stated adjustment, not as an inconsistency.
+
+**Starting values are given once.** A participation gets its starting values in the `target.put` that first registers its id, also when it is admitted in the middle of a sitting. A later put of the same id (to move it to a new seat incarnation, say) that carries `values` is refused: an existing participation cannot be reseeded. A participation that has left keeps its id for good; the same character admitted again is a new id with its own starting values. A disconnect is not a departure: the participation stays, and a reconnect finds the same values and revision. Only the site's `DELETE` marks a departure; there is no leave action at the table.
+
+**Access is separate from values.** Who may see something and what a value is are changed by different commands, and neither touches the other:
+
+*   a participation's `audience` says who sees its tracked values at the table (for example its owner and the host, or everyone). Changing it writes a `target.audience` operation with no `rev`;
+*   protected content is withdrawn by deleting its items and files. From then on no seat receives them and no export holds them; the record keeps only that the item was put and removed, by id, never its content;
+*   neither changes a tracked value or a revision.
+
+The Portal does not need a copy of a full sheet. The Dimm City rule set shows a participation's name and tracked values and opens the full sheet as a link to the site's own page, which checks permission on every view. Turning sheet sharing off is then the site's matter alone, and nothing has to be taken back from the table.
+
+**What a site still sends during play.** Membership and nothing about values: a seat added or taken away, a participation registered or marked as left, who may see what, a close. These are the site's own facts and cannot be read from the table.
+
+### The record's bytes, and the room export
+
+*   The header is `GET …/record` (JSON). The operations are `GET …/record/operations`, as `application/x-ndjson`: one operation a line, each line ending in a single line feed, in `n` order, UTF-8. `?after=n&limit=m` reads a part.
+*   **`digest` is SHA-256 over exactly those bytes**, all lines from 1 to `count` joined as served, written `sha256:` and lowercase hex. The Portal stores each line once, when the operation is accepted, and serves it unchanged, so nobody has to agree on how to write JSON.
+*   `GET /rooms/{room}/export?sitting=s3` of a frozen sitting is the room as it stood at the freeze: seats, participations, every item with its audience, version and data (host-only scene notes and their Done ticks are items whose audience is the host), the files, and the board as one final picture of its state. It has no stroke history, no chat, no private message and no private roll. Its digest is SHA-256 over the export's bytes as served, and the record's header carries it as `export.digest`, which pairs the two.
+*   Audience changes are operations in the record; where each item ended up is in the export.
+
+### Close, End from Pause, and a lost acknowledgement
+
+*   **A room id is never used again.** A closed or deleted room leaves its id, and a close leaves its receipt, behind for good. Opening a room under such an id is refused as gone.
+*   **A retried close answers the original receipt**, byte for byte, also after the room was deleted.
+*   **End straight from Pause** is allowed: the End names the paused generation, nothing new is accepted, and its record has the Pause's operations and digest with `"state": "ended"` and the End's own `op`.
+*   **A lost End acknowledgement.** The record stays readable until it is acknowledged. After that the header stays, with `"state": "acknowledged"`, until the room is deleted, and the same acknowledgement sent again gets the same answer. So a site that does not know whether its acknowledgement arrived reads the header or sends it again; either is safe.
+
+Fixtures the Portal ships for a site to test against:
+
+*   a two-generation sitting, and one with an empty generation;
+*   a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left`;
+*   a participation refused after its seat's incarnation changed; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting;
+*   a fresh Start that takes the starting values it is given, and a second fresh Start that takes different ones;
+*   a participation admitted mid-sitting, seeded once; a put with `values` for an existing id, refused; a departure and the same character admitted again under a new id; a disconnect and reconnect with the old values and revision;
+*   with both players seated: a participation's audience narrowed, and a protected item withdrawn; later reads and the next export honour both, and every tracked value and revision is as it was;
+*   an HP-only Correct table value with full `before` and `result`;
+*   no command by which a site can change tracked values during play: an item update to the sheet leaves them and their revision alone;
+*   Correct table value between two actions, changing only the table; one refused for a stale revision; one refused from someone who is not the owner;
+*   an award and a spend with no site call; an action with rolls and an adjustment, replayed;
+*   values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version;
+*   End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause, discarding every Pause.
+
+
+* * *
+
 ## 6\. Seat tickets
 
 A ticket is a short-lived signed statement that one person may take one seat. It names:
 
 *   who issued it (the site), and which Portal and room it is for;
-*   the sitting, and the seat's incarnation: a seat taken away and added again is a new incarnation, and old tickets stop working;
+*   the sitting, its generation, and the seat's incarnation: a seat taken away and added again is a new incarnation, and old tickets stop working;
 *   the person, as an opaque id, and the name to show;
 *   whether the holder may moderate, and when it expires.
 
@@ -163,7 +363,9 @@ Each set on the server, and a site can set them per table when it opens one.
 *   **Store before confirm**, operation ids remembered across restarts, expected versions and remembered deletions (section 3). The third version said choosing the ids was enough; tests of the current Portal lost a confirmed change when the process died and duplicated one after a restart.
 *   **Sittings** as a word and an id, with Pause, Resume and End, and a fence against an old host.
 *   **Resume points at Pause, commit at End**, with an acknowledgement and a whole-room export (section 4), so a site keeps the lasting record without the Portal ever calling it.
-*   **Close** from outside: the unfinished sitting is discarded, not committed.
+*   **Close** from outside: the unfinished sitting is discarded, not committed, and not exported; the site gets a receipt only.
+*   **Generations**: a new one at every Resume, binding tickets, commands, records and acknowledgements (section 3).
+*   **Records** for reconciliation at Pause and End, with a count and a digest (section 5a).
 *   **Targets** instead of seats for anything meant for a character. A test gave an award to the wrong character when it was addressed by seat.
 *   **A site key** limited to the site's own tables, instead of the operator key.
 *   **Seat tickets** with sitting and seat incarnation (section 6).
