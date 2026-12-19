@@ -1,6 +1,8 @@
 /**
- * The Portal hub: sessions, players, the shared command log and dice, over Socket.IO.
- * All state lives inside `createPortalServer`, so two hubs in one process are independent.
+ * The Portal hub: tables, seats, the shared command log and dice, over Socket.IO, and the API over HTTP and function calls.
+ * This file is the composition root: it checks the options, makes each part (one module each) with what that part needs, and wires
+ * them together. All state lives inside `createPortalServer`, so two hubs in one process are independent. Every API command goes
+ * through `api`, then `dispatch` (dispatch.js): `authorize` (callers.js) decides, `writeOp` (writeOp.js) stores before it confirms.
  */
 
 export { createFileStorage } from './fileStorage.js';
@@ -47,22 +49,12 @@ import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_
 import { resolveLimits } from './limitsOption.js';
 import { fail, isPlainObject } from './values.js';
 
-/** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
-/** @typedef {import('./items.js').Item} Item */
-/** @typedef {import('./targets.js').Target} Target */
 /** @typedef {import('./callers.js').Caller} Caller */
-/** @typedef {import('./records.js').SittingRecord} SittingRecord */
-
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
-/** @typedef {import('./types.js').Command} Command */
-/** @typedef {import('./types.js').DiceRoll} DiceRoll */
-/** @typedef {import('./types.js').ChatMessage} ChatMessage */
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
-/** @typedef {import('./types.js').Effect} Effect */
 /** @typedef {import('./types.js').DiceRules} DiceRules */
 /** @typedef {import('./types.js').Storage} Storage */
-
 
 /**
  * Create the hub and attach it to a Socket.IO server.

@@ -41,12 +41,18 @@ wrong, and it is fixed.
 All session state lives inside that call (no module-level state), so two hubs
 in one process are independent.
 
-`PortalServer.js` wires the hub and holds the connection handler, the one gate (`api` → `dispatch` → `authorize`) and the
-returned object. The rest is in small modules beside it, each a factory that takes the state and functions it needs by name:
-`writers.js` (ordered writes), `writeOp.js` (the one write path), `loader.js` (loading a session), `rooms.js` (the room commands),
-`roomSockets.js` (sockets in a room), `sittings.js`, `tableFiles.js`, `decisions.js`, `tablePeople.js`, `admin.js`,
-`socketFeed.js` (chat and dice), and the pure helpers `views.js`, `seats.js`, `boardCommands.js`, `restore.js`, `limits.js`,
-`limitsOption.js`, `values.js`, `codes.js` and `types.js`.
+`PortalServer.js` is the composition root: it checks the options, makes each part and wires them, and returns the hub's object. Every
+command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authorize` (`callers.js`), and every write of one through
+`writeOp` (`writeOp.js`). The rest is in small modules beside it, each a factory that takes what it needs by name:
+- the state owners: `tables.js` (the tables held and what they cost), `admin.js` (what belongs to no table, and the sites),
+  `writers.js` (a table's ordered, stored writes), `roomStorage.js` (the storage under each table's key), `loader.js` (loading a
+  stored table), `roomSockets.js` (a table's sockets);
+- the commands: `rooms.js`, `sittings.js`, `decisions.js`, `tableFiles.js`, `tablePeople.js`, `identity.js` (who a caller is);
+- a socket: `connection.js` (one connection), `middlewares.js` and `connections.js` (before it connects), `socketRejoin.js`,
+  `socketJoin.js` and `leaving.js` (taking and leaving a seat), `socketCommands.js` (the API commands over a socket),
+  `socketBoard.js`, `socketSnapshots.js` and `socketFeed.js` (the board, its snapshots, chat and dice), `seatPayload.js`;
+- pure helpers: `views.js`, `seats.js`, `boardCommands.js`, `restore.js`, `limits.js`, `limitsOption.js`, `values.js`, `codes.js`
+  and `types.js`.
 
 `options`:
 - `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
