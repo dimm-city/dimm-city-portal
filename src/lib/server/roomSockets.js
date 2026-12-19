@@ -19,13 +19,14 @@ import { viewer, playersView } from './views.js';
  *   users: WeakMap<object, { id: string, name: string, canCreate: boolean, person?: string }>,
  *   storage: unknown,
  *   emptySessionTtlMs: number,
+ *   compactAfterCommands: number,
  *   writers: ReturnType<typeof import('./writers.js').createWriters>['writers'],
  *   persist: (session: SessionRecord) => void,
  *   persistMeta: (session: SessionRecord) => void,
  *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void
  * }} deps - `users`: what the site's hook said about each socket (read, never written, here)
  */
-export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, writers, persist, persistMeta, persistRemoval }) {
+export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval }) {
 	/**
 	 * @param {SessionRecord} session
 	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
@@ -240,5 +241,32 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		return { session, player };
 	}
 
-	return { hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted };
+	/**
+	 * A session wants the host to send a snapshot while it holds more retained commands than `compactAfterCommands`,
+	 * or after a command was refused because something it counts toward is full (`wantCompaction`).
+	 * @param {SessionRecord} session
+	 */
+	function wantsSnapshot(session) {
+		return session.wanted || session.commands.length > compactAfterCommands;
+	}
+
+	/**
+	 * A command that cost `cost` was refused because something is full: each of `sessions` that counts toward it
+	 * and holds retained commands that cost at least as much wants a snapshot, and its host is told. Less retained
+	 * than the command's own cost, a compaction could not make room for it.
+	 * @param {Iterable<SessionRecord>} sessions
+	 * @param {number} cost
+	 */
+	function wantCompaction(sessions, cost) {
+		for (const s of sessions) {
+			if (wantsSnapshot(s)) continue;
+			let retained = 0;
+			for (const c of s.commandCosts) retained += c;
+			if (retained < cost) continue;
+			s.wanted = true;
+			tellHostSnapshotWanted(s);
+		}
+	}
+
+	return { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted };
 }

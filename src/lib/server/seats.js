@@ -4,7 +4,10 @@
  */
 
 import { randomBytes, randomUUID } from 'crypto';
+import { takeToken } from './rateLimit.js';
 import { hashSecret } from './values.js';
+
+/** @typedef {import('./rateLimit.js').Rule} Rule */
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -65,4 +68,15 @@ export function shareOf(session, player) {
 export function seatOf(session, userId) {
 	for (const p of session.players.values()) if (p.userId === userId) return p;
 	return undefined;
+}
+
+/**
+ * Use one of a seat's tokens for `name`. The buckets live on the seat, so a new socket does not refill them.
+ * @param {PlayerRecord} player
+ * @param {string} name
+ * @param {Rule|null} rule
+ * @returns {number} 0 when allowed, else the milliseconds to wait
+ */
+export function seatWait(player, name, rule) {
+	return rule ? takeToken((player.buckets ??= new Map()), name, rule) : 0;
 }

@@ -13,7 +13,7 @@ import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
 import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, narrowsTarget, newRecord, opsOf, reserveMissing, restrictsNothing, sha256, takes } from './records.js';
-import { FILE_ID_PATTERN, PICTURE_REFUSAL, TABLE_FILES_REFUSAL, playersFilesRefusal, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles } from './files.js';
+import { itemFiles, boardNamesRefusal } from './files.js';
 import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_SEAT_IDS, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey } from './rulesets.js';
@@ -25,8 +25,9 @@ import { createRoomStorage } from './roomStorage.js';
 import { createWriters } from './writers.js';
 import { createRoomSockets } from './roomSockets.js';
 import { createSittings } from './sittings.js';
+import { createTableFiles } from './tableFiles.js';
 import { restoreSession } from './restore.js';
-import { newOpaqueId, newPlayer, newSecret, seatOf, shareOf } from './seats.js';
+import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
 import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
@@ -289,33 +290,6 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
-	 * A session wants the host to send a snapshot while it holds more retained commands than `compactAfterCommands`,
-	 * or after a command was refused because something it counts toward is full (`wantCompaction`).
-	 * @param {SessionRecord} session
-	 */
-	function wantsSnapshot(session) {
-		return session.wanted || session.commands.length > compactAfterCommands;
-	}
-
-	/**
-	 * A command that cost `cost` was refused because something is full: each of `sessions` that counts toward it
-	 * and holds retained commands that cost at least as much wants a snapshot, and its host is told. Less retained
-	 * than the command's own cost, a compaction could not make room for it.
-	 * @param {Iterable<SessionRecord>} sessions
-	 * @param {number} cost
-	 */
-	function wantCompaction(sessions, cost) {
-		for (const s of sessions) {
-			if (wantsSnapshot(s)) continue;
-			let retained = 0;
-			for (const c of s.commandCosts) retained += c;
-			if (retained < cost) continue;
-			s.wanted = true;
-			tellHostSnapshotWanted(s);
-		}
-	}
-
-	/**
 	 * The recipients of a private message or roll: the sender and the seats named. `undefined` when it is public.
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} sender
@@ -354,17 +328,6 @@ export function createPortalServer(io, options = {}) {
 		} catch (e) {
 			console.error('Portal ack failed', e);
 		}
-	}
-
-	/**
-	 * Use one of a seat's tokens for `name`. The buckets live on the seat, so a new socket does not refill them.
-	 * @param {PlayerRecord} player
-	 * @param {string} name
-	 * @param {Rule|null} rule
-	 * @returns {number} 0 when allowed, else the milliseconds to wait
-	 */
-	function seatWait(player, name, rule) {
-		return rule ? takeToken((player.buckets ??= new Map()), name, rule) : 0;
 	}
 
 	/**
@@ -559,8 +522,9 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = createWriters({ storage });
-	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, writers, persist, persistMeta, persistRemoval });
-	const { hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted } = sockets;
+	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted } = sockets;
+	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
@@ -1533,99 +1497,6 @@ export function createPortalServer(io, options = {}) {
 			for (const session of sessions.values()) dropTicketSockets(session, site.id);
 		}
 		return { ok: true, site: site.id, revoked: true };
-	}
-
-	/**
-	 * The files the board names: in the snapshot, and in the commands kept since. Every seat may read them (the board is shared and
-	 * carries no secret), and one of them is not taken away. Kept for each snapshot and read forward as commands arrive.
-	 * @param {SessionRecord} session
-	 */
-	function boardFiles(session) {
-		const base = session.snapshot?.uptoId ?? 0;
-		let seen = session.boardFiles;
-		if (!seen || seen.snapshot !== session.snapshot) {
-			seen = session.boardFiles = { snapshot: session.snapshot, upto: base, files: new Set() };
-			for (const element of session.snapshot?.elements ?? []) namedFiles(element, seen.files);
-		}
-		for (; seen.upto < session.lastId; seen.upto++) namedFiles(session.commands[seen.upto - base]?.data, seen.files);
-		return seen.files;
-	}
-
-	/**
-	 * A file as a caller may read it now: staff read every file at the table; a seat reads one only while it may see something
-	 * that names it (`files.js`), asked again for every request.
-	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
-	 */
-	async function readFile(session, caller, p) {
-		const meta = typeof p.file === 'string' ? session.files.get(p.file) : undefined;
-		const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
-		if (seat) {
-			const wait = seatWait(seat, 'read', lim.reads);
-			if (wait) return { ...refusal(wait), status: 429 };
-		}
-		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values(), board: boardFiles(session) }))) return fail(404, 'No such file.');
-		const body = await fileBytes?.get(session.sessionId, p.file);
-		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
-	}
-
-	/** The protected files: those an item or a participation's copy or basics names (`files.js`). @param {SessionRecord} session */
-	const takenFiles = (session) => {
-		return protectedFiles(session.items.values(), session.targets.values());
-	};
-	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
-	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id);
-
-	/**
-	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
-	 * participation's copy or basics, the board) is not taken away: a frozen copy keeps its pictures to the end of the sitting.
-	 * A player puts the picture of their own token: their earlier pictures nothing names are freed by the put (`MAX_PLAYER_FILES`).
-	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
-	 */
-	function decideFile(session, kind, p, caller) {
-		const id = p.file;
-		if (typeof id !== 'string' || !FILE_ID_PATTERN.test(id)) return { error: 'A file id is 1 to 128 letters, digits, - or _.', status: 400 };
-		const files = new Map(session.files);
-		if (kind === 'delete') {
-			if (!files.delete(id)) return { error: 'No such file.', status: 404 };
-			if (named(session, id)) return { error: 'Something at the table refers to that file.', status: 409 };
-			return {
-				change: { files },
-				answer: { ok: true, file: id },
-				apply() {
-					session.files = files;
-					fileBytes?.drop(session.sessionId, id).catch((e) => console.error('Portal could not remove a file', e));
-				}
-			};
-		}
-		if (files.has(id)) return { error: 'That file is at the table already; a file id is put once.', status: 409 };
-		if (!isPicture(p.type, p.bytes)) return { error: PICTURE_REFUSAL, status: 400 };
-		// A seat's file is marked with the seat: board material (a token, a map), which a player may place too (`pictureRefusal`).
-		const by = caller.kind === 'seat' ? caller.seat : undefined;
-		/** @type {string[]} */
-		const freed = [];
-		if (by !== undefined && !(/** @type {any} */ (caller).host)) {
-			for (const [f, meta] of files) if (meta.by === by && !named(session, f) && files.delete(f)) freed.push(f);
-			if ([...files.values()].filter((f) => f.by === by).length >= MAX_PLAYER_FILES) {
-				wantCompaction([session], 0);
-				return { error: 'Your earlier token pictures are still in the board\u2019s history. They are freed when the host\u2019s canvas is next saved; try again in a moment.', status: 413, code: CODES.filesFull };
-			}
-			const players = [...files.values()].filter((f) => f.by !== undefined && f.by !== session.host.id);
-			if (players.length >= MAX_PLAYERS_FILES || players.reduce((n, f) => n + f.size, p.bytes.length) > MAX_PLAYERS_FILE_BYTES) {
-				return { error: playersFilesRefusal(MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES), status: 413, code: CODES.filesFull };
-			}
-		}
-		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413, code: CODES.filesFull };
-		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: TABLE_FILES_REFUSAL, status: 413, code: CODES.filesFull };
-		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
-		return {
-			change: { files },
-			answer: { ok: true, file: id, size: p.bytes.length, sha256: sha256(p.bytes) },
-			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
-			apply() {
-				session.files = files;
-				for (const f of freed) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
-			}
-		};
 	}
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
