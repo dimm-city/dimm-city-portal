@@ -1,6 +1,8 @@
 /**
  * The lasting record of a sitting (design section 5a). A record is the sitting's operations as NDJSON lines, kept exactly
  * as they were accepted and served unchanged, so `digest` (SHA-256 over those bytes) needs no agreement on how to write JSON.
+ * Storage appends each line to a file of the sitting's own (`appendRecord`), so a write costs one line, never the whole
+ * record; the table's metadata keeps only the count, the generations and, once frozen, the header.
  * It is pure: the hub keeps the state, this module says what a line, a header and a digest are.
  */
 
@@ -8,19 +10,45 @@ import { createHash } from 'node:crypto';
 
 /** What one sitting's record may hold: a sitting past it refuses further recorded operations. */
 export const MAX_RECORD_OPS = 5000;
-/** Ended sittings whose records have not been acknowledged: a room with this many refuses a new Start. */
-export const MAX_UNACKNOWLEDGED = 20;
 
 /**
  * @typedef {Object} SittingRecord
  * @property {'active'|'paused'|'ended'|'acknowledged'} state
- * @property {string[]} lines - each operation as JSON, with no line feed; `lines[n - 1]` is operation n (empty after the acknowledgement)
+ * @property {number} count - the operations it holds
+ * @property {string[]} [lines] - in memory: each operation as JSON, with no line feed; `lines[n - 1]` is operation n. Held for
+ *   the table's current sitting; another sitting's are read from storage when asked for
  * @property {{ id: string, firstN: number|null, lastN: number|null }[]} generations - every generation of the sitting, in order
  * @property {Record<string, any>|null} header - what the last Pause or the End answered; null until one
+ * @property {{ id: string, incarnation: number, name: string, host: boolean }[]} [seats] - the seats as they were at the freeze, for its export
  */
 
 /** @param {string} generation @returns {SittingRecord} */
-export const newRecord = (generation) => ({ state: 'active', lines: [], generations: [{ id: generation, firstN: null, lastN: null }], header: null });
+export const newRecord = (generation) => ({ state: 'active', count: 0, lines: [], generations: [{ id: generation, firstN: null, lastN: null }], header: null });
+
+/** What the table's metadata keeps of a record: everything but its lines. @param {SittingRecord} rec */
+export const kept = ({ lines: _lines, ...rest }) => rest;
+
+/**
+ * The lines of a record as storage holds them: each line was appended after a line feed, and a line whose write was not
+ * confirmed (the metadata after it failed) may be followed by the one that was, under the same `n`. So the last line of
+ * each `n` up to `count` is the record; anything else is skipped. Throws when one is missing.
+ * @param {string|null} text @param {number} count @returns {string[]}
+ */
+export function storedLines(text, count) {
+	/** @type {string[]} */
+	const lines = [];
+	for (const line of (text ?? '').split('\n')) {
+		let n;
+		try {
+			n = JSON.parse(line)?.n;
+		} catch {
+			continue; // a line cut off by a crash
+		}
+		if (Number.isSafeInteger(n) && n >= 1 && n <= count) lines[n - 1] = line;
+	}
+	if (lines.length !== count || lines.includes(/** @type {any} */ (undefined))) throw new Error('A sitting\u2019s record is missing operations');
+	return lines;
+}
 
 /** Who did it, as the record names them. @param {import('./callers.js').Caller} caller */
 export const actorOf = (caller) =>
@@ -33,19 +61,20 @@ export const digestOf = (lines) => sha256(lines.map((l) => `${l}\n`).join(''));
 export const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
 /**
- * The record with one more operation: the next `n`, in the generation it was accepted in.
- * @param {SittingRecord} rec
+ * The record with one more operation: the next `n`, in the generation it was accepted in, and the line storage appends.
+ * @param {SittingRecord} rec - the table's current sitting, its lines in memory
  * @param {{ seq: number, op: string, generation: string, at: string, actor: Record<string, any>, type: string, target?: string, data: Record<string, any> }} entry
- * @returns {SittingRecord}
+ * @returns {{ rec: SittingRecord, line: string }}
  */
 export function append(rec, { seq, op, generation, at, actor, type, target, data }) {
-	const n = rec.lines.length + 1;
+	const n = rec.count + 1;
 	const line = JSON.stringify({ n, seq, op, generation, at, actor, type, ...(target === undefined ? {} : { target }), data });
-	return { ...rec, lines: [...rec.lines, line], generations: rec.generations.map((g) => (g.id === generation ? { ...g, firstN: g.firstN ?? n, lastN: n } : g)) };
+	const generations = rec.generations.map((g) => (g.id === generation ? { ...g, firstN: g.firstN ?? n, lastN: n } : g));
+	return { rec: { ...rec, count: n, lines: [...(rec.lines ?? []), line], generations }, line };
 }
 
 /** A new generation (a Resume) starts empty. @param {SittingRecord} rec @param {string} generation @returns {SittingRecord} */
-export const resumed = (rec, generation) => ({ ...rec, state: 'active', generations: [...rec.generations, { id: generation, firstN: null, lastN: null }] });
+export const resumed = ({ seats: _seats, ...rec }, generation) => ({ ...rec, state: 'active', generations: [...rec.generations, { id: generation, firstN: null, lastN: null }] });
 
 /**
  * Where each participation stands in the record: the last operation that names it, not counting its `target.left`, and
@@ -71,7 +100,8 @@ function positions(lines) {
  * @param {{ op: string, room: string, sitting: string, generation: string, state: 'paused'|'ended', at: string, finalSeq: number, exportDigest: string, ruleset: { name: string, version: string }|null, targets: Iterable<import('./targets.js').Target> }} facts
  */
 export function freezeHeader(rec, { op, room, sitting, generation, state, at, finalSeq, exportDigest, ruleset, targets }) {
-	const where = positions(rec.lines);
+	const lines = rec.lines ?? [];
+	const where = positions(lines);
 	return {
 		op,
 		room,
@@ -80,8 +110,8 @@ export function freezeHeader(rec, { op, room, sitting, generation, state, at, fi
 		state,
 		at,
 		finalSeq,
-		count: rec.lines.length,
-		digest: digestOf(rec.lines),
+		count: lines.length,
+		digest: digestOf(lines),
 		export: { digest: exportDigest },
 		...(ruleset ? { ruleset } : {}),
 		generations: rec.generations,
@@ -99,8 +129,8 @@ export function freezeHeader(rec, { op, room, sitting, generation, state, at, fi
 	};
 }
 
-/** What Pause and End answer: the header's first fields, which a retry gets again. @param {Record<string, any>} header */
-export const receiptOf = ({ op, room, sitting, generation, state, at, finalSeq, count, digest }) => ({ ok: true, op, room, sitting, generation, state, at, finalSeq, count, digest });
+/** What Pause and End answer: the header's first fields and nothing else, which a retry gets again. @param {Record<string, any>} header */
+export const receiptOf = ({ op, room, sitting, generation, state, at, finalSeq, count, digest }) => ({ op, room, sitting, generation, state, at, finalSeq, count, digest });
 
 /**
  * A part of the operations as served: from after `after`, at most `limit` of them (all by default).

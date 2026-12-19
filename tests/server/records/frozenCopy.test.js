@@ -130,6 +130,41 @@ describe('files follow what refers to them', () => {
 	});
 });
 
+describe('a file stays what it was while anything refers to it', () => {
+	test('a file id is put once: other bytes under a new operation are refused, and the copy keeps its picture', async () => {
+		const t = await seated();
+		const again = await putFile(t.api, t.table, 'rook', png(99));
+		assert.equal(again.status, 409);
+		assert.deepEqual((await file(t, t.asAna(), 'rook')).bytes, ROOK, 'the frozen copy’s picture is the one it was admitted with');
+		await t.close();
+	});
+
+	test('a file a participation or an item names is not taken away; one nothing names is', async () => {
+		const t = await seated();
+		await putFile(t.api, t.table, 'map', png(7));
+		await t.table.send('PUT', '/items/handout', { type: 'handout', audience: 'everyone', files: ['map'], data: {} });
+		for (const id of ['rook', 'rook-small', 'map']) assert.equal((await t.table.send('DELETE', `/files/${id}`)).status, 409, id);
+		assert.deepEqual([(await file(t, t.asAna(), 'rook')).status, (await file(t, t.asBo(), 'rook-small')).status, (await file(t, t.asBo(), 'map')).status], [200, 200, 200]);
+		await t.table.send('DELETE', '/items/handout');
+		assert.equal((await t.table.send('DELETE', '/files/map')).status, 200, 'once nothing names it');
+		await t.close();
+	});
+
+	test('a closed table sends nothing to a seat, also to one that holds an invite link', async () => {
+		const t = await seated();
+		await t.table.send('PUT', '/items/handout', { type: 'handout', audience: 'everyone', files: ['rook'], data: { title: 'MK_HANDOUT' } });
+		const invite = await t.table.send('POST', '/seats/bo/invite');
+		const link = `Seat c12:bo:${invite.body.secret}`;
+		assert.equal((await file(t, link, 'rook')).status, 200, 'before the close');
+		assert.equal((await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' })).status, 200);
+		const room = await t.api.call(link, 'GET', '/rooms/c12');
+		assert.notEqual(room.status, 200);
+		assert.ok(!JSON.stringify(room.body).includes('MK_HANDOUT'));
+		assert.notEqual((await file(t, link, 'rook')).status, 200);
+		await t.close();
+	});
+});
+
 describe('the copy through a departure, a Pause and a return', () => {
 	test('a participation deleted, and its audience narrowed: the copy, totals and files are gone from the seats that lose them', async () => {
 		const t = await seated();

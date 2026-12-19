@@ -1,7 +1,8 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw } from './recordFixtures.js';
-import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
+import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
+import { received } from '../fixtures.js';
 
 after(removeTmpDirs);
 
@@ -103,6 +104,49 @@ describe('the record of a sitting', () => {
 		await t.close();
 	});
 
+	test('the answers are the design’s to the letter: a Pause and an End answer the header’s first fields, the header has nothing else, and an acknowledgement answers its state alone', async () => {
+		const t = await world();
+		await t.register('hero');
+		const first = ['op', 'room', 'sitting', 'generation', 'state', 'at', 'finalSeq', 'count', 'digest'];
+		const paused = await t.pause();
+		assert.deepEqual(Object.keys(paused.body), first, 'the Pause’s answer');
+		const read = await t.read();
+		assert.deepEqual(Object.keys(read.header), [...first, 'export', 'ruleset', 'generations', 'targets'], 'the header');
+		assert.deepEqual(Object.keys(read.header.export), ['digest']);
+		assert.deepEqual(Object.keys(read.header.generations[0]), ['id', 'firstN', 'lastN']);
+		assert.deepEqual(Object.keys(read.header.targets[0]), ['target', 'seat', 'incarnation', 'person', 'state', 'lastN', 'rev', 'values']);
+		for (const k of first) assert.deepEqual(read.header[k], paused.body[k], k);
+		const ended = await t.end();
+		assert.deepEqual(Object.keys(ended.body), first, 'the End’s answer');
+		const { header } = await t.read();
+		const body = { op: opId(), generation: header.generation, finalSeq: header.finalSeq, digest: header.digest };
+		const ack = await t.api.call(t.site.key, 'POST', `/rooms/c12/sittings/${t.table.sitting}/ack`, body);
+		assert.deepEqual([ack.status, ack.body], [200, { state: 'acknowledged' }]);
+		assert.deepEqual((await t.api.call(t.site.key, 'POST', `/rooms/c12/sittings/${t.table.sitting}/ack`, body)).body, { state: 'acknowledged' }, 'the same on a retry');
+		assert.deepEqual(Object.keys((await t.read()).header), [...first, 'export', 'ruleset', 'generations', 'targets']);
+		await t.close();
+	});
+
+	test('another site gets the answer a missing table gets, whatever it asks of the record, the export, the acknowledgement or the close', async () => {
+		const t = await world();
+		await t.end();
+		const { header } = await t.read();
+		const other = (await t.api.call(t.api.operator, 'POST', '/sites', { name: 'B' })).body.key;
+		const asks = (room) => [
+			['GET', `/rooms/${room}/sittings/${t.table.sitting}/record`],
+			['GET', `/rooms/${room}/sittings/${t.table.sitting}/record/operations`],
+			['GET', `/rooms/${room}/export`],
+			['POST', `/rooms/${room}/sittings/${t.table.sitting}/ack`, { op: opId(), generation: header.generation, finalSeq: header.finalSeq, digest: header.digest }],
+			['PATCH', `/rooms/${room}`, { op: opId(), state: 'closed' }]
+		];
+		const theirs = await Promise.all(asks('c12').map(([m, path, body]) => t.api.call(other, m, path, body)));
+		const missing = await Promise.all(asks('nowhere').map(([m, path, body]) => t.api.call(other, m, path, body)));
+		assert.deepEqual(theirs, missing);
+		assert.ok(theirs.every((r) => r.status === 404));
+		assert.equal((await t.read()).header.state, 'ended', 'nothing changed');
+		await t.close();
+	});
+
 	test('only the operator and the table’s own site read a record: a seat, another site and nobody get no part of it', async () => {
 		const t = await world();
 		await t.pause();
@@ -140,17 +184,33 @@ describe('a departure at a Pause and at an End', () => {
 		await t.register('hero');
 		await t.pause();
 		const before = await t.read();
-		const refused = await t.table.send('DELETE', '/targets/hero');
+		const refusedOp = opId();
+		const refusedFence = { ...t.table.fence };
+		const refused = await t.table.send('DELETE', '/targets/hero', { op: refusedOp });
 		assert.equal(refused.status, 409);
 		const after = await t.read();
 		assert.deepEqual([after.header.count, after.header.digest, after.header.targets[0].state], [before.header.count, before.header.digest, 'present']);
 		const again = await t.resume();
 		assert.equal(again.status, 200);
+		assert.equal((await t.table.send('DELETE', '/targets/hero', { op: refusedOp, ...refusedFence })).status, 409, 'the refused operation keeps its refusal');
 		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200, 'after Resume, in the new generation');
 		await t.pause();
 		const last = await t.read();
 		assert.equal(last.header.targets[0].state, 'left');
 		assert.equal(last.ops.at(-1).generation, again.body.generation);
+		await t.close();
+	});
+
+	test('a departure before an End is in the ended record, with leftN and the participation’s final values', async () => {
+		const t = await world();
+		await t.register('hero');
+		await t.act('hero', 'test/spend', { input: { ap: 1 } });
+		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200);
+		assert.equal((await t.end()).status, 200);
+		const { header, ops } = await t.read();
+		const hero = header.targets[0];
+		assert.deepEqual([header.state, hero.state, hero.leftN, hero.lastN, hero.values], ['ended', 'left', ops.at(-1).n, ops.at(-1).n - 1, { hp: 9, ap: 3, credits: 1 }]);
+		assert.equal(ops.at(-1).type, 'target.left');
 		await t.close();
 	});
 
@@ -248,7 +308,7 @@ describe('End from Pause, acknowledgement and a forced close', () => {
 		const closed = await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op, state: 'closed' });
 		assert.equal(closed.status, 200, JSON.stringify(closed));
 		const view = await t.view();
-		assert.deepEqual(Object.keys(closed.body).sort(), ['at', 'discarded', 'finalSeq', 'generation', 'ok', 'op', 'room', 'sitting', 'state'].sort());
+		assert.deepEqual(Object.keys(closed.body), ['op', 'room', 'sitting', 'generation', 'state', 'at', 'finalSeq', 'discarded'], 'the receipt is only this');
 		assert.deepEqual([closed.body.state, closed.body.discarded, closed.body.sitting, closed.body.generation, closed.body.op, view.state], ['closed', true, t.table.sitting, t.table.generation, op, 'closed']);
 		for (const mark of ['hero', 'MK_COPY_TEXT', 'values', '"hp"']) assert.ok(!JSON.stringify(closed.body).includes(mark), mark);
 		const retry = await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op, state: 'closed' });
@@ -283,6 +343,19 @@ describe('End from Pause, acknowledgement and a forced close', () => {
 		await t.close();
 	});
 
+	test('a close with seats connected: every socket is told the sitting is over and let go, and no ticket gets back in', async () => {
+		const t = await world();
+		await t.register('hero');
+		const sockets = [await t.sit('host', 1, 'p-host'), await t.sit('ana', t.ana.incarnation, 'p-ana'), await t.sit('bo', t.bo.incarnation, 'p-bo')];
+		await until(() => sockets.every((s) => received(s, 'sessionJoined').length), 'every seat to join');
+		const closed = await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' });
+		assert.equal(closed.status, 200);
+		await until(() => sockets.every((s) => received(s, 'sittingChanged').some(([e]) => e.ended) && !s.connected), 'every socket to be told and let go');
+		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.deepEqual([received(again, 'rejoinFailed').length, received(again, 'sessionJoined').length], [1, 0], 'a ticket of the closed sitting does not get back in');
+		await t.close();
+	});
+
 	test('a close works from any state, also with no sitting under way, and does not need the generation the site lost track of', async () => {
 		const t = await world();
 		await t.end();
@@ -293,7 +366,7 @@ describe('End from Pause, acknowledgement and a forced close', () => {
 		assert.equal(none.status, 200);
 		const closed = await fresh.api.call(fresh.site.key, 'PATCH', '/rooms/never', { op: opId(), state: 'closed' });
 		assert.deepEqual([closed.status, closed.body.sitting, closed.body.discarded], [200, null, false]);
-		assert.equal((await fresh.api.call(fresh.site.key, 'PATCH', '/rooms/never', { op: opId(), state: 'open' })).status, 200, 'a closed table answers its receipt');
+		assert.equal((await fresh.api.call(fresh.site.key, 'PATCH', '/rooms/never', { op: opId(), state: 'open' })).status, 400, 'a PATCH of a table is a close and nothing else');
 		await Promise.all([t.close(), fresh.close()]);
 	});
 

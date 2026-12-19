@@ -1,14 +1,17 @@
 /**
  * The room export (design section 4 and 5a): a frozen sitting's room as one JSON document, to keep or to resume on
- * another Portal. It holds the seats, participations, items, files, the board's final picture and, for a pause, the
- * sitting's record so far. It holds no stroke history, chat, private message or private roll, and no secret: an
- * imported seat gets a new one. `readExport` is the one place an imported document is checked.
+ * another Portal. It holds the seats, participations, items, files, the board and its fog and, for a pause, the sitting's
+ * record so far. The Portal does not draw the board, so its picture is the host's last snapshot with the commands after
+ * it, and who owns which element; nothing before that snapshot. It holds no chat, private message or private roll, and
+ * no secret: an imported seat gets a new one. `readExport` is the one place an imported document is checked: anything it
+ * passes the hub can hold.
  */
 
 import { cleanAudience } from './items.js';
 import { MAX_ITEMS } from './items.js';
 import { MAX_TARGETS, valuesOk } from './targets.js';
-import { MAX_FILES, MAX_FILE_BYTES, isPicture } from './files.js';
+import { MAX_FILES, MAX_FILE_BYTES, isPicture, itemFiles } from './files.js';
+import { targetFiles } from './targets.js';
 import { MAX_RECORD_OPS } from './records.js';
 
 export const FORMAT = 'dimm-city-portal-room/1';
@@ -64,7 +67,7 @@ export function readExport(doc) {
 
 	if (!list(d.items, MAX_ITEMS) || !list(d.itemsGone, 1000) || d.itemsGone.some((/** @type {unknown} */ id) => typeof id !== 'string')) return no('its items');
 	for (const i of d.items) {
-		if (!plain(i) || typeof i.id !== 'string' || typeof i.type !== 'string' || !whole(i.version, 1) || !cleanAudience(i.audience, seats)) return no('an item');
+		if (!plain(i) || typeof i.id !== 'string' || !ID.test(i.id) || typeof i.type !== 'string' || !whole(i.version, 1) || !cleanAudience(i.audience, seats)) return no('an item');
 		if (i.files !== undefined && !(list(i.files, 16) && i.files.every((/** @type {unknown} */ f) => typeof f === 'string'))) return no('an item\u2019s files');
 	}
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
@@ -82,13 +85,20 @@ export function readExport(doc) {
 		if (!bytes || typeof f.id !== 'string' || !ID.test(f.id) || files.has(f.id) || bytes.length > MAX_FILE_BYTES || !isPicture(f.type, bytes)) return no('a file');
 		files.set(f.id, { type: f.type, bytes });
 	}
-	if (d.board !== null && !(plain(d.board) && Array.isArray(d.board.elements))) return no('its board');
+	if ([...d.items.map(itemFiles), ...d.targets.map(targetFiles)].flat().some((f) => !files.has(f))) return no('it names a file it does not hold');
+	const b = d.board;
+	if (!plain(b) || !whole(b.uptoId, 0) || !whole(b.ownersUptoId, 0) || !Array.isArray(b.elements) || !plain(b.tokens) || !Array.isArray(b.owners) || !Array.isArray(b.commands)) return no('its board');
+	if (b.elements.some((/** @type {unknown} */ e) => !plain(e) || typeof (/** @type {any} */ (e).id) !== 'string')) return no('its board');
+	if (b.owners.some((/** @type {any} */ o) => !Array.isArray(o) || typeof o[0] !== 'string' || typeof o[1] !== 'string' || typeof o[2] !== 'boolean')) return no('its board');
+	if (Object.values(b.tokens).some((t) => typeof t !== 'string')) return no('its board');
+	if (b.commands.some((/** @type {any} */ c, /** @type {number} */ i) => !plain(c) || c.id !== b.uptoId + i + 1 || typeof c.playerId !== 'string' || typeof c.clientId !== 'string' || !whole(c.seq, 1))) return no('its board\u2019s commands');
+	if (!Array.isArray(d.fog) || d.fog.some((/** @type {unknown} */ f) => !plain(f))) return no('its fog');
 
 	if (d.state === 'paused') {
 		const r = d.record;
 		if (!plain(d.pause) || typeof d.pause.op !== 'string' || typeof d.pause.at !== 'string') return no('a paused room names the operation that paused it');
 		if (!plain(r) || !list(r.lines, MAX_RECORD_OPS) || !list(r.generations, 1000)) return no('a paused room carries its record');
-		if (r.lines.some((/** @type {unknown} */ l, /** @type {number} */ i) => typeof l !== 'string' || numberOf(l) !== i + 1)) return no('its record\u2019s operations are not numbered from 1');
+		if (r.lines.some((/** @type {unknown} */ l, /** @type {number} */ i) => typeof l !== 'string' || /[\n\r]/.test(l) || numberOf(l) !== i + 1)) return no('its record\u2019s operations are not one line each, numbered from 1');
 		if (r.generations.some((/** @type {any} */ g) => !plain(g) || typeof g.id !== 'string')) return no('its record\u2019s generations');
 	}
 	return { doc: d, files };

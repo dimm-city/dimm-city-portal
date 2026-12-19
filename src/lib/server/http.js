@@ -37,9 +37,10 @@ async function bodyBytes(request, max) {
 }
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, portal: () => Record<string, any> }} deps
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any> }} deps
+ *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read
  */
-export function createApiHandler({ api, identify, portal }) {
+export function createApiHandler({ api, identify, mayUpload, portal }) {
 	/** @param {number} status @param {Record<string, any>} body @param {Record<string, string>} [headers] */
 	const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_TYPE, 'cache-control': 'no-store', ...headers } });
 
@@ -111,7 +112,8 @@ export function createApiHandler({ api, identify, portal }) {
 			const picture = request.method === 'PUT' && parts[0] === 'rooms' && parts[2] === 'files' && parts.length === 4;
 			const whole = request.method === 'PUT' && parts[0] === 'rooms' && parts[2] === 'export' && parts.length === 3;
 			const caller = await identify(request.headers.get('authorization'));
-			if ((picture || whole) && caller.kind === 'none') return reply(401, { ok: false, error: 'A credential is required.' }, { 'www-authenticate': 'Bearer' });
+			const denied = picture || whole ? await mayUpload(picture ? 'files.put' : 'rooms.import', caller, parts[1]) : null;
+			if (denied) return reply(denied.status, { ok: false, error: denied.error }, denied.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
 			const max = picture ? MAX_FILE_BYTES : whole ? MAX_IMPORT_BYTES : MAX_BODY_BYTES;
 
 			/** @type {Record<string, any>} */

@@ -1,6 +1,6 @@
 /**
  * A `storage` for the hub (see `createPortalServer`) that keeps each session in a directory of its own:
- * `meta.json`, `snapshot.json` and `commands.ndjson`.
+ * `meta.json`, `snapshot.json` and `commands.ndjson`; an API table also `files/<file>` and `records/<sitting>.ndjson`.
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
@@ -144,6 +144,26 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async removeFile(id, name) {
 			if (!FILE_ID_PATTERN.test(name)) return;
 			await rm(path.join(dirOf(id), 'files', name), { force: true });
+		},
+		/**
+		 * A sitting's record: its operations appended to `records/<sitting>.ndjson`, each line after a line feed, so a line
+		 * cut off by a crash cannot swallow the next one. @param {string} id @param {string} sitting @param {string[]} lines
+		 */
+		async appendRecord(id, sitting, lines) {
+			const dir = path.join(dirOf(id), 'records');
+			if (!FILE_ID_PATTERN.test(sitting)) throw new Error('Invalid sitting id');
+			await mkdir(dir, { recursive: true });
+			await appendFile(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''));
+		},
+		/** @param {string} id @param {string} sitting @returns {Promise<string|null>} */
+		async loadRecord(id, sitting) {
+			if (!FILE_ID_PATTERN.test(sitting)) return null;
+			return readFile(path.join(dirOf(id), 'records', `${sitting}.ndjson`), 'utf8').catch((e) => (e?.code === 'ENOENT' ? null : Promise.reject(e)));
+		},
+		/** @param {string} id @param {string} sitting */
+		async removeRecord(id, sitting) {
+			if (!FILE_ID_PATTERN.test(sitting)) return;
+			await rm(path.join(dirOf(id), 'records', `${sitting}.ndjson`), { force: true });
 		},
 		/** @param {string} id */
 		async remove(id) {

@@ -1,8 +1,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { world, digest, START, opId, getRaw } from './recordFixtures.js';
-import { startApi } from '../apiFixtures.js';
+import { world, digest, START, opId, getRaw, ticketFor, sitWith } from './recordFixtures.js';
+import { startApi, newSite } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
+import { emitAck, fenceOf, addElement, strokeElem, received } from '../fixtures.js';
+import { until } from '../storeFixtures.js';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 
@@ -144,7 +146,81 @@ describe('an ended sitting’s export and a bad import', () => {
 		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', {})).status, 400);
 		const broken = { ...good, record: { ...good.record, lines: good.record.lines.slice(1) } };
 		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', broken)).status, 400, 'a record that does not count n from 1');
+		const split = { ...good, record: { ...good.record, lines: [good.record.lines[0].replace(',', ',\n'), ...good.record.lines.slice(1)] } };
+		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', split)).status, 400, 'an operation that is not one line');
+		const unheld = { ...good, files: good.files.filter((f) => f.id !== 'rook') };
+		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', unheld)).status, 400, 'a copy naming a file the export does not hold');
+		const badFog = { ...good, fog: [{ op: 'MK_NOT_FOG' }] };
+		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', badFog)).status, 400, 'fog that is not fog');
 		assert.equal((await other.call(other.operator, 'GET', '/rooms/x1')).status, 404, 'nothing was opened');
+		await other.close();
+		await t.close();
+	});
+});
+
+describe('the board and the seats in an export', () => {
+	/** A table where the host drew a stroke (no snapshot since) and covered part of the map with fog, then paused. */
+	async function drawnWorld() {
+		const t = await world();
+		await t.register('hero');
+		const host = await t.sit('host', 1, 'p-host');
+		await until(() => received(host, 'sessionJoined').length, 'the host to join');
+		const drawn = await emitAck(host, 'postCommand', { data: addElement(strokeElem('MK_STROKE')), clientId: 'c1', seq: 1, ...fenceOf(host) });
+		assert.equal(drawn.ok, true, JSON.stringify(drawn));
+		assert.deepEqual(await emitAck(host, 'fogAdd', { op: 'paint', width: 4271, points: [[13579, 24680]] }), { ok: true });
+		assert.equal((await t.pause()).status, 200);
+		return t;
+	}
+
+	test('what was drawn after the last snapshot and the fog are in the export, and come back on another Portal', async () => {
+		const t = await drawnWorld();
+		const { text } = await t.exported();
+		assert.ok(text.includes('MK_STROKE'), 'the stroke since the last snapshot');
+		assert.ok(text.includes('13579'), 'the fog');
+		const other = await startApi({ ruleSets: [testRuleSet] });
+		const put = await other.call(other.operator, 'PUT', `/rooms/${t.room}/export`, JSON.parse(text));
+		assert.equal(put.status, 200, JSON.stringify(put.body));
+		const again = await getRaw(other, other.operator, `/rooms/${t.room}/export`);
+		assert.equal(again.text, text, 'the import holds the same board');
+		await other.close();
+		await t.close();
+	});
+
+	test('the export stays the bytes the header names while the sitting is frozen, also when a seat comes back under another name', async () => {
+		const t = await drawnWorld();
+		const { header } = await t.read();
+		const ana = await sitWith(t, ticketFor(t.table, 'ana', t.ana.incarnation, 'p-ana', { name: 'Ana Renamed' }));
+		assert.equal(ana.failed, false);
+		assert.equal(header.export.digest, digest((await t.exported()).bytes));
+		await t.close();
+	});
+
+	test('a site resumes its table on a second Portal with its own key and tickets: seats join and play, and the record runs on', async () => {
+		const t = await drawnWorld();
+		const first = await t.read();
+		const doc = JSON.parse((await t.exported()).text);
+		const other = await startApi({ ruleSets: [testRuleSet] });
+		const site = await newSite(other, 'Site A on the second Portal');
+		assert.equal((await other.call(site.key, 'PUT', `/rooms/${t.room}/export`, doc)).status, 200);
+		const resumed = await other.call(site.key, 'PATCH', `/rooms/${t.room}/sittings/${doc.sitting}`, { op: opId(), generation: doc.generation, state: 'active' });
+		assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+		const table = { site, room: t.room, sitting: doc.sitting, generation: resumed.body.generation };
+		const old = await sitWith(other, ticketFor({ ...table, generation: doc.generation }, 'ana', t.ana.incarnation, 'p-ana'));
+		assert.equal(old.failed, true, 'a ticket for the old generation is refused');
+		const ana = await sitWith(other, ticketFor(table, 'ana', t.ana.incarnation, 'p-ana'));
+		assert.equal(ana.failed, false);
+		assert.deepEqual(ana.joined.targets.find((x) => x.id === 'hero').values, START);
+		const host = await sitWith(other, ticketFor(table, 'host', 1, 'p-host'));
+		const since = await emitAck(host.socket, 'commandsSince', 0);
+		assert.ok(JSON.stringify(since).includes('MK_STROKE'), 'the board as it was');
+		const act = await other.call(`Bearer ${ticketFor(table, 'ana', t.ana.incarnation, 'p-ana')}`, 'POST', `/rooms/${t.room}/targets/hero/actions`, { op: opId(), ...table, action: 'test/spend', input: { ap: 1 } });
+		assert.deepEqual([act.status, act.body.rev], [200, 2]);
+		const ended = await other.call(site.key, 'PATCH', `/rooms/${t.room}/sittings/${doc.sitting}`, { op: opId(), generation: table.generation, state: 'ended' });
+		assert.equal(ended.status, 200);
+		const ops = (await getRaw(other, site.key, `/rooms/${t.room}/sittings/${doc.sitting}/record/operations`)).text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+		assert.deepEqual(ops.slice(0, first.ops.length), first.ops);
+		assert.deepEqual(ops.at(-1).data.before, first.header.targets[0].values, 'the chain runs on from the Pause');
+		assert.equal((await t.api.call(t.site.key, 'GET', `/rooms/${t.room}/sittings/${doc.sitting}/record`)).body.state, 'paused', 'the first Portal is untouched');
 		await other.close();
 		await t.close();
 	});
