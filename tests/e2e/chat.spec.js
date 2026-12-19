@@ -148,6 +148,30 @@ test('messages sent while a player was disconnected mark the button when the sea
 	await expect(log(ari).locator('p')).toHaveText(['before', 'while you were away']);
 });
 
+test('after a private message, what came while the seat was away is still counted as unread', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	const ariId = await inApp(ari, ({ m, g }) => g(m.player).id);
+	// The last message Ari has is a private one: its id is an opaque string, not a number.
+	await inApp(host, ({ m }, to) => m.socket.emit('sendChat', { text: 'just you', to: [to] }), ariId);
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.chatMessages).length)).toBe(1);
+	await openChat(ari);
+	await ari.getByRole('button', { name: 'Close chat' }).click();
+	await expect(unread(ari)).toHaveCount(0);
+
+	await expect.poll(() => inApp(ari, ({ m }) => m.socket.io.engine.transport.name)).toBe('websocket');
+	await ari.context().setOffline(true);
+	await inApp(ari, ({ m }) => m.socket.io.engine.close());
+	await expect.poll(async () => (await state(host)).players.find((p) => p.name === 'Ari')?.connected).toBe(false);
+	await openChat(host);
+	await say(host, 'while you were away');
+	await ari.context().setOffline(false);
+	await expect(unread(ari)).toHaveCount(1, { timeout: 20_000 });
+	await expect(chatButton(ari)).toHaveAccessibleName('chat, 1 unread');
+});
+
 test('after the session ends, a new one in the same page has an empty chat that works', async ({
 	participant,
 	app

@@ -82,7 +82,7 @@ export const chatMessages = writable([]);
 
 /**
  * The items this seat may see, as the hub sends them: the join payload fills it, `itemChanged` and `itemRemoved` change it.
- * @type {import('svelte/store').Writable<{ id: string, type: string, version: number, data: any, audience?: any, audiences?: string[] }[]>}
+ * @type {import('svelte/store').Writable<{ id: string, type: string, data: any, version?: number, audience?: any, audiences?: string[] }[]>}
  */
 export const items = writable([]);
 
@@ -528,8 +528,10 @@ function onSessionStarted(data) {
 	// Messages that came while the connection was down are unread; the history of a join is not.
 	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
 	if (data.sessionId === get(sessionId) && !get(chatOpen)) {
-		const last = get(chatMessages).at(-1)?.id ?? 0;
-		chatUnread.update((n) => n + chat.filter((m) => m.id > last).length);
+		// By place, not by id: a private message's id is an opaque string, so ids do not compare.
+		const last = get(chatMessages).at(-1)?.id;
+		const at = last === undefined ? -1 : chat.findIndex((m) => m.id === last);
+		chatUnread.update((n) => n + chat.length - (at + 1));
 	}
 	chatMessages.set(chat);
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
@@ -649,8 +651,6 @@ export const putItem = (item) => changeItem('itemPut', { item: { audience: 'host
 export const showItem = (id, audience) => changeItem('itemAudience', { id, audience, version: versionOf(id) });
 /** @param {string} id */
 export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host' });
-/** @param {string} id @param {any} data */
-export const updateItem = (id, data) => changeItem('itemUpdate', { id, data, version: versionOf(id) });
 /** @param {string} id */
 export const deleteItem = (id) => changeItem('itemDelete', { id });
 
