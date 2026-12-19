@@ -205,7 +205,13 @@ A **participation** is a target the site registers: one character taking part at
 
 **What a rule set must refuse.** The Portal does not read a frozen copy's `data`, so two checks are the rule set's: an action whose `ref` names a revision other than the frozen copy's, and a spend that would take a value below zero. The Portal's tests hold every installed rule set to both.
 
-**Limits.** A table holds at most 100 files and 20 MB of them (1 MB each), and a sitting's record at most 5,000 operations; past either, the command is refused.
+**Limits.** A table holds at most 100 files and 20 MB of them (1 MB each); its frozen copies and basics are at most 20 MB in all; a sitting's record is at most 5,000 operations and 8 MB. Past any of them the command is refused. The largest export an import takes follows from these limits and the board's bound, and is not a setting of its own.
+
+**A full record still closes things.** The last part of a record is a reserve, in operations and bytes, for the operations that only reduce access: for each participation present its departure and one final narrowing (to the host alone, or to its owner alone when the owner could already see it), for each seat but the host's its removal, for each item its Hide and its removal. An ordinary operation is accepted only while that reserve stays free for the table as the operation leaves it; a reduction is accepted up to the limits themselves. So a full record never leaves open what a site could have closed. Once a sitting's record has refused an operation as full it takes reductions only until the next Start, whatever is freed afterwards, so a delayed Show can never follow a Hide the record could not hold; in that state a restriction that changes nothing is answered as done, with the current version. A paused import, and a Resume, are refused when the record lacks the room its table's remaining reductions need; End and close never need a line.
+
+**Refusals a site must tell apart carry a `code`** beside the error text: `record_full`, `reserve_missing`, `copy_budget_full`, `files_full`, `stale_audience_version`, `stale_generation`, `sitting_paused`, `sitting_ended`, `room_closed`.
+
+**A seat id names one membership.** A command that names a seat is bound to whoever holds that id when the Portal accepts it. What a seat was already shown stays with that incarnation, so a later holder of the id inherits nothing; but a Show still on its way when the id is given to someone else reaches the new holder. A site should give each membership its own id and never reuse one. A site that does reuse an id may do so only once nothing is in transit for the former holder: dropping the commands it still holds does not recall one already sent.
 
 
 A character leaving while its player goes on with another, in a sitting with two generations:
@@ -401,7 +407,7 @@ The Portal sends each thing only to the seats allowed to see it. These rules are
 
 *   **Items** go only to their audience: `"everyone"`, `"host"` or a list of seats, each by its current incarnation.
 *   **Files** follow everything that refers to them: a file is sent to a seat that may see at least one item, or one participation's frozen copy or basics, that names it, and to nobody else. Each request for a file is checked this way at that moment. So an image that is on a frozen copy and also in a host's reveal stays readable to the copy's audience when the reveal is hidden, and stops for everyone else.
-*   **The board** carries no secret. Hidden material stays in items, never in shared board commands, snapshots or replays.
+*   **The board** carries no secret. Hidden material stays in items, never in shared board commands, snapshots or replays. A picture on the board is a file the board names by id (`file:<id>`), never a data URL, and a file the board names is readable by every seat, as the board is. A player may put the picture of their own token (a few files a seat, and the players together at most half the table's files) and may place on the board only a file the board already names or one a seat put that no item or participation names, so a player can never publish a file an audience was meant to see alone.
 *   **The feed and the log** are filtered for each reader, so nobody reads back what they were never shown. A player who joins later sees the table as it stands now, not its history.
 *   **Hiding wins.** A Hide or deletion can never be undone by a delayed Show.
 *   **Private messages and private rolls** go only to their sender and recipients. A setting can turn them off for guests.
