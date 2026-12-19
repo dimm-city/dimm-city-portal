@@ -1,0 +1,220 @@
+/**
+ * The two feeds of a table over its sockets: dice rolls (through the table's rule set when it has one: every call guarded, nothing
+ * stored until all have succeeded) and chat, public or private to named seats. Each is stored before it is shown.
+ */
+
+import { isFiniteNumber } from './boardCommands.js';
+import { CODES } from './codes.js';
+import { parseDice } from './dice.js';
+import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
+import { actorOf } from './records.js';
+import { newOpaqueId, seatWait } from './seats.js';
+import { countJsonNodes, isPlainObject } from './values.js';
+import { feedTime, isForSeat, recipientsOf, trimFeed } from './views.js';
+import { randomInt } from 'crypto';
+
+/** @typedef {import('./types.js').DiceRoll} DiceRoll */
+/** @typedef {import('./types.js').ChatMessage} ChatMessage */
+/** @typedef {import('./rateLimit.js').Rule} Rule */
+
+/**
+ * @param {{
+ *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
+ *   inOrder: ReturnType<typeof import('./writers.js').createWriters>['inOrder'],
+ *   store: ReturnType<typeof import('./writers.js').createWriters>['store'],
+ *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
+ *   metaOf: ReturnType<typeof import('./writers.js').createWriters>['metaOf'],
+ *   diceOf: (session: import('./types.js').SessionRecord) => import('./types.js').DiceRules|null,
+ *   recordLine: ReturnType<typeof import('./writeOp.js').createWriteOp>['recordLine'],
+ *   reductionsOnlyIn: ReturnType<typeof import('./writeOp.js').createWriteOp>['reductionsOnlyIn'],
+ *   diceRule: Rule|null,
+ *   chatRule: Rule|null
+ * }} deps - `diceRule`, `chatRule`: the rate rules of a seat's rolls and messages (`limits.diceRolls`, `limits.chat`)
+ */
+export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule, chatRule }) {
+	const { context, sendWhere } = sockets;
+
+	/** @param {{ socket: import('socket.io').Socket, on: (event: string, fn: (...args: any[]) => void) => void, sendError: (message: string, more?: Record<string, any>) => void, tooFast: (event: string, ms: number) => void, callerOf: (ctx: { session: any, player: any }) => any }} s */
+	return function registerFeed({ socket, on, sendError, tooFast, callerOf }) {
+		on('requestDiceRoll', (data) => {
+			const ctx = context(socket);
+			if (!ctx) return sendError('Not in a session.');
+			const { session, player } = ctx;
+			const wait = seatWait(player, 'dice', diceRule);
+			if (wait) return tooFast('requestDiceRoll', wait);
+			inOrder(session, () => {
+				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
+				if (session.api && session.sittingEnded) return sendError('The sitting has ended.', { code: CODES.sittingEnded });
+				const asked = parseDice(data?.expression);
+				if ('error' in asked) return sendError(asked.error);
+
+				// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
+				// stored until all of them have succeeded, so a bad ruleset changes nothing.
+				let rolled = asked;
+				let note = '';
+				/** @type {any} */
+				let extra = null;
+				let nextState = player.diceState;
+				const rules = diceOf(session);
+				if (rules) {
+					try {
+						const who = { host: player.host };
+						const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
+						if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
+						if (resolved.note !== undefined && typeof resolved.note !== 'string') {
+							throw new Error('note is not a string');
+						}
+						note = resolved.note ?? '';
+						if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
+						const parsed = parseDice(resolved.expression);
+						if ('error' in parsed) throw new Error(parsed.error);
+						rolled = parsed;
+					} catch (e) {
+						console.error('Portal dice rules failed', e);
+						return sendError('The dice rules could not roll that.');
+					}
+				}
+				const values = [];
+				for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
+				const result = `${rolled.expression}@${values.join(',')}`;
+				if (rules) {
+					try {
+						const who = { host: player.host };
+						const summary = rules.read(result);
+						if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
+						if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
+							throw new Error('bad dice');
+						}
+						if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
+						if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
+						for (const key of ['outcome', 'description']) {
+							if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
+								throw new Error(`bad ${key}`);
+							}
+						}
+						if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
+						const newState = rules.after(
+							{ ...summary, dice: [...summary.dice] },
+							structuredClone(player.diceState),
+							who
+						);
+						if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
+							throw new Error('bad state');
+						}
+						nextState = structuredClone(newState);
+						const next = rules.label(structuredClone(nextState));
+						if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
+						extra = {
+							asked: asked.expression,
+							name: summary.name,
+							dice: [...summary.dice],
+							kept: summary.kept,
+							picked: summary.picked,
+							outcome: summary.outcome ?? '',
+							description: summary.description ?? '',
+							note,
+							next
+						};
+					} catch (e) {
+						console.error('Portal dice rules failed', e);
+						return sendError('The dice rules could not roll that.');
+					}
+				}
+
+				let diceTheme = null;
+				if (isPlainObject(data.diceTheme)) {
+					try {
+						if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
+							diceTheme = data.diceTheme;
+						}
+					} catch {
+						diceTheme = null;
+					}
+				}
+
+				const to = recipientsOf(session, player, data?.to);
+				if (to && 'error' in to) return sendError(to.error);
+				/** @type {DiceRoll} */
+				const roll = {
+					sessionId: session.sessionId,
+					playerId: player.id,
+					playerName: player.name,
+					expression: rolled.expression,
+					result,
+					diceTheme,
+					at: feedTime(session),
+					...(extra ?? {}),
+					...(to ? { to } : {})
+				};
+				const diceRolls = trimFeed([...session.diceRolls, roll], MAX_DICE_ROLLS, session.players);
+				// A public roll is in the sitting's record; a private one never is.
+				const seq = session.seq + 1;
+				let records = session.records;
+				/** @type {string|null} */
+				let line = null;
+				if (session.api && !to) {
+					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
+					if (!added) {
+						const flagged = reductionsOnlyIn(session, records);
+						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
+						if (flagged === records) return full();
+						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; full(); }, full);
+					}
+					({ line, records } = added);
+				}
+				return store(
+					session,
+					async () => {
+						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
+						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }));
+					},
+					() => {
+						player.diceState = nextState;
+						if (line) Object.assign(session, { seq, records });
+						session.diceRolls = diceRolls;
+						sendWhere(session, 'diceRollResult', roll, (seat) => isForSeat(seat, roll));
+					},
+					() => sendError('That roll could not be saved. Try again.')
+				);
+			});
+		});
+
+		on('sendChat', (data) => {
+			const ctx = context(socket);
+			if (!ctx) return sendError('Not in a session.');
+			const { session, player } = ctx;
+			const wait = seatWait(player, 'chat', chatRule);
+			if (wait) return tooFast('sendChat', wait);
+			inOrder(session, () => {
+				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
+				const to = recipientsOf(session, player, data?.to);
+				if (to && 'error' in to) return sendError(to.error);
+				const text = typeof data?.text === 'string' ? data.text.trim() : '';
+				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
+					return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
+				}
+				/** @type {ChatMessage} */
+				const message = {
+					id: to ? newOpaqueId() : session.chatId + 1,
+					playerId: player.id,
+					playerName: player.name,
+					text,
+					at: feedTime(session),
+					...(to ? { to } : {})
+				};
+				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
+				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
+				return store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId })),
+					() => {
+						session.chat = chat;
+						session.chatId = chatId;
+						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+					},
+					() => sendError('That message could not be saved. Try again.')
+				);
+			});
+		});
+	};
+}

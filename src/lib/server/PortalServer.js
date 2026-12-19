@@ -7,12 +7,12 @@ export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 export { CONTRACT } from './limits.js';
 
-import { randomBytes, randomInt } from 'crypto';
+import { randomBytes } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
 import { decideGive } from './items.js';
 import { CODES, endedCode, frozenCode } from './codes.js';
-import { actorOf, sha256 } from './records.js';
+import { sha256 } from './records.js';
 import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, importLimit } from './roomExport.js';
 import { installRuleSets, newestPin, pinKey } from './rulesets.js';
@@ -31,19 +31,19 @@ import { createWriteOp } from './writeOp.js';
 import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
+import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
-import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed } from './views.js';
+import { eventsFor, playersView, sessionState } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
+import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
-import { parseDice } from './dice.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -290,27 +290,6 @@ export function createPortalServer(io, options = {}) {
 		};
 	}
 
-	/**
-	 * The recipients of a private message or roll: the sender and the seats named. `undefined` when it is public.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} sender
-	 * @param {unknown} value
-	 * @returns {string[]|undefined|{ error: string }}
-	 */
-	function recipientsOf(session, sender, value) {
-		if (value === undefined || value === null) return undefined;
-		const named = /** @type {string[]} */ (value);
-		if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAYERS || named.some((id) => typeof id !== 'string' || !session.players.has(id))) {
-			return { error: 'Those are not seats at this table.' };
-		}
-		const to = [...new Set([sender.id, ...named])];
-		// A guest is a seat with no site user; the setting turns private messages and rolls off for them.
-		if (!session.privateForGuests && to.some((id) => !session.players.get(id)?.userId)) {
-			return { error: 'Private messages and rolls are off for guests.' };
-		}
-		return to;
-	}
-
 	function newSessionId() {
 		for (;;) {
 			const id = randomBytes(12).toString('base64url');
@@ -525,7 +504,7 @@ export function createPortalServer(io, options = {}) {
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers, sendWhere, tellHostSnapshotWanted } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers, tellHostSnapshotWanted } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const adminState = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { admin, apiIds, opening, readAdmin, adminSettled, sitesCommand } = adminState;
@@ -832,6 +811,8 @@ export function createPortalServer(io, options = {}) {
 		if (command === 'account.claim') return claimSeats(/** @type {any} */ (caller).person, p);
 		return runAccountCommand(command, caller, p);
 	}
+
+	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
 	io.on('connection', (socket) => {
 		socket.data ??= {};
@@ -1462,186 +1443,7 @@ export function createPortalServer(io, options = {}) {
 			});
 		});
 
-		on('requestDiceRoll', (data) => {
-			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
-			const { session, player } = ctx;
-			const wait = seatWait(player, 'dice', lim.diceRolls);
-			if (wait) return tooFast('requestDiceRoll', wait);
-			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
-				if (session.api && session.sittingEnded) return sendError('The sitting has ended.', { code: CODES.sittingEnded });
-				const asked = parseDice(data?.expression);
-				if ('error' in asked) return sendError(asked.error);
-
-				// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
-				// stored until all of them have succeeded, so a bad ruleset changes nothing.
-				let rolled = asked;
-				let note = '';
-				/** @type {any} */
-				let extra = null;
-				let nextState = player.diceState;
-				const rules = diceOf(session);
-				if (rules) {
-					try {
-						const who = { host: player.host };
-						const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
-						if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
-						if (resolved.note !== undefined && typeof resolved.note !== 'string') {
-							throw new Error('note is not a string');
-						}
-						note = resolved.note ?? '';
-						if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
-						const parsed = parseDice(resolved.expression);
-						if ('error' in parsed) throw new Error(parsed.error);
-						rolled = parsed;
-					} catch (e) {
-						console.error('Portal dice rules failed', e);
-						return sendError('The dice rules could not roll that.');
-					}
-				}
-				const values = [];
-				for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
-				const result = `${rolled.expression}@${values.join(',')}`;
-				if (rules) {
-					try {
-						const who = { host: player.host };
-						const summary = rules.read(result);
-						if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
-						if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
-							throw new Error('bad dice');
-						}
-						if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
-						if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
-						for (const key of ['outcome', 'description']) {
-							if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
-								throw new Error(`bad ${key}`);
-							}
-						}
-						if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
-						const newState = rules.after(
-							{ ...summary, dice: [...summary.dice] },
-							structuredClone(player.diceState),
-							who
-						);
-						if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
-							throw new Error('bad state');
-						}
-						nextState = structuredClone(newState);
-						const next = rules.label(structuredClone(nextState));
-						if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
-						extra = {
-							asked: asked.expression,
-							name: summary.name,
-							dice: [...summary.dice],
-							kept: summary.kept,
-							picked: summary.picked,
-							outcome: summary.outcome ?? '',
-							description: summary.description ?? '',
-							note,
-							next
-						};
-					} catch (e) {
-						console.error('Portal dice rules failed', e);
-						return sendError('The dice rules could not roll that.');
-					}
-				}
-
-				let diceTheme = null;
-				if (isPlainObject(data.diceTheme)) {
-					try {
-						if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
-							diceTheme = data.diceTheme;
-						}
-					} catch {
-						diceTheme = null;
-					}
-				}
-
-				const to = recipientsOf(session, player, data?.to);
-				if (to && 'error' in to) return sendError(to.error);
-				/** @type {DiceRoll} */
-				const roll = {
-					sessionId: session.sessionId,
-					playerId: player.id,
-					playerName: player.name,
-					expression: rolled.expression,
-					result,
-					diceTheme,
-					at: feedTime(session),
-					...(extra ?? {}),
-					...(to ? { to } : {})
-				};
-				const diceRolls = trimFeed([...session.diceRolls, roll], MAX_DICE_ROLLS, session.players);
-				// A public roll is in the sitting's record; a private one never is.
-				const seq = session.seq + 1;
-				let records = session.records;
-				/** @type {string|null} */
-				let line = null;
-				if (session.api && !to) {
-					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
-					if (!added) {
-						const flagged = reductionsOnlyIn(session, records);
-						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
-						if (flagged === records) return full();
-						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; full(); }, full);
-					}
-					({ line, records } = added);
-				}
-				return store(
-					session,
-					async () => {
-						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
-						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }));
-					},
-					() => {
-						player.diceState = nextState;
-						if (line) Object.assign(session, { seq, records });
-						session.diceRolls = diceRolls;
-						sendWhere(session, 'diceRollResult', roll, (seat) => isForSeat(seat, roll));
-					},
-					() => sendError('That roll could not be saved. Try again.')
-				);
-			});
-		});
-
-		on('sendChat', (data) => {
-			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
-			const { session, player } = ctx;
-			const wait = seatWait(player, 'chat', lim.chat);
-			if (wait) return tooFast('sendChat', wait);
-			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
-				const to = recipientsOf(session, player, data?.to);
-				if (to && 'error' in to) return sendError(to.error);
-				const text = typeof data?.text === 'string' ? data.text.trim() : '';
-				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
-					return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
-				}
-				/** @type {ChatMessage} */
-				const message = {
-					id: to ? newOpaqueId() : session.chatId + 1,
-					playerId: player.id,
-					playerName: player.name,
-					text,
-					at: feedTime(session),
-					...(to ? { to } : {})
-				};
-				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
-				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
-				return store(
-					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId })),
-					() => {
-						session.chat = chat;
-						session.chatId = chatId;
-						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
-					},
-					() => sendError('That message could not be saved. Try again.')
-				);
-			});
-		});
+		registerFeed({ socket, on, sendError, tooFast, callerOf });
 
 		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one
 		// what was sent to them meanwhile. A session is never part of that: it leaves the room first, and the

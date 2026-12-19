@@ -6,7 +6,7 @@
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { ruleSetFor } from './rulesets.js';
-import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS } from './limits.js';
+import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_PLAYERS } from './limits.js';
 import { fail } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -125,3 +125,24 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 
 /** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
 export const stateOf = (session) => (session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active');
+
+/**
+ * The recipients of a private message or roll: the sender and the seats named. `undefined` when it is public.
+ * @param {SessionRecord} session
+ * @param {PlayerRecord} sender
+ * @param {unknown} value
+ * @returns {string[]|undefined|{ error: string }}
+ */
+export function recipientsOf(session, sender, value) {
+	if (value === undefined || value === null) return undefined;
+	const named = /** @type {string[]} */ (value);
+	if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAYERS || named.some((id) => typeof id !== 'string' || !session.players.has(id))) {
+		return { error: 'Those are not seats at this table.' };
+	}
+	const to = [...new Set([sender.id, ...named])];
+	// A guest is a seat with no site user; the setting turns private messages and rolls off for them.
+	if (!session.privateForGuests && to.some((id) => !session.players.get(id)?.userId)) {
+		return { error: 'Private messages and rolls are off for guests.' };
+	}
+	return to;
+}
