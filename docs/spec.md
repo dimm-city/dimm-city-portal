@@ -717,40 +717,60 @@ function on the object `createPortalServer` returns (`api.rooms`, `api.sittings`
 `POST /sites`, shown once, revocable with `DELETE /sites/{site}`), or a seat ticket; `Seat room:seat:secret` is an invite secret.
 A site reaches only the rooms it opened; another site's room answers 404, the same as a room that is not there. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
-content, 410 a room id that was deleted, 400 malformed. The operator key is made on first start and kept in `DATA_DIR/admin.json`
-(mode 0600); it is never logged. Only a SHA-256 hash of each site key is kept for checking it, plus the secret tickets are signed with.
+content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (read no further), 415 a body that is not
+`application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit. No CORS header is sent: the API
+answers its own origin only. The operator key is made on first start and kept in `DATA_DIR/admin.json` (mode 0600, set again on
+every write); it is never logged. Only a SHA-256 hash of each site key is kept for checking it, plus the secret tickets are signed with
+(an HMAC of the key, which does not give the key back: whoever reads it can sign tickets for that site's tables, but cannot call the
+API as the site; whoever reads the folder has the operator key anyway, so the folder is the secret).
 
 **Routes.** `GET /portal` (open), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
 `{ name, settings: { invites } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
 or with `data`), `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
-(`values.correct`). Closing with receipts, export, records, acknowledgement, files and the events feed are not built.
+(`values.correct`; the design names no route for it, this one is the Portal's). Closing with receipts, export, records,
+acknowledgement, files and the events feed are not built.
 
 **Discipline.** Every write after Start names `op` (an id the caller makes), `sitting` and `generation`. The same `op` with the same
 content answers the original answer, also after a restart; with other content it is 409. A write is stored before it is answered.
+`PUT /rooms/{room}` and `DELETE /rooms/{room}` take no `op`: a repeated PUT changes the settings to the same values, and a repeated
+DELETE answers what the first did; a deleted id is 410 for every PUT, the operator's included, for good. `POST /sites` takes no `op`
+and is not idempotent: if its answer is lost, the operator lists the sites, revokes the one whose key never arrived and asks again.
 A room opened through the API has a host seat `host` and no sitting; it is kept when a sitting ends and when the host disconnects. Start
-clears the items and participations of the last sitting; seats stay. A room opened in a browser works as before, and the
-`whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone` or `sites`) says who may open one.
+begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
+opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone` or `sites`) says who may open one.
+An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
+the API are not counted in the `sessions` limit and are not swept by the retention: there is no bound on how many a site opens
+other than the operator revoking its key and deleting its rooms; each room is bounded (seats, items, participations, sizes).
 
 **Seats and tickets.** A seat has an incarnation; deleting a seat disconnects its sockets at once and ends its tickets; adding it again
 makes a new incarnation. Items and participations name seats by incarnation, so what was shown to the old holder is not shown to a
 replacement. One host seat. `POST .../invite` makes a fresh secret for a seat and kills the old one; the setting `invites: false` makes the room
 ticket-only. A ticket (`createSeatTicket(claims, siteKey)` in `token.js`) is an HS256 token signed with a secret derived from the site
 key, naming site (`iss`), Portal (`aud`), room, sitting, generation, seat, incarnation, person (`sub`), name, `mod` and an expiry
-(five minutes by default). It is checked when the socket connects (`auth: { ticket }`) and for each HTTP request, and refused if
-the site is revoked, or the room, sitting, generation or seat incarnation is not the current one. A connected seat follows the name on the ticket.
+(five minutes by default). `mod` must be true for the host seat and false for any other. It is checked when the socket connects
+(`auth: { ticket }`) and for each HTTP request, and refused if the site is revoked, or the room, sitting, generation or seat
+incarnation is not the current one. A connected seat follows the name on the ticket. A ticket admits; it is not checked again while
+the socket stays, so its expiry does not disconnect anyone. What makes it no longer good does: deleting the seat (`seatRemoved`),
+Resume, End (`ticketEnded`: a new generation or no sitting) and revoking the site (`ticketEnded`) disconnect the sockets it let in at
+once, and they come back with a fresh ticket. Pause keeps the generation and keeps them. A seat taken away and added again inherits
+nothing: not its items, not its participations, not the private messages and rolls to or from the old holder. A seat's reads over
+HTTP (`GET /rooms/{room}`) share its `reads` rate limit with its socket; its writes share its command limit.
 
 **Participations (targets).** `PUT /targets/{target}` registers a character at the table once, in one write: `seat`, `incarnation`,
 optional `person` (the site's opaque id), `values` (up to 32 numbers; revision 1), `basics` (up to 2000 bytes of JSON, shown to every
 seat), `sheet` (`{ type, revision, files, data }`, up to 100000 bytes of JSON, files as ids only; the Portal never reads `data`).
 A later put on the id with `values`, `sheet` or `basics` is 409; one without may move it to a new seat incarnation. `DELETE` marks it
-left; the id is never used again. One audience covers the sheet and the values: the owner's seat and the host by default, changed
-with `PATCH { audience }`; every other seat gets `basics` only, in events, joins and reconnects; narrowing or deleting removes the copy and totals from
-seats that lose them. `predecessor` names a left participation of the same sitting and person (not yet followed): the new one takes
+left; the id is not used again in the sitting (a new sitting starts with no participations). One audience covers the sheet and the
+values: the owner and the host by default, changed with `PATCH { audience }`; every other seat gets `basics` only, in events, joins,
+reconnects, `GET` and refusals; narrowing or deleting removes the copy and totals from seats that lose them. Where the participation
+names a person, its seat reads it as the owner only when held by that person (a ticket naming them): another person handed the seat
+reads the basics, unless the audience is `everyone`. `predecessor` names a left participation of the same sitting and person (not yet followed): the new one takes
 its frozen sheet and basics and starts at revision 1 with its final values; it carries no `sheet`, `values` or `basics` of its own.
 `values.correct` (`{ op, sitting, generation, target, expect, set }`) is the owner's alone (the seat incarnation, and the person when the
-participation names one); `expect` is the revision seen, a stale one is 409 with the current `rev` and `values`, an accepted one
+participation names one), checked when it arrives and again in its turn in the table's write order; a seat that may not read the
+participation gets 404, as for one that is not there; `expect` is the revision seen, a stale one is 409 with the current `rev` and `values`, an accepted one
 moves only the keys in `set` and the revision by one. No command lets a site change values after registration. `withValues` (`targets.js`)
 is the one function that changes them, for the rule-set actions of a later step.
 
