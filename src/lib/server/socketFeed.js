@@ -34,7 +34,7 @@ import { randomInt } from 'crypto';
 export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule, chatRule }) {
 	const { context, sendWhere } = sockets;
 
-	/** @param {{ socket: import('socket.io').Socket, on: (event: string, fn: (...args: any[]) => void) => void, sendError: (message: string, more?: Record<string, any>) => void, tooFast: (event: string, ms: number) => void, callerOf: (ctx: { session: any, player: any }) => any }} s */
+	/** @param {import('./connection.js').Connection} connection */
 	return function registerFeed({ socket, on, sendError, tooFast, callerOf }) {
 		on('requestDiceRoll', (data) => {
 			const ctx = context(socket);
