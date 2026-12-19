@@ -4,11 +4,12 @@ import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, elements, inApp, joinSession, state } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // The hub keeps its sessions in a directory of its own, which every process that loads this file removes on exit.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-test.use({ hubOptions: { storage: createFileStorage(dir) } });
+test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(dir) } });
 
 /** What the hub holds: the snapshot's last command id and the retained commands after it. */
 const hubCommands = (page) =>
