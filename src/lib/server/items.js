@@ -3,6 +3,8 @@
  * Who may see an item is decided here and nowhere else: `itemFor` is the one way an item leaves the hub.
  */
 
+import { EMBEDDED, embeddedPicture } from './pictures.js';
+
 export const MAX_ITEMS = 100;
 /** Every id ever used at the table, deleted ones included: a deleted id is never used again. */
 export const MAX_ITEM_IDS = 1000;
@@ -120,6 +122,7 @@ export function decideItem(session, kind, p, countNodes) {
 			return { error: 'Invalid list of allowed audiences.', status: 400 };
 		}
 		if (!dataOk(data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
+		if (embeddedPicture(data)) return { error: EMBEDDED, status: 400 };
 		if (files !== undefined && !filesOk(files, session.files)) return { error: 'An item names up to 16 files, all of them at the table.', status: 409 };
 		const inc = incarnationsOf(clean, session.players);
 		/** @type {Item} */
@@ -137,6 +140,7 @@ export function decideItem(session, kind, p, countNodes) {
 	if (!hide && p.version !== before.version) return { error: 'That item has changed since: its version is not the one you named.', status: 409 };
 	if (kind === 'update') {
 		if (!dataOk(p.data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
+		if (embeddedPicture(p.data)) return { error: EMBEDDED, status: 400 };
 		if (p.files !== undefined && !filesOk(p.files, session.files)) return { error: 'An item names up to 16 files, all of them at the table.', status: 409 };
 		const after = { ...before, data: p.data ?? null, ...(p.files ? { files: [...p.files] } : {}), version: before.version + 1 };
 		return { before, after, answer: { ok: true, id, version: after.version } };

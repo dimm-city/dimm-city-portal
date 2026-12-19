@@ -46,9 +46,9 @@ let counter = 0;
 /** A command whose JSON is about `bytes` long. */
 const commandOf = (/** @type {number} */ bytes) => {
 	const elem = imageElem(`e${++counter}`);
-	elem.data.src = 'data:image/png;base64,';
+	elem.data.label = '';
 	const base = JSON.stringify(addElement(elem)).length;
-	elem.data.src += PAD.slice(0, Math.max(0, bytes - base));
+	elem.data.label += PAD.slice(0, Math.max(0, bytes - base));
 	return addElement(elem);
 };
 const CHUNK = 500_000;

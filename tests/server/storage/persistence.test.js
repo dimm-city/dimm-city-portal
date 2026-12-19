@@ -154,8 +154,8 @@ describe('a session survives a restart', () => {
 			assert.equal(seat.secret, undefined);
 		}
 		const everything = [];
-		for (const name of await fs.readdir(path.join(dir, created.sessionId))) {
-			everything.push(await fs.readFile(path.join(dir, created.sessionId, name), 'utf8'));
+		for (const entry of await fs.readdir(path.join(dir, created.sessionId), { withFileTypes: true })) {
+			if (entry.isFile()) everything.push(await fs.readFile(path.join(dir, created.sessionId, entry.name), 'utf8'));
 		}
 		for (const payload of [created, joined]) {
 			assert.ok(!everything.join('\n').includes(payload.secret), 'no secret on disk');

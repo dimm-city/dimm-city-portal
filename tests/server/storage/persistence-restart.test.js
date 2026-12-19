@@ -161,7 +161,7 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 		const real = createFileStorage(dir);
 		const gate = { dead: false };
 		const calls = [];
-		const storage = {};
+		const storage = { saveFile: real.saveFile, loadFile: real.loadFile, removeFile: real.removeFile };
 		for (const name of ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
 			storage[name] = async (...args) => {
 				calls.push(name);
@@ -207,7 +207,7 @@ describe('what storage holds when the process stops', () => {
 			if (name === 'saveSnapshot') crashed = true;
 			return result;
 		};
-		const storage = Object.fromEntries(['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].map((n) => [n, wrap(n)]));
+		const storage = { saveFile: real.saveFile, loadFile: real.loadFile, removeFile: real.removeFile, ...Object.fromEntries(['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].map((n) => [n, wrap(n)])) };
 		const first = await startHub({ storage, compactAfterCommands: 1 });
 		const hostSocket = await first.connect();
 		const created = await createSession(hostSocket, 'Game', 'Dana');

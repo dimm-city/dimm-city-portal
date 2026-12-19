@@ -6,6 +6,7 @@
  */
 
 import { cleanAudience, incarnationsOf, maySee } from './items.js';
+import { EMBEDDED, embeddedPicture } from './pictures.js';
 
 export const MAX_TARGETS = 200;
 /** What a sheet's JSON may be, as sent: its `data` is the rule set's, so the limit is the Portal's. */
@@ -195,6 +196,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (values !== undefined && !valuesOk(values, null)) return bad('Tracked values are an object of up to 32 numbers named by letters, digits and _.');
 		if (basics !== undefined && !(plain(basics) && jsonOk(basics, MAX_BASICS_JSON, countNodes))) return bad('Basics are a small plain object.');
 		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
+		if (embeddedPicture(basics) || embeddedPicture(sheet)) return bad(EMBEDDED);
 		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, audienceVersion: 1, sheet: sheet ?? null };
 		if (!targetFiles(after).every((f) => session.files.has(f))) return conflict('A file the participation names is not at the table: put the files first.');
 		if (overBudget(after)) return full;

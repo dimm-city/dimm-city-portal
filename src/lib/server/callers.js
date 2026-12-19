@@ -22,7 +22,8 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'records.header': ['operator', 'site'],
 	'records.operations': ['operator', 'site'],
 	'sittings.ack': ['operator', 'site'],
-	'files.put': ['operator', 'site', 'host'],
+	// A player puts the picture of their own token: a token is a file like any picture (docs/spec.md, "Pictures").
+	'files.put': ['operator', 'site', 'host', 'player'],
 	'files.delete': ['operator', 'site', 'host'],
 	'files.get': ['operator', 'site', 'host', 'player'],
 	'sittings.start': ['operator', 'site', 'host'],

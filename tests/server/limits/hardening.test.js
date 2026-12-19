@@ -264,7 +264,7 @@ describe('shape rules for players', () => {
 		const big = await startHub({}, { maxHttpBufferSize: 5e6 });
 		try {
 			const s = await playerSetup(big);
-			const withSrc = (n) => addElement({ ...imageElem('tok'), data: { ...imageElem('tok').data, src: 'data:image/png;base64,' + 'A'.repeat(n) } });
+			const withSrc = (n) => addElement({ ...imageElem('tok'), data: { ...imageElem('tok').data, label: 'A'.repeat(n) } });
 			await s.refuse(s.player, withSrc(1000001), 'over the cap');
 			await s.refuse(s.player, withSrc(1100000), 'well over');
 			await s.accept(s.player, withSrc(990000), 'just under the cap');

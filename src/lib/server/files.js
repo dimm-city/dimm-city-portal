@@ -10,6 +10,8 @@ import { basicsFiles, mayRead } from './targets.js';
 export const MAX_FILE_BYTES = 1_000_000;
 export const MAX_FILES = 100;
 export const MAX_TABLE_FILE_BYTES = 20_000_000;
+/** What a player seat may put: the picture of its own token and a replacement or two. The host, a site and the operator are held to the table's limits alone. */
+export const MAX_PLAYER_FILES = 3;
 export const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** What each type begins with, so a file is the picture it says it is. */
@@ -28,12 +30,14 @@ export const itemFiles = (item) => item.files ?? [];
 
 /**
  * Whether a seat may read a file now: the host and a seat in the audience of an item that names it; any seat, for a
- * participation's basics; the host and the audience of a present participation's copy, for the copy's files.
+ * participation's basics and for a picture the board names (the board is shared); the host and the audience of a present
+ * participation's copy, for the copy's files.
  * @param {import('./targets.js').Viewer} viewer
  * @param {string} id
- * @param {{ items: Iterable<import('./items.js').Item>, targets: Iterable<import('./targets.js').Target> }} table
+ * @param {{ items: Iterable<import('./items.js').Item>, targets: Iterable<import('./targets.js').Target>, board: Set<string> }} table
  */
-export function mayReadFile(viewer, id, { items, targets }) {
+export function mayReadFile(viewer, id, { items, targets, board }) {
+	if (board.has(id)) return true;
 	for (const item of items) if (itemFiles(item).includes(id) && maySee(viewer, item)) return true;
 	for (const t of targets) {
 		if (basicsFiles(t.basics).includes(id)) return true;

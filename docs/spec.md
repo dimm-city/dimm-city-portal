@@ -78,7 +78,7 @@ in one process are independent.
   the connection with `connect_error` `Authentication failed`. Both options run in one `io.use`
   middleware, origin first, registered only when one of them is set. Neither handshake headers nor
   auth values are logged. See 4.1 for seats under a hook.
-- `maxLogBytes` (default 256 MB): total cost of a session's log (the snapshot, the retained
+- `maxLogBytes` (default 16 MiB, 16 777 216): total cost of a session's log (the snapshot, the retained
   commands and the ownership entries, see 4.3) beyond which new commands are refused.
   A command's cost is its JSON's UTF-8 bytes plus 64 for every node (every array,
   object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
@@ -511,7 +511,7 @@ every client replays the log:
 - The whole command's JSON is at most 1,000,000 characters and reduces to at least one effect.
 - `add-element`: `elemData.name` is `image-component`; `elemData.id` a string of at most 128
   chars; `elemData.zIndex` a finite number with absolute value at most 1e9; `elemData.data` a
-  plain object whose `src` is a string starting with `data:image/`, whose `width` and `height`
+  plain object whose `src` is `file:<id>`, a file of the table's files (see Pictures below; a data URL is refused with a clear error), whose `width` and `height`
   are finite and greater than 0, and whose `transform` is an array of 9 finite numbers.
 - `transform-element`: `transfm` an array of 9 finite numbers; z-index fields finite, absolute
   value at most 1e9.
@@ -896,8 +896,12 @@ changes nothing; a return writes its predecessor's copy again, so it counts agai
 items and 1000 item ids; a sitting's record, 5000 lines and 8 000 000 bytes (written twice over at worst inside the export's JSON);
 1000 seat ids over the table's life (a new one past it is 409) and 1000 generations of a sitting (a Resume past it is 409: end it);
 the fog, 1 MB; and the board, whose elements and commands cost their JSON's UTF-8 bytes against `maxLogBytes`, at most 2.25 times
-`maxLogBytes` with its owner entries. With the default `maxLogBytes` (256 MB) the limit is 681 760 107 bytes, 77 780 331 of them
-for everything but the board.
+`maxLogBytes` with its owner entries. With the default `maxLogBytes` (16 MiB) the limit is 115 529 067 bytes, 77 780 331 of them
+for everything but the board: a string a Portal reads whole. (The old default, 256 MB, made the limit 681 760 107 bytes, more than the
+process can parse as one JSON string, so a full board could be exported and not imported; the bound follows `maxLogBytes`, so a
+larger one raises the import limit with it, and the Portal's guarantee holds for the value in use. `tests/server/storage/exportLimit.test.js`
+fills a board to the default bound, exports, imports on a second Portal, compares the record's digest and Resumes.) A table saved before
+this change with a board over 16 MiB still loads and exports; its import needs the board compacted or `maxLogBytes` raised.
 
 **Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
 table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
@@ -906,7 +910,7 @@ of the body is read, and the body is cut at the limit whether a length was sent 
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before
 the put. Each request is checked at that moment: a file is read by a seat that may see at least one item or one participation's copy or
-basics naming it. The site and the host may put and delete. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
+basics naming it, or the board names it (see Pictures). The site, the operator and the host may put and delete; a player seat may put (see Pictures) and never delete. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
 storage; a custom storage without them answers 501).
 
 **Actions and rule sets** (`rulesets.js`). `createPortalServer(io, { ruleSets: [set] })` installs pure modules
@@ -1451,3 +1455,26 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
   Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
   implemented.
+
+**Pictures.** Every picture the Portal shows is a file of the table's files, named by its id: a map or board image, a token or
+portrait, a handout's image, a picture in an item or in a participation's basics or copy. None travels as a data URL inside a board
+command, snapshot, item, target or chat message, and a new write that carries one (`data:image/` in an image component's `src`, in an item's
+`data`, or in a participation's basics or copy) is refused with "A picture is a file of the table: put it as a file first, then name it
+by its id. A data URL is not accepted." (`pictures.js`).
+- **Putting.** Through the one files command (`files.put`: `authorize`, `writeOp`, magic-byte type, 1 MB, 100 files, 20 MB), by HTTP, by the
+  socket event `filePut` (`{ op?, file, type, bytes }`, acked `{ ok, … }`) or the function. A client uploads first, then refers.
+  **Deviation from the design's table**, which gives `files.put` to the host, the site and the operator: a player's token is a picture
+  the player chooses, so a player seat may put too, at most 3 files (`MAX_PLAYER_FILES`, 413 past it, counted by the seat that put them)
+  and never delete one. One line of `callers.js` takes it back.
+- **How the board names a file.** An image component's `data.src` is `file:<id>` (the id pattern of files), as a participation's basics
+  name theirs. A command or snapshot naming a file that is not the table's is refused ("That picture is not a file of this table: <id>.
+  Put the file first."). `boardFiles(session)` is the set of files the snapshot and the retained commands name, kept as they grow.
+- **Reading.** `files.get` (HTTP, or the socket event `fileGet`, answered `{ ok, raw: { body, type } }`) is checked on every request: a seat
+  reads a file the board names (the board is shared), or one of an item shown to it, or of a participation it may read. A file that
+  is none of these is a 404. A file the board names is not deleted (409); compaction without the element frees it.
+- **Old tables.** A stored command or snapshot with a data-URL picture is replayed and drawn as it is; nothing is rewritten. It can
+  be erased; adding it again (the undo of its erase) is refused with the error above, and a snapshot keeps a data-URL element only
+  for an id the table already holds.
+- **The client** (`PortalStore.putPicture`, `pictureUrl`, `Picture.svelte`, `SafeImageComponent`): a token is downscaled, put once and
+  placed as `file:<id>`; the board loads `file:` pictures through `fileGet` into the image's blob URL and draws again; a scene file
+  is written with its pictures inline, and loading one puts each picture as a file first.

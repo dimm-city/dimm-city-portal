@@ -70,7 +70,13 @@ function viewsOk(views) {
 			if (typeof value === 'function' || value === undefined) throw new TypeError('not data');
 			return value;
 		});
-		return isObject(views, [], ['participation']) && text.length <= MAX_VIEWS_JSON && JSON.stringify(JSON.parse(text)) === text && (views.participation === undefined || participationOk(views.participation));
+		return (
+			isObject(views, [], ['participation', 'items']) &&
+			text.length <= MAX_VIEWS_JSON &&
+			JSON.stringify(JSON.parse(text)) === text &&
+			(views.participation === undefined || participationOk(views.participation)) &&
+			(views.items === undefined || itemsOk(views.items))
+		);
 	} catch {
 		return false;
 	}
@@ -83,13 +89,24 @@ const isObject = (v, need, may = []) =>
 	!!v && typeof v === 'object' && !Array.isArray(v) && need.every((k) => Object.hasOwn(v, k)) && Object.keys(v).every((k) => need.includes(k) || may.includes(k));
 /** A list of objects each checked by `ok`, none sharing `key`. @param {unknown} v @param {(x: any) => boolean} ok @param {string} key */
 const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map((x) => x[key])).size === v.length;
+/** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
+const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
 const inputOk = (/** @type {any} */ f) => isObject(f, ['name', 'label', 'kind']) && word(f.name) && word(f.label) && ['number', 'text'].includes(f.kind);
 const actionOk = (/** @type {any} */ a) => isObject(a, ['action', 'label', 'fields']) && word(a.action) && word(a.label) && listOf(a.fields, inputOk, 'name');
 const entryActionsOk = (/** @type {any} */ a) =>
 	isObject(a, ['path', 'key', 'label', 'cost', 'use'], ['adjust']) && [a.path, a.key, a.label, a.cost, a.use].every(word) && (a.adjust === undefined || actionOk(a.adjust));
 const listOk = (/** @type {any} */ l) =>
-	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions']) && [l.title, l.path, l.label].every(word) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
+	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture']) && [l.title, l.path, l.label].every(word) && (l.picture === undefined || pictureOk(l.picture)) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
+/** How an item of one type is drawn: `title` and each field's `field` are dotted paths into the item's `data`. @param {any} v */
+const itemViewOk = (v) =>
+	isObject(v, [], ['title', 'fields', 'picture', 'link']) &&
+	(v.title === undefined || word(v.title)) &&
+	(v.fields === undefined || listOf(v.fields, fieldOk, 'field')) &&
+	(v.picture === undefined || pictureOk(v.picture)) &&
+	(v.link === undefined || fieldOk(v.link));
+/** The item views, by item type (an item's `type` is 1 to 64 characters). @param {any} items */
+const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArray(items) && Object.entries(items).every(([type, v]) => type.length <= 64 && itemViewOk(v));
 /** @param {any} p */
 const participationOk = (p) =>
 	isObject(p, [], ['basics', 'values', 'link', 'lists', 'actions']) &&

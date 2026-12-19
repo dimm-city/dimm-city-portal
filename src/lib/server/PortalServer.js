@@ -11,7 +11,8 @@ import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS, actorOf, answerOf, append, asks, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
+import { EMBEDDED, FILE_SRC, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
@@ -106,7 +107,7 @@ import { createApiHandler } from './http.js';
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
  * @property {string|null} ruleSetName - the rule set the table has chosen (a setting): the next Start pins its newest installed version
- * @property {Map<string, { type: string, size: number, sha256: string }>} files - the files at the table; the bytes are in storage
+ * @property {Map<string, { type: string, size: number, sha256: string, by?: string }>} files - the files at the table; the bytes are in storage
  * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
  * @property {string|null} owner - the site that opened it (null: the operator, or a browser)
@@ -119,6 +120,7 @@ import { createApiHandler } from './http.js';
  * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
  * @property {number} lastId - the id of the last command accepted; ids are never reused
+ * @property {{ snapshot: SessionRecord['snapshot'], upto: number, files: Set<string> }} [boardFiles] - the files the board names, read as far as `upto` (`boardFiles`)
  * @property {number} logBytes - what `maxLogBytes` limits: the snapshot's cost, the retained commands' cost and a charge for every ownership entry as of the last compaction, plus the cost of each command accepted since
  * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
  * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
@@ -163,7 +165,7 @@ const MAX_CHAT_LENGTH = 500;
 const MAX_DICE_THEME_JSON = 2048;
 const MAX_COMMAND_DEPTH = 8;
 const MAX_JSON_DEPTH = 64;
-const DEFAULT_MAX_LOG_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
 const MAX_PLAYERS = 64;
 const MAX_PLAYER_COMMAND_JSON = 1000000;
 const PAGE_BYTES = 8 * 1024 * 1024;
@@ -306,7 +308,7 @@ const isElementId = (v) => typeof v === 'string' && v.length >= 1 && v.length <=
 
 /**
  * Whether a serialized element is something js-draw can load and the hub will let a player
- * place: an image component with a data URL, positive size and a 9 number transform.
+ * place: an image component with a picture (a file of the table, or a data URL saved before), positive size and a 9 number transform.
  * @param {any} elem
  */
 function isPlayerElement(elem) {
@@ -314,7 +316,8 @@ function isPlayerElement(elem) {
 	if (!isElementId(elem.id) || !isZIndex(elem.zIndex)) return false;
 	const d = elem.data;
 	if (!isPlainObject(d)) return false;
-	if (typeof d.src !== 'string' || !d.src.startsWith('data:image/')) return false;
+	// A picture saved before pictures were files is a data URL, read as it is; a new one is a file (`pictureRefusal`, when a command is accepted).
+	if (typeof d.src !== 'string' || !(d.src.startsWith('data:image/') || FILE_SRC.test(d.src))) return false;
 	if (!isFiniteNumber(d.width) || d.width <= 0 || !isFiniteNumber(d.height) || d.height <= 0) {
 		return false;
 	}
@@ -2276,7 +2279,7 @@ export function createPortalServer(io, options = {}) {
 				const { bytes, ...rest } = p;
 				if (command === 'files.put' && !Buffer.isBuffer(bytes)) return fail(400, 'A file is sent as its bytes.');
 				const named = command === 'files.put' ? { ...rest, size: bytes.length, sha256: sha256(bytes) } : rest;
-				return writeOp(session, caller, command, command, named, 'active', () => decideFile(session, command === 'files.put' ? 'put' : 'delete', p));
+				return writeOp(session, caller, command, command, named, 'active', () => decideFile(session, command === 'files.put' ? 'put' : 'delete', p, caller));
 			}
 			case 'actions.use':
 				return writeOp(session, caller, command, 'target.action', p, 'active', () => decideActionOp(session, caller, p));
@@ -3004,6 +3007,22 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
+	 * The files the board names: in the snapshot, and in the commands kept since. Every seat may read them (the board is shared and
+	 * carries no secret), and one of them is not taken away. Kept for each snapshot and read forward as commands arrive.
+	 * @param {SessionRecord} session
+	 */
+	function boardFiles(session) {
+		const base = session.snapshot?.uptoId ?? 0;
+		let seen = session.boardFiles;
+		if (!seen || seen.snapshot !== session.snapshot) {
+			seen = session.boardFiles = { snapshot: session.snapshot, upto: base, files: new Set() };
+			for (const element of session.snapshot?.elements ?? []) namedFiles(element, seen.files);
+		}
+		for (; seen.upto < session.lastId; seen.upto++) namedFiles(session.commands[seen.upto - base]?.data, seen.files);
+		return seen.files;
+	}
+
+	/**
 	 * A file as a caller may read it now: staff read every file at the table; a seat reads one only while it may see something
 	 * that names it (`files.js`), asked again for every request.
 	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
@@ -3015,7 +3034,7 @@ export function createPortalServer(io, options = {}) {
 			const wait = seatWait(seat, 'read', lim.reads);
 			if (wait) return { ...refusal(wait), status: 429 };
 		}
-		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values() }))) return fail(404, 'No such file.');
+		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values(), board: boardFiles(session) }))) return fail(404, 'No such file.');
 		const body = await fileBytes?.get(session.sessionId, p.file);
 		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
 	}
@@ -3023,15 +3042,15 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
 	 * participation's copy or basics) is not taken away: a frozen copy keeps its pictures to the end of the sitting.
-	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p
+	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
 	 */
-	function decideFile(session, kind, p) {
+	function decideFile(session, kind, p, caller) {
 		const id = p.file;
 		if (typeof id !== 'string' || !FILE_ID_PATTERN.test(id)) return { error: 'A file id is 1 to 128 letters, digits, - or _.', status: 400 };
 		const files = new Map(session.files);
 		if (kind === 'delete') {
 			if (!files.delete(id)) return { error: 'No such file.', status: 404 };
-			if ([...session.items.values()].some((i) => itemFiles(i).includes(id)) || [...session.targets.values()].some((t) => targetFiles(t).includes(id))) {
+			if ([...session.items.values()].some((i) => itemFiles(i).includes(id)) || [...session.targets.values()].some((t) => targetFiles(t).includes(id)) || boardFiles(session).has(id)) {
 				return { error: 'Something at the table refers to that file.', status: 409 };
 			}
 			return {
@@ -3046,8 +3065,11 @@ export function createPortalServer(io, options = {}) {
 		if (files.has(id)) return { error: 'That file is at the table already; a file id is put once.', status: 409 };
 		if (!isPicture(p.type, p.bytes)) return { error: 'A file is a PNG, JPEG, WebP or GIF picture of at most 1 000 000 bytes.', status: 400 };
 		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413 };
+		// A player's pictures are marked with their seat, and are few: a token and a replacement or two.
+		const by = caller.kind === 'seat' && !caller.host ? caller.seat : undefined;
+		if (by !== undefined && [...files.values()].filter((f) => f.by === by).length >= MAX_PLAYER_FILES) return { error: `A player may put ${MAX_PLAYER_FILES} pictures at a table.`, status: 413 };
 		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: 'The table\u2019s files may be 20 MB in all.', status: 413 };
-		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes) });
+		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
 		return {
 			change: { files },
 			answer: { ok: true, file: id, size: p.bytes.length, sha256: sha256(p.bytes) },
@@ -3535,6 +3557,8 @@ export function createPortalServer(io, options = {}) {
 
 				const judged = interpret(session, player, data);
 				if (!judged.ok) return answer({ ok: false, error: judged.error });
+				const unfiled = pictureRefusal(data, session.files);
+				if (unfiled) return answer({ ok: false, error: unfiled });
 
 				/** @type {Command} */
 				const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
@@ -3652,6 +3676,16 @@ export function createPortalServer(io, options = {}) {
 		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
 
 		// The host changes items; the commands name their operation, sitting and generation (see `writeOp`).
+		// A picture is a file: put by one command (the browser sends the bytes) and read, for one seat, as the table's audiences allow.
+		through('filePut', 'files.put', (payload, session) => ({
+			op: typeof payload.op === 'string' ? payload.op : newOpaqueId(),
+			sitting: session.sittingId,
+			generation: session.generationId,
+			file: payload.file,
+			type: payload.type,
+			bytes: payload.bytes instanceof ArrayBuffer ? Buffer.from(payload.bytes) : payload.bytes
+		}));
+		through('fileGet', 'files.get', (payload) => ({ file: payload.file }));
 		through('itemPut', 'items.put');
 		through('itemAudience', 'items.audience');
 		through('itemUpdate', 'items.update');
@@ -3774,6 +3808,11 @@ export function createPortalServer(io, options = {}) {
 					return fail('Invalid snapshot element.');
 				}
 				if (upload.ids.has(elem.id)) return fail('Two snapshot elements share an id.');
+				if (elem.name === TOKEN_KIND) {
+					// A picture is a file of the table; a data URL is kept only for an element the table already holds (saved before).
+					const id = fileOfSrc(elem.data?.src);
+					if (id === null ? !session.elements.has(elem.id) : !session.files.has(id)) return fail(id === null ? EMBEDDED : `That picture is not a file of this table: ${id}.`);
+				}
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);

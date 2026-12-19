@@ -33,7 +33,6 @@ describe('a large body is read only for a caller who may send it', () => {
 		const asks = [
 			['/rooms/c12/export', t.asHost(), 'application/json', 403],
 			['/rooms/c12/export', other, 'application/json', 404],
-			[`/rooms/c12/files/big?${query}`, t.asBo(), 'image/png', 403],
 			[`/rooms/c12/files/big?${query}`, other, 'image/png', 404]
 		];
 		for (const [path, key, type, status] of asks) {

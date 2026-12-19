@@ -153,8 +153,16 @@ export function emitAck(socket, event, payload) {
 export async function createSession(socket, name = 'Test Portal', hostName = 'Host', ruleset = undefined) {
 	const p = once(socket, 'sessionCreated');
 	socket.emit('createSession', { name, player: { name: hostName }, ...(ruleset === undefined ? {} : { ruleset }) });
-	return /** @type {Promise<any>} */ (p);
+	const created = await p;
+	// A picture is a file of the table: the one every token and image of these tests names (`imageElem`).
+	// (A storage that cannot keep files refuses it, and a test with such a storage places no image.)
+	await emitAck(socket, 'filePut', { file: PICTURE, type: 'image/png', bytes: PICTURE_BYTES });
+	return created;
 }
+
+/** The id of the one picture every session of these tests holds, and its bytes (a PNG signature). */
+export const PICTURE = 'pic';
+export const PICTURE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
 
 /**
  * @param {import('socket.io-client').Socket} socket
@@ -201,7 +209,7 @@ export const imageElem = (id, zIndex = 362) => ({
 	zIndex,
 	id,
 	loadSaveData: {},
-	data: { src: 'data:image/png;base64,AAAA', label: '', width: 1, height: 1, transform: IDENTITY }
+	data: { src: `file:${PICTURE}`, label: '', width: 1, height: 1, transform: IDENTITY }
 });
 
 export const strokeElem = (id) => ({

@@ -589,8 +589,7 @@ describe('snapshots and the total', () => {
 });
 
 describe('compacting when full', () => {
-	const src = (/** @type {number} */ n) => 'data:image/png;base64,' + 'A'.repeat(n);
-	const token = (/** @type {string} */ id, /** @type {number} */ n) => ({ ...imageElem(id), data: { ...imageElem(id).data, src: src(n) } });
+	const token = (/** @type {string} */ id, /** @type {number} */ n) => ({ ...imageElem(id), data: { ...imageElem(id).data, label: 'A'.repeat(n) } });
 	/** Several seats, one after the other, place and erase a token until the host is asked for a snapshot (or the seats run out). */
 	const churn = async (/** @type {any} */ t, /** @type {any} */ host, /** @type {string} */ sessionId) => {
 		const griefer = await t.connect({ who: 'g' });

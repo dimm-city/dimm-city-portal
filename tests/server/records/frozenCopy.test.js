@@ -106,9 +106,11 @@ describe('files follow what refers to them', () => {
 		assert.equal((await put('svg', Buffer.from('<svg/>'), 'image/svg+xml')).status, 400);
 		assert.equal((await put('big', Buffer.concat([png(), Buffer.alloc(1_000_001)]), 'image/png')).status, 413);
 		assert.equal((await put('p1', png(3), 'image/png', t.asHost())).status, 200, 'the host may');
-		assert.equal((await put('p2', png(3), 'image/png', t.asBo())).status, 403, 'a player may not');
+		for (const n of [1, 2, 3]) assert.equal((await put(`p-bo${n}`, png(n), 'image/png', t.asBo())).status, 200, 'a player puts the picture of their token, and a replacement or two');
+		assert.equal((await put('p-bo4', png(4), 'image/png', t.asBo())).status, 413, 'and no more');
+		assert.equal((await put('p-ana', png(5), 'image/png', t.asAna())).status, 200, 'each seat has its own few');
 		assert.equal((await putFile(t.api, t.table, 'x', png(), null)).status, 401);
-		for (let i = 0; i < 97; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
+		for (let i = 0; i < 93; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
 		assert.equal((await put('one-too-many', png(), 'image/png')).status, 413);
 		const type = await file(t, t.site.key, 'p1');
 		assert.deepEqual([type.type, type.bytes], ['image/png', png(3)]);

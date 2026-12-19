@@ -27,6 +27,12 @@ function actionOf(sheet, ref) {
 export const testRuleSet = {
 	name: 'test',
 	version: '1.0.0',
+	/** How a `handout` item is drawn: its fields and its picture are read from the item's data by path. */
+	views: {
+		items: {
+			handout: { title: 'name', fields: [{ field: 'what.kind', label: 'Kind' }, { field: 'what.note', label: 'Note' }], picture: { field: 'image', alt: 'imageAlt' }, link: { label: 'Open', field: 'url' } }
+		}
+	},
 	actions: {
 		/** The owner uses a card's action. A cost of null is manual use: recorded, nothing debited. A range cost takes the amount from the input. */
 		'test/use': {

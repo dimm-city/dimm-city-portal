@@ -2,7 +2,9 @@
 // the limits the hub holds a table to (`importLimit`, roomExport.js), and a table driven to those limits goes round.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi, newSite, openTable, putFile, png, getRaw, opId } from '../apiFixtures.js';
+import { startApi, newSite, openTable, putFile, png, getRaw, opId, sitWith, ticketFor } from '../apiFixtures.js';
+import { addElement, strokeElem, emitAck } from '../fixtures.js';
+import { sender } from '../storeFixtures.js';
 import { EXPORT_BOUNDS, MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, importLimit } from '../../../src/lib/server/roomExport.js';
 import { MAX_TABLE_COPY_BYTES, MAX_TARGETS } from '../../../src/lib/server/targets.js';
 import { MAX_ITEMS, MAX_ITEM_IDS, MAX_ITEM_JSON } from '../../../src/lib/server/items.js';
@@ -115,6 +117,53 @@ describe('a table at its limits goes round', () => {
 		const here = (await api.call(site.key, 'GET', `/rooms/c12/sittings/${table.sitting}/record`)).body;
 		assert.equal(there.digest, here.digest);
 		assert.equal(there.count, here.count);
+		const resumed = await other.call(otherSite.key, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { op: opId(), generation: table.generation, state: 'active' });
+		assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+		await other.close();
+		await api.close();
+	});
+});
+
+describe('a board at its bound goes round', () => {
+	// The default bound of the board (`maxLogBytes`) is what the import limit is computed from, so a table with the board full
+	// at that bound exports to something the other Portal's import takes, and resumes there with the same digest.
+	test('the board filled to the default bound: it exports, imports on a second Portal, has the same digest and resumes', { timeout: 120_000 }, async () => {
+		const options = {};
+		const api = await startApi(options, { maxHttpBufferSize: 10e6 });
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'c12');
+		await table.seat('ana');
+		const host = (await sitWith(api, ticketFor(table, 'host', 1, 'p-host'))).socket;
+		const send = sender(host).send;
+		let accepted = 0;
+		let refused;
+		for (let i = 0; !refused; i++) {
+			const ack = await send(addElement({ ...strokeElem(`s${i}`), loadSaveData: { pad: 'x'.repeat(900_000) } }));
+			if (ack.ok) accepted += 1;
+			else refused = ack;
+		}
+		assert.match(refused.error, /size limit/);
+		assert.ok(accepted >= 16, `${accepted} commands of 900 000 bytes: the board holds about 16 MiB`);
+		assert.deepEqual(await emitAck(host, 'fogAdd', { op: 'paint', width: 4, points: [[1, 2]] }), { ok: true });
+
+		assert.equal((await table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })).status, 200);
+		const exported = await getRaw(api, site.key, `/rooms/c12/export?sitting=${table.sitting}`);
+		assert.equal(exported.status, 200);
+		assert.ok(exported.bytes.length > 16_000_000, `${exported.bytes.length} bytes: the board is in it`);
+		assert.ok(exported.bytes.length <= importLimit(16 * 1024 * 1024), 'within what an import takes');
+		assert.ok(importLimit(16 * 1024 * 1024) < 128 * 1024 * 1024, 'a string a Portal can read whole');
+
+		const other = await startApi(options, { maxHttpBufferSize: 10e6 });
+		const otherSite = await newSite(other);
+		const response = await other.hub.handler(
+			new Request('http://portal.test/api/rooms/c12/export', { method: 'PUT', headers: { authorization: `Bearer ${otherSite.key}`, 'content-type': 'application/json' }, body: exported.bytes }),
+			{ base: '/api' }
+		);
+		assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+		const there = (await other.call(otherSite.key, 'GET', `/rooms/c12/sittings/${table.sitting}/record`)).body;
+		const here = (await api.call(site.key, 'GET', `/rooms/c12/sittings/${table.sitting}/record`)).body;
+		assert.equal(there.digest, here.digest);
+		assert.equal(there.export.digest, here.export.digest);
 		const resumed = await other.call(otherSite.key, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { op: opId(), generation: table.generation, state: 'active' });
 		assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
 		await other.close();
