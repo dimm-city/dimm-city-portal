@@ -303,6 +303,9 @@ describe('the decisions are small and pure', () => {
 		assert.equal(mayReadFile({ id: 'host', host: true, incarnation: 1 }, 'p', table), true);
 		assert.equal(mayReadFile(bo, 'm', table), true);
 		assert.equal(mayReadFile(bo, 'm', { ...table, targets: [{ id: 't', basics: {}, sheet: { files: ['m'] }, state: 'left', audience: ['ana'] }] }), false, 'a copy that has left still protects its files');
+		const gone = { id: 't', basics: { pic: 'file:m' }, sheet: { files: ['m'] }, state: 'left', audience: 'everyone' };
+		assert.deepEqual([mayReadFile(bo, 'm', { ...table, targets: [gone] }), mayReadFile({ id: 'host', host: true, incarnation: 1 }, 'm', { ...table, targets: [gone] })], [false, false], 'a departed participation grants nothing, to the host seat either');
+		assert.equal(mayReadFile(bo, 'm', { ...table, targets: [gone, { ...gone, id: 'u', state: 'present' }] }), true, 'a present one naming the file does');
 	});
 
 	test('pictureRefusal: a protected file the board does not name yet is refused to every sender; an erase of one a stored table already overlaps is not', () => {

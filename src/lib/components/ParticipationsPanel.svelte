@@ -74,13 +74,12 @@
 		{#if notice}<p role="status" class="notice">{notice}</p>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
-				{@const reads = target.state === 'present' && !!target.values}
+				{@const reads = !!target.values}
 				<li data-target={target.id}>
 					<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
 					{#each (view.basics ?? []).slice(1) as field (field.field)}
 						{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
 					{/each}
-					{#if target.state === 'left'}<small>has left the table</small>{/if}
 					{#if reads}
 						<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
 							{#each view.values as v (v.field)}

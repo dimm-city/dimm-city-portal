@@ -180,12 +180,10 @@ describe('the copy through a departure, a Pause and a return', () => {
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].sheet === undefined, 'bo to lose the copy');
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 404);
 		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200);
-		await until(() => received(ana, 'targetChanged').at(-1)?.[0].state === 'left', 'ana to be told it left');
-		const last = received(ana, 'targetChanged').at(-1)[0];
-		assert.deepEqual([last.values, last.sheet], [undefined, undefined], 'the copy and totals are removed from the owner too');
+		await until(() => received(ana, 'targetRemoved').some(([x]) => x.id === 'hero'), 'ana to be told it left');
 		assert.equal((await file(t, t.asAna(), 'rook')).status, 404, 'the copy’s files go with it');
-		assert.equal((await file(t, t.asAna(), 'rook-small')).status, 200, 'the basics’ portrait stays');
-		assert.equal((await file(t, t.asHost(), 'rook')).status, 200, 'the host keeps what it moderates');
+		assert.equal((await file(t, t.asAna(), 'rook-small')).status, 404, 'and the basics’ portrait: a departed participation grants no read');
+		assert.equal((await file(t, t.asHost(), 'rook')).status, 404, 'to the host seat either');
 		// A reconnect does not bring them back.
 		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
 		await settle(100);

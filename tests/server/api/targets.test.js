@@ -168,10 +168,8 @@ describe('who sees a participation', () => {
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].values === undefined, 'bo to lose them');
 		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: 'everyone', expect: 3 })).status, 200);
 		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200);
-		await until(() => received(bo, 'targetChanged').at(-1)?.[0].state === 'left', 'the departure');
-		const last = received(bo, 'targetChanged').at(-1)[0];
-		assert.equal(last.values, undefined);
-		assert.equal(last.sheet, undefined);
+		await until(() => received(bo, 'targetRemoved').some(([x]) => x.id === 'hero'), 'the departure');
+		assert.ok(!received(bo, 'targetChanged').some(([x]) => x.state === 'left'), 'a departed participation is never sent as changed');
 		await t.close();
 	});
 

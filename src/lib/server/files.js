@@ -81,8 +81,8 @@ export function boardNamesRefusal(files, board) {
 
 /**
  * Whether a seat may read a file now: a protected file (one an item or a participation names) by its audiences alone: the host and
- * a seat in the audience of an item that names it; any seat, for a participation's basics; the host and the audience of a present
- * participation's copy, for the copy's files. A file nothing names is board material and every seat reads it when the board names it.
+ * a seat in the audience of an item that names it; any seat, for a present participation's basics; the host and the audience of a present
+ * participation's copy, for the copy's files. A participation that has left grants nothing, to the host seat either. A file nothing names is board material and every seat reads it when the board names it.
  * @param {import('./targets.js').Viewer} viewer
  * @param {string} id
  * @param {{ items: Iterable<import('./items.js').Item>, targets: Iterable<import('./targets.js').Target>, board: Set<string> }} table
@@ -96,8 +96,10 @@ export function mayReadFile(viewer, id, { items, targets, board }) {
 	}
 	for (const t of targets) {
 		if (targetFiles(t).includes(id)) named = true;
+		// A participation that has left authorizes nothing, though the files it names stay protected.
+		if (t.state !== 'present') continue;
 		if (basicsFiles(t.basics).includes(id)) return true;
-		if (t.sheet?.files.includes(id) && (viewer.host || (t.state === 'present' && mayRead(viewer, t)))) return true;
+		if (t.sheet?.files.includes(id) && (viewer.host || mayRead(viewer, t))) return true;
 	}
 	return !named && board.has(id);
 }

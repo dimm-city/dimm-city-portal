@@ -297,13 +297,13 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 	}
 
 	/**
-	 * The table as one caller may see it: staff see what the host does, a seat what its audiences allow. `compact` leaves out what
+	 * The table as one caller may see it: staff (a site or an operator, who are no seat) see what the host does and the participations that have left, a seat what its audiences allow. `compact` leaves out what
 	 * grows with a sitting and no access decision needs: the items, and each participation's frozen copy and basics.
 	 * @param {SessionRecord} session @param {Caller} caller @param {boolean} [compact]
 	 */
 	function roomView(session, caller, compact = false) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
-		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null);
+		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null, caller.kind !== 'seat');
 		const staff = seat.host;
 		// A closed table is its state and its receipt: nothing of the sitting it discarded.
 		if (session.closed) return { ok: true, room: session.sessionId, name: session.name, state: 'closed', receipt: session.closed };

@@ -45,7 +45,10 @@ const MAX_PERSON_LENGTH = 128;
  * @property {string} [followedBy] - set on a left participation once another has followed it
  */
 
-/** @typedef {{ id: string, host: boolean, incarnation?: number, person?: string|null }} Viewer - a seat, as the person its ticket named */
+/**
+ * @typedef {{ id: string, host: boolean, incarnation?: number, person?: string|null, staff?: boolean }} Viewer - a seat, as the person its
+ *   ticket named; `staff` is a site or an operator reading over the API, who is no seat and still sees a participation that has left
+ */
 
 /**
  * Whether a viewer may read a participation's copy and tracked values: the host, and the seats of its audience. The
@@ -62,20 +65,21 @@ export function mayRead(viewer, target) {
 }
 
 /**
- * A participation as a viewer is sent it. The host sees all of it. A viewer who may read it (`mayRead`) sees the copy
- * and the totals, and whether it is its owner (`mine`); every other seat sees `basics` only, and nothing at all of a participation that has left but its
- * id, its state and its basics.
+ * A participation as a viewer is sent it. The host seat sees all of it. A viewer who may read it (`mayRead`) sees the copy
+ * and the totals, and whether it is its owner (`mine`); every other seat sees `basics` only. A participation that has left is
+ * nothing to any seat, the host's included (null: the hub keeps its frozen copy for a return, the record and the export); only a
+ * site or an operator over the API (`staff`) is sent it, as the host seat is.
  * @param {Viewer} viewer
  * @param {Target|null|undefined} target
  */
 export function targetFor(viewer, target) {
 	if (!target) return null;
+	if (target.state === 'left' && !viewer.staff) return null;
 	const basics = { id: target.id, basics: target.basics };
 	if (viewer.host) {
 		const { inc: _inc, followedBy: _followed, person: _person, ...whole } = target;
 		return whole;
 	}
-	if (target.state === 'left') return { ...basics, state: 'left' };
 	if (!mayRead(viewer, target)) return basics;
 	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet, mine: holds(viewer, target) };
 }
