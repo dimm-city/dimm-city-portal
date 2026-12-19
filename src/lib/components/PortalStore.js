@@ -289,6 +289,10 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
+	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string }} */ data) => {
+		sitting = data?.sitting ?? '';
+		generation = data?.generation ?? '';
+	});
 	s.on('error', onPortalError);
 }
 
@@ -503,6 +507,8 @@ function onSessionStarted(data) {
 	const restarted =
 		data.rejoined && data.sessionId === get(sessionId) && epoch !== '' && data.epoch !== epoch;
 	epoch = typeof data.epoch === 'string' ? data.epoch : '';
+	sitting = typeof data.sitting === 'string' ? data.sitting : '';
+	generation = typeof data.generation === 'string' ? data.generation : '';
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;
@@ -788,6 +794,10 @@ let SerializableCommand = null;
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
 const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+/** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
+let sitting = '';
+let generation = '';
+
 /** The hub's `epoch` for the session this page is in; another one on a rejoin means the hub restarted. */
 let epoch = '';
 
@@ -965,7 +975,7 @@ export async function postSerializedCommand(data) {
 				error: `That change is too large to share (${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
 			};
 		}
-		const answer = await outbox.post(data);
+		const answer = await outbox.post(data, { sitting, generation });
 		// An answer for the command that directly follows the watermark leaves no command of others between them.
 		if (answer.ok && answer.id === lastCommandId + 1) lastCommandId = answer.id;
 		return answer;

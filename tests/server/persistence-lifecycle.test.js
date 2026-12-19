@@ -32,7 +32,7 @@ async function rejoinAfterUnload(hub, created) {
 }
 
 describe('unloading an empty session', () => {
-	test('waits until everything the session has is stored: a failed write is tried again first', async () => {
+	test('waits until everything the session has is stored: a refused write, asked again, is stored first', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
 		let failed = false;
@@ -50,9 +50,11 @@ describe('unloading an empty session', () => {
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket);
 		const host = sender(hostSocket);
-		assert.deepEqual([(await host.send(addElement(stroke('s1')))).id, (await host.send(addElement(stroke('s2')))).id], [1, 2]);
-		await t.hub.flush();
+		assert.equal((await host.send(addElement(stroke('s1')))).id, 1);
+		assert.equal((await host.send(addElement(stroke('s2')))).ok, false, 'the write failed, so the change is refused');
 		assert.equal(failed, true);
+		assert.equal((await host.send(addElement(stroke('s2', 2)))).id, 2, 'asked again, it is stored and confirmed');
+		await t.hub.flush();
 		hostSocket.disconnect();
 
 		const back = await rejoinAfterUnload(t, created);

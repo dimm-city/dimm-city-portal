@@ -158,14 +158,13 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 	test('a snapshot is never stored before the metadata of a seat it names', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
-		const gate = { hold: false, release: null, dead: false };
+		const gate = { dead: false };
 		const calls = [];
 		const storage = {};
 		for (const name of ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
 			storage[name] = async (...args) => {
 				calls.push(name);
 				if (gate.dead) return new Promise(() => {});
-				if (name === 'appendCommand' && gate.hold) await new Promise((r) => (gate.release = r));
 				const done = await real[name](...args);
 				if (name === 'saveSnapshot') gate.dead = true; // the process stops right after the snapshot
 				return done;
@@ -178,16 +177,11 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 		const host = sender(hostSocket);
 		for (let i = 1; i <= 5; i++) ok(await host.send(addElement(stroke(`s${i}`, i))), `s${i}`);
 		await t.hub.flush();
-		// A write is under way (a slow store) while Bo joins and places a token, and the snapshot is installed.
-		gate.hold = true;
 		ok(await host.send(addElement(stroke('s6', 6))), 's6');
-		await until(() => gate.release, 'the held append');
 		const boSocket = await t.connect();
 		const bo = await joinSession(boSocket, created.sessionId, 'Bo');
 		ok(await sender(boSocket, 'b1').send(placeToken('tB')), 'Bo places tB');
 		await compact(hostSocket, host, 6, [1, 2, 3, 4, 5, 6].map((i) => stroke(`s${i}`, i)));
-		gate.hold = false;
-		gate.release();
 		await until(() => gate.dead, 'the snapshot written');
 		await settle(100);
 
@@ -204,12 +198,10 @@ describe('what storage holds when the process stops', () => {
 	test('a snapshot written before the commands it reflects: the session loads as it was, ids are not reused, twice over', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
-		let hold = null;
 		let crashed = false;
 		const never = new Promise(() => {});
 		const wrap = (name) => async (...args) => {
 			if (crashed) return never; // the process is gone: nothing after this reaches the disk
-			if (name === 'saveMeta' && hold) await hold.promise;
 			const result = await real[name](...args);
 			if (name === 'saveSnapshot') crashed = true;
 			return result;
@@ -226,15 +218,8 @@ describe('what storage holds when the process stops', () => {
 		ok(await host.send(addElement(stroke('s2'))), 's2');
 		await first.hub.flush();
 
-		// The writer is busy with a slow metadata write while Pat places a token and the snapshot is installed.
-		let release;
-		hold = { promise: new Promise((r) => (release = r)) };
-		hostSocket.emit('sendChat', { text: 'busy' });
-		await until(() => received(hostSocket, 'chatMessage').length, 'chat');
 		assert.equal(ok(await pat.send(placeToken('T1')), 'Pat places T1').id, 3);
 		await compact(hostSocket, host, 2, [stroke('s1'), stroke('s2')]);
-		hold = null;
-		release();
 		await until(() => crashed, 'the snapshot to be written');
 		await first.close();
 
@@ -303,7 +288,7 @@ describe('stand-ins for seats that left', () => {
 
 		const second = await t.restart();
 		const host = await rejoin(second, t.created);
-		await compact(host.socket, { seq: 0 }, 7, [stroke('s1'), imageElem('T2'), imageElem('Q2')]);
+		await compact(host.socket, { seq: t.host.seq }, 7, [stroke('s1'), imageElem('T2'), imageElem('Q2')]);
 		await second.hub.flush();
 		const stored = JSON.parse(await fs.readFile(path.join(dir, t.created.sessionId, 'snapshot.json'), 'utf8'));
 		const owners = Object.fromEntries(stored.owners.map(([id, owner, live]) => [id, [owner === pat.payload.player.id ? 'Pat' : owner === quinn.payload.player.id ? 'Quinn' : 'host', live]]));

@@ -22,7 +22,7 @@ import { boundUnread } from './unreadBound.js';
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} tokenComponentId
  * @property {number} connections
- * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number }>} sequences - per client id: the last `seq` processed, its answer and the id of the last command accepted from that client id (0 when none), oldest use first
+ * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number, digest: string }>} sequences - per client id: the last `seq` (the operation id) processed, its answer, the id of the last command accepted from that client id (0 when none) and a digest of what it asked, oldest use first. Stored with the change, so a repeat is answered the same after a restart
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
  * @property {Map<string, Bucket>} [buckets] - this seat's rate limits, by event; made when first used
  * @property {{ count: number, cost: number }} [share] - this seat's commands in the retained log; counted when first needed
@@ -70,6 +70,10 @@ import { boundUnread } from './unreadBound.js';
 /**
  * @typedef {Object} SessionRecord
  * @property {string} sessionId
+ * @property {string} sittingId - the sitting this session is playing: made with the session, stored with it
+ * @property {string} generationId - the stretch of the sitting now being played: new at Start and at every Resume, an opaque id the hub makes; stored with the session
+ * @property {boolean} paused - a paused sitting accepts no more play; its generation is frozen
+ * @property {boolean} sittingEnded - set when the sitting ends (`endSession`, the host leaving); a command queued for it is refused
  * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
  * @property {PlayerRecord} host
@@ -190,6 +194,15 @@ const fogCost = (size) => size + 1;
 
 /** @param {string} secret */
 const hashSecret = (secret) => createHash('sha256').update(secret).digest('hex');
+
+/** What a command asked, as a short digest: an operation id used again for something else is told apart. @param {unknown} data */
+function digestOf(data) {
+	try {
+		return createHash('sha256').update(JSON.stringify(data) ?? '').digest('base64url');
+	} catch {
+		return '';
+	}
+}
 
 /**
  * @param {unknown} given
@@ -710,6 +723,9 @@ export function createPortalServer(io, options = {}) {
 	function sessionState(session) {
 		return {
 			sessionId: session.sessionId,
+			sitting: session.sittingId,
+			generation: session.generationId,
+			paused: session.paused,
 			name: session.name,
 			...playersView(session),
 			diceRolls: [...session.diceRolls],
@@ -808,7 +824,7 @@ export function createPortalServer(io, options = {}) {
 			if (sessions.get(session.sessionId) !== session) return;
 			// With storage the session is only unloaded, and only once everything it has is stored.
 			const w = writers.get(session.sessionId);
-			if (w && (w.running || w.meta || w.snapshot || w.stored < session.lastId)) {
+			if (w && (w.running || w.busy || w.meta || w.snapshot)) {
 				persist(session);
 				startEmptyTimerIfNeeded(session);
 				return;
@@ -862,10 +878,13 @@ export function createPortalServer(io, options = {}) {
 	 */
 	function destroySession(session) {
 		cancelEmptyTimer(session);
-		io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
-		for (const s of socketsInRoom(session.sessionId)) unbind(s);
+		session.sittingEnded = true;
 		sessions.delete(session.sessionId);
-		persistRemoval(session);
+		// The table is told once the end is stored: a restart before that finds the sitting still going.
+		persistRemoval(session, () => {
+			io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
+			for (const s of socketsInRoom(session.sessionId)) unbind(s);
+		});
 	}
 
 	/**
@@ -892,6 +911,8 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	const newSecret = () => randomBytes(24).toString('base64url');
+	/** An opaque id: a sitting's, a generation's. */
+	const newOpaqueId = () => randomBytes(12).toString('base64url');
 
 	/**
 	 * @param {string} name
@@ -1073,10 +1094,13 @@ export function createPortalServer(io, options = {}) {
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} player
 	 * @param {boolean} [keepSeat] - with a hook the seat stays
+	 * @param {() => void} [done] - called once what is pending for the session has been written
 	 */
-	function leave(socket, session, player, keepSeat = !!socket && users.has(socket)) {
-		if (player.host) return destroySession(session);
-
+	function leave(socket, session, player, keepSeat = !!socket && users.has(socket), done) {
+		if (player.host) {
+			destroySession(session);
+			return done?.();
+		}
 		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
 		if (!keepSeat) {
 			session.players.delete(player.id);
@@ -1091,6 +1115,9 @@ export function createPortalServer(io, options = {}) {
 		player.connections = 0;
 		broadcastPlayers(session);
 		startEmptyTimerIfNeeded(session);
+		// The leaver is answered once the leave is stored.
+		const w = writers.get(session.sessionId);
+		if (done) w ? w.tail.then(done) : done();
 	}
 
 	/** @param {import('socket.io').Socket} socket */
@@ -1199,12 +1226,13 @@ export function createPortalServer(io, options = {}) {
 	// ---- Storage. Everything below is inert without the `storage` option. ----
 
 	/**
-	 * What still has to reach storage for a session, and the one loop that writes it. Handlers only
-	 * mark what changed; the loop takes the latest state when it gets to it, so a slow store costs
-	 * a bounded amount of memory: one snapshot, one metadata flag, and the commands the session
-	 * holds anyway. A failed call stops the loop and keeps everything pending; the next change retries.
+	 * What still has to reach storage for a session. Every write of a session goes through its `tail`, one
+	 * at a time and in the order asked (`inOrder`). A change a client is told about is written there before
+	 * anyone is told (`store`). Background state (a snapshot, a seat's new name) is only marked, and the
+	 * loop `drain` takes the latest when its turn comes. A failed call stops the loop and keeps what is
+	 * pending; the next change retries.
 	 * A session has one writer from the moment it is in memory until it is unloaded or ended.
-	 * @typedef {{ session: SessionRecord, meta: boolean, snapshot: Record<string, any>|null, stored: number, removed: boolean, failed: boolean, running: Promise<void>|null }} Writer
+	 * @typedef {{ session: SessionRecord, meta: boolean, snapshot: Record<string, any>|null, removed: boolean, failed: boolean, running: boolean, tail: Promise<void>, busy: number, afterRemoval: (() => void)|null }} Writer
 	 */
 	/** @type {Map<string, Writer>} */
 	const writers = new Map();
@@ -1218,22 +1246,28 @@ export function createPortalServer(io, options = {}) {
 			session,
 			meta: false,
 			snapshot: null,
-			stored: session.lastId,
 			removed: false,
 			failed: false,
-			running: null
+			running: false,
+			tail: Promise.resolve(),
+			busy: 0,
+			afterRemoval: null
 		});
 	}
 
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
+	 * @param {{ generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], fog?: { op: Record<string, any> }[] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
-	function metaOf(session) {
+	function metaOf(session, change = {}) {
 		return {
 			name: session.name,
 			hostId: session.host.id,
-			players: [...session.players.values()].map((p) => ({
+			sittingId: session.sittingId,
+			generation: change.generationId ?? session.generationId,
+			paused: change.paused ?? session.paused,
+			players: (change.players ?? [...session.players.values()]).map((p) => ({
 				id: p.id,
 				name: p.name,
 				host: p.host,
@@ -1241,10 +1275,47 @@ export function createPortalServer(io, options = {}) {
 				userId: p.userId,
 				diceState: p.diceState
 			})),
-			diceRolls: session.diceRolls,
-			chat: session.chat,
-			fog: session.fog.map((entry) => entry.op)
+			diceRolls: change.diceRolls ?? session.diceRolls,
+			chat: change.chat ?? session.chat,
+			fog: (change.fog ?? session.fog).map((entry) => entry.op)
 		};
+	}
+
+	/**
+	 * Run `task` after everything the session has queued to write, one task at a time. With no storage, at once.
+	 * A task that returns a promise is waited for.
+	 * @param {SessionRecord} session
+	 * @param {() => unknown} task
+	 */
+	function inOrder(session, task) {
+		const w = writers.get(session.sessionId);
+		if (!w) return void task();
+		w.busy += 1;
+		w.tail = w.tail
+			.then(task)
+			.catch((e) => console.error('Portal handler failed', e))
+			.finally(() => {
+				w.busy -= 1;
+			});
+	}
+
+	/**
+	 * Store a change, and only when that has completed run `then` (tell the sender, tell the table).
+	 * When the write fails run `failed`: the change is not made. With no storage `then` runs at once.
+	 * Call it inside `inOrder`, which waits for the promise it returns.
+	 * @param {SessionRecord} session
+	 * @param {() => Promise<void>|void} write
+	 * @param {() => void} then
+	 * @param {() => void} failed
+	 */
+	function store(session, write, then, failed) {
+		if (!writers.has(session.sessionId)) return void then();
+		return Promise.resolve()
+			.then(write)
+			.then(then, (e) => {
+				console.error('Portal storage failed; the change was not made', e);
+				failed();
+			});
 	}
 
 	/** @param {Writer} w */
@@ -1257,6 +1328,7 @@ export function createPortalServer(io, options = {}) {
 					await storage?.remove(id);
 					writers.delete(id);
 					ended.delete(id);
+					w.afterRemoval?.();
 					return;
 				}
 				// The metadata first: a stored snapshot names seats, which the stored metadata must have.
@@ -1272,13 +1344,6 @@ export function createPortalServer(io, options = {}) {
 					const snapshot = w.snapshot;
 					await storage?.saveSnapshot(id, snapshot);
 					if (w.snapshot === snapshot) w.snapshot = null;
-					// It holds the commands up to `ownersUptoId` too.
-					w.stored = Math.max(w.stored, snapshot.ownersUptoId);
-				} else if (w.stored < session.lastId) {
-					const command = session.commands[w.stored - (session.snapshot?.uptoId ?? 0)];
-					if (!command) break;
-					await storage?.appendCommand(id, command);
-					w.stored = command.id;
 				} else break;
 			}
 			w.failed = false;
@@ -1289,16 +1354,16 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
-	/** Write what is pending, in the background. @param {SessionRecord} session */
+	/** Write what is pending, in the background, in its turn. @param {SessionRecord} session */
 	function persist(session) {
 		const w = writers.get(session.sessionId);
 		if (!w || w.running) return;
-		// Not in this call: the handler's answer must not wait for the store, not even to start.
-		w.running = Promise.resolve()
-			.then(() => drain(w))
-			.finally(() => {
-				w.running = null;
-			});
+		w.running = true;
+		inOrder(session, () =>
+			drain(w).finally(() => {
+				w.running = false;
+			})
+		);
 	}
 
 	/** The metadata changed. @param {SessionRecord} session */
@@ -1308,13 +1373,17 @@ export function createPortalServer(io, options = {}) {
 		persist(session);
 	}
 
-	/** Forget the session in storage too, and from now on answer "no such session" for its id. @param {SessionRecord} session */
-	function persistRemoval(session) {
+	/**
+	 * Forget the session in storage too, and from now on answer "no such session" for its id.
+	 * @param {SessionRecord} session
+	 * @param {() => void} [afterRemoval] - runs once the removal is stored (tell the table the sitting has ended)
+	 */
+	function persistRemoval(session, afterRemoval) {
 		const w = writers.get(session.sessionId);
-		if (w) {
-			w.removed = true;
-			ended.add(session.sessionId);
-		}
+		if (!w) return afterRemoval?.();
+		w.removed = true;
+		w.afterRemoval = afterRemoval ?? null;
+		ended.add(session.sessionId);
 		persist(session);
 	}
 
@@ -1335,14 +1404,18 @@ export function createPortalServer(io, options = {}) {
 			owners: [...session.elements].map(([id, e]) => [id, e.owner, e.live]),
 			ownersUptoId: session.lastId,
 			tokens,
-			commands: [...session.commands]
+			commands: [...session.commands],
+			// What each seat's client ids last asked: the commands that said so may be gone from the log.
+			sequences: [...session.players.values()].flatMap((p) =>
+				[...p.sequences].map(([clientId, seen]) => [p.id, clientId, seen.lastSeq, seen.lastAnswer, seen.lastCommandId, seen.digest])
+			)
 		};
 		persist(session);
 	}
 
 	/** Resolves when everything pending has been written, or has failed. */
 	async function flush() {
-		await Promise.all([...writers.values()].map((w) => w.running));
+		await Promise.all([...writers.values()].map((w) => w.tail));
 	}
 
 	/**
@@ -1378,6 +1451,11 @@ export function createPortalServer(io, options = {}) {
 		/** @type {SessionRecord} */
 		const session = {
 			sessionId,
+			// A session stored before sittings had no id: it gets one now (`load` stores it).
+			sittingId: typeof meta.sittingId === 'string' ? meta.sittingId : newOpaqueId(),
+			generationId: typeof meta.generation === 'string' ? meta.generation : newOpaqueId(),
+			paused: meta.paused === true,
+			sittingEnded: false,
 			epoch: randomBytes(12).toString('base64url'),
 			name: meta.name,
 			host,
@@ -1425,6 +1503,9 @@ export function createPortalServer(io, options = {}) {
 			return seat;
 		};
 		for (const id of Object.keys(tokens)) seatFor(id);
+		for (const [playerId, clientId, lastSeq, lastAnswer, lastCommandId, digest] of snap?.sequences ?? []) {
+			players.get(playerId)?.sequences?.set(clientId, { lastSeq, lastAnswer, lastCommandId, digest });
+		}
 		let next = base + 1;
 		// The commands the snapshot holds come first; the stored log may repeat them, and may repeat ones the snapshot covers.
 		for (const command of [...(snap?.commands ?? []), ...commands]) {
@@ -1438,12 +1519,29 @@ export function createPortalServer(io, options = {}) {
 			session.commandSizes.push(size);
 			session.commandCosts.push(cost);
 			session.logBytes += cost;
+			// The command is its operation's answer: asking again gets this one.
+			if (typeof command.clientId === 'string' && Number.isSafeInteger(command.seq)) {
+				const seen = author.sequences?.get(command.clientId);
+				if (!seen || command.seq >= seen.lastSeq) {
+					author.sequences?.delete(command.clientId);
+					author.sequences?.set(command.clientId, {
+						lastSeq: command.seq,
+						lastAnswer: { ok: true, id: command.id },
+						lastCommandId: command.id,
+						digest: digestOf(command.data)
+					});
+				}
+			}
 			if (command.id > ownersUptoId) {
 				const judged = interpret(session, author, command.data);
 				if (judged.ok) applyAccepted(session, author, judged);
 			}
 		}
 		for (const id of departed) players.delete(id);
+		for (const p of players.values()) {
+			// Bounded as during play.
+			while (p.sequences.size > MAX_CLIENT_IDS_PER_SEAT) p.sequences.delete(p.sequences.keys().next().value);
+		}
 		session.lastId = Math.max(base, ownersUptoId, next - 1);
 		return session;
 	}
@@ -1466,6 +1564,7 @@ export function createPortalServer(io, options = {}) {
 		const session = restore(sessionId, stored);
 		sessions.set(sessionId, session);
 		trackWriter(session);
+		if (typeof stored.meta.sittingId !== 'string' || typeof stored.meta.generation !== 'string') persistMeta(session);
 		for (const intent of pendingLeaves.get(sessionId) ?? []) applyLeave(session, intent);
 		pendingLeaves.delete(sessionId);
 		if (!sessions.has(sessionId)) return null; // its host left
@@ -1577,6 +1676,10 @@ export function createPortalServer(io, options = {}) {
 			/** @type {SessionRecord} */
 			const session = {
 				sessionId: newSessionId(),
+				sittingId: newOpaqueId(),
+				generationId: newOpaqueId(),
+				paused: false,
+				sittingEnded: false,
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				host,
@@ -1599,9 +1702,21 @@ export function createPortalServer(io, options = {}) {
 			};
 			sessions.set(session.sessionId, session);
 			trackWriter(session);
-			persistMeta(session);
 			bind(socket, session, host);
-			socket.emit('sessionCreated', joinPayload(session, host, false, secret));
+			// The table exists once it is stored; what the host sends meanwhile waits behind this write.
+			inOrder(session, () =>
+				store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session)),
+					() => socket.emit('sessionCreated', joinPayload(session, host, false, secret)),
+					() => {
+						sessions.delete(session.sessionId);
+						writers.delete(session.sessionId);
+						unbind(socket);
+						sendError('The portal could not be saved. Try again in a moment.');
+					}
+				)
+			);
 		});
 
 		on('joinSession', (data) => {
@@ -1622,17 +1737,32 @@ export function createPortalServer(io, options = {}) {
 				const playerName = user ? user.name : cleanName(data?.player?.name);
 				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 
-				const secret = seat ? undefined : newSecret();
-				const player = seat ?? newPlayer(playerName, false, user?.id ?? null, /** @type {string} */ (secret));
-				if (!seat) {
-					session.players.set(player.id, player);
-					persistMeta(session);
-				}
-				bind(socket, session, player);
-				socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined, secret));
-				socket.to(session.sessionId).emit('playersUpdated', {
-					sessionId: session.sessionId,
-					...playersView(session)
+				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
+					bind(socket, session, player);
+					socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined, secret));
+					socket.to(session.sessionId).emit('playersUpdated', {
+						sessionId: session.sessionId,
+						...playersView(session)
+					});
+				};
+				if (seat) return announce(seat, undefined);
+				// A new seat is stored before the player is told they have it.
+				const secret = newSecret();
+				const player = newPlayer(playerName, false, user?.id ?? null, secret);
+				inOrder(session, () => {
+					if (session.sittingEnded) return sendError('Invalid portal ID');
+					let others = 0;
+					for (const p of session.players.values()) if (!p.host) others += 1;
+					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] })),
+						() => {
+							session.players.set(player.id, player);
+							if (socket.connected && !socket.data.sessionId) announce(player, secret);
+						},
+						() => sendError('You could not be seated. Try again in a moment.')
+					);
 				});
 			});
 		});
@@ -1642,7 +1772,7 @@ export function createPortalServer(io, options = {}) {
 			if (!ctx) {
 				if (rejoining.has(socket)) leftWhileLoading.add(socket);
 				leaveLater(socket);
-			} else leave(socket, ctx.session, ctx.player);
+			} else return leave(socket, ctx.session, ctx.player, undefined, () => reply(ack, undefined));
 			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
 		});
 
@@ -1651,6 +1781,40 @@ export function createPortalServer(io, options = {}) {
 			if (!ctx || !ctx.player.host) return;
 			destroySession(ctx.session);
 		});
+
+		/**
+		 * The host pauses the sitting (nothing more is accepted in this generation) or resumes it (the
+		 * same sitting, a new generation). The table is told once it is stored.
+		 * @param {string} event
+		 * @param {boolean} pause
+		 */
+		const onPause = (event, pause) =>
+			on(event, (...args) => {
+				const ack = args.at(-1); // no payload: the ack comes first
+				const ctx = context(socket);
+				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can pause or resume the sitting.' });
+				const { session } = ctx;
+				inOrder(session, () => {
+					if (session.sittingEnded) return reply(ack, { ok: false, error: 'That sitting has ended.' });
+					if (session.paused === pause) return reply(ack, { ok: false, error: pause ? 'The sitting is already paused.' : 'The sitting is not paused.' });
+					const change = { paused: pause, generationId: pause ? session.generationId : newOpaqueId() };
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, change)),
+						() => {
+							session.paused = pause;
+							session.generationId = change.generationId;
+							const now = { sitting: session.sittingId, generation: session.generationId, paused: pause };
+							io.to(session.sessionId).emit('sittingChanged', now);
+							reply(ack, { ok: true, ...now });
+						},
+						() => reply(ack, { ok: false, error: 'That could not be saved. Try again.' })
+					);
+				});
+			});
+		onPause('pauseSitting', true);
+		onPause('resumeSitting', false);
 
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
@@ -1669,107 +1833,133 @@ export function createPortalServer(io, options = {}) {
 			}
 			// Each seat numbers its commands per client id. Client ids are public, so one table per
 			// session would let any member use up the host's next number.
-			const seen = player.sequences.get(clientId);
-			if (seen) {
-				player.sequences.delete(clientId);
-				player.sequences.set(clientId, seen); // most recently used goes last
-			}
-			if (seen && seq === seen.lastSeq) return reply(ack, withToken(seen.lastAnswer)); // a repeat
-			if (seq !== (seen ? seen.lastSeq + 1 : 1)) {
-				return reply(ack, withToken({ ok: false, error: 'Out of sequence.', resync: true }));
-			}
-			// From here the number is used, whatever the answer is.
-			const answer = (/** @type {Record<string, any>} */ result) => {
-				player.sequences.delete(clientId);
-				player.sequences.set(clientId, {
-					lastSeq: seq,
-					lastAnswer: result,
-					lastCommandId: result.ok ? result.id : (seen?.lastCommandId ?? 0)
-				});
-				if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
-					player.sequences.delete(player.sequences.keys().next().value);
+			// The rest runs in the session's write order, so a number that is repeated while the first
+			// try is still being stored finds its answer, and ids follow one another.
+			const digest = digestOf(data);
+			inOrder(session, () => {
+				const seen = player.sequences.get(clientId);
+				if (seen) {
+					player.sequences.delete(clientId);
+					player.sequences.set(clientId, seen); // most recently used goes last
 				}
-				return reply(ack, withToken(result));
-			};
-			const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
-			if (wait) return answer(refusal(wait));
-			if (!isPlainObject(data) || typeof data.commandType !== 'string') {
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
+				if (seen && seq === seen.lastSeq) {
+					// A repeat: the same change gets its answer again, another change under this id is refused.
+					return reply(
+						ack,
+						withToken(seen.digest === digest ? seen.lastAnswer : { ok: false, error: 'That operation id was already used for a different change.' })
+					);
+				}
+				if (seq !== (seen ? seen.lastSeq + 1 : 1)) {
+					return reply(ack, withToken({ ok: false, error: 'Out of sequence.', resync: true }));
+				}
+				// From here the number is used, whatever the answer is.
+				const answer = (/** @type {Record<string, any>} */ result) => {
+					player.sequences.delete(clientId);
+					player.sequences.set(clientId, {
+						lastSeq: seq,
+						lastAnswer: result,
+						lastCommandId: result.ok ? result.id : (seen?.lastCommandId ?? 0),
+						digest
+					});
+					if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
+						player.sequences.delete(player.sequences.keys().next().value);
+					}
+					return reply(ack, withToken(result));
+				};
+				// A command names its sitting and generation; one for another sitting, an old generation, or a
+				// sitting that is ended or paused changes nothing.
+				if (session.sittingEnded || (payload.sitting !== undefined && payload.sitting !== session.sittingId)) {
+					return answer({ ok: false, error: 'That sitting has ended.' });
+				}
+				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.' });
+				if (payload.generation !== undefined && payload.generation !== session.generationId) {
+					return answer({ ok: false, error: 'That generation is over: the table was resumed.' });
+				}
+				const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
+				if (wait) return answer(refusal(wait));
+				if (!isPlainObject(data) || typeof data.commandType !== 'string') {
+					return answer({ ok: false, error: 'Invalid command.' });
+				}
 
-			const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
-			if (nodes < 0) {
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
-			if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
-				return answer({ ok: false, error: 'That command is too large.' });
-			}
+				const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
+				if (nodes < 0) {
+					return answer({ ok: false, error: 'Invalid command.' });
+				}
+				if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
+					return answer({ ok: false, error: 'That command is too large.' });
+				}
 
-			const judged = interpret(session, player, data);
-			if (!judged.ok) return answer({ ok: false, error: judged.error });
+				const judged = interpret(session, player, data);
+				if (!judged.ok) return answer({ ok: false, error: judged.error });
 
-			/** @type {Command} */
-			const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
-			const size = JSON.stringify(command).length;
-			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
-			const cost = costOf(size, nodes);
-			if (session.commands.length >= maxCommands) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: 'This session has reached its command limit; no more changes can be saved.'
-				});
-			}
-			if (session.logBytes + cost > maxLogBytes) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: 'This session has reached its size limit; no more changes can be saved.'
-				});
-			}
-			const full = overTotal(session, cost);
-			if (full) {
-				wantCompaction(full === 'total' ? sessions.values() : [...sessions.values()].filter((s) => s.address === session.address), cost);
-				return answer({ ok: false, error: 'This server has no room for more changes right now.' });
-			}
-			const share = player.host ? null : shareOf(session, player);
-			if (share && (share.count >= maxCommands * lim.playerShare || share.cost + cost > maxLogBytes * lim.playerShare)) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: "You have used your share of this session's history. It is freed when the host's canvas is next compacted."
-				});
-			}
+				/** @type {Command} */
+				const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
+				const size = JSON.stringify(command).length;
+				// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
+				const cost = costOf(size, nodes);
+				if (session.commands.length >= maxCommands) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: 'This session has reached its command limit; no more changes can be saved.'
+					});
+				}
+				if (session.logBytes + cost > maxLogBytes) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: 'This session has reached its size limit; no more changes can be saved.'
+					});
+				}
+				const full = overTotal(session, cost);
+				if (full) {
+					wantCompaction(full === 'total' ? sessions.values() : [...sessions.values()].filter((s) => s.address === session.address), cost);
+					return answer({ ok: false, error: 'This server has no room for more changes right now.' });
+				}
+				const share = player.host ? null : shareOf(session, player);
+				if (share && (share.count >= maxCommands * lim.playerShare || share.cost + cost > maxLogBytes * lim.playerShare)) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: "You have used your share of this session's history. It is freed when the host's canvas is next compacted."
+					});
+				}
 
-			// Broadcast first: if it throws the command is refused and never stored.
-			try {
-				socket.to(session.sessionId).emit('newCommand', command);
-			} catch (e) {
-				console.error('Portal broadcast failed', e);
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
-			const tokensBefore = tokenKey(session);
-			session.commands.push(command);
-			session.commandSizes.push(size);
-			session.commandCosts.push(cost);
-			session.lastId = command.id;
-			session.logBytes += cost;
-			if (share) {
-				share.count += 1;
-				share.cost += cost;
-			}
-
-			applyAccepted(session, player, judged);
-			answer({ ok: true, id: command.id });
-			persist(session);
-			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
-			if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
+				const tokensBefore = tokenKey(session);
+				// Stored first: only then is the command shown to the table and the sender told.
+				return store(
+					session,
+					() => storage?.appendCommand(session.sessionId, command),
+					() => {
+						session.commands.push(command);
+						session.commandSizes.push(size);
+						session.commandCosts.push(cost);
+						session.lastId = command.id;
+						session.logBytes += cost;
+						if (share) {
+							share.count += 1;
+							share.cost += cost;
+						}
+						try {
+							socket.to(session.sessionId).emit('newCommand', command);
+						} catch (e) {
+							console.error('Portal broadcast failed', e);
+						}
+						applyAccepted(session, player, judged);
+						answer({ ok: true, id: command.id });
+						persist(session);
+						if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
+						if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
+					},
+					() => answer({ ok: false, error: 'That change could not be saved. Try again.' })
+				);
+			});
 		});
 
 		/**
-		 * The host changes the fog; everyone, the host's other tabs and this one included, is told.
+		 * The host changes the fog; everyone, the host's other tabs and this one included, is told once it is stored.
 		 * @param {string} event
-		 * @param {(session: SessionRecord, payload: unknown) => { error: string } | { change: Record<string, any> }} apply
+		 * @param {(session: SessionRecord, payload: unknown) => { error: string } | { change: Record<string, any>, fog: { op: Record<string, any>, size: number }[], fogBytes: number }} apply - decides; changes nothing
 		 */
 		const onFog = (event, apply) =>
 			on(event, (...args) => {
@@ -1779,11 +1969,23 @@ export function createPortalServer(io, options = {}) {
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
 				const wait = seatWait(ctx.player, 'fog', lim.fog);
 				if (wait) return reply(ack, refusal(wait));
-				const result = apply(ctx.session, args[0]);
-				if ('error' in result) return reply(ack, { ok: false, error: result.error });
-				persistMeta(ctx.session);
-				io.to(ctx.session.sessionId).emit('fogChanged', result.change);
-				reply(ack, { ok: true });
+				const { session } = ctx;
+				inOrder(session, () => {
+					if (session.paused) return reply(ack, { ok: false, error: 'The sitting is paused.' });
+					const result = apply(session, args[0]);
+					if ('error' in result) return reply(ack, { ok: false, error: result.error });
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog })),
+						() => {
+							session.fog = result.fog;
+							session.fogBytes = result.fogBytes;
+							io.to(session.sessionId).emit('fogChanged', result.change);
+							reply(ack, { ok: true });
+						},
+						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
+					);
+				});
 			});
 
 		onFog('fogAdd', (session, payload) => {
@@ -1793,23 +1995,16 @@ export function createPortalServer(io, options = {}) {
 			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
 				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
 			}
-			session.fog.push({ op, size });
-			session.fogBytes += fogCost(size);
-			return { change: { type: 'add', op } };
+			return { change: { type: 'add', op }, fog: [...session.fog, { op, size }], fogBytes: session.fogBytes + fogCost(size) };
 		});
 
 		onFog('fogUndo', (session) => {
-			const last = session.fog.pop();
+			const last = session.fog.at(-1);
 			if (!last) return { error: 'There is no fog to undo.' };
-			session.fogBytes -= fogCost(last.size);
-			return { change: { type: 'undo' } };
+			return { change: { type: 'undo' }, fog: session.fog.slice(0, -1), fogBytes: session.fogBytes - fogCost(last.size) };
 		});
 
-		onFog('fogClear', (session) => {
-			session.fog = [];
-			session.fogBytes = 0;
-			return { change: { type: 'clear' } };
-		});
+		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
 
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
@@ -1987,107 +2182,117 @@ export function createPortalServer(io, options = {}) {
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'dice', lim.diceRolls);
 			if (wait) return tooFast('requestDiceRoll', wait);
-			const asked = parseDice(data?.expression);
-			if ('error' in asked) return sendError(asked.error);
+			inOrder(session, () => {
+				if (session.paused) return sendError('The sitting is paused.');
+				const asked = parseDice(data?.expression);
+				if ('error' in asked) return sendError(asked.error);
 
-			// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
-			// stored until all of them have succeeded, so a bad ruleset changes nothing.
-			let rolled = asked;
-			let note = '';
-			/** @type {any} */
-			let extra = null;
-			let nextState = player.diceState;
-			if (rules) {
-				try {
-					const who = { host: player.host };
-					const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
-					if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
-					if (resolved.note !== undefined && typeof resolved.note !== 'string') {
-						throw new Error('note is not a string');
-					}
-					note = resolved.note ?? '';
-					if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
-					const parsed = parseDice(resolved.expression);
-					if ('error' in parsed) throw new Error(parsed.error);
-					rolled = parsed;
-				} catch (e) {
-					console.error('Portal dice rules failed', e);
-					return sendError('The dice rules could not roll that.');
-				}
-			}
-			const values = [];
-			for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
-			const result = `${rolled.expression}@${values.join(',')}`;
-			if (rules) {
-				try {
-					const who = { host: player.host };
-					const summary = rules.read(result);
-					if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
-					if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
-						throw new Error('bad dice');
-					}
-					if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
-					if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
-					for (const key of ['outcome', 'description']) {
-						if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
-							throw new Error(`bad ${key}`);
+				// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
+				// stored until all of them have succeeded, so a bad ruleset changes nothing.
+				let rolled = asked;
+				let note = '';
+				/** @type {any} */
+				let extra = null;
+				let nextState = player.diceState;
+				if (rules) {
+					try {
+						const who = { host: player.host };
+						const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
+						if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
+						if (resolved.note !== undefined && typeof resolved.note !== 'string') {
+							throw new Error('note is not a string');
 						}
+						note = resolved.note ?? '';
+						if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
+						const parsed = parseDice(resolved.expression);
+						if ('error' in parsed) throw new Error(parsed.error);
+						rolled = parsed;
+					} catch (e) {
+						console.error('Portal dice rules failed', e);
+						return sendError('The dice rules could not roll that.');
 					}
-					if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
-					const newState = rules.after(
-						{ ...summary, dice: [...summary.dice] },
-						structuredClone(player.diceState),
-						who
-					);
-					if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
-						throw new Error('bad state');
-					}
-					nextState = structuredClone(newState);
-					const next = rules.label(structuredClone(nextState));
-					if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
-					extra = {
-						asked: asked.expression,
-						name: summary.name,
-						dice: [...summary.dice],
-						kept: summary.kept,
-						picked: summary.picked,
-						outcome: summary.outcome ?? '',
-						description: summary.description ?? '',
-						note,
-						next
-					};
-				} catch (e) {
-					console.error('Portal dice rules failed', e);
-					return sendError('The dice rules could not roll that.');
 				}
-			}
-
-			let diceTheme = null;
-			if (isPlainObject(data.diceTheme)) {
-				try {
-					if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
-						diceTheme = data.diceTheme;
+				const values = [];
+				for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
+				const result = `${rolled.expression}@${values.join(',')}`;
+				if (rules) {
+					try {
+						const who = { host: player.host };
+						const summary = rules.read(result);
+						if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
+						if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
+							throw new Error('bad dice');
+						}
+						if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
+						if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
+						for (const key of ['outcome', 'description']) {
+							if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
+								throw new Error(`bad ${key}`);
+							}
+						}
+						if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
+						const newState = rules.after(
+							{ ...summary, dice: [...summary.dice] },
+							structuredClone(player.diceState),
+							who
+						);
+						if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
+							throw new Error('bad state');
+						}
+						nextState = structuredClone(newState);
+						const next = rules.label(structuredClone(nextState));
+						if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
+						extra = {
+							asked: asked.expression,
+							name: summary.name,
+							dice: [...summary.dice],
+							kept: summary.kept,
+							picked: summary.picked,
+							outcome: summary.outcome ?? '',
+							description: summary.description ?? '',
+							note,
+							next
+						};
+					} catch (e) {
+						console.error('Portal dice rules failed', e);
+						return sendError('The dice rules could not roll that.');
 					}
-				} catch {
-					diceTheme = null;
 				}
-			}
 
-			/** @type {DiceRoll} */
-			const roll = {
-				sessionId: session.sessionId,
-				playerId: player.id,
-				playerName: player.name,
-				expression: rolled.expression,
-				result,
-				diceTheme,
-				at: Date.now(),
-				...(extra ?? {})
-			};
-			player.diceState = nextState;
-			session.diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
-			persistMeta(session);
-			io.to(session.sessionId).emit('diceRollResult', roll);
+				let diceTheme = null;
+				if (isPlainObject(data.diceTheme)) {
+					try {
+						if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
+							diceTheme = data.diceTheme;
+						}
+					} catch {
+						diceTheme = null;
+					}
+				}
+
+				/** @type {DiceRoll} */
+				const roll = {
+					sessionId: session.sessionId,
+					playerId: player.id,
+					playerName: player.name,
+					expression: rolled.expression,
+					result,
+					diceTheme,
+					at: Date.now(),
+					...(extra ?? {})
+				};
+				const diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
+				return store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) })),
+					() => {
+						player.diceState = nextState;
+						session.diceRolls = diceRolls;
+						io.to(session.sessionId).emit('diceRollResult', roll);
+					},
+					() => sendError('That roll could not be saved. Try again.')
+				);
+			});
 		});
 
 		on('sendChat', (data) => {
@@ -2096,21 +2301,31 @@ export function createPortalServer(io, options = {}) {
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'chat', lim.chat);
 			if (wait) return tooFast('sendChat', wait);
-			const text = typeof data?.text === 'string' ? data.text.trim() : '';
-			if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
-				return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
-			}
-			/** @type {ChatMessage} */
-			const message = {
-				id: (session.chat.at(-1)?.id ?? 0) + 1,
-				playerId: player.id,
-				playerName: player.name,
-				text,
-				at: Date.now()
-			};
-			session.chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
-			persistMeta(session);
-			io.to(session.sessionId).emit('chatMessage', message);
+			inOrder(session, () => {
+				if (session.paused) return sendError('The sitting is paused.');
+				const text = typeof data?.text === 'string' ? data.text.trim() : '';
+				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
+					return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
+				}
+				/** @type {ChatMessage} */
+				const message = {
+					id: (session.chat.at(-1)?.id ?? 0) + 1,
+					playerId: player.id,
+					playerName: player.name,
+					text,
+					at: Date.now()
+				};
+				const chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
+				return store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat })),
+					() => {
+						session.chat = chat;
+						io.to(session.sessionId).emit('chatMessage', message);
+					},
+					() => sendError('That message could not be saved. Try again.')
+				);
+			});
 		});
 
 		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one

@@ -353,7 +353,7 @@ describe('writing', () => {
 		});
 	}
 
-	test('writes go one at a time, in order, and metadata changes are coalesced', async () => {
+	test('writes go one at a time, in order', async () => {
 		const store = slow({ delay: 20 });
 		const t = await startHub({ storage: store });
 		const hostSocket = await t.connect();
@@ -366,44 +366,50 @@ describe('writing', () => {
 		assert.equal(store.peak, 1, 'one call at a time');
 		const appended = store.calls.filter(([name]) => name === 'appendCommand').map(([, id]) => id);
 		assert.deepEqual(appended, Array.from({ length: 40 }, (_, i) => i + 1));
-		const metaWrites = store.calls.filter(([name]) => name === 'saveMeta').length;
-		assert.ok(metaWrites < 10, `forty chat messages took ${metaWrites} metadata writes`);
 		await t.close();
 	});
 
-	test('an acknowledgement does not wait for storage', async () => {
+	test('an acknowledgement waits for storage: nothing is confirmed or shown before the write completes', async () => {
 		const store = slow({ delay: 60_000 });
+		store.saveMeta = async () => {};
 		const t = await startHub({ storage: store });
 		const hostSocket = await t.connect();
-		await createSession(hostSocket);
-		const host = sender(hostSocket);
-		const start = Date.now();
-		for (let i = 1; i <= 5; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, true);
-		assert.ok(Date.now() - start < 2000);
+		const created = await createSession(hostSocket);
+		const watcher = await t.connect();
+		await joinSession(watcher, created.sessionId, 'Pip');
+		const answers = [];
+		const answered = emitAck(hostSocket, 'postCommand', { data: addElement(stroke('s1')), clientId: 'c1', seq: 1 }).then((a) => answers.push(a), () => {});
+		await settle(150);
+		assert.deepEqual(answers, [], 'no answer while the write is held');
+		assert.equal(received(watcher, 'newCommand').length, 0, 'nothing shown to the table');
 		await t.close();
+		await answered;
 	});
 
-	test('a storage whose every call fails: the hub keeps serving, and a join, a draw and a chat still work', async () => {
-		const store = slow({ delay: 0, fail: true });
-		const t = await startHub({ storage: store, compactAfterCommands: 2 });
+	test('a storage whose every write fails: nothing is confirmed, nothing is shown, and the hub keeps answering', async () => {
+		const real = createFileStorage(await tmpDir());
+		let down = false;
+		const store = {
+			...real,
+			saveMeta: (...a) => (down ? Promise.reject(new Error('down')) : real.saveMeta(...a)),
+			appendCommand: (...a) => (down ? Promise.reject(new Error('down')) : real.appendCommand(...a))
+		};
+		const t = await startHub({ storage: store });
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket);
 		const playerSocket = await t.connect();
-		const joined = await joinSession(playerSocket, created.sessionId, 'Pip');
+		await joinSession(playerSocket, created.sessionId, 'Pip');
 		const host = sender(hostSocket);
-		const pip = sender(playerSocket);
-		assert.equal((await pip.send(placeToken('tp'))).ok, true);
-		for (let i = 1; i <= 3; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, true);
-		hostSocket.emit('sendChat', { text: 'still here' });
-		await until(() => received(playerSocket, 'chatMessage').length, 'chat');
-		const begin = await emitAck(hostSocket, 'snapshotBegin', { uptoId: 4, clientId: 'c1', seq: host.seq, count: 1 });
-		assert.equal(begin.ok, true, begin.error);
-		await emitAck(hostSocket, 'snapshotPart', { elements: [imageElem('tp')] });
-		assert.equal((await emitAck(hostSocket, 'snapshotEnd')).ok, true);
-		await t.hub.flush();
-		assert.ok(store.calls.length > 0, 'the store was asked');
-		const back = await rejoin(t, joined);
-		assert.equal(back.joined.rejoined, true);
+		down = true;
+		const refused = await host.send(addElement(stroke('s1', 1)));
+		assert.equal(refused.ok, false);
+		hostSocket.emit('sendChat', { text: 'lost' });
+		await until(() => received(hostSocket, 'error').length, 'an error for the chat');
+		assert.equal(received(playerSocket, 'newCommand').length, 0);
+		assert.equal(received(playerSocket, 'chatMessage').length, 0);
+		assert.deepEqual((await readLog(playerSocket)).commands, [], 'reads still work, and the refused change is not in the log');
+		down = false;
+		assert.equal((await host.send(addElement(stroke('s2', 2)))).id, 1, 'the next change takes the id the refused one did not use');
 		await t.close();
 	});
 
@@ -416,26 +422,26 @@ describe('writing', () => {
 		await t.close();
 	});
 
-	test('what failed is written once storage works again', async () => {
+	test('what failed is refused, and a retry once storage works again leaves no gap', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
-		let down = true;
+		let down = false;
 		const store = {
 			...real,
-			saveMeta: (...a) => (down ? Promise.reject(new Error('down')) : real.saveMeta(...a)),
 			appendCommand: (...a) => (down ? Promise.reject(new Error('down')) : real.appendCommand(...a))
 		};
 		const t = await startHub({ storage: store });
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket);
 		const host = sender(hostSocket);
-		for (let i = 1; i <= 3; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, true);
-		await t.hub.flush();
+		assert.equal((await host.send(addElement(stroke('s1', 1)))).ok, true);
+		down = true;
+		for (let i = 2; i <= 3; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, false);
 		down = false;
 		assert.equal((await host.send(addElement(stroke('s4', 4)))).ok, true);
 		await t.hub.flush();
 		const stored = await real.load(created.sessionId);
-		assert.deepEqual(stored.commands.map((c) => c.id), [1, 2, 3, 4], 'no command is missing from the middle');
+		assert.deepEqual(stored.commands.map((c) => c.id), [1, 2], 'no command is missing from the middle');
 		assert.equal(stored.meta.name, created.name);
 		await t.close();
 	});
