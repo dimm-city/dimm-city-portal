@@ -28,6 +28,7 @@ import { createTableFiles } from './tableFiles.js';
 import { createDecisions } from './decisions.js';
 import { createAdmin } from './admin.js';
 import { createWriteOp } from './writeOp.js';
+import { createLoader } from './loader.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
 import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
@@ -36,7 +37,7 @@ import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
 import { createAccounts } from './accounts/service.js';
 import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
-import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, LOAD_TIMEOUT_MS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_CLAIMS, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
+import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_CLAIMS, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
@@ -530,80 +531,26 @@ export function createPortalServer(io, options = {}) {
 	const { admin, apiIds, opening, saveAdmin, readAdmin, adminSettled, sitesCommand } = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
 	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
-	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
-
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
 
-	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
-	const boundOf = (session) => session.bound ?? maxLogBytes;
-
-	/** @type {Map<string, Promise<SessionRecord|null>>} */
-	const loads = new Map();
-	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
-	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
-
-	/**
-	 * Read a session from storage into memory. Resolves null when storage has none, rejects when it
-	 * cannot be read. Writes nothing.
-	 * @param {string} sessionId
-	 * @param {{ abandoned: boolean }} attempt - set when nobody waits for this load any more
-	 * @returns {Promise<SessionRecord|null>}
-	 */
-	async function load(sessionId, attempt) {
-		const stored = await storage?.load(sessionId);
-		if (!stored || attempt.abandoned) return null;
-		// What is stored under a key is that key's table only: an API table's files are never another id's table.
-		if ((stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
-		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
-		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
-		const session = restore(sessionId, { ...stored, record });
-		sessions.set(sessionId, session);
-		trackWriter(session);
-		if (typeof stored.meta.sittingId !== 'string' || typeof stored.meta.generation !== 'string') persistMeta(session);
+	/** What follows a load: the leaves pressed while the table was not there, and the timer of a table nobody is at. @param {SessionRecord} session */
+	const afterLoad = (session) => {
+		const sessionId = session.sessionId;
 		for (const intent of pendingLeaves.get(sessionId) ?? []) applyLeave(session, intent);
 		pendingLeaves.delete(sessionId);
 		if (!sessions.has(sessionId)) return null; // its host left
 		startEmptyTimerIfNeeded(session);
 		return session;
-	}
+	};
+	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad });
+	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
-	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
-	const loadable = (id) => !opening.has(id) && (SESSION_ID_PATTERN.test(id) || admin.rooms.has(id));
+	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
+	const boundOf = (session) => session.bound ?? maxLogBytes;
 
-	/** The one load of a stored session that is under way, or a new one. @param {string} sessionId */
-	function loadingOf(sessionId) {
-		let loading = loads.get(sessionId);
-		if (!loading) {
-			const attempt = { abandoned: false };
-			const started = new Promise((resolve, reject) => {
-				const timer = setTimeout(() => {
-					attempt.abandoned = true;
-					reject(new Error('The load did not finish in time'));
-				}, LOAD_TIMEOUT_MS);
-				timer.unref();
-				load(sessionId, attempt).then(resolve, reject).finally(() => clearTimeout(timer));
-			}).finally(() => {
-				if (loads.get(sessionId) === started) loads.delete(sessionId);
-			});
-			loads.set(sessionId, started);
-			loading = started;
-		}
-		return /** @type {Promise<SessionRecord|null>} */ (loading);
-	}
-
-	/**
-	 * The session an id names, loaded from storage if need be: null when there is none (or it is gone for good); rejects when storage cannot be read.
-	 * @param {string} sessionId
-	 * @returns {Promise<SessionRecord|null>}
-	 */
-	async function fetchSession(sessionId) {
-		await opening.get(sessionId);
-		const live = sessions.get(sessionId);
-		if (live) return live;
-		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
-		return loadingOf(sessionId);
-	}
+	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
+	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
 
 	/**
 	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
