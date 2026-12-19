@@ -88,13 +88,7 @@
 
 	<h3>License</h3>
 	<p>
-		Dimm City Portal is licensed under the <a
-			href="https://creativecommons.org/licenses/by-sa/4.0/?ref=chooser-v1"
-			target="_blank"
-			rel="license noopener noreferrer"
-			>Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0)</a
-		>. This means you are free to use, share, and adapt this work as long as you attribute the
-		original authors. See the
+		Dimm City Portal is licensed under the MIT License. See the
 		<a
 			href="https://raw.githubusercontent.com/dimm-city/dimm-city-portal/refs/heads/main/LICENSE"
 			target="_blank">LICENSE</a
