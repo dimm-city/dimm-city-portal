@@ -112,9 +112,34 @@ the handler at `/portal-api`; in your own server mount it where you like.
   The handler answers JSON (a file, a record's operations and an export are sent as bytes), sends no CORS headers (same origin), reads at most about 1 MB of a body (a file's picture 1 MB, a room import about 40 MB), and wants
   `content-type: application/json` on a JSON body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
   with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
-- **Settings.** `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only sites and the operator open
-  tables; the default is `anyone`. A room's `settings.invites: false` turns its invite links off. Tables opened through the API are kept, and
-  a sitting's End does not delete them. See `docs/spec.md` 4.11 for the routes and rules.
+- **Settings** (design, section 8). Each is set on the server and, for a table, with `PUT /rooms/{room}` `{ name, settings }` (the operator or
+  the site that opened it; a host changes none). `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only
+  sites and the operator open tables through the API; the default is `anyone`. A table's `settings`: `invites: false` turns its invite links
+  off (joined by ticket only); `privateForGuests: false` refuses private messages and rolls from or to a guest at that table (the hub option
+  `privateForGuests` is the default for new tables); `autoEndDays` ends a sitting with no activity for that many days, and `autoDeleteDays`
+  deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
+  the last seat leaving) or a seat at it now. `contract: n` is not kept: a table that needs a contract version above the Portal's (`GET
+  /portal` answers `contract`, now 1) is refused with 409 when it is opened, changed or imported, before anyone joins. The hub options `autoEndDays` and `autoDeleteDays` are the defaults
+  of a new table: 30 and 30, `null` to turn one off. A table a site opens never gets a default `autoDeleteDays`: the site deletes its tables, or
+  sets it. An hourly sweep applies both through the operator's own End and Delete commands; a table keeps the days it was opened with. A table
+  with a seat connected is never swept, and a table whose ended sitting's record is not acknowledged is never deleted (the operator
+  acknowledges it on the table's page, a site with `POST …/ack`). There are no environment
+  variables for these. Tables opened through the API are otherwise kept, and a sitting's End does not delete them. See `docs/spec.md` 4.11.
+- **The built-in screens.** `/admin` (the operator: every table, sites, open and import a table), `/admin/tables/<table>` (one table),
+  `/tables/<table>` (the host's page for their own table) and `/tables` ("Your tables": the tables this browser hosts) call the API above,
+  the same commands a site sends. They need the API reachable
+  at `/portal-api` on the page's own address (`server.js` and `npm run dev` do so; behind a proxy forward `/portal-api` with the `Host` header
+  and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`). The operator signs in with the operator key (above); a
+  host with a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
+  before the first Start and between sittings): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
+  which the page takes out of the address at once and which no browser sends to a server. Signing in posts it to `POST /portal-api/session`,
+  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token; the credential itself stays in the Portal's
+  memory (a sign-in lasts twelve hours or until a restart, and is checked again at every request), and a request that signs on by cookie must
+  carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
+  (`limits.joinSession`, the address from `limits.address`, which `ADDRESS_HEADER` sets in `server.js`); a SvelteKit mount passes it as
+  `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage and the key is in no
+  address. There are no accounts: a visitor's "Your tables" lists the tables opened on the front page whose host seat this browser keeps
+  (the same seat the Portal page rejoins with), asks the API about each as that seat, and ends one with the API's End.
 - **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
   Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
   `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile`, and `appendRecord(room, sitting, lines)`, `loadRecord(room,

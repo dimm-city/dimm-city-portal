@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import { createServer as createVite } from 'vite';
 import { createPortalServer, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { mountApi } from '../../../src/lib/server/http.js';
 
 /** In `allowedOrigins`: the app's own origin. */
 export const APP_ORIGIN = '<the app>';
@@ -40,7 +41,10 @@ export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCac
 	}
 	/** @type {import('vite').ViteDevServer} */
 	let vite;
-	const server = http.createServer((req, res) => {
+	// The API and the built-in screens' sign-in at /portal-api, as `server.js` serves them, on whichever hub is current.
+	const serveApi = mountApi((request, options) => app.hub.handler(request, options), '/portal-api');
+	const server = http.createServer(async (req, res) => {
+		if (await serveApi(req, res)) return;
 		vite.middlewares(req, res, () => {
 			res.statusCode = 404;
 			res.end('Not found');

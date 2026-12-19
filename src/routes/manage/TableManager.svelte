@@ -1,0 +1,438 @@
+<script>
+	// One table, as its operator or its host manages it. Every button is one API command (api.js): the screen decides nothing
+	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
+	import { onMount } from 'svelte';
+	import { Button, ButtonRow, Card, Field, Switch } from '@dimm-city/ui';
+	import { click } from '../../lib/components/attach.js';
+	import Ask from './Ask.svelte';
+	import { call, hostLink, opId, playLink, readText, write } from './api.js';
+
+	/** @type {{ room: string, role: 'operator'|'host', onleft?: () => void, onexpired?: () => void }} */
+	let { room, role, onleft, onexpired } = $props();
+	const operator = $derived(role === 'operator');
+
+	/** @type {any} */
+	let view = $state(null);
+	let missing = $state(false);
+	let error = $state('');
+	let notice = $state('');
+	/** @type {Ask} */
+	let ask;
+
+	// The settings form, read from the table each time it is loaded.
+	let name = $state('');
+	let invites = $state(true);
+	let guestsPrivate = $state(true);
+	let autoEnd = $state('');
+	let autoDelete = $state('');
+	let settingsError = $state('');
+
+	let seatId = $state('');
+	let seatName = $state('');
+	/** The new name typed for each seat, by id. @type {Record<string, string>} */
+	let renames = $state({});
+	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
+	let links = $state(null);
+
+	/** What was said and rolled at the table, as this caller may see it (`GET …/events`). @type {any[]} */
+	let events = $state([]);
+
+	/** @type {any} */
+	let record = $state(null);
+	/** @type {any[]} */
+	let operations = $state([]);
+	let moreOperations = $state(false);
+	let busy = $state('');
+
+	const PAGE = 100;
+
+	async function load() {
+		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}`);
+		if (answer.status === 401) return onexpired?.();
+		if (!answer.ok) {
+			missing = true;
+			return;
+		}
+		view = answer;
+		name = answer.name;
+		invites = answer.settings.invites;
+		guestsPrivate = answer.settings.privateForGuests;
+		autoEnd = answer.settings.autoEndDays === null ? '' : String(answer.settings.autoEndDays);
+		autoDelete = answer.settings.autoDeleteDays === null ? '' : String(answer.settings.autoDeleteDays);
+		record = null;
+		operations = [];
+		moreOperations = false;
+		await readEvents(true);
+		if (operator && ['paused', 'ended'].includes(answer.state)) {
+			const header = await call('GET', `/rooms/${encodeURIComponent(room)}/sittings/${answer.sitting}/record`);
+			if (header.ok) record = header;
+		}
+	}
+	onMount(load);
+
+	/** The table's log: from the start, or what came after the last one shown. @param {boolean} [fresh] */
+	async function readEvents(fresh = false) {
+		const after = !fresh && events.length ? events[events.length - 1].id : 0;
+		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}/events?after=${after}`);
+		if (answer.ok) events = fresh ? answer.events : [...events, ...answer.events];
+	}
+
+	/**
+	 * Send one command, then read the table again. A refusal is shown in the Portal's own words.
+	 * @param {string} what - what is being done, for the busy state
+	 * @param {() => Promise<Record<string, any>>} send
+	 * @param {string} [done] - what to say when it worked
+	 */
+	async function act(what, send, done = '') {
+		busy = what;
+		error = '';
+		notice = '';
+		const answer = await send();
+		busy = '';
+		if (!answer.ok) {
+			error = answer.error;
+			if (answer.status === 401) onexpired?.();
+			return answer;
+		}
+		notice = done;
+		await load();
+		return answer;
+	}
+
+	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
+	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The sitting has started.');
+	/** @param {'paused'|'active'|'ended'} state @param {string} done */
+	const change = (state, done) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done);
+
+	async function end() {
+		const yes = await ask.confirm({
+			title: `End the sitting at ${view.name}`,
+			message: `The sitting at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
+			yes: `End the sitting at ${view.name}`
+		});
+		if (yes) await change('ended', 'The sitting has ended.');
+	}
+
+	async function close() {
+		const yes = await ask.confirm({
+			title: `Close ${view.name}`,
+			message: `Closing “${view.name}” refuses every later command and discards the unfinished sitting, its record and its Pauses. Only a receipt is kept. It cannot be undone.`,
+			yes: `Close ${view.name}`
+		});
+		if (yes) await act('close', () => call('PATCH', base, { op: opId(), state: 'closed' }), 'The table is closed.');
+	}
+
+	async function remove() {
+		const yes = await ask.confirm({
+			title: `Delete ${view.name}`,
+			message: `Deleting “${view.name}” (${room}) removes it and everything in it, files included. Its id can never be used again.`,
+			yes: `Delete ${view.name}`
+		});
+		if (!yes) return;
+		const answer = await act('delete', () => call('DELETE', base));
+		if (answer?.ok) onleft?.();
+	}
+
+	/** @param {SubmitEvent} event */
+	async function saveSettings(event) {
+		event.preventDefault();
+		/** @param {string} typed */
+		const days = (typed) => (typed.trim() === '' ? null : /^\d+$/.test(typed.trim()) ? Number(typed.trim()) : NaN);
+		const [end, del] = [days(autoEnd), days(autoDelete)];
+		if (Number.isNaN(end) || Number.isNaN(del) || end === 0 || del === 0) {
+			settingsError = 'Days are whole numbers from 1. Leave a field empty for never.';
+			return;
+		}
+		settingsError = '';
+		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays: end, autoDeleteDays: del } }), 'Saved.');
+	}
+
+	/** @param {SubmitEvent} event */
+	async function addSeat(event) {
+		event.preventDefault();
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatId.trim())}`, view, { name: seatName.trim() }), 'The seat is added.');
+		if (answer?.ok) {
+			seatId = '';
+			seatName = '';
+		}
+	}
+
+	/** @param {{ id: string, name: string }} seat */
+	async function rename(seat) {
+		await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: (renames[seat.id] ?? '').trim() }), 'Renamed.');
+		renames[seat.id] = '';
+	}
+
+	/** @param {{ id: string, name: string }} seat */
+	async function dropSeat(seat) {
+		const yes = await ask.confirm({
+			title: `Remove ${seat.name}`,
+			message: `Removing ${seat.name} (${seat.id}) disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same id.`,
+			yes: `Remove ${seat.name}`
+		});
+		if (yes) await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+	}
+
+	/** @param {{ id: string, name: string, host: boolean }} seat */
+	async function invite(seat) {
+		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
+		if (!answer?.ok) return;
+		links = { seat: seat.id, name: seat.name, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
+		notice = `A new link for ${seat.name}. It is shown once, and the old one has stopped working.`;
+	}
+
+	/** @param {string} line */
+	const parse = (line) => JSON.parse(line);
+
+	async function readOperations() {
+		const after = operations.length ? operations[operations.length - 1].n : 0;
+		const answer = await readText(`${base}/sittings/${view.sitting}/record/operations?after=${after}&limit=${PAGE}`);
+		if (!answer.ok) {
+			error = 'The record could not be read. Try again.';
+			return;
+		}
+		const lines = answer.text.split('\n').filter(Boolean).map(parse);
+		operations = [...operations, ...lines];
+		moreOperations = operations.length < record.count;
+	}
+
+	async function download() {
+		const answer = await readText(`${base}/export?sitting=${encodeURIComponent(view.sitting)}`);
+		if (!answer.ok) {
+			error = 'The export could not be made. Try again.';
+			return;
+		}
+		const url = URL.createObjectURL(new Blob([answer.text], { type: 'application/json' }));
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `${room}-${view.sitting}.json`;
+		a.click();
+		URL.revokeObjectURL(url);
+	}
+
+	const acknowledge = () =>
+		act('ack', () => call('POST', `${base}/sittings/${view.sitting}/ack`, { op: opId(), generation: record.generation, finalSeq: record.finalSeq, digest: record.digest }), 'The record is acknowledged.');
+
+	const sitting = $derived(view?.state);
+	const canSeat = $derived(sitting === 'active');
+	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
+	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
+	/** @param {string} at */
+	const when = (at) => (at ? new Date(at).toLocaleString() : '');
+	/** @param {any} actor */
+	const who = (actor) => actor?.seat ?? actor?.caller ?? '';
+</script>
+
+<Ask bind:this={ask} />
+
+{#if missing}
+	<p role="alert">No such table here.</p>
+{:else if !view}
+	<p role="status">Loading the table…</p>
+{:else}
+	<div class="manager" data-table={room}>
+		<header>
+			<h2>{view.name}</h2>
+			<p>
+				<code>{room}</code> · <strong data-testid="state">{view.state}</strong>
+			</p>
+		</header>
+		{#if error}<p class="refusal" role="alert">{error}</p>{/if}
+		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
+
+		{#if sitting !== 'closed'}
+			<Card title="Sitting" headingLevel={3}>
+				<p>
+					{#if sitting === 'none'}No sitting has been played at this table.
+					{:else if sitting === 'ended'}The last sitting has ended.
+					{:else if sitting === 'paused'}The sitting is paused: nothing is accepted until it is resumed.
+					{:else}A sitting is under way.{/if}
+				</p>
+				<ButtonRow>
+					{#if sitting === 'none' || sitting === 'ended'}
+						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a sitting</Button>
+					{:else}
+						{#if sitting === 'active'}
+							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The sitting is paused.'))}>Pause</Button>
+						{:else}
+							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The sitting is resumed.'))}>Resume</Button>
+						{/if}
+						<Button variant="outline" {...click(end)}>End the sitting</Button>
+					{/if}
+				</ButtonRow>
+			</Card>
+
+			<Card title="Seats" headingLevel={3}>
+				{#if !canSeat}<p>Start or resume a sitting to add or change seats.</p>{/if}
+				<ul class="seats">
+					{#each view.seats as seat (seat.id)}
+						<li data-seat={seat.id}>
+							<span class="seat-name">{seat.name}</span>
+							<small>{seat.id}{seat.host ? ' · host' : ''} · {seat.connected ? 'here' : 'away'}</small>
+							<ButtonRow>
+								{#if canLink && !(seat.host && !operator)}
+									<Button variant="secondary" {...click(() => invite(seat))}>{seat.host ? 'New host links' : `New link for ${seat.name}`}</Button>
+								{/if}
+								{#if canSeat && !seat.host}
+									<Button variant="outline" {...click(() => dropSeat(seat))}>Remove {seat.name}</Button>
+								{/if}
+							</ButtonRow>
+							{#if canSeat}
+								<details>
+									<summary>Rename {seat.name}</summary>
+									<form
+										onsubmit={(event) => {
+											event.preventDefault();
+											rename(seat);
+										}}
+									>
+										<Field label="New name for {seat.name}" maxlength={60} value={renames[seat.id] ?? ''} oninput={(typed) => (renames[seat.id] = typed)} required />
+										<Button type="submit">Rename</Button>
+									</form>
+								</details>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if links}
+					<div class="links" data-links={links.seat}>
+						<Field label="Play link for {links.name}" value={links.play} readonly autocomplete="off" />
+						{#if links.manage}<Field label="Host panel link" value={links.manage} readonly autocomplete="off" />{/if}
+					</div>
+				{/if}
+				{#if canSeat}
+					<form class="add-seat" onsubmit={addSeat}>
+						<Field label="Seat id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={seatId} required />
+						<Field label="Seat name" maxlength={60} autocomplete="off" bind:value={seatName} required />
+						<Button type="submit" busy={busy === 'seat'}>Add seat</Button>
+					</form>
+				{/if}
+			</Card>
+		{/if}
+
+		<Card title="Log" headingLevel={3}>
+			<p><small>What was said and rolled at the table, as {operator ? 'everyone could see it' : 'you saw it'}.</small></p>
+			{#if events.length}
+				<ol class="operations" aria-label="Log">
+					{#each events as event (event.id)}
+						<li>
+							<strong>{event.name}</strong>
+							<small>{event.type === 'roll' ? 'rolled' : 'said'}{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
+							<span>{event.type === 'roll' ? `${event.data.expression}: ${event.data.outcome || event.data.result}` : event.data.text}</span>
+						</li>
+					{/each}
+				</ol>
+			{:else}
+				<p>Nothing yet.</p>
+			{/if}
+			<ButtonRow><Button variant="secondary" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
+		</Card>
+
+		{#if operator}
+			<Card title="Settings" headingLevel={3}>
+				<form onsubmit={saveSettings}>
+					<Field label="Table name" maxlength={60} bind:value={name} required />
+					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
+					<Switch label="Private messages and rolls for guests" bind:checked={guestsPrivate} layout="row" />
+					<Field label="End a sitting after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
+					<Field label="Delete the table after no change (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoDelete} error={settingsError} />
+					<Button type="submit" busy={busy === 'settings'}>Save settings</Button>
+				</form>
+			</Card>
+
+			{#if record}
+				<Card title="Record of the sitting" headingLevel={3}>
+					<dl class="facts" data-record={record.state}>
+						<div><dt>State</dt><dd>{record.state}</dd></div>
+						<div><dt>At</dt><dd>{when(record.at)}</dd></div>
+						<div><dt>Operations</dt><dd>{record.count}</dd></div>
+						<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
+					</dl>
+					<ButtonRow>
+						<Button variant="secondary" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
+						<Button variant="secondary" {...click(download)}>Download the export</Button>
+						{#if record.state === 'ended'}<Button variant="outline" {...click(acknowledge)}>Acknowledge the record</Button>{/if}
+					</ButtonRow>
+					{#if operations.length}
+						<ol class="operations" aria-label="Operations">
+							{#each operations as line (line.n)}
+								<li value={line.n}>
+									<strong>{line.type}</strong>
+									<small>{who(line.actor)}{line.target ? ` · ${line.target}` : ''} · {when(line.at)}</small>
+									<code>{JSON.stringify(line.data)}</code>
+								</li>
+							{/each}
+						</ol>
+						{#if moreOperations}<p><small>{operations.length} of {record.count} shown.</small></p>{/if}
+					{/if}
+				</Card>
+			{/if}
+
+			<Card title="Close or delete" headingLevel={3}>
+				<p>Closing discards the unfinished sitting. Deleting removes the table and its id for good.</p>
+				<ButtonRow>
+					{#if sitting !== 'closed'}<Button variant="outline" {...click(close)}>Close {view.name}</Button>{/if}
+					<Button variant="outline" {...click(remove)}>Delete {view.name}</Button>
+				</ButtonRow>
+			</Card>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.manager {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-lg);
+	}
+	h2 {
+		overflow-wrap: anywhere;
+	}
+	.refusal {
+		color: var(--dc-danger, var(--dc-accent));
+	}
+	.notice {
+		color: var(--dc-accent);
+	}
+	.seats,
+	.operations {
+		list-style: none;
+		display: grid;
+		gap: var(--dc-space-md);
+	}
+	.seats li {
+		display: grid;
+		gap: var(--dc-space-xs);
+		overflow-wrap: anywhere;
+	}
+	.seat-name {
+		font-weight: bold;
+	}
+	.operations li {
+		display: grid;
+		gap: var(--dc-space-2xs, 0.125rem);
+		overflow-wrap: anywhere;
+	}
+	form,
+	.links {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-md);
+		margin-top: var(--dc-space-md);
+	}
+	.facts {
+		display: grid;
+		gap: var(--dc-space-xs);
+		overflow-wrap: anywhere;
+	}
+	.facts div {
+		display: grid;
+		gap: 0;
+	}
+	summary {
+		min-height: 44px;
+		display: flex;
+		align-items: center;
+		cursor: pointer;
+	}
+</style>

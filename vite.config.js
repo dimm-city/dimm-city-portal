@@ -3,7 +3,8 @@ import adapter from '@sveltejs/adapter-node';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { mountApi } from './src/lib/server/http.js';
 
 const webSocketServer = {
 	name: 'webSocketServer',
@@ -20,9 +21,12 @@ const webSocketServer = {
 			pingTimeout: 120000 // 120 seconds, adjust according to your needs
 		});
 
-		const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
+		const dataDir = process.env.DATA_DIR?.trim();
+		const portalServer = createPortalServer(io, { diceRules: dimmCityDice, storage: dataDir ? createFileStorage(dataDir) : undefined });
 		console.log('Started Portal Server v' + portalServer.version);
-		
+		// The API and the built-in screens' sign-in, at /portal-api as in production.
+		const serveApi = mountApi(portalServer.handler, '/portal-api');
+		server.middlewares.use((req, res, next) => serveApi(req, res).then((handled) => handled || next(), next));
 
 	}
 };

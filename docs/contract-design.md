@@ -194,8 +194,19 @@ A **participation** is a target the site registers: one character taking part at
 | Command | Meaning |
 | --- | --- |
 | `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, audience?, basics?, values?, sheet?, predecessor? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named. `values`, `sheet` and `basics` are taken only when the id is new (see "The frozen copy"). |
-| `PATCH /rooms/{room}/targets/{target}` `{ audience }` | Who may see its frozen copy and tracked values. It changes no value and no revision. |
+| `PATCH /rooms/{room}/targets/{target}` `{ audience, expect }` | Who may see its frozen copy and tracked values. It changes no value and no revision. `expect` is the `audienceVersion` the site last saw, see below. |
 | `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
+
+**An audience change names the version it expects.** Each participation has an `audienceVersion`, separate from the values' revision: 1 at registration and at a same-sitting return, one more with every accepted audience change, also one that leaves the audience as it was. `PATCH` must carry `expect`; when it is not the current version the Portal answers 409 with the current `audienceVersion`, changes nothing and shows nobody anything. So a "share" that arrives late can never undo a later "unshare": the site sends its latest intent, and after a conflict retries the still-current change with the returned version under a new operation id. The version comes back at registration, on every accepted change and in what the operator, the site and the host read of a participation; it is kept through Pause, a restart and an export. A `PUT` of an id already registered that carries an audience is refused: `PATCH` is the one way to change it. An identical retry of an accepted change gets its first answer and is not applied again.
+
+**A gift** is `POST /rooms/{room}/items/{id}/give` `{ op, sitting, generation, target }`, from the host, the site or the operator, recorded as `item.give`. A gift to a participation that left, or outside an active sitting, is refused.
+
+**A retry is answered from the record.** A recorded operation is remembered for its whole sitting: a retry under the same operation id, however late, after a restart or after an import, gets the answer its record line gives and is applied once. For that, an `item.audience` line also carries the item's `version` and a `target.audience` line the `audienceVersion`.
+
+**What a rule set must refuse.** The Portal does not read a frozen copy's `data`, so two checks are the rule set's: an action whose `ref` names a revision other than the frozen copy's, and a spend that would take a value below zero. The Portal's tests hold every installed rule set to both.
+
+**Limits.** A table holds at most 100 files and 20 MB of them (1 MB each), and a sitting's record at most 5,000 operations; past either, the command is refused.
+
 
 A character leaving while its player goes on with another, in a sitting with two generations:
 

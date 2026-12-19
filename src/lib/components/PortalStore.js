@@ -201,6 +201,39 @@ function clearCredentials(id) {
 	}
 }
 
+/**
+ * Keep the seat an invite link names (`#seat=<id>&secret=<secret>` after the table's address) where a rejoin finds it, so the
+ * link takes its holder to their seat.
+ * @param {string} id - the table
+ * @param {string} fragment - the address's fragment, without the `#`
+ */
+export function acceptInvite(id, fragment) {
+	const named = new URLSearchParams(fragment);
+	const playerId = named.get('seat');
+	const secret = named.get('secret');
+	if (id && playerId && secret) saveCredentials(id, { playerId, secret });
+}
+
+/**
+ * The seats this browser keeps, by table: `[{ room, playerId, secret }]`. "Your tables" asks the API about each.
+ * @returns {{ room: string, playerId: string, secret: string }[]}
+ */
+export function heldSeats() {
+	const held = [];
+	try {
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (!key?.startsWith(CREDENTIALS_PREFIX)) continue;
+			const room = key.slice(CREDENTIALS_PREFIX.length);
+			const credentials = loadCredentials(room);
+			if (credentials) held.push({ room, ...credentials });
+		}
+	} catch {
+		// Storage unavailable: nothing is kept.
+	}
+	return held;
+}
+
 /** What the socket sends in its handshake for the hub's own purposes. */
 function currentAuth() {
 	if (seat) return { ...seat };

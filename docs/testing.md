@@ -35,6 +35,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
 | `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 53 tests, 2 s | |
 | `records` | the lasting record of a sitting, acknowledgement and forced close, export and import, files, frozen copies, values and rule-set actions: the step 4 fixtures of `docs/fixtures.md` | 74 tests, 1 s | |
+| `admin` | the built-in screens: the sign-in cookie for the operator key and a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 15 tests, 2 s | 11 tests, 25 s |
 | `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |
 | `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests, 56 s |
 | `production` | end-to-end only: the built app behind `server.js` | | 9 tests, 37 s (`npm run test:e2e:production`) |

@@ -111,6 +111,10 @@ import { createApiHandler } from './http.js';
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
  * @property {string|null} owner - the site that opened it (null: the operator, or a browser)
  * @property {boolean} invites - invite links work (an API table's are off for ticket-only tables)
+ * @property {number|null} autoEndDays - days with no activity after which the sitting ends by itself (null: never)
+ * @property {number|null} autoDeleteDays - days with no change after which the table is deleted by itself (null: never)
+ * @property {boolean} privateForGuests - private messages and rolls work for guests at this table
+ * @property {number} activeAt - the table's last activity (ms): the last time anything of it was stored, a seat leaving included; stored
  * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
  * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
@@ -128,6 +132,15 @@ import { createApiHandler } from './http.js';
 
 /** What a session id must look like; it is a storage key and a directory name. */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
+/** The longest a table may be left alone before it is ended or deleted by itself: ten years of days. */
+const MAX_AUTO_DAYS = 3650;
+const SETTING_NAMES = ['invites', 'privateForGuests', 'autoEndDays', 'autoDeleteDays'];
+/**
+ * The contract version this Portal keeps (design section 8): a table opened, changed or imported with `settings.contract` above
+ * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
+ */
+export const CONTRACT = 1;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_MAX_COMMANDS = 10000;
 const DEFAULT_COMPACT_AFTER_COMMANDS = 2000;
@@ -570,7 +583,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ privateForGuests?: boolean, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -649,6 +662,13 @@ export function createPortalServer(io, options = {}) {
 	}
 	if (options.whoMayOpen !== undefined && !['anyone', 'sites'].includes(options.whoMayOpen)) {
 		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone' or 'sites'");
+	}
+	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
+	// opened (not a site) is deleted after 30 days with no change. `null` turns each off.
+	const autoEndDays = options.autoEndDays === undefined ? 30 : options.autoEndDays;
+	const autoDeleteDays = options.autoDeleteDays === undefined ? 30 : options.autoDeleteDays;
+	for (const days of [autoEndDays, autoDeleteDays]) {
+		if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_AUTO_DAYS)) throw new TypeError('createPortalServer: autoEndDays and autoDeleteDays are whole days or null');
 	}
 	const authenticate = options.authenticate;
 	if (authenticate !== undefined && typeof authenticate !== 'function') {
@@ -800,6 +820,34 @@ export function createPortalServer(io, options = {}) {
 
 	/** Whether a private message or roll is for this seat; one with no list is for everyone. @param {{ id: string }} seat @param {{ to?: string[] }} thing */
 	const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
+
+	/**
+	 * The time of a new message or roll: now, and later than any the table holds, so that each has a number of its own in the
+	 * events feed (`eventsFor`) that counts nothing a reader was not shown. @param {SessionRecord} session
+	 */
+	const feedTime = (session) => Math.max(Date.now(), (session.chat.at(-1)?.at ?? 0) + 1, (session.diceRolls.at(-1)?.at ?? 0) + 1);
+
+	/**
+	 * `GET /rooms/{room}/events?after=n`: what was said and rolled at the table, oldest first, as this reader may see it, by the
+	 * one rule the socket feed follows (`isForSeat`): a seat gets the public ones and the private ones it is in; the operator and a
+	 * site, who hold no seat, the public ones. An event's `id` is its time in ms, unique at the table: a reader learns nothing
+	 * from the numbers it is not sent. What the table holds is what a seat that joins is sent (the last 100 messages, 50 rolls).
+	 * @param {SessionRecord} session @param {PlayerRecord|undefined} seat @param {unknown} after
+	 */
+	function eventsFor(session, seat, after = 0) {
+		const from = typeof after === 'string' && /^\d{1,16}$/.test(after) ? Number(after) : after;
+		if (!Number.isSafeInteger(from) || /** @type {number} */ (from) < 0) return fail(400, 'after is a whole number.');
+		const shown = (/** @type {{ to?: string[], at: number }} */ e) => (seat ? isForSeat(seat, e) : !e.to) && e.at > /** @type {number} */ (from);
+		const head = (/** @type {ChatMessage|DiceRoll} */ e, /** @type {string} */ type) => ({ id: e.at, at: new Date(e.at).toISOString(), type, seat: e.playerId, name: e.playerName });
+		const events = [
+			...session.chat.filter(shown).map((m) => ({ ...head(m, 'chat'), data: { text: m.text, ...(m.to ? { to: m.to } : {}) } })),
+			...session.diceRolls.filter(shown).map((r) => {
+				const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
+				return { ...head(r, 'roll'), data };
+			})
+		].sort((a, b) => a.id - b.id);
+		return { ok: true, room: session.sessionId, events };
+	}
 
 	/**
 	 * What a feed keeps: exactly what some seat's last `max` would show it. A public entry is kept while it
@@ -1002,7 +1050,7 @@ export function createPortalServer(io, options = {}) {
 		}
 		const to = [...new Set([sender.id, ...named])];
 		// A guest is a seat with no site user; the setting turns private messages and rolls off for them.
-		if (options.privateForGuests === false && to.some((id) => !session.players.get(id)?.userId)) {
+		if (!session.privateForGuests && to.some((id) => !session.players.get(id)?.userId)) {
 			return { error: 'Private messages and rolls are off for guests.' };
 		}
 		return to;
@@ -1540,7 +1588,7 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
@@ -1553,6 +1601,11 @@ export function createPortalServer(io, options = {}) {
 			api: session.api,
 			owner: session.owner,
 			invites: change.invites ?? session.invites,
+			autoEndDays: change.autoEndDays === undefined ? session.autoEndDays : change.autoEndDays,
+			autoDeleteDays: change.autoDeleteDays === undefined ? session.autoDeleteDays : change.autoDeleteDays,
+			privateForGuests: change.privateForGuests ?? session.privateForGuests,
+			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it).
+			activeAt: (session.activeAt = Date.now()),
 			targets: [...(change.targets ?? session.targets).values()],
 			epochs: [...(change.epochs ?? session.epochs)],
 			players: (change.players ?? [...session.players.values()]).map((p) => ({
@@ -1780,6 +1833,10 @@ export function createPortalServer(io, options = {}) {
 			api: meta.api === true,
 			owner: typeof meta.owner === 'string' ? meta.owner : null,
 			invites: meta.invites !== false,
+			autoEndDays: meta.autoEndDays === undefined ? autoEndDays : meta.autoEndDays,
+			autoDeleteDays: meta.autoDeleteDays === undefined ? (meta.owner ? null : autoDeleteDays) : meta.autoDeleteDays,
+			privateForGuests: meta.privateForGuests === undefined ? options.privateForGuests !== false : meta.privateForGuests,
+			activeAt: Number.isFinite(meta.activeAt) ? meta.activeAt : Date.now(),
 			targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, { ...t, audienceVersion: t.audienceVersion ?? 1 }])),
 			epochs: new Map(meta.epochs ?? []),
 			epoch: randomBytes(12).toString('base64url'),
@@ -2195,6 +2252,12 @@ export function createPortalServer(io, options = {}) {
 			}
 			case 'rooms.put':
 				return updateRoom(session, p);
+			case 'events.read': {
+				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+				const wait = seat ? seatWait(seat, 'read', lim.reads) : 0;
+				if (wait) return { ...refusal(wait), status: 429 };
+				return eventsFor(session, seat, p.after);
+			}
 			case 'rooms.delete':
 				return deleteRoom(session);
 			case 'rooms.close':
@@ -2234,7 +2297,8 @@ export function createPortalServer(io, options = {}) {
 			case 'seats.delete':
 				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p));
 			case 'seats.invite':
-				return writeOp(session, caller, command, 'seat.invite', p, 'active', () => decideSeat(session, 'invite', p));
+				// Between sittings (before the first Start, after an End) a link names no sitting: the host is handed one before play.
+				return writeOp(session, caller, command, 'seat.invite', p, session.sittingEnded ? 'none' : 'active', () => decideSeat(session, 'invite', p));
 			case 'items.put':
 			case 'items.audience':
 			case 'items.update':
@@ -2376,17 +2440,25 @@ export function createPortalServer(io, options = {}) {
 			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
 		);
 
-	/** @param {Record<string, any>} p @returns {{ error: string }|{ name?: string, invites?: boolean }} */
+	/** @param {Record<string, any>} p @returns {{ error: string, status?: number }|{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean }} */
 	function roomSettings(p) {
-		const out = /** @type {{ name?: string, invites?: boolean }} */ ({});
+		const out = /** @type {{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean }} */ ({});
 		if (p.name !== undefined) {
 			const name = cleanName(p.name);
 			if (!name) return { error: 'A name of 1 to 60 characters is required.' };
 			out.name = name;
 		}
 		if (p.settings !== undefined) {
-			if (!isPlainObject(p.settings) || (p.settings.invites !== undefined && typeof p.settings.invites !== 'boolean')) return { error: 'Settings are { invites: true or false }.' };
-			out.invites = p.settings.invites;
+			const s = p.settings;
+			const days = (/** @type {unknown} */ v) => v === undefined || v === null || (Number.isInteger(v) && /** @type {number} */ (v) >= 1 && /** @type {number} */ (v) <= MAX_AUTO_DAYS);
+			const bool = (/** @type {unknown} */ v) => v === undefined || typeof v === 'boolean';
+			const contract = (/** @type {unknown} */ v) => v === undefined || (Number.isSafeInteger(v) && /** @type {number} */ (v) >= 1);
+			if (!isPlainObject(s) || !bool(s.invites) || !bool(s.privateForGuests) || !days(s.autoEndDays) || !days(s.autoDeleteDays) || !contract(s.contract) || Object.keys(s).some((k) => k !== 'contract' && !SETTING_NAMES.includes(k))) {
+				return { error: 'Settings are { invites, privateForGuests: true or false, autoEndDays, autoDeleteDays: whole days or null, contract: a whole number }.' };
+			}
+			// The contract is a requirement checked now, not a setting kept: a table that needs more than this Portal has is refused.
+			if (s.contract > CONTRACT) return { error: `That table needs contract version ${s.contract}; this Portal keeps version ${CONTRACT}.`, status: 409 };
+			for (const k of SETTING_NAMES) if (s[k] !== undefined) /** @type {any} */ (out)[k] = s[k];
 		}
 		return out;
 	}
@@ -2396,7 +2468,7 @@ export function createPortalServer(io, options = {}) {
 		// Another request for the id got here first while this one looked: it is that table's now.
 		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.put', caller, p);
 		const settings = roomSettings(p);
-		if ('error' in settings) return fail(400, settings.error);
+		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
 		const hostName = p.hostName === undefined ? 'Host' : cleanName(p.hostName);
 		if (!hostName) return fail(400, 'A name of 1 to 60 characters is required.');
 		const host = newPlayer(hostName, true, null, newSecret(), { id: 'host' });
@@ -2410,6 +2482,10 @@ export function createPortalServer(io, options = {}) {
 			api: true,
 			owner: caller.kind === 'site' ? caller.site : null,
 			invites: settings.invites ?? true,
+			autoEndDays: settings.autoEndDays === undefined ? autoEndDays : settings.autoEndDays,
+			autoDeleteDays: settings.autoDeleteDays === undefined ? (caller.kind === 'site' ? null : autoDeleteDays) : settings.autoDeleteDays,
+			privateForGuests: settings.privateForGuests ?? options.privateForGuests !== false,
+			activeAt: Date.now(),
 			targets: new Map(),
 			epochs: new Map([['host', 1]]),
 			epoch: randomBytes(12).toString('base64url'),
@@ -2496,7 +2572,7 @@ export function createPortalServer(io, options = {}) {
 		const read = readExport(document);
 		if ('error' in read) return fail(400, read.error);
 		const given = roomSettings({ name, settings });
-		if ('error' in given) return fail(400, given.error);
+		if ('error' in given) return fail(given.status ?? 400, given.error);
 		const { doc } = read;
 		const fog = doc.fog.map(cleanFogOp);
 		if (fog.length > MAX_FOG_OPS || fog.includes(null)) return fail(400, 'That is not a room export: its fog.');
@@ -2511,6 +2587,10 @@ export function createPortalServer(io, options = {}) {
 			api: true,
 			owner: caller.kind === 'site' ? caller.site : null,
 			invites: given.invites ?? true,
+			autoEndDays: given.autoEndDays === undefined ? autoEndDays : given.autoEndDays,
+			autoDeleteDays: given.autoDeleteDays === undefined ? (caller.kind === 'site' ? null : autoDeleteDays) : given.autoDeleteDays,
+			privateForGuests: given.privateForGuests ?? options.privateForGuests !== false,
+			activeAt: Date.now(),
 			targets: doc.targets,
 			epochs: doc.epochs,
 			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
@@ -2560,10 +2640,11 @@ export function createPortalServer(io, options = {}) {
 	async function updateRoom(session, p) {
 		if (session.closed) return fail(409, 'That table is closed.');
 		const settings = roomSettings(p);
-		if ('error' in settings) return fail(400, settings.error);
+		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
 		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
-		if (settings.name !== undefined) session.name = settings.name;
-		if (settings.invites !== undefined) session.invites = settings.invites;
+		const { name, ...kept } = settings;
+		if (name !== undefined) session.name = name;
+		Object.assign(session, kept);
 		if (session.api && admin.rooms.has(session.sessionId)) {
 			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
 			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
@@ -2602,6 +2683,9 @@ export function createPortalServer(io, options = {}) {
 		);
 	}
 
+	/** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
+	const stateOf = (session) => (session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active');
+
 	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
 	function roomView(session, caller) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
@@ -2613,11 +2697,11 @@ export function createPortalServer(io, options = {}) {
 			ok: true,
 			room: session.sessionId,
 			name: session.name,
-			state: session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active',
+			state: stateOf(session),
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
-			settings: { invites: session.invites },
+			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 			targets: [...session.targets.values()].map((target) => targetFor(who, target)).filter((target) => target !== null)
@@ -2625,12 +2709,17 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/** @param {Caller} caller */
-	function roomsList(caller) {
+	async function roomsList(caller) {
 		const denied = authorize(caller, 'rooms.list');
 		if (denied) return fail(denied.status, denied.error);
-		const rooms = [...admin.rooms]
-			.filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site))
-			.map(([room, r]) => ({ room, name: r.name, ...(caller.kind === 'operator' ? { owner: r.owner } : {}) }));
+		const listed = [...admin.rooms].filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site));
+		// Each with where it stands, so a screen needs no read of each table; one that cannot be loaded now has no state.
+		const rooms = await Promise.all(
+			listed.map(async ([room, r]) => {
+				const session = await fetchSession(room).catch(() => null);
+				return { room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) };
+			})
+		);
 		return { ok: true, rooms };
 	}
 
@@ -3204,6 +3293,10 @@ export function createPortalServer(io, options = {}) {
 				api: false,
 				owner: null,
 				invites: true,
+				autoEndDays: null,
+				autoDeleteDays: null,
+				privateForGuests: options.privateForGuests !== false,
+				activeAt: Date.now(),
 				targets: new Map(),
 				epochs: new Map(),
 				epoch: randomBytes(12).toString('base64url'),
@@ -3829,7 +3922,7 @@ export function createPortalServer(io, options = {}) {
 					expression: rolled.expression,
 					result,
 					diceTheme,
-					at: Date.now(),
+					at: feedTime(session),
 					...(extra ?? {}),
 					...(to ? { to } : {})
 				};
@@ -3881,7 +3974,7 @@ export function createPortalServer(io, options = {}) {
 					playerId: player.id,
 					playerName: player.name,
 					text,
-					at: Date.now(),
+					at: feedTime(session),
 					...(to ? { to } : {})
 				};
 				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
@@ -3922,12 +4015,42 @@ export function createPortalServer(io, options = {}) {
 				if (session.upload?.socket === socket) session.upload = null;
 				player.connections = Math.max(0, player.connections - 1);
 				if (player.connections === 0) broadcastPlayers(session);
+				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
+				if (session.api && !hasBoundSockets(session)) persistMeta(session);
 				startEmptyTimerIfNeeded(session);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
 			}
 		});
 	});
+
+	/**
+	 * Section 8's two sweeps, through the same commands anyone else would send: a sitting with no activity for the table's
+	 * `autoEndDays` ends (as the operator's End), and a table with no activity for its `autoDeleteDays` is deleted (as the
+	 * operator's Delete). Activity is anything stored of the table (`activeAt`: a write, a message, a roll, the last seat
+	 * leaving) or a seat being there now. A table with an ended sitting whose record is not acknowledged is never deleted:
+	 * the record is kept until it is, also when the Portal ended the sitting by itself (section 4).
+	 * @param {number} [now]
+	 * @returns {Promise<{ ended: string[], deleted: string[] }>}
+	 */
+	async function sweep(now = Date.now()) {
+		await ready;
+		const operator = /** @type {Caller} */ ({ kind: 'operator' });
+		const done = { ended: /** @type {string[]} */ ([]), deleted: /** @type {string[]} */ ([]) };
+		for (const room of [...admin.rooms.keys()]) {
+			const session = await fetchSession(room).catch(() => null);
+			if (!session || hasBoundSockets(session)) continue;
+			const idle = now - session.activeAt;
+			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) {
+				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
+				if (ended.ok !== false) done.ended.push(room);
+			} else if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) {
+				if ((await api('rooms.delete', operator, { room })).ok) done.deleted.push(room);
+			}
+		}
+		return done;
+	}
+	setInterval(() => sweep().catch((e) => console.error('Portal sweep failed', e)), 60 * 60 * 1000).unref();
 
 	const call = (/** @type {string} */ name) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api(name, caller, params);
 	const sittingTo = (/** @type {"paused"|"active"|"ended"} */ to) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api('sittings.change', caller, { ...params, state: to });
@@ -3945,7 +4068,15 @@ export function createPortalServer(io, options = {}) {
 		if (command === 'rooms.import' && !session) return authorize(caller, command);
 		return authorize(caller, command, { room: session && { id: room, owner: session.owner } });
 	}
-	const handler = createApiHandler({ api, identify, mayUpload, portal: () => ({ portal: admin.portalId, version: '0.1.0' }) });
+	// A sign-in from the built-in screens is limited by address as a join is: a sign-in replaces the oldest when the handler holds
+	// as many as it keeps, so this bounds how fast anyone can push others out. No address known: no limit to share.
+	/** @type {Map<string, Bucket>} */
+	const signInBuckets = new Map();
+	const signInWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote) => {
+		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
+		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
+	};
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone' }) });
 
 	return {
 		version: '0.1.0',
@@ -3966,9 +4097,10 @@ export function createPortalServer(io, options = {}) {
 		},
 		identify,
 		handler,
+		sweep,
 		/** The same commands as the HTTP routes, as functions: `(caller, params) => answer`. `caller` comes from `identify` or `callers`. */
 		api: {
-			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), delete: call('rooms.delete') },
+			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), events: call('events.read'), delete: call('rooms.delete') },
 			sittings: { start: call('sittings.start'), pause: sittingTo('paused'), resume: sittingTo('active'), end: sittingTo('ended') },
 			seats: { put: call('seats.put'), delete: call('seats.delete'), invite: call('seats.invite') },
 			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete'), give: call('items.give') },
