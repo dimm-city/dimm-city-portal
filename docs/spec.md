@@ -900,8 +900,13 @@ the fog, 1 MB; and the board, whose elements and commands cost their JSON's UTF-
 for everything but the board: a string a Portal reads whole. (The old default, 256 MB, made the limit 681 760 107 bytes, more than the
 process can parse as one JSON string, so a full board could be exported and not imported; the bound follows `maxLogBytes`, so a
 larger one raises the import limit with it, and the Portal's guarantee holds for the value in use. `tests/server/storage/exportLimit.test.js`
-fills a board to the default bound, exports, imports on a second Portal, compares the record's digest and Resumes.) A table saved before
-this change with a board over 16 MiB still loads and exports; its import needs the board compacted or `maxLogBytes` raised.
+fills a board to the default bound, exports, imports on a second Portal, compares the record's digest and Resumes.) A board stored over
+`maxLogBytes` (a table saved under a larger value, or with its pictures as data URLs before pictures were files) loads and plays: its
+bound is what it holds plus `maxLogBytes`, a snapshot is wanted at once, and the bound is `maxLogBytes` again once a compaction brings
+the board under it. So its host draws, erases the old pictures (an erase carries the element, so one picture larger than
+`maxLogBytes` cannot be erased) and compacts. It exports; another Portal takes the export only if it is within that Portal's import
+limit. What an operator does with such a table: let the host erase old pictures and compact (put again as files, they cost next to
+nothing), or run with a larger `maxLogBytes` until they have, knowing the import limit grows with it (2.25 bytes for each).
 
 **Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
 table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
@@ -910,7 +915,7 @@ of the body is read, and the body is cut at the limit whether a length was sent 
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before
 the put. Each request is checked at that moment: a file is read by a seat that may see at least one item or one participation's copy or
-basics naming it, or the board names it (see Pictures). The site, the operator and the host may put and delete; a player seat may put (see Pictures) and never delete. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
+basics naming it, or the board names it (see Pictures). The site, the operator and the host may put and delete; a player seat puts the picture of its token (see Pictures) and never deletes. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
 storage; a custom storage without them answers 501).
 
 **Actions and rule sets** (`rulesets.js`). `createPortalServer(io, { ruleSets: [set] })` installs pure modules
@@ -1460,21 +1465,43 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 portrait, a handout's image, a picture in an item or in a participation's basics or copy. None travels as a data URL inside a board
 command, snapshot, item, target or chat message, and a new write that carries one (`data:image/` in an image component's `src`, in an item's
 `data`, or in a participation's basics or copy) is refused with "A picture is a file of the table: put it as a file first, then name it
-by its id. A data URL is not accepted." (`pictures.js`).
+by its id. A data URL is not accepted (a picture a table saved that way can be moved or erased, not added again)." (`pictures.js`).
 - **Putting.** Through the one files command (`files.put`: `authorize`, `writeOp`, magic-byte type, 1 MB, 100 files, 20 MB), by HTTP, by the
-  socket event `filePut` (`{ op?, file, type, bytes }`, acked `{ ok, … }`) or the function. A client uploads first, then refers.
-  **Deviation from the design's table**, which gives `files.put` to the host, the site and the operator: a player's token is a picture
-  the player chooses, so a player seat may put too, at most 3 files (`MAX_PLAYER_FILES`, 413 past it, counted by the seat that put them)
-  and never delete one. One line of `callers.js` takes it back.
+  socket event `filePut` (`{ op?, file, type, bytes }`, acked `{ ok, … }`) or the function. A client uploads first, then refers. A file a
+  seat puts is marked with the seat (`by`).
+- **A player's token.** **Deviation from the design's table**, which gives `files.put` to the host, the site and the operator: players
+  choose their own token pictures (they did before pictures were files, as data URLs in their commands), so a player seat puts too, and
+  never deletes. Bounded so it cannot crowd the host: a player's put first frees that seat's earlier files that nothing names (the token's
+  picture is replaced, not kept), a seat holds at most 3 (`MAX_PLAYER_FILES`: a token changed twice before the board is compacted; past it
+  413, and a compaction is wanted, which frees the ones only the board's history named), and the players' files together are at most
+  half of the table's (`MAX_PLAYERS_FILES` 50, `MAX_PLAYERS_FILE_BYTES` 10 MB, 413 past either), so the host always has the other half.
+  Nobody frees or overwrites another seat's file (a file id is put once). One line of `callers.js` takes the player's put back.
 - **How the board names a file.** An image component's `data.src` is `file:<id>` (the id pattern of files), as a participation's basics
   name theirs. A command or snapshot naming a file that is not the table's is refused ("That picture is not a file of this table: <id>.
-  Put the file first."). `boardFiles(session)` is the set of files the snapshot and the retained commands name, kept as they grow.
+  Put the file first."). A player names only board material: a file the board names already, or one a seat put that no item or
+  participation names; any other file (a site's or the operator's, an item's, a copy's or basics') gets the same answer as a file that is
+  not there, so a player who knows or guesses an id cannot make a picture everyone's. A snapshot's image is `file:<id>` of the table's,
+  or a data URL for an element the table already holds (an old table); anything else (an address) is refused. `boardFiles(session)` is
+  the set of files the snapshot and the retained commands name, kept as they grow.
 - **Reading.** `files.get` (HTTP, or the socket event `fileGet`, answered `{ ok, raw: { body, type } }`) is checked on every request: a seat
-  reads a file the board names (the board is shared), or one of an item shown to it, or of a participation it may read. A file that
-  is none of these is a 404. A file the board names is not deleted (409); compaction without the element frees it.
-- **Old tables.** A stored command or snapshot with a data-URL picture is replayed and drawn as it is; nothing is rewritten. It can
-  be erased; adding it again (the undo of its erase) is refused with the error above, and a snapshot keeps a data-URL element only
-  for an id the table already holds.
-- **The client** (`PortalStore.putPicture`, `pictureUrl`, `Picture.svelte`, `SafeImageComponent`): a token is downscaled, put once and
-  placed as `file:<id>`; the board loads `file:` pictures through `fileGet` into the image's blob URL and draws again; a scene file
-  is written with its pictures inline, and loading one puts each picture as a file first.
+  reads a file the board names, or one of an item shown to it, or of a participation it may read. A file that is none of these is a 404.
+  A file the board names is not deleted (409); compaction without the element frees it. Every seat reads what the board names because
+  every seat is sent the whole board: the fog is drawn by each browser over the canvas it holds (4.8), there are no host-only layers and
+  no hidden elements, and an erased element stays in the commands every client replays until a compaction drops it. Before pictures
+  were files those pictures were in the commands themselves, sent to every seat; the files rule sends no seat more than that.
+- **Old tables.** A stored command or snapshot with a data-URL picture is replayed and drawn as it is; nothing is rewritten. It can be
+  moved and erased; the hub refuses a command that adds it again, and the browser does not send one: the undo of its erase, or a copy of
+  it, puts the picture as a file first, as any picture the host adds (below). A snapshot keeps a data-URL element only for an id the
+  table already holds. A board too large for `maxLogBytes`: "What an export can be".
+- **The client** (`PortalStore.putPicture`, `pictureUrl`, `pictureAccess`, `Picture.svelte`, `SafeImageComponent`, `pictureFit.js`): a picture
+  is put as a file before anything names it. `putPicture` makes one larger than the file limit (or than the connection carries)
+  smaller first: drawn again as WebP (JPEG where the browser writes no WebP) at quality 0.85, its sides 1, 0.85, 0.7 … 0.25 of what
+  they were, until it fits; one that does not fit even then is refused with the limit, and the user is told. A token is downscaled to
+  256 pixels, put once and placed as `file:<id>`. A picture the host puts on the board as a data URL (js-draw's Insert image, a paste,
+  the undo of an old picture's erase) is put as a file and the command, and the component on the host's canvas (what a snapshot saves),
+  name the file; changes made meanwhile wait their turn, so the hub gets them in order; a picture that cannot be put undoes the change
+  and says why. The board loads `file:` pictures through `fileGet` into the image's blob URL (kept for the session, revoked when it is
+  left) and draws again; a read the hub refuses for its rate is asked again after the wait it names (up to five times), and a picture the
+  hub did not send is asked for again when what the seat may read may have changed (`pictureAccess`: the seat joined or came back, an item
+  or a participation changed), and at no other time. A scene file is written with its pictures inline, and the host is told how many
+  could not be read and are not in it; loading one puts each picture as a file first.

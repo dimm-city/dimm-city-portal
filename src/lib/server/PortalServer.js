@@ -11,7 +11,7 @@ import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS, actorOf, answerOf, append, asks, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
 import { EMBEDDED, FILE_SRC, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
@@ -121,6 +121,7 @@ import { createApiHandler } from './http.js';
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
  * @property {number} lastId - the id of the last command accepted; ids are never reused
  * @property {{ snapshot: SessionRecord['snapshot'], upto: number, files: Set<string> }} [boardFiles] - the files the board names, read as far as `upto` (`boardFiles`)
+ * @property {number} [bound] - what `logBytes` may reach when it is not `maxLogBytes`: a board stored over it (`restore`)
  * @property {number} logBytes - what `maxLogBytes` limits: the snapshot's cost, the retained commands' cost and a charge for every ownership entry as of the last compaction, plus the cost of each command accepted since
  * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
  * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
@@ -1945,8 +1946,18 @@ export function createPortalServer(io, options = {}) {
 			while (p.sequences.size > MAX_CLIENT_IDS_PER_SEAT) p.sequences.delete(p.sequences.keys().next().value);
 		}
 		session.lastId = Math.max(base, ownersUptoId, next - 1);
+		// A board stored over the bound (a table saved under a larger `maxLogBytes`, or with its pictures as data URLs, as before
+		// pictures were files) gets the bound's room on top of what it holds, so its host can erase, compact and play on. It is the
+		// table's bound until a compaction brings the board under `maxLogBytes`, which is wanted from the start.
+		if (session.logBytes > maxLogBytes) {
+			session.bound = session.logBytes + maxLogBytes;
+			session.wanted = true;
+		}
 		return session;
 	}
+
+	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
+	const boundOf = (session) => session.bound ?? maxLogBytes;
 
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
 	const loads = new Map();
@@ -3039,9 +3050,15 @@ export function createPortalServer(io, options = {}) {
 		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
 	}
 
+	/** Whether an item or a participation's copy or basics names a file. @param {SessionRecord} session @param {string} id */
+	const namedElsewhere = (session, id) => [...session.items.values()].some((i) => itemFiles(i).includes(id)) || [...session.targets.values()].some((t) => targetFiles(t).includes(id));
+	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
+	const named = (session, id) => namedElsewhere(session, id) || boardFiles(session).has(id);
+
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
-	 * participation's copy or basics) is not taken away: a frozen copy keeps its pictures to the end of the sitting.
+	 * participation's copy or basics, the board) is not taken away: a frozen copy keeps its pictures to the end of the sitting.
+	 * A player puts the picture of their own token: their earlier pictures nothing names are freed by the put (`MAX_PLAYER_FILES`).
 	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
 	 */
 	function decideFile(session, kind, p, caller) {
@@ -3050,9 +3067,7 @@ export function createPortalServer(io, options = {}) {
 		const files = new Map(session.files);
 		if (kind === 'delete') {
 			if (!files.delete(id)) return { error: 'No such file.', status: 404 };
-			if ([...session.items.values()].some((i) => itemFiles(i).includes(id)) || [...session.targets.values()].some((t) => targetFiles(t).includes(id)) || boardFiles(session).has(id)) {
-				return { error: 'Something at the table refers to that file.', status: 409 };
-			}
+			if (named(session, id)) return { error: 'Something at the table refers to that file.', status: 409 };
 			return {
 				change: { files },
 				answer: { ok: true, file: id },
@@ -3064,10 +3079,22 @@ export function createPortalServer(io, options = {}) {
 		}
 		if (files.has(id)) return { error: 'That file is at the table already; a file id is put once.', status: 409 };
 		if (!isPicture(p.type, p.bytes)) return { error: 'A file is a PNG, JPEG, WebP or GIF picture of at most 1 000 000 bytes.', status: 400 };
+		// A seat's file is marked with the seat: board material (a token, a map), which a player may place too (`pictureRefusal`).
+		const by = caller.kind === 'seat' ? caller.seat : undefined;
+		/** @type {string[]} */
+		const freed = [];
+		if (by !== undefined && !(/** @type {any} */ (caller).host)) {
+			for (const [f, meta] of files) if (meta.by === by && !named(session, f) && files.delete(f)) freed.push(f);
+			if ([...files.values()].filter((f) => f.by === by).length >= MAX_PLAYER_FILES) {
+				wantCompaction([session], 0);
+				return { error: 'Your earlier token pictures are still in the board\u2019s history. They are freed when the host\u2019s canvas is next saved; try again in a moment.', status: 413 };
+			}
+			const players = [...files.values()].filter((f) => f.by !== undefined && f.by !== session.host.id);
+			if (players.length >= MAX_PLAYERS_FILES || players.reduce((n, f) => n + f.size, p.bytes.length) > MAX_PLAYERS_FILE_BYTES) {
+				return { error: `The players\u2019 pictures at this table are at their limit (${MAX_PLAYERS_FILES} files, ${MAX_PLAYERS_FILE_BYTES / 1_000_000} MB in all).`, status: 413 };
+			}
+		}
 		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413 };
-		// A player's pictures are marked with their seat, and are few: a token and a replacement or two.
-		const by = caller.kind === 'seat' && !caller.host ? caller.seat : undefined;
-		if (by !== undefined && [...files.values()].filter((f) => f.by === by).length >= MAX_PLAYER_FILES) return { error: `A player may put ${MAX_PLAYER_FILES} pictures at a table.`, status: 413 };
 		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: 'The table\u2019s files may be 20 MB in all.', status: 413 };
 		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
 		return {
@@ -3076,6 +3103,7 @@ export function createPortalServer(io, options = {}) {
 			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
 			apply() {
 				session.files = files;
+				for (const f of freed) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 			}
 		};
 	}
@@ -3557,7 +3585,7 @@ export function createPortalServer(io, options = {}) {
 
 				const judged = interpret(session, player, data);
 				if (!judged.ok) return answer({ ok: false, error: judged.error });
-				const unfiled = pictureRefusal(data, session.files);
+				const unfiled = pictureRefusal(data, session.files, player.host ? undefined : (id) => boardFiles(session).has(id) || (session.files.get(id)?.by !== undefined && !namedElsewhere(session, id)));
 				if (unfiled) return answer({ ok: false, error: unfiled });
 
 				/** @type {Command} */
@@ -3572,7 +3600,7 @@ export function createPortalServer(io, options = {}) {
 						error: 'This session has reached its command limit; no more changes can be saved.'
 					});
 				}
-				if (session.logBytes + cost > maxLogBytes) {
+				if (session.logBytes + cost > boundOf(session)) {
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
@@ -3809,15 +3837,18 @@ export function createPortalServer(io, options = {}) {
 				}
 				if (upload.ids.has(elem.id)) return fail('Two snapshot elements share an id.');
 				if (elem.name === TOKEN_KIND) {
-					// A picture is a file of the table; a data URL is kept only for an element the table already holds (saved before).
-					const id = fileOfSrc(elem.data?.src);
-					if (id === null ? !session.elements.has(elem.id) : !session.files.has(id)) return fail(id === null ? EMBEDDED : `That picture is not a file of this table: ${id}.`);
+					// A picture is a file of the table; a data URL is kept only for an element the table already holds (saved before), and
+					// nothing else is a picture: an address would have every seat's browser fetch it.
+					const src = elem.data?.src;
+					const id = fileOfSrc(src);
+					const kept = typeof src === 'string' && src.startsWith('data:image/') && session.elements.has(elem.id);
+					if (id === null ? !kept : !session.files.has(id)) return fail(id === null ? EMBEDDED : `That picture is not a file of this table: ${id}.`);
 				}
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);
 				upload.cost += costOf(size, nodes);
-				if (upload.cost > maxLogBytes) return fail('This session has reached its size limit; the snapshot is too large.');
+				if (upload.cost > boundOf(session)) return fail('This session has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
 				upload.elements.push(elem);
 				upload.sizes.push(size);
@@ -3848,7 +3879,7 @@ export function createPortalServer(io, options = {}) {
 			for (const id of session.elements.keys()) entries += entryCost(id);
 			for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
 			cost += entries;
-			if (cost > maxLogBytes) {
+			if (cost > boundOf(session)) {
 				return refuse('This session has reached its size limit; the snapshot is too large.');
 			}
 			// A snapshot replaces what it covers: only what it adds to the log counts against the total.
@@ -3861,6 +3892,7 @@ export function createPortalServer(io, options = {}) {
 			session.commandCosts.splice(0, dropped);
 			session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
 			session.logBytes = cost;
+			if (cost <= maxLogBytes) delete session.bound;
 			session.wanted = false;
 			for (const p of session.players.values()) p.share = undefined;
 			for (const id of upload.ids) {

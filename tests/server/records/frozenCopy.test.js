@@ -99,18 +99,19 @@ describe('files follow what refers to them', () => {
 		await t.close();
 	});
 
-	test('files are pictures of at most a megabyte and at most a hundred, put by the site, the operator or the host, and taken away by the same', async () => {
+	test('files are pictures of at most a megabyte and at most a hundred, put by the site, the operator, the host or a player for their token, and taken away by the first three', async () => {
 		const t = await world();
 		const put = (id, bytes, type, key) => putFile(t.api, t.table, id, bytes, key, type);
 		assert.equal((await put('text', Buffer.from('<script>alert(1)</script>'), 'image/png')).status, 400, 'bytes that are not the picture they say');
 		assert.equal((await put('svg', Buffer.from('<svg/>'), 'image/svg+xml')).status, 400);
 		assert.equal((await put('big', Buffer.concat([png(), Buffer.alloc(1_000_001)]), 'image/png')).status, 413);
 		assert.equal((await put('p1', png(3), 'image/png', t.asHost())).status, 200, 'the host may');
-		for (const n of [1, 2, 3]) assert.equal((await put(`p-bo${n}`, png(n), 'image/png', t.asBo())).status, 200, 'a player puts the picture of their token, and a replacement or two');
-		assert.equal((await put('p-bo4', png(4), 'image/png', t.asBo())).status, 413, 'and no more');
-		assert.equal((await put('p-ana', png(5), 'image/png', t.asAna())).status, 200, 'each seat has its own few');
+		assert.equal((await put('p-bo1', png(1), 'image/png', t.asBo())).status, 200, 'a player puts the picture of their token');
+		assert.equal((await put('p-bo2', png(2), 'image/png', t.asBo())).status, 200, 'and replaces it');
+		assert.equal((await file(t, t.site.key, 'p-bo1')).status, 404, 'the picture it replaced, which nothing names, is gone');
+		assert.equal((await put('p-ana', png(5), 'image/png', t.asAna())).status, 200, 'each seat has its own');
 		assert.equal((await putFile(t.api, t.table, 'x', png(), null)).status, 401);
-		for (let i = 0; i < 93; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
+		for (let i = 0; i < 95; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
 		assert.equal((await put('one-too-many', png(), 'image/png')).status, 413);
 		const type = await file(t, t.site.key, 'p1');
 		assert.deepEqual([type.type, type.bytes], ['image/png', png(3)]);

@@ -10,8 +10,14 @@ import { basicsFiles, mayRead } from './targets.js';
 export const MAX_FILE_BYTES = 1_000_000;
 export const MAX_FILES = 100;
 export const MAX_TABLE_FILE_BYTES = 20_000_000;
-/** What a player seat may put: the picture of its own token and a replacement or two. The host, a site and the operator are held to the table's limits alone. */
+/**
+ * What a player seat may hold: the picture of its own token, replaced rather than kept (a put frees the seat's earlier pictures that
+ * nothing names any more), so 3 covers a token changed twice before the host's canvas is compacted. The players' files together
+ * are at most half of the table's, so the host always has the other half.
+ */
 export const MAX_PLAYER_FILES = 3;
+export const MAX_PLAYERS_FILES = MAX_FILES / 2;
+export const MAX_PLAYERS_FILE_BYTES = MAX_TABLE_FILE_BYTES / 2;
 export const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** What each type begins with, so a file is the picture it says it is. */

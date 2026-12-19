@@ -3,8 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { startApi, newSite, openTable, putFile, png, sitWith, ticketFor } from '../apiFixtures.js';
-import { startHub, createSession, emitAck, received, imageElem, addElement, erase, inverse, strokeElem, post, settle } from '../fixtures.js';
+import { startApi, newSite, openTable, putFile, png, sitWith, ticketFor, getFile } from '../apiFixtures.js';
+import { startHub, createSession, emitAck, received, imageElem, addElement, erase, inverse, strokeElem, post, settle, union } from '../fixtures.js';
+import { MAX_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { compact, removeTmpDirs, sender, tmpDir } from '../storeFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 
@@ -78,23 +79,54 @@ describe('the board names a picture by its file', () => {
 		await until(() => received(t.host, 'snapshotWanted').length, 'a snapshot to be wanted');
 		await assert.rejects(compact(t.host, host, 2, [picture('x', DATA)]), /data URL is not accepted/);
 		await assert.rejects(compact(t.host, host, 2, [picture('y', 'file:nope')]), /not a file of this table/);
+		await assert.rejects(compact(t.host, host, 2, [picture('a', 'https://example.test/track.png')]), /data URL is not accepted/, 'an address is no picture, for an element the table holds too');
 		await compact(t.host, host, 2, [picture('z', 'file:map')]);
 		await t.close();
 	});
 });
 
 describe('who puts a file', () => {
-	test('a player puts a few pictures, for their token and a replacement or two, and takes none away', async () => {
-		const t = await world();
-		const put = (file, n) => emitAck(t.ana, 'filePut', { file, type: 'image/png', bytes: png(n) });
-		for (const n of [1, 2, 3]) assert.equal((await put(`tok${n}`, n)).ok, true);
-		const fourth = await put('tok4', 4);
-		assert.equal(fourth.ok, false);
-		assert.match(fourth.error, /3 pictures/);
-		assert.equal((await emitAck(t.bo, 'filePut', { file: 'bo1', type: 'image/png', bytes: png(9) })).ok, true, 'each seat has its own few');
+	test('a player puts the picture of their token and replaces it: what nothing names is freed by the next put, and none is taken away by them', async () => {
+		const t = await world({ compactAfterCommands: 100 });
+		const put = (who, file, n) => emitAck(who, 'filePut', { file, type: 'image/png', bytes: png(n) });
+		const kept = async (file) => (await getFile(t.api, t.site.key, 'c12', file)).status === 200;
+		assert.equal((await put(t.ana, 'tok1', 1)).ok, true);
+		assert.equal((await put(t.ana, 'tok2', 2)).ok, true);
+		assert.equal(await kept('tok1'), false, 'tok1 was named by nothing: the put of tok2 freed it');
+		// Each change of token names the new picture; the board's history still names the old ones until a compaction.
+		const ana = sender(t.ana, 'a');
+		assert.equal((await ana.send(addElement(picture('token', 'file:tok2')))).ok, true);
+		assert.equal((await put(t.ana, 'tok3', 3)).ok, true);
+		assert.equal((await ana.send(union(erase(picture('token', 'file:tok2')), addElement(picture('token2', 'file:tok3'))))).ok, true);
+		assert.equal((await put(t.ana, 'tok4', 4)).ok, true);
+		assert.equal((await ana.send(union(erase(picture('token2', 'file:tok3')), addElement(picture('token3', 'file:tok4'))))).ok, true);
+		const held = await put(t.ana, 'tok5', 5);
+		assert.equal(held.ok, false, 'three pictures the board names are the most a seat holds');
+		assert.match(held.error, /freed when the host/);
+		await until(() => received(t.host, 'snapshotWanted').length, 'the host to be asked for a compaction');
+		const host = sender(t.host);
+		assert.equal((await host.send(addElement(strokeElem('s1')))).ok, true);
+		await compact(t.host, host, host.lastId, [picture('token3', 'file:tok4'), strokeElem('s1')]);
+		assert.equal((await put(t.ana, 'tok5', 5)).ok, true, 'the compaction freed what the board no longer names');
+		for (const [file, still] of [['tok2', false], ['tok3', false], ['tok4', true], ['tok5', true]]) assert.equal(await kept(file), still, file);
+		assert.equal((await put(t.bo, 'tok5', 9)).ok, false, 'a file id is put once: nobody overwrites another\u2019s');
+		assert.equal((await put(t.bo, 'bo1', 9)).ok, true);
+		assert.equal(await kept('tok5'), true, 'and nobody frees another\u2019s');
+		assert.equal((await t.table.send('DELETE', '/files/tok5', {}, ticketFor(t.table, 'ana', 1, 'p-ana'))).status, 403, 'a player takes no file away');
 		assert.equal((await emitAck(t.host, 'filePut', { file: 'h1', type: 'image/svg+xml', bytes: Buffer.from('<svg/>') })).ok, false, 'only pictures');
-		const asAna = ticketFor(t.table, 'ana', 1, 'p-ana');
-		assert.equal((await t.table.send('DELETE', '/files/tok1', {}, asAna)).status, 403, 'a player takes no file away');
+		await t.close();
+	});
+
+	test('the players\u2019 pictures together are at most half of the table\u2019s, so the host always has the other half', async () => {
+		const t = await world();
+		const big = (n) => Buffer.concat([png(n), Buffer.alloc(MAX_FILE_BYTES - png(n).length)]);
+		const seats = Array.from({ length: 11 }, (_, i) => `p${i}`);
+		for (const seat of seats) await t.table.seat(seat);
+		for (const [i, seat] of seats.entries()) {
+			const status = (await putFile(t.api, t.table, `f-${seat}`, big(i), ticketFor(t.table, seat, 1, `person-${seat}`))).status;
+			assert.equal(status, i < 10 ? 200 : 413, seat);
+		}
+		for (let i = 0; i < 10; i++) assert.equal((await t.put(`host-${i}`, big(i))).status, 200, `the host's file ${i}`);
 		await t.close();
 	});
 
@@ -104,6 +136,63 @@ describe('who puts a file', () => {
 		assert.equal((await t.read(t.bo, 'face')).ok, false);
 		assert.equal((await post(t.ana, addElement(picture('tok', 'file:face')))).ok, true);
 		assert.equal((await t.read(t.bo, 'face')).ok, true);
+		await t.close();
+	});
+
+	test('a player places only board material: not a file the site put, nor one an item or a participation shows to its audience alone', async () => {
+		const t = await world();
+		await t.put('rook');
+		await t.put('rook-small');
+		await t.put('handout-pic');
+		await t.put('loose');
+		assert.equal(
+			(
+				await t.table.send('PUT', '/items/h1', {
+					type: 'handout',
+					audience: 'host',
+					files: ['handout-pic'],
+					data: { title: 'Secret' }
+				})
+			).status,
+			200
+		);
+		const sheet = { type: 'x/sheet', revision: 1, files: ['rook'], data: {} };
+		assert.equal(
+			(
+				await t.table.send('PUT', '/targets/hero', {
+					seat: 'bo',
+					incarnation: 1,
+					person: 'p-bo',
+					basics: { name: 'Rook', portrait: 'file:rook-small' },
+					sheet
+				})
+			).status,
+			200
+		);
+		const ana = sender(t.ana, 'a');
+		for (const file of ['rook', 'rook-small', 'handout-pic', 'loose']) {
+			const ack = await ana.send(addElement(picture('tok', `file:${file}`)));
+			assert.equal(ack.ok, false, file);
+			assert.match(
+				ack.error,
+				/not a file of this table/,
+				'the same answer as for a file that is not there'
+			);
+			assert.equal(
+				(await t.read(t.ana, file)).ok,
+				file === 'rook-small',
+				`${file}: ana reads only what she was shown`
+			);
+		}
+		assert.equal(
+			(await emitAck(t.host, 'filePut', { file: 'map', type: 'image/png', bytes: png(3) })).ok,
+			true
+		);
+		assert.equal(
+			(await ana.send(addElement(picture('tok', 'file:map')))).ok,
+			true,
+			'a picture a seat put for the board'
+		);
 		await t.close();
 	});
 });
@@ -151,6 +240,65 @@ describe('a table saved before pictures were files', () => {
 		await until(() => received(socket, 'snapshotWanted').length, 'a snapshot to be wanted');
 		await compact(socket, host, 2, [picture('legacy', DATA), strokeElem('s1')]);
 		assert.equal((await host.send(erase(picture('legacy', DATA)))).ok, true);
+		await second.close();
+		await removeTmpDirs();
+	});
+});
+
+describe('a board stored over the bound', () => {
+	test('it loads with the bound\u2019s room on top of what it holds: its host draws, erases and compacts, and the bound returns once it is under', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		const first = await startHub({ storage: real });
+		const hostSocket = await first.connect();
+		const created = await createSession(hostSocket, 'Old', 'Dana');
+		await first.hub.flush();
+		const big = `data:image/png;base64,${'A'.repeat(2000)}`;
+		await first.close();
+		await real.appendCommand(created.sessionId, {
+			id: 1,
+			playerId: created.player.id,
+			clientId: 'old',
+			seq: 1,
+			data: addElement(picture('legacy', big))
+		});
+		await real.appendCommand(created.sessionId, {
+			id: 2,
+			playerId: created.player.id,
+			clientId: 'old',
+			seq: 2,
+			data: addElement(picture('legacy2', big))
+		});
+
+		const second = await startHub({
+			storage: createFileStorage(dir),
+			maxLogBytes: 7000,
+			compactAfterCommands: 100
+		});
+		const socket = await second.connect({
+			sessionId: created.sessionId,
+			playerId: created.player.id,
+			secret: created.secret
+		});
+		await until(() => received(socket, 'sessionJoined').length, 'the host to rejoin');
+		const host = sender(socket);
+		assert.equal(
+			(await host.send(addElement(strokeElem('s1')))).ok,
+			true,
+			'the host draws on a board stored over the bound'
+		);
+		const erased = await host.send(erase(picture('legacy', big)));
+		assert.equal(erased.ok, true, `and erases the old picture: ${erased.error}`);
+		await compact(socket, host, host.lastId, [picture('legacy2', big), strokeElem('s1')]);
+		assert.equal(
+			(await host.send(addElement(strokeElem('s2')))).ok,
+			true,
+			'under the bound after the compaction'
+		);
+		const filler = { ...strokeElem('s3'), loadSaveData: { pad: 'x'.repeat(1000) } };
+		const full = await host.send(addElement(filler));
+		assert.equal(full.ok, false, 'the bound is maxLogBytes again');
+		assert.match(full.error, /size limit/);
 		await second.close();
 		await removeTmpDirs();
 	});

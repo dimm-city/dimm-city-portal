@@ -9,7 +9,8 @@
 /** How the board names a file: an image component's `src`. */
 export const FILE_SRC = /^file:([A-Za-z0-9_-]{1,128})$/;
 /** What a refusal says of an embedded picture. */
-export const EMBEDDED = 'A picture is a file of the table: put it as a file first, then name it by its id. A data URL is not accepted.';
+export const EMBEDDED =
+	'A picture is a file of the table: put it as a file first, then name it by its id. A data URL is not accepted (a picture a table saved that way can be moved or erased, not added again).';
 
 /** The file id a board `src` names, or null. @param {unknown} src */
 export const fileOfSrc = (src) => (typeof src === 'string' ? (FILE_SRC.exec(src)?.[1] ?? null) : null);
@@ -22,7 +23,7 @@ const isImage = (/** @type {any} */ v) => v !== null && typeof v === 'object' &&
  * @param {unknown} command
  * @returns {unknown[]}
  */
-export function addedSources(command) {
+function addedSources(command) {
 	/** @type {unknown[]} */
 	const out = [];
 	/** @type {[any, boolean, number][]} */
@@ -49,14 +50,18 @@ export function addedSources(command) {
 }
 
 /**
- * Why a board command may not be accepted for its pictures, or null: every picture it adds is `file:<id>` of a file at the table.
- * @param {unknown} command @param {Map<string, unknown>} files
+ * Why a board command may not be accepted for its pictures, or null: every picture it adds is `file:<id>` of a file at the table
+ * that the sender may name. A player names a file the board names already, or one a seat put that no item or participation names
+ * (board material: a token, a map), so a file a site or the operator put, or one an item or a frozen copy shows to its audience
+ * alone, is never made everyone's by a player who knows or guesses its id. Either refusal
+ * says the same, so a player learns nothing of a file they may not name.
+ * @param {unknown} command @param {Map<string, unknown>} files @param {(id: string) => boolean} [mayName]
  */
-export function pictureRefusal(command, files) {
+export function pictureRefusal(command, files, mayName = () => true) {
 	for (const src of addedSources(command)) {
 		const id = fileOfSrc(src);
 		if (id === null) return EMBEDDED;
-		if (!files.has(id)) return `That picture is not a file of this table: ${id}. Put the file first.`;
+		if (!files.has(id) || !mayName(id)) return `That picture is not a file of this table: ${id}. Put the file first.`;
 	}
 	return null;
 }
