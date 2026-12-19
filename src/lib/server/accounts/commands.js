@@ -1,0 +1,41 @@
+/**
+ * The account commands that touch no table: who the signed-in person is, their name, signing out, and the operator's providers. Each
+ * has passed `authorize` before it gets here (callers.js decides who may call it); these only do it.
+ */
+
+import { PROVIDERS } from './providers.js';
+
+/**
+ * @param {{ readonly accounts: Awaited<ReturnType<typeof import('./service.js').createAccounts>>, why: string, dropSockets: (key: string) => void }} deps
+ *   `accounts` is read when a command runs: the hub reads its data folder after it is made
+ *   `why`: for a Portal that cannot keep accounts, what the operator is told (`memory`, or `site` when a site's own tokens sign people in)
+ * @returns {(command: string, caller: any, p: Record<string, any>) => Promise<Record<string, any>>}
+ */
+export function accountCommands(deps) {
+	/** @param {number} status @param {string} error */
+	const fail = (status, error) => ({ ok: false, status, error });
+	return async function run(command, caller, p) {
+		const { accounts, why, dropSockets } = deps;
+		if (command === 'providers.list') return { ok: true, kept: accounts.kept, ...(accounts.kept ? { providers: accounts.providers?.view() } : { why }) };
+		if (command === 'providers.put' || command === 'providers.delete') {
+			if (!accounts.providers) return fail(409, why === 'site' ? 'This Portal signs people in with its site\u2019s tokens.' : 'This Portal keeps nothing between runs, so it cannot keep sign-in providers. Give it a data folder (DATA_DIR).');
+			if (typeof p.provider !== 'string' || !(p.provider in PROVIDERS)) return fail(404, 'No such provider.');
+			const done = command === 'providers.put' ? await accounts.providers.set(p.provider, p) : await accounts.providers.remove(p.provider);
+			return 'error' in done ? fail(/saved/.test(done.error) ? 503 : 400, done.error) : { ok: true, providers: accounts.providers.view() };
+		}
+		const person = accounts.people?.get(caller.person);
+		if (!person) return fail(404, 'No such person.');
+		if (command === 'account.get') return { ok: true, name: person.name, provider: PROVIDERS[person.provider]?.label ?? person.provider };
+		if (command === 'account.rename') {
+			const renamed = await accounts.people?.rename(person.id, p.name);
+			return renamed ? { ok: true, name: renamed.name } : fail(400, 'A name of 1 to 60 characters is required.');
+		}
+		// account.signout: the cookie's own session ends, and so do the sockets it opened.
+		const found = accounts.sessions.find(p.token);
+		if (found && found.person === person.id) {
+			accounts.sessions.drop(p.token);
+			dropSockets(found.key);
+		}
+		return { ok: true };
+	};
+}
