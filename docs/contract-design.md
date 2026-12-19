@@ -137,13 +137,13 @@ and the Portal answers, then and on every retry of the same `op`:
   "finalSeq": 1187, "count": 3, "digest": "sha256:5b0c…" }
 ```
 
-`GET /rooms/c12/sittings/s3/record` then gives the same header with the operations:
+`GET /rooms/c12/sittings/s3/record` then gives the same header, and `…/record/operations` the operations (shown here together, for reading; the exact form is under "The record's bytes"):
 
 ```json
 { "op": "9c1e…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
   "state": "paused", "at": "2026-12-19T22:01:10Z",
   "finalSeq": 1187, "count": 3, "digest": "sha256:5b0c…",
-  "generations": ["g-77d0…", "g-4f2a…"],
+  "generations": [ { "id": "g-77d0…", "firstN": 1, "lastN": 2 }, { "id": "g-4f2a…", "firstN": 3, "lastN": 3 } ],
   "operations": [
     { "n": 1, "seq": 1042, "op": "a7f…", "generation": "g-77d0…", "at": "…",
       "actor": { "seat": "host", "incarnation": 1, "person": "u-19…" },
@@ -182,10 +182,63 @@ No operations, no export, no record to fetch. A close names no generation: it mu
 
 *   `n` runs from 1 to `count` with no gap, in the order things happened. A record is complete when it holds `count` operations numbered 1 to `count` and their digest matches.
 *   `seq` is the room-wide number and may skip: the numbers between belong to things that are not in the record. Nothing about those is sent, not their kind and not who took part. `finalSeq` is the last number the room gave out before it froze.
-*   `digest` is SHA-256 over the operations as sent, in order. The header carries it, so a record read in pages or twice can be checked.
+*   `digest` is SHA-256 over the operations' bytes as served (below). The header carries it, so a record read in pages or twice can be checked.
 *   What is in a record: seat changes, item changes (put, audience, removed), gifts and rule-set actions, and public rolls. What is never in it: private messages, private rolls, chat text and board strokes.
 
 **Operation ids** are the caller's and never change on a retry; a reused id with different content is refused (section 3).
+
+### Participations
+
+A **participation** is a target the site registers: one character taking part at this table, played from one seat. One seat may hold several, at once or one after another.
+
+| Command | Meaning |
+| --- | --- |
+| `PUT /rooms/{room}/targets/{target}` `{ seat }` | This participation is at the table, played from that seat. |
+| `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
+
+A character leaving while its player goes on with another, in a sitting with two generations:
+
+```json
+{ "op": "71aa…", "room": "c12", "sitting": "s3", "generation": "g-4f2a…",
+  "state": "ended", "at": "2026-12-19T22:01:10Z",
+  "finalSeq": 1187, "count": 6, "digest": "sha256:5b0c…",
+  "export": { "digest": "sha256:c3d1…" },
+  "generations": [
+    { "id": "g-77d0…", "firstN": 1, "lastN": 4 },
+    { "id": "g-4f2a…", "firstN": 5, "lastN": 6 } ],
+  "targets": [
+    { "target": "p-81c…", "seat": "ana", "state": "left", "leftN": 4, "lastN": 3 },
+    { "target": "p-9e07…", "seat": "ana", "state": "present", "lastN": 6 } ] }
+```
+
+```json
+{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana"}}
+{"n":2,"seq":1043,"op":"b20…","generation":"g-77d0…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"item.give","target":"p-81c…","data":{"item":"radio-2"}}
+{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","amount":3,"result":{"hp":4,"ap":2,"dreamCredits":1}}}
+{"n":4,"seq":1101,"op":"s-02…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.left","target":"p-81c…","data":{}}
+{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana"}}
+{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","result":{"hp":9,"ap":1,"dreamCredits":0}}}
+```
+
+*   `targets[].lastN` is the final accepted position for that participation: the last operation that named it. `leftN` is where it left. Nothing after `leftN` names it.
+*   A rule-set action carries `result`: the values the rule set arrived at for its target, after the action. The last one for a participation is its final values.
+*   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
+
+### The record's bytes, and the room export
+
+*   The header is `GET …/record` (JSON). The operations are `GET …/record/operations`, as `application/x-ndjson`: one operation a line, each line ending in a single line feed, in `n` order, UTF-8. `?after=n&limit=m` reads a part.
+*   **`digest` is SHA-256 over exactly those bytes**, all lines from 1 to `count` joined as served, written `sha256:` and lowercase hex. The Portal stores each line once, when the operation is accepted, and serves it unchanged, so nobody has to agree on how to write JSON.
+*   `GET /rooms/{room}/export?sitting=s3` of a frozen sitting is the room as it stood at the freeze: seats, participations, every item with its audience, version and data (host-only scene notes and their Done ticks are items whose audience is the host), the files, and the board as one final picture of its state. It has no stroke history, no chat, no private message and no private roll. Its digest is SHA-256 over the export's bytes as served, and the record's header carries it as `export.digest`, which pairs the two.
+*   Audience changes are operations in the record; where each item ended up is in the export.
+
+### Close, End from Pause, and a lost acknowledgement
+
+*   **A room id is never used again.** A closed or deleted room leaves its id, and a close leaves its receipt, behind for good. Opening a room under such an id is refused as gone.
+*   **A retried close answers the original receipt**, byte for byte, also after the room was deleted.
+*   **End straight from Pause** is allowed: the End names the paused generation, nothing new is accepted, and its record has the Pause's operations and digest with `"state": "ended"` and the End's own `op`.
+*   **A lost End acknowledgement.** The record stays readable until it is acknowledged. After that the header stays, with `"state": "acknowledged"`, until the room is deleted, and the same acknowledgement sent again gets the same answer. So a site that does not know whether its acknowledgement arrived reads the header or sends it again; either is safe.
+
+Fixtures the Portal ships for a site to test against: a two-generation sitting; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
 
 * * *
 
