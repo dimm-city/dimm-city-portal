@@ -30,6 +30,7 @@ import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
 import { openConnection, reply } from './connection.js';
+import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
 import { createIdentity } from './identity.js';
@@ -422,9 +423,6 @@ export function createPortalServer(io, options = {}) {
 
 	const { ticketSeat, ticketHolds, identify } = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
 
-	/** What a socket's ack carries: the answer without the HTTP status. @param {Record<string, any>} result */
-	const wire = ({ status: _status, ...answer }) => answer;
-
 	/**
 	 * Run a command. The one entry: a socket's handler, a function call and an HTTP request all come here.
 	 * @param {string} command - 'rooms.put', 'items.put', 'values.correct' ...
@@ -580,12 +578,13 @@ export function createPortalServer(io, options = {}) {
 
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
+	const registerCommands = createCommandHandlers({ api, context });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 
 	io.on('connection', (socket) => {
 		const connection = openConnection(socket, { addressOf, seatCaller });
-		const { on, sendError, address, tooFast, callerOf } = connection;
+		const { on, sendError, address, tooFast } = connection;
 
 		try {
 			tryRejoin(socket);
@@ -745,57 +744,10 @@ export function createPortalServer(io, options = {}) {
 			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
 		});
 
-		/**
-		 * Run a command for this socket's seat through `api`, the one code path, and answer the ack with what it answered.
-		 * @param {string} event
-		 * @param {string} name
-		 * @param {(payload: Record<string, any>, session: SessionRecord) => Record<string, any>} [shape] - what the event's payload becomes
-		 * @param {(answer: Record<string, any>) => Record<string, any>} [short] - what the ack carries of an answer
-		 */
-		const through = (event, name, shape = (payload) => payload, short = (answer) => answer) =>
-			on(event, (...args) => {
-				const ack = args.at(-1); // an event with no payload has the ack first
-				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
-				const payload = isPlainObject(args[0]) ? args[0] : {};
-				api(name, callerOf(ctx), { ...shape(payload, ctx.session), room: ctx.session.sessionId }).then((answer) => reply(ack, short(wire(answer))));
-			});
-
-		// The browser's Pause, Resume and End carry no operation id or generation yet: the hub makes them, so a repeat is not recognised.
-		/** @param {'paused'|'active'|'ended'} state */
-		const sitting = (state) => (/** @type {Record<string, any>} */ payload, /** @type {SessionRecord} */ session) => ({
-			op: typeof payload.op === 'string' ? payload.op : newOpaqueId(),
-			sitting: session.sittingId,
-			generation: typeof payload.generation === 'string' ? payload.generation : session.generationId,
-			state
-		});
-		/** The browser's ack for a sitting change: the sitting, the generation, whether it is paused. @param {Record<string, any>} a */
-		const shortSitting = (a) => (a.ok === false ? a : { ok: true, sitting: a.sitting, generation: a.generation, paused: a.state === 'paused' });
-		through('pauseSitting', 'sittings.change', sitting('paused'), shortSitting);
-		through('resumeSitting', 'sittings.change', sitting('active'), shortSitting);
-		through('endSession', 'sittings.change', sitting('ended'), shortSitting);
 
 
-		// The host changes items; the commands name their operation, sitting and generation (see `writeOp`).
-		// A picture is a file: put by one command (the browser sends the bytes) and read, for one seat, as the table's audiences allow.
-		through('filePut', 'files.put', (payload, session) => ({
-			op: typeof payload.op === 'string' ? payload.op : newOpaqueId(),
-			sitting: session.sittingId,
-			generation: session.generationId,
-			file: payload.file,
-			type: payload.type,
-			bytes: payload.bytes instanceof ArrayBuffer ? Buffer.from(payload.bytes) : payload.bytes
-		}));
-		through('fileGet', 'files.get', (payload) => ({ file: payload.file }));
-		through('itemPut', 'items.put');
-		through('itemAudience', 'items.audience');
-		through('itemUpdate', 'items.update');
-		through('itemDelete', 'items.delete');
-		// A seat's owner corrects a tracked value of a participation of its own.
-		through('valuesCorrect', 'values.correct');
-		// A seat takes an action of the table's rule set on a participation; the rule set says who may and computes the result.
-		through('actionUse', 'actions.use');
 
+		registerCommands(connection);
 		registerBoard(connection);
 		registerSnapshots(connection);
 		registerFeed(connection);
