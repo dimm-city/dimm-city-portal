@@ -1,9 +1,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi, newSite, openTable, opId, ticketFor, sitWith } from './apiFixtures.js';
-import { received, settle } from './fixtures.js';
-import { removeTmpDirs, until } from './storeFixtures.js';
-import { createSeatTicket } from '../../src/lib/server/token.js';
+import { startApi, newSite, openTable, opId, ticketFor, sitWith } from '../apiFixtures.js';
+import { received, settle } from '../fixtures.js';
+import { removeTmpDirs, until } from '../storeFixtures.js';
+import { createSeatTicket } from '../../../src/lib/server/token.js';
 
 after(removeTmpDirs);
 

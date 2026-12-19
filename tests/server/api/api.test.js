@@ -2,10 +2,10 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createFileStorage } from '../../src/lib/server/PortalServer.js';
-import { startApi, newSite, openTable, opId } from './apiFixtures.js';
-import { received, settle, emitAck, createSession } from './fixtures.js';
-import { removeTmpDirs, tmpDir, until } from './storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
+import { received, settle, emitAck, createSession } from '../fixtures.js';
+import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 

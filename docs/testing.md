@@ -10,7 +10,7 @@ a change can be checked by the part it touches before the whole suite runs.
 | --- | --- | --- |
 | `npm run test:quick` | lint, type check and every hub test: the check to run while working | about 35 s |
 | `npm run test:server -- <area> [<area>…]` | the hub tests of those areas | 1 to 22 s an area |
-| `npm test` (or `npm run test:server`) | every hub test | about 28 s |
+| `npm test` (or `npm run test:server`) | every hub test | about 29 s |
 | `npm run test:e2e:smoke` | ten end-to-end tests of the main paths (tagged `@smoke`) | about 35 s |
 | `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | 25 s to 2.5 min an area |
 | `npm run test:e2e` | every end-to-end test: the dev project, then the built app | about 7 min |
@@ -33,6 +33,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `dice` | rolls, rulesets, the Dimm City dice | 64 tests, 6 s | 14 tests, 60 s |
 | `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
+| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 53 tests, 2 s | |
 | `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |
 | `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests, 56 s |
 | `production` | end-to-end only: the built app behind `server.js` | | 9 tests, 37 s (`npm run test:e2e:production`) |
@@ -47,6 +48,7 @@ A hub test file that is not in an area folder still runs with `npm test`; put it
   `npm run test:e2e:smoke`.
 - A change to storage, restarts or sittings: `npm run test:server -- storage session` and
   `npm run test:e2e -- storage/ session/`.
+- A change to the site API, seat tickets or participations: `npm run test:server -- api session storage`.
 - A change to the build, `server.js` or the package's files: `npm run test:e2e:production` and
   `npm run test:server -- package`.
 - Before a push: `npm run test:all`, or `npm run test:quick` and let CI run the rest.
