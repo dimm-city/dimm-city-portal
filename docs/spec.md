@@ -725,12 +725,45 @@ every write); it is never logged. Only a SHA-256 hash of each site key is kept f
 API as the site; whoever reads the folder has the operator key anyway, so the folder is the secret).
 
 **Routes.** `GET /portal` (open), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
-`{ name, settings: { invites } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
+`{ name, settings: { invites, privateForGuests, autoEndDays, autoDeleteDays } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
 or with `data`), `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
-(`values.correct`; the design names no route for it, this one is the Portal's). Closing with receipts, export, records,
-acknowledgement, files and the events feed are not built.
+(`values.correct`; the design names no route for it, this one is the Portal's). The close, export, import, records, acknowledgement and
+files routes are in the paragraphs below; the events feed (`GET /rooms/{room}/events`) is not built.
+
+**Settings of a table** (design section 8). `invites` (default on; off: ticket only), `privateForGuests` (default the hub option,
+on: a private message or roll to or from a guest is refused when off), `autoEndDays` (default the hub option `autoEndDays`, 30) and
+`autoDeleteDays` (default the hub option `autoDeleteDays`, 30 for a table the operator opened and none for a site's); a number is whole
+days from 1 to 3650, `null` is never. `PUT /rooms/{room}` changes them (operator or the owning site) and the answer's `settings`
+holds the values in force. `hub.sweep(now?)` (run hourly, unref'd) ends a sitting with no activity for `autoEndDays` and deletes a table
+with no change for `autoDeleteDays`, each through the operator's own `sittings.change` and `rooms.delete`, answering `{ ended, deleted }`
+(the rooms). A table's activity is its last accepted write, change of settings or time its last seat left (the last of these is not
+stored); a table with a seat connected is skipped; a table a site owns with an ended sitting not yet acknowledged is not deleted.
+Not built: the contract version setting.
+
+**The built-in screens** (step 5; `src/routes/admin`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
+is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
+screen holds logic the API lacks, and no route exists for them but the sign-in below.
+- `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
+  and kept in the handler's memory (twelve hours, at most 200 at once); the answer is `{ role: 'operator' }` or `{ role: 'host', room }` and
+  a cookie `portal_session=<random token>; HttpOnly; SameSite=Strict; Path=<base>` (`Secure` on https or `X-Forwarded-Proto: https`).
+  A site key, a ticket and a player's link are refused (401). `GET /session` says who the cookie is (401 if no one); `DELETE /session`
+  ends it. A request with no `Authorization` header and a good cookie is that credential, checked again by `identify` every time, so a
+  revoked seat or a changed operator key ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
+  (403 otherwise), as must the sign-in. An `Authorization` header always wins over the cookie.
+- `/admin` (operator): the tables (name, id, state, owner site), open a table (`PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
+  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once). `/admin/tables/<table>` and `/tables/<table>`
+  (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start, Pause, Resume and End
+  (`sittings.*`); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`: the play link is
+  `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
+  the host seat's also gives the host link); and, for the operator only, the settings, the sitting's record (header, operations, `Download the
+  export`, `Acknowledge`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
+  host's cookie gets 403 for them). Close, Delete, Remove a seat, End and Revoke open a dialog that names what is acted on and
+  has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
+- The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
+  commands. Not built: a visitor opening a table for themselves with no key ("Your tables"), the events feed and the log screen of
+  play (the record's operations are shown instead), and a way for a host to find a table again but the host link.
 
 **Discipline.** Every write after Start names `op` (an id the caller makes), `sitting` and `generation`. The same `op` with the same
 content answers the original answer, also after a restart; with other content it is 409. A write is stored before it is answered.
