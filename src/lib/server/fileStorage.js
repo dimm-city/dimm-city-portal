@@ -4,7 +4,7 @@
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 
@@ -134,9 +134,12 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		loadAdmin: () => readJson(path.join(directory, 'admin.json')),
 		/** @param {Record<string, any>} admin */
 		async saveAdmin(admin) {
-			// The operator key is in this file: only its owner may read it.
-			await writeFile(path.join(directory, 'admin.json.tmp'), JSON.stringify(admin), { mode: 0o600 });
-			await rename(path.join(directory, 'admin.json.tmp'), path.join(directory, 'admin.json'));
+			// The operator key is in this file: only its owner may read it. `mode` applies only when the file is made, so a
+			// temporary file left behind by a crash is set again before it takes the key file's place.
+			const tmp = path.join(directory, 'admin.json.tmp');
+			await writeFile(tmp, JSON.stringify(admin), { mode: 0o600 });
+			await chmod(tmp, 0o600);
+			await rename(tmp, path.join(directory, 'admin.json'));
 		},
 		sweep,
 		/** @param {(id: string) => boolean} held */

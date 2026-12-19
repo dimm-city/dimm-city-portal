@@ -88,22 +88,30 @@ The hub also answers HTTP commands, so a site can open tables, seat people and r
 the handler at `/portal-api`; in your own server mount it where you like.
 
 - **The operator key.** The hub makes it on its first start and keeps it in the data folder (`DATA_DIR/admin.json`, readable by its
-  owner only). It is never written to a log or an environment variable. Read it from the file, or `hub.operatorKey` after `await hub.ready`.
-  Without a data folder the key is made again at each start.
+  owner only). It is never written to a log or an environment variable. Read it from the file
+  (`node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.DATA_DIR + '/admin.json')).operatorKey)"`), or
+  `hub.operatorKey` after `await hub.ready`. Without a data folder the key is made again at each start.
 - **A site key.** `curl -X POST -H "Authorization: Bearer $OPERATOR_KEY" -H 'content-type: application/json' -d '{"name":"My site"}' https://host/portal-api/sites`
-  answers `{ site, key, portal }`. The key is shown once; the hub keeps a hash of it. Revoke with `DELETE /sites/{site}`.
+  answers `{ site, key, portal }`. The key is shown once; the hub keeps a hash of it. Revoke with `DELETE /sites/{site}`: its keys and
+  tickets stop working, and the sockets its tickets let in are disconnected. A lost answer cannot be asked again: list the sites
+  (`GET /sites`), revoke the one whose key never arrived and issue another.
 - **A seat ticket.** Tickets are HMAC-signed (HS256) with a secret derived from the site key, so a site signs its own and the hub
   checks them:
   ```js
   import { createSeatTicket } from 'dimm-city-portal/token';
-  const ticket = createSeatTicket({ site, portal, room, sitting, generation, seat, incarnation, person, name }, siteKey);
+  const ticket = createSeatTicket({ site, portal, room, sitting, generation, seat, incarnation, person, name, moderate: seat === 'host' }, siteKey);
   ```
-  The client connects with `auth: { ticket }`; the same ticket is an `Authorization: Bearer` credential for that seat.
+  `site` and `portal` are what `POST /sites` answered; `sitting` and `generation` what Start or Resume answered; `incarnation` what the
+  seat's `PUT` answered. `moderate` is true exactly for the host seat. The client connects with `auth: { ticket }`; the same ticket is an
+  `Authorization: Bearer` credential for that seat. A ticket admits once: after Resume or End the site signs fresh ones.
 - **In SvelteKit,** `src/routes/portal-api/[...path]/+server.js`:
   ```js
+  import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned
   export const fallback = ({ request }) => portal.handler(request, { base: '/portal-api' });
   ```
-  where `portal` is the object `createPortalServer` returned.
+  The handler answers JSON only, sends no CORS headers (same origin), reads at most about 1 MB of a body, and wants
+  `content-type: application/json` on a body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
+  with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
 - **Settings.** `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only sites and the operator open
   tables; the default is `anyone`. A room's `settings.invites: false` turns its invite links off. Tables opened through the API are kept, and
   a sitting's End does not delete them. See `docs/spec.md` 4.11 for the routes and rules.

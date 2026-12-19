@@ -454,7 +454,6 @@ function resetSession() {
 	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
 	player.update((p) => {
-		// eslint-disable-next-line no-unused-vars
 		const { id, tokenComponentId, ...profile } = p ?? {};
 		return { ...profile, host: false };
 	});
