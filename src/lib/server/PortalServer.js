@@ -8,8 +8,8 @@ export { DEFAULT_LIMITS } from './limitsOption.js';
 export { CONTRACT } from './limits.js';
 
 import { randomBytes } from 'crypto';
-import { takeToken, forgetFull } from './rateLimit.js';
-import { boundUnread } from './unreadBound.js';
+import { addressReader, addressWait, limitConnections } from './connections.js';
+import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { decideGive } from './items.js';
 import { CODES, endedCode, frozenCode } from './codes.js';
 import { sha256 } from './records.js';
@@ -37,11 +37,10 @@ import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
 import { eventsFor, playersView, sessionState } from './views.js';
 import { accountCommands } from './accounts/commands.js';
-import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
-import { readCookie } from './accounts/oauth.js';
+import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, TOKEN_KIND } from './limits.js';
+import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
@@ -117,41 +116,9 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	const lim = resolveLimits(options.limits);
+	const addressOf = addressReader(lim);
 
-	// Engine.IO connections, counted when the handshake request arrives: before Socket.IO's connect, and
-	// whatever the transport. An engine without `use` (or no engine yet) is left unbounded.
-	const engine = /** @type {any} */ (io).engine;
-	if (lim.connections !== Infinity && typeof engine?.use === 'function') {
-		/** The address of each open connection's handshake request, until it closes. @type {Map<string, number>} */
-		const connectionsByAddress = new Map();
-		/** @type {WeakMap<object, string>} */
-		const handshakeAddress = new WeakMap();
-		// The same fields as a Socket.IO handshake, without the `auth` that does not exist yet.
-		const addressOfRequest = (/** @type {any} */ req) =>
-			addressOf(/** @type {any} */ ({ handshake: { headers: req.headers, address: req.socket?.remoteAddress, query: req._query } }));
-		engine.use((/** @type {any} */ req, /** @type {any} */ _res, /** @type {(e?: Error) => void} */ next) => {
-			// Requests of a connection that exists (polling, the upgrade) are not new.
-			if (req._query?.sid) return next();
-			const address = addressOfRequest(req);
-			handshakeAddress.set(req, address);
-			const perAddress = lim.connections * lim.addressShare;
-			if (engine.clientsCount >= lim.connections || (connectionsByAddress.get(address) ?? 0) >= perAddress) {
-				return next(new Error('Too many connections'));
-			}
-			next();
-		});
-		engine.on('connection', (/** @type {any} */ conn) => {
-			const address = handshakeAddress.get(conn.request) ?? addressOfRequest(conn.request);
-			connectionsByAddress.set(address, (connectionsByAddress.get(address) ?? 0) + 1);
-			conn.once('close', () => {
-				const left = (connectionsByAddress.get(address) ?? 1) - 1;
-				if (left > 0) connectionsByAddress.set(address, left);
-				else connectionsByAddress.delete(address);
-			});
-		});
-	}
-	// What the hub holds for a connection that does not read (see unreadBound.js). No engine: nothing to bound.
-	boundUnread(/** @type {any} */ (io).engine, { unreadBytes: lim.unreadBytes, totalUnreadBytes: lim.totalUnreadBytes });
+	limitConnections(io, lim, addressOf);
 
 	const tables = createTables({ totalLogBytes: lim.totalLogBytes, addressShare: lim.addressShare, maxLogBytes });
 	const { sessions } = tables;
@@ -161,9 +128,7 @@ export function createPortalServer(io, options = {}) {
 	/** @type {Map<string, Bucket>} */
 	const joinBuckets = new Map();
 
-	// Origin first, then the site's hook. Registered only when an option asks for it, so a hub
-	// with neither option behaves exactly as before. The messages are short and say nothing about why.
-	// What the hook said about each socket. Kept here, not on `socket.data`, which a site's own
+	// What the hook, or a person's cookie, said about each socket (middlewares.js). Kept here, not on `socket.data`, which a site's own
 	// middleware may write to.
 	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean, person?: string }>} */
 	const users = new WeakMap();
@@ -182,68 +147,15 @@ export function createPortalServer(io, options = {}) {
 	 */
 	const isBound = (player) => !!player.userId && (!!authenticate || PERSON_ID.test(player.userId));
 
-	if (allowedOrigins || authenticate) {
-		io.use(async (socket, next) => {
-			try {
-				const handshake = socket.handshake;
-				const origin = handshake?.headers?.origin;
-				// No Origin header: a same-origin GET, or a client that is not a browser. Accepted.
-				// JSONP polling (`j` in the query) is not: a <script src> on any site sends a GET with no
-				// Origin and can read the answer, so the rule above would let that site in.
-				if (
-					allowedOrigins &&
-					((origin !== undefined && !allowedOrigins.includes(origin)) ||
-						handshake.query?.j !== undefined)
-				) {
-					return next(new Error('Origin not allowed'));
-				}
-				if (authenticate) {
-					const { headers, auth, query, address } = handshake;
-					const result = /** @type {any} */ (await authenticate({ headers, auth, query, address }));
-					// `{ guest: true }`: no user. The connection is handled as on a hub without the hook.
-					if (result?.guest === true) return next();
-					const name = cleanName(result?.name);
-					const id = result?.id;
-					const canCreate = result?.canCreate === undefined ? true : result.canCreate;
-					if (
-						!result ||
-						typeof id !== 'string' ||
-						id.length < 1 ||
-						id.length > MAX_USER_ID_LENGTH ||
-						!name ||
-						typeof canCreate !== 'boolean'
-					) {
-						return next(new Error('Authentication failed'));
-					}
-					users.set(socket, { id, name, canCreate });
-				}
-				next();
-			} catch {
-				// Touch nothing about `e`: its text may carry a credential, and a hostile value can throw
-				// when read, which would escape this middleware and take the process down.
-				console.error('Portal connection check failed');
-				next(new Error('Authentication failed'));
-			}
-		});
-	}
-
-	// A signed-in person's connection: the session cookie names them, as `authenticate` names a site's user. Their id, and the name
-	// they have now, are what seats are bound by. A connection from another origin is a guest: the cookie is for this Portal's own page.
+	// Origin first, then the site's hook; then a signed-in person's cookie.
+	checkOriginAndHook(io, { allowedOrigins, authenticate, users });
 	if (typeof accountsFolder === 'string') {
-		io.use(async (socket, next) => {
-			try {
-				const { headers } = socket.handshake;
-				const token = readCookie(headers?.cookie, PERSON_COOKIE);
-				if (!token) return next();
-				const origin = headers.origin;
-				if (origin !== undefined && (() => { try { return new URL(origin).host; } catch { return null; } })() !== headers.host) return next();
+		signInPeople(io, {
+			users,
+			sessionOf: async (token) => {
 				await ready;
-				const found = await accounts?.sessionOf(token);
-				if (found) users.set(socket, { id: found.person.id, name: found.person.name, canCreate: true, person: found.key });
-			} catch {
-				console.error('Portal sign-in check failed');
+				return accounts?.sessionOf(token) ?? null;
 			}
-			next();
 		});
 	}
 
@@ -305,30 +217,6 @@ export function createPortalServer(io, options = {}) {
 		} catch (e) {
 			console.error('Portal ack failed', e);
 		}
-	}
-
-	/**
-	 * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own.
-	 * @param {import('socket.io').Socket} socket
-	 */
-	function addressOf(socket) {
-		try {
-			return String(lim.address(socket.handshake));
-		} catch {
-			return String(socket.handshake?.address);
-		}
-	}
-
-	/**
-	 * @param {Map<string, Bucket>} buckets
-	 * @param {Rule|null} rule
-	 * @param {string} address
-	 * @returns {number} 0 when allowed, else the milliseconds to wait
-	 */
-	function addressWait(buckets, rule, address) {
-		if (!rule) return 0;
-		forgetFull(buckets, rule);
-		return takeToken(buckets, address, rule);
 	}
 
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
