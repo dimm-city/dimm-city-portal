@@ -778,37 +778,49 @@ is the one function that changes them: the rule-set actions below.
 participation changes, actions, corrections; never an item's data, a secret or a file) is one line of the sitting's record
 (`records.js`): `{ n, seq, op, generation, at, actor, type, target?, data }`. `n` counts from 1 without a gap through the whole
 sitting, across Pauses and Resumes, also on another Portal; `seq` is the room-wide number, which also moves for writes the record
-does not hold (files, invites) and not for chat. A Pause or End freezes the record: `GET /rooms/{room}/sittings/{sitting}/record` is the
-header (`state`, `finalSeq`, `count`, `digest`, `export.digest`, `ruleset`, `generations` with `firstN`/`lastN`, `targets` with
-`leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`); `digest` is SHA-256 over those
-bytes with the last LF. Only the operator and the owning site read them. A Pause is not acknowledged; `POST …/ack
-{ op, generation, finalSeq, digest }` of an ended sitting makes its state `acknowledged` and drops the lines; the same ack sent again
-answers the same. A table keeps at most 5000 operations in a sitting and 20 ended sittings not yet acknowledged (Start is 409 past that).
+does not hold (files, invites) and not for chat, so it may skip. A put of a held picture is the line `target.move` of every target
+whose basics name it. The lines are kept in a file of their own beside the room (`records/<sitting>.ndjson`, appended through the
+storage's `appendRecord` before the meta that counts them is saved; a line past the meta's `count` is ignored when the room is loaded),
+never in the meta. A Pause or End freezes the record and its seats: `GET /rooms/{room}/sittings/{sitting}/record` is the
+header (`op`, `room`, `sitting`, `generation`, `state`, `at`, `finalSeq`, `count`, `digest`, `export.digest`, `ruleset`, `generations`
+with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`);
+`digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
+state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
+Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
+drops the lines; the same ack sent again answers the same, also after a close. A table keeps at most 5000 operations in a sitting; ended
+sittings not acknowledged are not counted.
 
-**Close.** `PATCH /rooms/{room} { op, state: "closed" }` names no generation and works in any state, a Pause included. It discards the
-unfinished sitting and its record and answers the receipt `{ ok, op, room, sitting, generation, state, at, finalSeq, discarded }`; a
-repeat of the close, under any op id, answers that receipt again, also after the room was deleted. The room accepts nothing but `ack`
-and `delete` afterwards, and its id is never opened again.
+**Close.** `PATCH /rooms/{room} { op, state: "closed" }` (any other state is 400) names no generation and works in any state, a Pause
+included. It discards the unfinished sitting and its record, ends every socket's seat (a ticket gets nothing afterwards) and answers the
+receipt `{ op, room, sitting, generation, state, at, finalSeq, discarded }`; a repeat of the close, under any op id, answers that receipt
+again, also after the room was deleted. The room accepts nothing but `ack` and `delete` afterwards, and its id is never opened again.
 
 **Export and import.** `GET /rooms/{room}/export?sitting=` is the frozen sitting's room (`dimm-city-portal-room/1`: seats without
-secrets, participations, items, files as base64, the board as one picture, and for a Pause the record so far). Its SHA-256 is the
-`export.digest` of the record's header. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export` (operator
-or site; body up to about 40 MB) opens a room from it; imported seats get new secrets and the board elements no owners. A paused import is resumed by
-`PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned
-rule set must be installed at that exact version, else 409 before anyone joins.
+secrets, as they were frozen, participations, items, files as base64, the board, and for a Pause the record so far). The Portal draws
+no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
+`commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
+record's header. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
+(operator or site, checked before the body is read; body up to about 40 MB) opens a room from it, all or nothing (400 names the first
+fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
+that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
+`PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
+must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
+answers Start and import with 501.
 
-**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 20 a table; the
-raw bytes are the body and `op`, `sitting`, `generation` are in the query. An item may name `files` (ids); a participation's copy
-names them in `sheet.files` and its basics as `file:<id>` values; they must exist before the put. Each request is checked at that moment: a
-file is read by a seat that may see at least one item or one participation's copy or basics naming it. The site and the host may
-put and delete. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the storage; a custom storage without them
-answers 501).
+**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 20 a
+table; the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
+of the body is read, and the body is cut at the limit whether a length was sent or not (413). A file is put once: a put of a held id
+under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
+may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before
+the put. Each request is checked at that moment: a file is read by a seat that may see at least one item or one participation's copy or
+basics naming it. The site and the host may put and delete. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
+storage; a custom storage without them answers 501).
 
 **Actions and rule sets** (`rulesets.js`). `createPortalServer(io, { ruleSets: [set] })` installs pure modules
 `{ name, version, actions: { name: { who: ['owner'|'host'], roll?(input) → ['1d20'], act({ before, sheet, ref, input, rolls }) → { result } | { error, status } } } }`.
-`POST …/targets/{t}/actions { op, sitting, generation, action, ref: { abilityId, revision, actionId }, input, expect }` runs one in
+`POST …/targets/{t}/actions { op, sitting, generation, action, ref: { abilityId, revision, actionId }, input }` runs one in
 its turn: the Portal rolls the dice, computes `result` and stores one operation `{ action, ref, input, rolls, rev, before, result }`
-before it answers; a stale `expect` is 409 with the current values. `rev` moves by one and `before` is the last `result`, so a
+before it answers. `rev` moves by one and `before` is the last `result`, so a
 Console can replay the chain. A `cost: null` action is used by hand and debits nothing; `cost` is otherwise opaque to the Portal. Start
 may pin `ruleset: { name, version }` (409 if not installed); the pin is in the export and the record's header.
 

@@ -14,7 +14,7 @@ files and a pinned rule set), `tests/server/testRuleSet.js` (the small rule set 
 | Item of the list | File | Test |
 | --- | --- | --- |
 | a two-generation sitting, and one with an empty generation | `sittings.test.js` | "a two-generation sitting…"; "a generation in which nothing was recorded…" |
-| a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left` | `sittings.test.js` | "a departure before a Pause…"; "a departure refused at a Pause…"; "a departure refused at an End…" |
+| a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left` | `sittings.test.js` | "a departure before a Pause…"; "a departure refused at a Pause…"; "a departure before an End…"; "a departure refused at an End…" |
 | refused after the seat's incarnation changed; person-bound, replacement holder and same person | `participations.test.js` | "a participation is refused to a seat whose incarnation changed…"; "a person-bound participation…" |
 | a fresh Start takes its starting values; a second one takes different ones | `participations.test.js` | "a fresh Start takes the starting values it is given…" |
 | admitted mid-sitting, seeded once; put with `values` for an existing id; departure and re-admission; disconnect and reconnect | `participations.test.js` | "a participation admitted mid-sitting is seeded once…"; "a departure and the same character admitted again…"; "a disconnect is not a departure…" |
@@ -30,7 +30,10 @@ files and a pinned rule set), `tests/server/testRuleSet.js` (the small rule set 
 | Correct table value between two actions; stale revision; not the owner | `participations.test.js` | "a correction between two actions…"; "a correction for a stale revision is refused…" |
 | an award and a spend with no site call; an action with rolls and an adjustment, replayed | `actions.test.js` | "an award and a spend with no site call…"; "an action with rolls and an adjustment is replayed…" |
 | values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version | `participations.test.js`, `export.test.js` | "a disconnect is not a departure…"; "after a Resume the participation has the values and revision it had at the Pause…"; "a Resume is refused, before anyone joins, where the pinned rule-set version is not installed…" |
-| End from Pause; an acknowledgement lost and retried; a close retried; a close during a Pause | `sittings.test.js` | "End straight from a Pause…"; "an acknowledgement must match the record; one lost and sent again…"; "a close names no generation… a retried close answers it byte for byte"; "a close during a Pause discards every Pause…" |
+| End from Pause; an acknowledgement lost and retried; a close retried; a close during a Pause | `sittings.test.js` | "End straight from a Pause…"; "an acknowledgement must match the record; one lost and sent again…"; "a close names no generation… a retried close answers it byte for byte"; "a close during a Pause discards every Pause…"; "a close with seats connected…" |
 
-Beside the list: the export and its digest, import on another Portal, and import refusals are in `export.test.js`; file limits and
-permissions in `frozenCopy.test.js`; rule-set refusals (no pin, not installed, paused) in `actions.test.js`.
+Beside the list: the answers' exact fields, and another site answered as for a missing table, in `sittings.test.js`; the export
+and its digest, the board and fog in it, import on another Portal (also with the site's own key and tickets there) and import
+refusals in `export.test.js`; file limits, permissions, a file put once and kept while named in `frozenCopy.test.js`; where a record
+is kept and what survives a restart in `storage.test.js`; a large body refused before it is read in `uploads.test.js`; rule-set
+refusals (no pin, not installed, paused) in `actions.test.js`.

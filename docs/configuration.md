@@ -117,8 +117,10 @@ the handler at `/portal-api`; in your own server mount it where you like.
   a sitting's End does not delete them. See `docs/spec.md` 4.11 for the routes and rules.
 - **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
   Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
-  `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile` (the file storage does, under the room's folder); without a
-  storage the files are kept in memory, and a custom storage without them answers 501 to a file.
+  `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile`, and `appendRecord(room, sitting, lines)`, `loadRecord(room,
+  sitting)` and `removeRecord(room, sitting)` (the file storage does, under the room's folder: `files/` and `records/<sitting>.ndjson`);
+  without a storage both are kept in memory. A custom storage without the file functions answers 501 to a file, and one without the record
+  functions answers 501 to a Start and an import of an API table.
 
 ## Portal Styling
 
