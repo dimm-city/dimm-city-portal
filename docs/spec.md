@@ -741,7 +741,7 @@ API as the site; whoever reads the folder has the operator key anyway, so the fo
 `{ name, settings: { invites } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
-or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
+or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience` and `expect`) and `POST .../targets/{target}/values`
 (`values.correct`; the design names no route for it, this one is the Portal's). Closing with receipts, export, records,
 acknowledgement, files and the events feed are not built.
 
@@ -774,9 +774,17 @@ HTTP (`GET /rooms/{room}`) share its `reads` rate limit with its socket; its wri
 **Participations (targets).** `PUT /targets/{target}` registers a character at the table once, in one write: `seat`, `incarnation`,
 optional `person` (the site's opaque id), `values` (up to 32 numbers; revision 1), `basics` (up to 2000 bytes of JSON, shown to every
 seat), `sheet` (`{ type, revision, files, data }`, up to 100000 bytes of JSON, files as ids only; the Portal never reads `data`).
-A later put on the id with `values`, `sheet` or `basics` is 409; one without may move it to a new seat incarnation. `DELETE` marks it
+A later put on the id with `values`, `sheet`, `basics` or `audience` is 409; one without may move it to a new seat or incarnation, and a
+list audience that named the seat it was played from then names the new one in its place (a change of audience: the version moves). `DELETE` marks it
 left; the id is not used again in the sitting (a new sitting starts with no participations). One audience covers the sheet and the
-values: the owner and the host by default, changed with `PATCH { audience }`; every other seat gets `basics` only, in events, joins,
+values: the owner and the host by default, changed with `PATCH { audience, expect }` alone. **Audience version**: each participation has
+`audienceVersion`, 1 at registration (a `predecessor` return too) and up by one with every accepted change of audience, apart from `rev`
+(neither moves the other). The PATCH must name it as `expect` (a whole number, else 400); it is accepted only when `expect` is the current
+one, also when the audience asked is the one it has, and answers `{ ok, target, audienceVersion }`; otherwise 409 with the current
+`audienceVersion` and nothing changed, told or revealed. So a delayed Show can never undo a later Hide. The registration's answer and a
+move's carry it, the operator's, the site's and the host's reads of a participation show it (a player's do not), it is stored with the
+participation and in the export (an import without it is 400), and the record's `target.audience` line is `{ audience, audienceVersion }`
+(a move's `target.move` carries it too). The record header's `targets` are the design's and do not carry it. Every other seat gets `basics` only, in events, joins,
 reconnects, `GET` and refusals; narrowing or deleting removes the copy and totals from seats that lose them. Where the participation
 names a person, its seat reads it as the owner only when held by that person (a ticket naming them): another person handed the seat
 reads the basics, unless the audience is `everyone`. `predecessor` names a left participation of the same sitting and person (not yet followed): the new one takes

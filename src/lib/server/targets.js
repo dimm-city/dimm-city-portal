@@ -29,6 +29,8 @@ const MAX_PERSON_LENGTH = 128;
  * @property {Record<string, any>} basics - what every seat sees
  * @property {Record<string, number>} values - the tracked values
  * @property {number} rev - up by one with every accepted change to `values`; 1 at registration
+ * @property {number} audienceVersion - up by one with every accepted change of `audience`; 1 at registration. A change of
+ *   audience must name it (`expect`), so a delayed Show can never undo a later Hide; `rev` and this never move each other
  * @property {{ type: string, revision: number|string, files: string[], data: unknown }|null} sheet - the frozen copy
  * @property {string} [predecessor] - the left participation this one took its copy and values from
  * @property {string} [followedBy] - set on a left participation once another has followed it
@@ -138,12 +140,17 @@ export function decideTarget(session, kind, p, countNodes) {
 
 		if (before) {
 			if (before.state === 'left') return conflict('That participation has left; its id cannot be used again.');
-			if (taken) return conflict('That participation is registered: its starting values, copy and basics are taken only when the id is new.');
+			// Its audience is changed by the PATCH alone, which names the audience version it was made against.
+			if (taken || audience !== undefined) return conflict('That participation is registered: its starting values, copy, basics and audience are taken only when the id is new; its audience is changed with PATCH.');
 			if (predecessor !== undefined) return bad('Only a new participation may name a predecessor.');
-			const moved = before.seat !== seat || before.incarnation !== incarnation;
-			const { audience: _a, inc: _i, ...rest } = before;
-			const after = { ...rest, ...(audience === undefined && !moved ? { audience: before.audience, ...(before.inc ? { inc: before.inc } : {}) } : audienceFields), seat, incarnation, person: person ?? before.person };
-			return { before, after: /** @type {Target} */ (after), answer: { ok: true, target: id, rev: after.rev } };
+			// A list audience that names the seat it is played from follows it to the new seat or incarnation, nothing else of
+			// it changes; that is a change of audience, so its version moves and a change made against the old one is refused.
+			const follows = (before.seat !== seat || before.incarnation !== incarnation) && Array.isArray(before.audience) && before.audience.includes(before.seat);
+			const moved = follows ? [...new Set(/** @type {string[]} */ (before.audience).map((s) => (s === before.seat ? seat : s)))] : before.audience;
+			const { inc: _i, ...rest } = before;
+			const inc = follows ? { ...Object.fromEntries(Object.entries(before.inc ?? {}).filter(([s]) => s !== before.seat)), [seat]: incarnation } : before.inc;
+			const after = { ...rest, audience: moved, ...(inc ? { inc } : {}), audienceVersion: before.audienceVersion + (follows ? 1 : 0), seat, incarnation, person: person ?? before.person };
+			return { before, after, answer: { ok: true, target: id, rev: after.rev, audienceVersion: after.audienceVersion } };
 		}
 
 		if (targets.size >= MAX_TARGETS) return conflict('The table has as many participations as it can hold.');
@@ -156,15 +163,15 @@ export function decideTarget(session, kind, p, countNodes) {
 			if (pred.state !== 'left') return conflict('The predecessor has not left.');
 			if (pred.followedBy) return conflict('The predecessor has been followed already.');
 			if (person === undefined || pred.person !== person) return conflict('The predecessor was not played by that person.');
-			after = { id, ...audienceFields, state: 'present', seat, incarnation, person, basics: pred.basics, values: { ...pred.values }, rev: 1, sheet: pred.sheet, predecessor };
-			return { before: null, after, also: { ...pred, followedBy: id }, answer: { ok: true, target: id, rev: 1, values: after.values, predecessor } };
+			after = { id, ...audienceFields, state: 'present', seat, incarnation, person, basics: pred.basics, values: { ...pred.values }, rev: 1, audienceVersion: 1, sheet: pred.sheet, predecessor };
+			return { before: null, after, also: { ...pred, followedBy: id }, answer: { ok: true, target: id, rev: 1, audienceVersion: 1, values: after.values, predecessor } };
 		}
 		if (values !== undefined && !valuesOk(values, null)) return bad('Tracked values are an object of up to 32 numbers named by letters, digits and _.');
 		if (basics !== undefined && !(plain(basics) && jsonOk(basics, MAX_BASICS_JSON, countNodes))) return bad('Basics are a small plain object.');
 		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
-		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, sheet: sheet ?? null };
+		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, audienceVersion: 1, sheet: sheet ?? null };
 		if (!targetFiles(after).every((f) => session.files.has(f))) return conflict('A file the participation names is not at the table: put the files first.');
-		return { before: null, after, answer: { ok: true, target: id, rev: 1 } };
+		return { before: null, after, answer: { ok: true, target: id, rev: 1, audienceVersion: 1 } };
 	}
 
 	if (!before) return { error: 'No such participation.', status: 404 };
@@ -173,11 +180,16 @@ export function decideTarget(session, kind, p, countNodes) {
 	if (kind === 'delete') return { before, after: { ...before, state: 'left' }, answer: { ok: true, target: id, state: 'left' } };
 
 	if (kind === 'audience') {
+		// The standard expected-version check: accepted only against the version it was made against, also when the audience
+		// is the one it has; a refusal says the current version and nothing else of the participation.
+		if (!Number.isSafeInteger(p.expect)) return bad('A change of audience names the audience version it expects.');
 		const clean = cleanAudience(p.audience, players);
 		if (!clean) return bad('That is not an audience.');
+		if (p.expect !== before.audienceVersion) return conflict('That participation’s audience has changed since: its audience version is not the one you named.', { audienceVersion: before.audienceVersion });
 		const { inc: _i, ...rest } = before;
 		const inc = incarnationsOf(clean, players);
-		return { before, after: { ...rest, audience: clean, ...(inc ? { inc } : {}) }, answer: { ok: true, target: id } };
+		const after = { ...rest, audience: clean, ...(inc ? { inc } : {}), audienceVersion: before.audienceVersion + 1 };
+		return { before, after, answer: { ok: true, target: id, audienceVersion: after.audienceVersion } };
 	}
 
 	// correct: the owner sets a tracked value by hand, naming the revision they are looking at

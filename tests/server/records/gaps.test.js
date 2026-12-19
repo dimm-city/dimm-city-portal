@@ -155,7 +155,7 @@ describe('an operation id is remembered for the whole sitting', () => {
 		await send('POST', '/targets/hero/values', { expect: 1, set: { hp: 6 } }, t.asAna());
 		await send('POST', '/targets/hero/actions', { action: 'test/use', ref: REF }, t.asAna());
 		await send('PUT', '/targets/hero', { seat: 'ana', incarnation: t.ana.incarnation });
-		await send('PATCH', '/targets/hero', { audience: 'everyone' });
+		await send('PATCH', '/targets/hero', { audience: 'everyone', expect: 1 });
 		await send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} });
 		await send('PATCH', '/items/note', { audience: 'everyone', version: 1 });
 		await send('PATCH', '/items/note', { data: { x: 1 }, version: 2 });

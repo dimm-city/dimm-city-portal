@@ -330,7 +330,7 @@ describe('the functions and the HTTP routes give the same answers', () => {
 			out.push(await step('items.put', 'PUT', '/items/i', { ...f('o2'), type: 't', audience: ['ann'], data: 1 }));
 			out.push(await step('items.update', 'PATCH', '/items/i', { ...f('o3'), id: 'i', version: 9, data: 2 }));
 			out.push(await step('targets.put', 'PUT', '/targets/p', { ...f('o4'), target: 'p', seat: 'ann', incarnation: 1, values: { hp: 3 }, basics: { name: 'Pip' } }));
-			out.push(await step('targets.audience', 'PATCH', '/targets/p', { ...f('o5'), target: 'p', audience: 'everyone' }));
+			out.push(await step('targets.audience', 'PATCH', '/targets/p', { ...f('o5'), target: 'p', audience: 'everyone', expect: 1 }));
 			out.push(await step('seats.delete', 'DELETE', '/seats/host', { ...f('o6'), seat: 'host' }));
 			out.push(await step('rooms.get', 'GET', ''));
 			await t.close();

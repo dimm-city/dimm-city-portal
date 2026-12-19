@@ -86,7 +86,7 @@ describe('who sees and who may correct', () => {
 		assert.equal((await t.register()).status, 200);
 		const ana = t.bearer('ana', t.ana.incarnation, 'p-ana');
 		g.hold();
-		const narrowed = t.table.send('PATCH', '/targets/hero', { audience: 'host' });
+		const narrowed = t.table.send('PATCH', '/targets/hero', { audience: 'host', expect: 1 });
 		await settle(30);
 		const correction = t.api.call(ana, 'POST', '/rooms/c12/targets/hero/values', { op: opId(), ...t.table.fence, expect: 99, set: { hp: 1 } });
 		await settle(30);
@@ -122,7 +122,7 @@ describe('who sees and who may correct', () => {
 		const bodies = [
 			await t.api.call(bo, 'GET', '/rooms/c12'),
 			await t.api.call(bo, 'POST', '/rooms/c12/targets/hero/values', { op: opId(), ...t.table.fence, expect: 5, set: { hp: 1 } }),
-			await t.api.call(bo, 'PATCH', '/rooms/c12/targets/hero', { op: opId(), ...t.table.fence, audience: 'everyone' }),
+			await t.api.call(bo, 'PATCH', '/rooms/c12/targets/hero', { op: opId(), ...t.table.fence, audience: 'everyone', expect: 1 }),
 			await t.api.call(bo, 'PUT', '/rooms/c12/targets/hero', { op: opId(), ...t.table.fence, seat: 'bo', incarnation: 1 })
 		];
 		assert.ok(JSON.stringify(bodies[0].body).includes('Hero'));
@@ -316,7 +316,7 @@ describe('store before confirm: participations, corrections and items', () => {
 	const writes = {
 		'values.correct': (t) => t.api.call(t.bearer('ana', t.ana.incarnation, 'p-ana'), 'POST', '/rooms/c12/targets/hero/values', { op: 'w1', ...t.table.fence, expect: 1, set: { hp: 5 } }),
 		'targets.delete': (t) => t.api.call(t.site.key, 'DELETE', '/rooms/c12/targets/hero', { op: 'w1', ...t.table.fence }),
-		'targets.audience': (t) => t.api.call(t.site.key, 'PATCH', '/rooms/c12/targets/hero', { op: 'w1', ...t.table.fence, audience: 'everyone' }),
+		'targets.audience': (t) => t.api.call(t.site.key, 'PATCH', '/rooms/c12/targets/hero', { op: 'w1', ...t.table.fence, audience: 'everyone', expect: 1 }),
 		'items.put': (t) => t.api.call(t.site.key, 'PUT', '/rooms/c12/items/new', { op: 'w1', ...t.table.fence, type: 'note', audience: 'everyone', data: { t: 'MK_NEW' } }),
 		'items.audience': (t) => t.api.call(t.site.key, 'PATCH', '/rooms/c12/items/note', { op: 'w1', ...t.table.fence, audience: 'everyone', version: 1 }),
 		'items.update': (t) => t.api.call(t.site.key, 'PATCH', '/rooms/c12/items/note', { op: 'w1', ...t.table.fence, data: { t: 'MK_CHANGED' }, version: 1 }),

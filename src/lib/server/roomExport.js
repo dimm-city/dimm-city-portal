@@ -73,7 +73,7 @@ export function readExport(doc) {
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
 	for (const t of d.targets) {
 		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || !seats.has(t.seat) || !whole(t.incarnation, 1) || !['present', 'left'].includes(t.state)) return no('a participation');
-		if (!whole(t.rev, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !cleanAudience(t.audience, seats) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
+		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !cleanAudience(t.audience, seats) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
 		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s copy');
 	}
 

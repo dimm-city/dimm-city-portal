@@ -57,21 +57,12 @@ export function answerOf(lines, n) {
 		case 'item.give':
 			return { ok: true, id: d.item, target };
 		case 'target.put':
-			return { ok: true, target, rev: 1, ...(d.predecessor === undefined ? {} : { values: d.result, predecessor: d.predecessor }) };
-		case 'target.move': {
-			// A move changes no value and its line carries no `rev`: the participation's is that of the last line that set one.
-			let rev = 1;
-			for (let i = n - 2; i >= 0; i--) {
-				const before = JSON.parse(lines[i]);
-				if (before.target === target && before.data?.rev !== undefined) {
-					rev = before.data.rev;
-					break;
-				}
-			}
-			return { ok: true, target, rev };
-		}
+			return { ok: true, target, rev: 1, audienceVersion: 1, ...(d.predecessor === undefined ? {} : { values: d.result, predecessor: d.predecessor }) };
+		case 'target.move':
+			// A move changes no value and its line carries no `rev`: it is the one the last line before it that set one set.
+			return { ok: true, target, rev: lastSet(lines, n, target, 'rev'), audienceVersion: d.audienceVersion };
 		case 'target.audience':
-			return { ok: true, target };
+			return { ok: true, target, audienceVersion: d.audienceVersion };
 		case 'target.left':
 			return { ok: true, target, state: 'left' };
 		case 'values.correct':
@@ -81,6 +72,15 @@ export function answerOf(lines, n) {
 		default:
 			throw new Error(`No answer is made from a ${type} line`);
 	}
+}
+
+/** What the last line before `n` that names `target` and sets `field` set it to; 1 (its registration's) when none did. @param {string[]} lines @param {number} n @param {string} target @param {'rev'} field */
+function lastSet(lines, n, target, field) {
+	for (let i = n - 2; i >= 0; i--) {
+		const before = JSON.parse(lines[i]);
+		if (before.target === target && before.data?.[field] !== undefined) return before.data[field];
+	}
+	return 1;
 }
 
 /** JSON with each object's keys in order, so two values that hold the same are the same text. @param {unknown} v */
@@ -134,13 +134,13 @@ export function asks(line, kind, p) {
 		case 'target.put':
 		case 'target.move': {
 			const held = target === p.target && d.seat === p.seat && d.incarnation === p.incarnation && (p.person === undefined || d.person === p.person);
-			if (type === 'target.move') return held && p.values === undefined && p.sheet === undefined && p.basics === undefined && p.predecessor === undefined;
+			if (type === 'target.move') return held && [p.values, p.sheet, p.basics, p.audience, p.predecessor].every((x) => x === undefined);
 			return held && (p.predecessor === undefined ? d.predecessor === undefined && same(p.values ?? {}, d.result) : d.predecessor === p.predecessor);
 		}
 		case 'target.left':
 			return target === p.target;
 		case 'target.audience':
-			return target === p.target && sameAudience(p.audience, d.audience);
+			return target === p.target && sameAudience(p.audience, d.audience) && p.expect + 1 === d.audienceVersion;
 		case 'values.correct':
 			return target === p.target && d.expect === p.expect && same(p.set, d.set);
 		case 'action':

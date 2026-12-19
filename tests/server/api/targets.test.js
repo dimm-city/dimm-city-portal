@@ -161,12 +161,12 @@ describe('who sees a participation', () => {
 		await settle(50);
 		const { bo } = t.sockets;
 		assert.ok(!bo.raw.join('').includes('5555'));
-		const wide = await t.table.send('PATCH', '/targets/hero', { audience: [ 'ana', 'bo' ] });
+		const wide = await t.table.send('PATCH', '/targets/hero', { audience: [ 'ana', 'bo' ], expect: 1 });
 		assert.equal(wide.status, 200, JSON.stringify(wide));
 		await until(() => received(bo, 'targetChanged').some(([x]) => x.values?.hp === 5555), 'bo to see the totals');
-		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: ['ana'] })).status, 200);
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: ['ana'], expect: 2 })).status, 200);
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].values === undefined, 'bo to lose them');
-		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: 'everyone' })).status, 200);
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: 'everyone', expect: 3 })).status, 200);
 		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200);
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].state === 'left', 'the departure');
 		const last = received(bo, 'targetChanged').at(-1)[0];

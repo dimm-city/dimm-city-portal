@@ -1780,7 +1780,7 @@ export function createPortalServer(io, options = {}) {
 			api: meta.api === true,
 			owner: typeof meta.owner === 'string' ? meta.owner : null,
 			invites: meta.invites !== false,
-			targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, t])),
+			targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, { ...t, audienceVersion: t.audienceVersion ?? 1 }])),
 			epochs: new Map(meta.epochs ?? []),
 			epoch: randomBytes(12).toString('base64url'),
 			name: meta.name,
@@ -3124,8 +3124,8 @@ export function createPortalServer(io, options = {}) {
 		if (also) targets.set(also.id, also);
 		const who = { seat: after.seat, incarnation: after.incarnation, person: after.person };
 		const data = {
-			put: before ? who : { ...who, rev: 1, result: after.values, ...(after.predecessor ? { predecessor: after.predecessor } : {}) },
-			audience: { audience: after.audience },
+			put: before ? { ...who, audienceVersion: after.audienceVersion } : { ...who, rev: 1, result: after.values, ...(after.predecessor ? { predecessor: after.predecessor } : {}) },
+			audience: { audience: after.audience, audienceVersion: after.audienceVersion },
 			delete: {},
 			correct: { expect: p.expect, set: p.set, rev: after.rev, before: before?.values, result: after.values }
 		}[kind];
