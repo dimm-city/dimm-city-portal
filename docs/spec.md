@@ -683,8 +683,21 @@ in all (deleted ones count).
   accepted change adds 1. **Hiding wins**: a change of audience to `'host'` applies whatever version it names, so a Show made
   against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
   put) brings it back.
-- An accepted operation is remembered (the last 500, stored with the table): the same `op` with the same content gets the same
-  answer and changes nothing twice, with other content it is refused. A refused operation is not remembered.
+- **A gift** is `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` (the design names no route; this is the
+  Portal's, and there is no socket event for it), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
+  record, `target` the receiving participation and `data: { item }`, its actor whoever gave it. An unknown item or participation is
+  404, a deleted item or a participation that has left 409, and a gift on a paused or ended sitting 409. Put (`{ item, type,
+  audience }`), audience (`{ item, audience, version }`), update (`{ item, version }`) and removal (`item.removed { item }`) of an
+  item are in the record too, never its `data`.
+- An accepted operation is remembered: the same `op` with the same content gets the same answer and changes nothing twice, with
+  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of the last 500
+  operations, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
+  line (`answerOf`, `records.js`: the same function makes its first answer, so it is the same before and after a restart or an
+  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is among the 500, else, for as
+  long as its sitting is the room's and its lines are held (until the acknowledgement), by what the line holds of the command
+  (`asks`: its type, sitting, generation and the fields the line keeps). What a line never holds (an item's `data`, `audiences` or
+  `files`, a participation's copy, basics and audience, the version a Hide named) cannot be compared there. A remembered
+  operation of a sitting whose lines are gone is refused (409).
 - **One check decides every send**: `itemFor(seat, item)` (`src/lib/server/items.js`, built on `maySee`). The host sees every
   item. A player is sent `{ id, type, data }` of an item only when its audience is `'everyone'` or lists their seat,
   never its audience or its version (a version would count the changes made while the player could not see it); a seat
@@ -726,7 +739,7 @@ API as the site; whoever reads the folder has the operator key anyway, so the fo
 `{ name, settings: { invites, privateForGuests, autoEndDays, autoDeleteDays, contract } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
-or with `data`), `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
+or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience` and `expect`) and `POST .../targets/{target}/values`
 (`values.correct`; the design names no route for it, this one is the Portal's). The close, export, import, records, acknowledgement and
 files routes are in the paragraphs below. `GET /rooms` answers each table's `state` (`none`, `active`, `paused`, `ended`, `closed`,
 as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table.
@@ -819,9 +832,17 @@ HTTP (`GET /rooms/{room}`) share its `reads` rate limit with its socket; its wri
 **Participations (targets).** `PUT /targets/{target}` registers a character at the table once, in one write: `seat`, `incarnation`,
 optional `person` (the site's opaque id), `values` (up to 32 numbers; revision 1), `basics` (up to 2000 bytes of JSON, shown to every
 seat), `sheet` (`{ type, revision, files, data }`, up to 100000 bytes of JSON, files as ids only; the Portal never reads `data`).
-A later put on the id with `values`, `sheet` or `basics` is 409; one without may move it to a new seat incarnation. `DELETE` marks it
+A later put on the id with `values`, `sheet`, `basics` or `audience` is 409; one without may move it to a new seat or incarnation, and a
+list audience that named the seat it was played from then names the new one in its place (a change of audience: the version moves). `DELETE` marks it
 left; the id is not used again in the sitting (a new sitting starts with no participations). One audience covers the sheet and the
-values: the owner and the host by default, changed with `PATCH { audience }`; every other seat gets `basics` only, in events, joins,
+values: the owner and the host by default, changed with `PATCH { audience, expect }` alone. **Audience version**: each participation has
+`audienceVersion`, 1 at registration (a `predecessor` return too) and up by one with every accepted change of audience, apart from `rev`
+(neither moves the other). The PATCH must name it as `expect` (a whole number, else 400); it is accepted only when `expect` is the current
+one, also when the audience asked is the one it has, and answers `{ ok, target, audienceVersion }`; otherwise 409 with the current
+`audienceVersion` and nothing changed, told or revealed. So a delayed Show can never undo a later Hide. The registration's answer and a
+move's carry it, the operator's, the site's and the host's reads of a participation show it (a player's do not), it is stored with the
+participation and in the export (an import without it is 400), and the record's `target.audience` line is `{ audience, audienceVersion }`
+(a move's `target.move` carries it too). The record header's `targets` are the design's and do not carry it. Every other seat gets `basics` only, in events, joins,
 reconnects, `GET` and refusals; narrowing or deleting removes the copy and totals from seats that lose them. Where the participation
 names a person, its seat reads it as the owner only when held by that person (a ticket naming them): another person handed the seat
 reads the basics, unless the audience is `everyone`. `predecessor` names a left participation of the same sitting and person (not yet followed): the new one takes
@@ -845,19 +866,20 @@ with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/reco
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
-drops the lines; the same ack sent again answers the same, also after a close. A table keeps at most 5000 operations in a sitting; ended
+drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting; ended
 sittings not acknowledged are not counted.
 
 **Close.** `PATCH /rooms/{room} { op, state: "closed" }` (any other state is 400) names no generation and works in any state, a Pause
 included. It discards the unfinished sitting and its record, ends every socket's seat (a ticket gets nothing afterwards) and answers the
 receipt `{ op, room, sitting, generation, state, at, finalSeq, discarded }`; a repeat of the close, under any op id, answers that receipt
 again, also after the room was deleted. The room accepts nothing but `ack` and `delete` afterwards, and its id is never opened again.
+`GET /rooms/{room}` of a closed room is `{ ok, room, name, state: "closed", receipt }`: no items, participations or seats. A sitting that had ended before the close is kept and is still exported, byte for byte as its header's `export.digest` names it; the discarded one is not.
 
 **Export and import.** `GET /rooms/{room}/export?sitting=` is the frozen sitting's room (`dimm-city-portal-room/1`: seats without
 secrets, as they were frozen, participations, items, files as base64, the board, and for a Pause the record so far). The Portal draws
 no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
 `commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
-record's header. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
+record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.put` answers it, and an import refuses one that is missing or is not its bytes'. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
 (operator or site, checked before the body is read; body up to about 40 MB) opens a room from it, all or nothing (400 names the first
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
 that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
@@ -865,8 +887,9 @@ that does not hold together); imported seats get new secrets, so tickets of the 
 must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501.
 
-**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 20 a
-table; the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
+**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
+table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
+puts never pass a limit); the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
 of the body is read, and the body is cut at the limit whether a length was sent or not (413). A file is put once: a put of a held id
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before

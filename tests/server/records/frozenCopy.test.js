@@ -49,10 +49,10 @@ describe('who sees a frozen copy', () => {
 		const t = await seated();
 		const { bo } = t.sockets;
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 404);
-		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: 'everyone' })).status, 200);
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: 'everyone', expect: 1 })).status, 200);
 		await until(() => received(bo, 'targetChanged').some(([x]) => x.values?.hp === 1357913), 'bo to see the totals');
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 200, 'the copy’s file is bo’s too now');
-		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: ['ana'] })).status, 200);
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { audience: ['ana'], expect: 2 })).status, 200);
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].values === undefined, 'bo to lose the totals');
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 404, 'and taken away at once, asked again');
 		assert.deepEqual((await file(t, t.asBo(), 'rook-small')).status, 200, 'the basics’ portrait stays');
@@ -79,7 +79,7 @@ describe('files follow what refers to them', () => {
 		assert.deepEqual((await file(t, t.asAna(), 'rook')).bytes, ROOK, 'the bytes are the ones put');
 		// Take the item off and the image stays the copy’s alone; narrow the copy and nobody but the host has it.
 		await t.table.send('DELETE', '/items/reveal');
-		await t.table.send('PATCH', '/targets/hero', { audience: ['bo'] });
+		await t.table.send('PATCH', '/targets/hero', { audience: ['bo'], expect: 1 });
 		assert.deepEqual(await reads(), { ana: 404, host: 200, bo: 200, cy: 404 });
 		await t.close();
 	});
@@ -99,7 +99,7 @@ describe('files follow what refers to them', () => {
 		await t.close();
 	});
 
-	test('files are pictures of at most a megabyte and at most twenty, put by the site, the operator or the host, and taken away by the same', async () => {
+	test('files are pictures of at most a megabyte and at most a hundred, put by the site, the operator or the host, and taken away by the same', async () => {
 		const t = await world();
 		const put = (id, bytes, type, key) => putFile(t.api, t.table, id, bytes, key, type);
 		assert.equal((await put('text', Buffer.from('<script>alert(1)</script>'), 'image/png')).status, 400, 'bytes that are not the picture they say');
@@ -108,8 +108,8 @@ describe('files follow what refers to them', () => {
 		assert.equal((await put('p1', png(3), 'image/png', t.asHost())).status, 200, 'the host may');
 		assert.equal((await put('p2', png(3), 'image/png', t.asBo())).status, 403, 'a player may not');
 		assert.equal((await putFile(t.api, t.table, 'x', png(), null)).status, 401);
-		for (let i = 0; i < 17; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
-		assert.equal((await put('one-too-many', png(), 'image/png')).status, 409);
+		for (let i = 0; i < 97; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
+		assert.equal((await put('one-too-many', png(), 'image/png')).status, 413);
 		const type = await file(t, t.site.key, 'p1');
 		assert.deepEqual([type.type, type.bytes], ['image/png', png(3)]);
 		assert.equal((await t.table.send('DELETE', '/files/p1', {}, t.asHost())).status, 200);
@@ -168,11 +168,11 @@ describe('a file stays what it was while anything refers to it', () => {
 describe('the copy through a departure, a Pause and a return', () => {
 	test('a participation deleted, and its audience narrowed: the copy, totals and files are gone from the seats that lose them', async () => {
 		const t = await seated();
-		await t.table.send('PATCH', '/targets/hero', { audience: ['ana', 'bo'] });
+		await t.table.send('PATCH', '/targets/hero', { audience: ['ana', 'bo'], expect: 1 });
 		const { bo, ana } = t.sockets;
 		await until(() => received(bo, 'targetChanged').some(([x]) => x.sheet), 'bo to be given the copy');
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 200);
-		await t.table.send('PATCH', '/targets/hero', { audience: ['ana'] });
+		await t.table.send('PATCH', '/targets/hero', { audience: ['ana'], expect: 2 });
 		await until(() => received(bo, 'targetChanged').at(-1)?.[0].sheet === undefined, 'bo to lose the copy');
 		assert.equal((await file(t, t.asBo(), 'rook')).status, 404);
 		assert.equal((await t.table.send('DELETE', '/targets/hero')).status, 200);

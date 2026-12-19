@@ -131,6 +131,7 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait 
 			const { type, audience, audiences, files, data, ...fence } = body;
 			return { command: 'items.put', params: { ...fence, room, item: defined({ id, type, audience, audiences, files, data }) } };
 		}
+		if (b === 'items' && c === 'give' && parts.length === 5) return pick([['POST', 'items.give']], { room, id });
 		if (b === 'targets' && parts.length === 4) return pick([['PUT', 'targets.put'], ['PATCH', 'targets.audience'], ['DELETE', 'targets.delete']], { room, target: id });
 		if (b === 'targets' && c === 'actions' && parts.length === 5) return pick([['POST', 'actions.use']], { room, target: id });
 		if (b === 'targets' && c === 'values' && parts.length === 5) return pick([['POST', 'values.correct']], { room, target: id });

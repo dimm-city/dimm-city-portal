@@ -111,7 +111,7 @@ describe('audience, kept apart from values', () => {
 		await t.act('hero', 'test/spend', { input: { ap: 1 } });
 		const asBo = async () => (await t.api.call(t.asBo(), 'GET', '/rooms/c12')).body.targets.find((x) => x.id === 'hero');
 		assert.deepEqual([(await asBo()).values, (await asBo()).rev], [{ hp: 9, ap: 3, credits: 1 }, 2], 'bo sees the totals while the audience has them');
-		const narrowed = await t.table.send('PATCH', '/targets/hero', { audience: ['ana'] });
+		const narrowed = await t.table.send('PATCH', '/targets/hero', { audience: ['ana'], expect: 1 });
 		assert.equal(narrowed.status, 200);
 		const bo = await asBo();
 		assert.deepEqual([bo.values, bo.rev, bo.sheet, bo.basics.name], [undefined, undefined, undefined, 'Rook'], 'bo has the basics and nothing else');
