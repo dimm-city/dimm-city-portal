@@ -148,10 +148,11 @@ export function emitAck(socket, event, payload) {
  * @param {import('socket.io-client').Socket} socket
  * @param {string} [name]
  * @param {string} [hostName]
+ * @param {string} [ruleset] - the name of a rule set the hub has: the table plays by it
  */
-export async function createSession(socket, name = 'Test Portal', hostName = 'Host') {
+export async function createSession(socket, name = 'Test Portal', hostName = 'Host', ruleset = undefined) {
 	const p = once(socket, 'sessionCreated');
-	socket.emit('createSession', { name, player: { name: hostName } });
+	socket.emit('createSession', { name, player: { name: hostName }, ...(ruleset === undefined ? {} : { ruleset }) });
 	return /** @type {Promise<any>} */ (p);
 }
 

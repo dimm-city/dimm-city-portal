@@ -3,7 +3,8 @@ import adapter from '@sveltejs/adapter-node';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { createFileStorage, createPortalServer } from './src/lib/server/PortalServer.js';
+import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 
 const webSocketServer = {
@@ -22,7 +23,7 @@ const webSocketServer = {
 		});
 
 		const dataDir = process.env.DATA_DIR?.trim();
-		const portalServer = createPortalServer(io, { diceRules: dimmCityDice, storage: dataDir ? createFileStorage(dataDir) : undefined });
+		const portalServer = createPortalServer(io, { ruleSets: [dimmCity], storage: dataDir ? createFileStorage(dataDir) : undefined });
 		console.log('Started Portal Server v' + portalServer.version);
 		// The API and the built-in screens' sign-in, at /portal-api as in production.
 		const serveApi = mountApi(portalServer.handler, '/portal-api');

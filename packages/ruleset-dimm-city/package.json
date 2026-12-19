@@ -1,0 +1,10 @@
+{
+	"name": "ruleset-dimm-city",
+	"version": "1.0.0",
+	"private": true,
+	"description": "The Dimm City rule set for the Portal: dice rules, tracked values (HP, AP, Dream Credits), actions and views. Pure: it imports nothing.",
+	"type": "module",
+	"main": "index.js",
+	"exports": { ".": "./index.js" },
+	"scripts": { "test": "node --test" }
+}

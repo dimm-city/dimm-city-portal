@@ -1,12 +1,16 @@
 /**
- * Rule sets: a table's game rules as a pure module, pinned (name and version) for the sitting. The Portal asks one thing
- * of it, to turn an action into new tracked values; it never reads the frozen copy or a cost itself.
+ * Rule sets: a table's game rules as a pure module, chosen for the table and pinned (name and version) for the sitting.
+ * The contract, in full, is docs/rulesets.md. In brief:
  *
- *   { name, version, actions: { 'game/spend': { who: ['owner'], roll?: (input) => ['1d20'], act: ({ before, sheet, ref, input, rolls }) =>
- *       ({ result, input? }) | ({ error, status? }) } } }
+ *   { name, version,
+ *     dice?: { resolve, read, after, label },
+ *     actions: { 'game/spend': { who: ['owner'], roll?: (input) => ['1d20'], act: ({ before, sheet, ref, input, rolls }) =>
+ *       ({ result, input? }) | ({ error, status? }) } },
+ *     views?: { participation: { ... } } }
  *
  * `act` must be pure: the same `before`, `sheet`, `ref`, `input` and `rolls` give the same `result`, which is how a
  * record is checked. The Portal rolls the dice `roll` names and records them, so no client sends a result or a roll.
+ * The Portal never reads the frozen copy or a cost; `views` is data its components draw.
  */
 
 import { valuesOk, withValues } from './targets.js';
@@ -14,11 +18,13 @@ import { valuesOk, withValues } from './targets.js';
 const WHO = ['owner', 'host'];
 const MAX_INPUT_JSON = 4000;
 const MAX_ROLLS = 8;
+const MAX_VIEWS_JSON = 20000;
+const DICE_FUNCTIONS = ['resolve', 'read', 'after', 'label'];
 
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -36,10 +42,42 @@ export function installRuleSets(list) {
 				throw bad(`${pinKey(set)}: action ${name} needs who (owner and/or host) and act`);
 			}
 		}
+		if (set.dice !== undefined && (!set.dice || typeof set.dice !== 'object' || DICE_FUNCTIONS.some((k) => typeof set.dice[k] !== 'function'))) {
+			throw bad(`${pinKey(set)}: dice are an object with resolve, read, after and label functions`);
+		}
+		if (set.views !== undefined && !viewsOk(set.views)) throw bad(`${pinKey(set)}: views are plain data (JSON) of at most ${MAX_VIEWS_JSON} bytes`);
 		sets.set(pinKey(set), set);
 	}
 	return sets;
 }
+
+/** Views are data the Portal's components draw: what survives JSON unchanged and is not too large. @param {unknown} views */
+function viewsOk(views) {
+	try {
+		// A function or an undefined is not data (JSON would drop it silently): refuse it.
+		const text = JSON.stringify(views, (_key, value) => {
+			if (typeof value === 'function' || value === undefined) throw new TypeError('not data');
+			return value;
+		});
+		return !!views && typeof views === 'object' && !Array.isArray(views) && text.length <= MAX_VIEWS_JSON && JSON.stringify(JSON.parse(text)) === text;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The pin a table's chosen rule set starts a sitting with: the newest version of `name` this Portal has (the one installed
+ * last), or null when it has none.
+ * @param {Map<string, RuleSet>} sets @param {string} name
+ */
+export function newestPin(sets, name) {
+	const found = [...sets.values()].filter((set) => set.name === name).at(-1);
+	return found ? { name: found.name, version: found.version } : null;
+}
+
+/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
+export const ruleSetFor = (set) =>
+	set ? { name: set.name, version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
 
 const isRef = (/** @type {any} */ r) =>
 	r && typeof r === 'object' && !Array.isArray(r) && typeof r.abilityId === 'string' && typeof r.actionId === 'string' && (typeof r.revision === 'string' || Number.isFinite(r.revision)) && Object.keys(r).length === 3;

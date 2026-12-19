@@ -1,4 +1,4 @@
-// The Dimm City dice rules, as a ruleset for the hub (`createPortalServer(io, { diceRules })`).
+// The Dimm City dice rules: the `dice` of the Dimm City rule set (index.js), which a table's rule set gives the hub.
 // Pure functions; this file imports nothing, so it can be unit-tested on its own.
 //
 // A check is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on
@@ -158,5 +158,5 @@ function label(state) {
 	return mode === 'lucid' ? 'Lucid' : mode === 'surreal' ? 'Surreal' : '';
 }
 
-/** The Dimm City ruleset for `createPortalServer(io, { diceRules: dimmCityDice })`. */
-export const dimmCityDice = { id: 'dimm-city', resolve, read, after, label };
+/** What the hub calls on each roll at a table that plays by the rule set. */
+export const dice = { resolve, read, after, label };

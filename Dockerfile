@@ -12,6 +12,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server.js ./
 COPY src/lib/server ./src/lib/server
+COPY packages ./packages
 COPY --from=build /app/build ./build
 # Before VOLUME: a new named volume takes the owner of this directory.
 RUN mkdir /data && chown node:node /data

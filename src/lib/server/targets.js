@@ -52,7 +52,7 @@ export function mayRead(viewer, target) {
 
 /**
  * A participation as a viewer is sent it. The host sees all of it. A viewer who may read it (`mayRead`) sees the copy
- * and the totals; every other seat sees `basics` only, and nothing at all of a participation that has left but its
+ * and the totals, and whether it is its owner (`mine`); every other seat sees `basics` only, and nothing at all of a participation that has left but its
  * id, its state and its basics.
  * @param {Viewer} viewer
  * @param {Target|null|undefined} target
@@ -66,8 +66,11 @@ export function targetFor(viewer, target) {
 	}
 	if (target.state === 'left') return { ...basics, state: 'left' };
 	if (!mayRead(viewer, target)) return basics;
-	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet };
+	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet, mine: holds(viewer, target) };
 }
+
+/** Whether a viewer is the seat (at its incarnation, and the person where one is named) that plays a participation: its owner. @param {Viewer} viewer @param {Target} target */
+const holds = (viewer, target) => viewer.id === target.seat && viewer.incarnation === target.incarnation && (target.person === null || (viewer.person ?? null) === target.person);
 
 /** The files a participation's basics name: a value written `file:<id>`. Every seat sees the basics. @param {Record<string, any>} basics */
 export const basicsFiles = (basics) =>

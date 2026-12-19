@@ -35,7 +35,7 @@ async function table(dir, options = {}, names = []) {
 	let hub = await make();
 	started.push(hub);
 	const hostSocket = await hub.connect();
-	const created = await createSession(hostSocket, 'Game', 'Dana');
+	const created = await createSession(hostSocket, 'Game', 'Dana', options.ruleSets?.[0]?.name);
 	const players = [];
 	for (const name of names) {
 		const socket = await hub.connect();
@@ -371,7 +371,7 @@ describe('derived numbers are the ones play computes', () => {
 
 describe('every kind of metadata change reaches storage by itself', () => {
 	test('a roll, as the last change', async () => {
-		const t = await table(await tmpDir(), { diceRules: counting }, ['Pat']);
+		const t = await table(await tmpDir(), { ruleSets: [counting] }, ['Pat']);
 		await t.hub.hub.flush(); // what the join queued is written: only the roll is left
 		t.players[0].socket.emit('requestDiceRoll', { expression: '1d6' });
 		await until(() => received(t.hostSocket, 'diceRollResult').length, 'the roll');

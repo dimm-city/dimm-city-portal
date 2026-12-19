@@ -3,7 +3,6 @@
  * All state lives inside `createPortalServer`, so two hubs in one process are independent.
  */
 
-export { dimmCityDice } from './dimmCityDice.js';
 export { createFileStorage } from './fileStorage.js';
 
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
@@ -14,7 +13,7 @@ import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from '.
 import { MAX_RECORD_OPS, actorOf, append, freezeHeader, kept, newRecord, operationsText, receiptOf, resumed, sha256, storedLines } from './records.js';
 import { FILE_ID_PATTERN, MAX_FILES, isPicture, itemFiles, mayReadFile } from './files.js';
 import { exportText, readExport } from './roomExport.js';
-import { decideAction, installRuleSets, pinKey } from './rulesets.js';
+import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
@@ -61,7 +60,7 @@ import { createApiHandler } from './http.js';
  * @property {string} result
  * @property {Object|null} diceTheme
  * @property {number} at
- * Ruleset only (see `diceRules`):
+ * Dice rules only (the `dice` of the table's rule set):
  * @property {string} [asked]
  * @property {string} [name]
  * @property {number[]} [dice]
@@ -106,6 +105,7 @@ import { createApiHandler } from './http.js';
  * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
+ * @property {string|null} ruleSetName - the rule set the table has chosen (a setting): the next Start pins its newest installed version
  * @property {Map<string, { type: string, size: number, sha256: string }>} files - the files at the table; the bytes are in storage
  * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
@@ -508,9 +508,8 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 }
 
 /**
- * A dice ruleset: pure functions the hub calls on every roll. See `dimmCityDice`.
+ * A rule set's dice: pure functions the hub calls on every roll at a table that plays by it (docs/rulesets.md).
  * @typedef {Object} DiceRules
- * @property {string} id
  * @property {(asked: string, state: any, who: { host: boolean }) => { expression: string, note?: string }} resolve
  * @property {(result: string) => { name: string, dice: number[], kept: number, picked: boolean, outcome?: string, description?: string }} read
  * @property {(summary: any, state: any, who: { host: boolean }) => any} after
@@ -583,26 +582,19 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites', limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
 	const compactAfterCommands = options.compactAfterCommands ?? DEFAULT_COMPACT_AFTER_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
-	const rules = options.diceRules ?? null;
-	/** The rule sets this Portal has, by `name@version`: a sitting names one at Start and keeps it. */
+	/** The rule sets this Portal has, by `name@version`: a table chooses one by name, a sitting pins it at Start and keeps it. */
 	const ruleSets = installRuleSets(options.ruleSets);
-	if (
-		rules !== null &&
-		(typeof rules !== 'object' ||
-			typeof rules.id !== 'string' ||
-			['resolve', 'read', 'after', 'label'].some((k) => typeof rules[k] !== 'function'))
-	) {
-		throw new TypeError(
-			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
-		);
-	}
+	/** The rule set a table's sitting is pinned to, when this Portal has it. @param {SessionRecord} session */
+	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
+	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
+	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
 	const given = options.storage;
 	if (
 		given !== undefined &&
@@ -781,12 +773,13 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
-	 * The ruleset's label for a state, '' when there is no ruleset or it misbehaves.
+	 * The dice rules' label for a state, '' when the table has none or they misbehave.
+	 * @param {SessionRecord} session
 	 * @param {unknown} state
 	 */
-	function safeLabel(state) {
+	function safeLabel(session, state) {
 		try {
-			const text = rules?.label(structuredClone(state));
+			const text = diceOf(session)?.label(structuredClone(state));
 			return typeof text === 'string' && text.length <= MAX_RULESET_TEXT ? text : '';
 		} catch {
 			return '';
@@ -903,6 +896,7 @@ export function createPortalServer(io, options = {}) {
 			chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 			targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
+			ruleset: ruleSetFor(ruleSetOf(session)),
 			fog: session.fog.map((entry) => entry.op)
 		};
 	}
@@ -924,7 +918,7 @@ export function createPortalServer(io, options = {}) {
 				name: player.name,
 				host: player.host,
 				tokenComponentId: player.tokenComponentId,
-				...(rules ? { diceNext: safeLabel(player.diceState) } : {})
+				...(diceOf(session) ? { diceNext: safeLabel(session, player.diceState) } : {})
 			},
 			...(secret ? { secret } : {}),
 			rejoined,
@@ -1586,7 +1580,7 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
@@ -1624,6 +1618,7 @@ export function createPortalServer(io, options = {}) {
 			seq: change.seq ?? session.seq,
 			records: [...(change.records ?? session.records)].map(([sitting, rec]) => [sitting, kept(rec)]),
 			ruleset: change.ruleset === undefined ? session.ruleset : change.ruleset,
+			ruleSetName: change.ruleSetName === undefined ? session.ruleSetName : change.ruleSetName,
 			files: [...(change.files ?? session.files)],
 			closed: change.closed ?? session.closed,
 			fog: (change.fog ?? session.fog).map((entry) => entry.op)
@@ -1836,6 +1831,7 @@ export function createPortalServer(io, options = {}) {
 			seq: Number.isSafeInteger(meta.seq) ? meta.seq : 0,
 			records: new Map(meta.records ?? []),
 			ruleset: meta.ruleset ?? null,
+			ruleSetName: typeof meta.ruleSetName === 'string' ? meta.ruleSetName : null,
 			files: new Map(meta.files ?? []),
 			closed: meta.closed ?? null,
 			commands: [],
@@ -2400,9 +2396,9 @@ export function createPortalServer(io, options = {}) {
 			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
 		);
 
-	/** @param {Record<string, any>} p @returns {{ error: string, status?: number }|{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean }} */
+	/** @param {Record<string, any>} p @returns {{ error: string, status?: number }|{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, ruleSetName?: string|null }} */
 	function roomSettings(p) {
-		const out = /** @type {{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean }} */ ({});
+		const out = /** @type {{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, ruleSetName?: string|null }} */ ({});
 		if (p.name !== undefined) {
 			const name = cleanName(p.name);
 			if (!name) return { error: 'A name of 1 to 60 characters is required.' };
@@ -2413,9 +2409,13 @@ export function createPortalServer(io, options = {}) {
 			const days = (/** @type {unknown} */ v) => v === undefined || v === null || (Number.isInteger(v) && /** @type {number} */ (v) >= 1 && /** @type {number} */ (v) <= MAX_AUTO_DAYS);
 			const bool = (/** @type {unknown} */ v) => v === undefined || typeof v === 'boolean';
 			const contract = (/** @type {unknown} */ v) => v === undefined || (Number.isSafeInteger(v) && /** @type {number} */ (v) >= 1);
-			if (!isPlainObject(s) || !bool(s.invites) || !bool(s.privateForGuests) || !days(s.autoEndDays) || !days(s.autoDeleteDays) || !contract(s.contract) || Object.keys(s).some((k) => k !== 'contract' && !SETTING_NAMES.includes(k))) {
-				return { error: 'Settings are { invites, privateForGuests: true or false, autoEndDays, autoDeleteDays: whole days or null, contract: a whole number }.' };
+			if (!isPlainObject(s) || !bool(s.invites) || !bool(s.privateForGuests) || !days(s.autoEndDays) || !days(s.autoDeleteDays) || !contract(s.contract) || Object.keys(s).some((k) => !['contract', 'ruleset', ...SETTING_NAMES].includes(k))) {
+				return { error: 'Settings are { invites, privateForGuests: true or false, autoEndDays, autoDeleteDays: whole days or null, ruleset: a rule set\u2019s name or null, contract: a whole number }.' };
 			}
+			if (s.ruleset !== undefined && s.ruleset !== null && !(typeof s.ruleset === 'string' && newestPin(ruleSets, s.ruleset))) {
+				return { error: 'This Portal does not have that rule set.', status: 409 };
+			}
+			if (s.ruleset !== undefined) out.ruleSetName = s.ruleset;
 			// The contract is a requirement checked now, not a setting kept: a table that needs more than this Portal has is refused.
 			if (s.contract > CONTRACT) return { error: `That table needs contract version ${s.contract}; this Portal keeps version ${CONTRACT}.`, status: 409 };
 			for (const k of SETTING_NAMES) if (s[k] !== undefined) /** @type {any} */ (out)[k] = s[k];
@@ -2461,6 +2461,7 @@ export function createPortalServer(io, options = {}) {
 			seq: 0,
 			records: new Map(),
 			ruleset: null,
+			ruleSetName: settings.ruleSetName ?? null,
 			files: new Map(),
 			closed: null,
 			commands: [],
@@ -2564,6 +2565,7 @@ export function createPortalServer(io, options = {}) {
 			seq: doc.seq,
 			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats }]] : [],
 			ruleset: doc.ruleset,
+			ruleSetName: given.ruleSetName ?? null,
 			files: [...read.files].map(([id, f]) => [id, { type: f.type, size: f.bytes.length, sha256: sha256(f.bytes) }]),
 			closed: null
 		};
@@ -2659,7 +2661,7 @@ export function createPortalServer(io, options = {}) {
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
-			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays },
+			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 			targets: [...session.targets.values()].map((target) => targetFor(who, target)).filter((target) => target !== null)
@@ -2732,7 +2734,9 @@ export function createPortalServer(io, options = {}) {
 	function decideStart(session, p) {
 		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
 		if (!keepsRecords) return { error: 'This Portal\u2019s storage cannot keep a sitting\u2019s record.', status: 501 };
-		const pin = p.ruleset;
+		// The table's chosen rule set gives the pin unless the Start names a version of it (another rule set than the table's is refused).
+		const pin = p.ruleset ?? (session.ruleSetName ? newestPin(ruleSets, session.ruleSetName) ?? undefined : undefined);
+		if (session.ruleSetName && pin?.name !== session.ruleSetName) return { error: `This table plays by the rule set ${session.ruleSetName}: the Start must name it, and this Portal must have it.`, status: 409 };
 		if (pin !== undefined && !(isPlainObject(pin) && typeof pin.name === 'string' && typeof pin.version === 'string' && ruleSets.has(pinKey(/** @type {any} */ (pin))))) {
 			return { error: 'This Portal does not have that rule set at that version.', status: 409 };
 		}
@@ -3006,7 +3010,7 @@ export function createPortalServer(io, options = {}) {
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
 	function actionWho(session, action) {
-		const rules = session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined;
+		const rules = ruleSetOf(session);
 		return rules && typeof action === 'string' && Object.hasOwn(rules.actions, action) ? rules.actions[action].who : undefined;
 	}
 
@@ -3026,8 +3030,7 @@ export function createPortalServer(io, options = {}) {
 		const denied = authorize(caller, 'actions.use', { target: correctable(session, caller, p.target), who: actionWho(session, p.action) });
 		if (denied) return denied;
 		if (!target || target.state === 'left') return { error: 'That participation has left.', status: 409 };
-		const rules = (session.ruleset && ruleSets.get(pinKey(session.ruleset))) || null;
-		const decided = decideAction({ rules, target, p, roll: rollValues });
+		const decided = decideAction({ rules: ruleSetOf(session) ?? null, target, p, roll: rollValues });
 		if ('error' in decided) return decided;
 		const targets = new Map(session.targets).set(target.id, decided.after);
 		return {
@@ -3236,6 +3239,9 @@ export function createPortalServer(io, options = {}) {
 			const playerName = user ? user.name : cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
+			// A browser's table starts its sitting here, so it pins the rule set it asks for (by name: the newest installed version).
+			const ruleset = data?.ruleset === undefined ? null : typeof data.ruleset === 'string' ? newestPin(ruleSets, data.ruleset) : null;
+			if (data?.ruleset !== undefined && !ruleset) return sendError('This server does not have that rule set.');
 
 			const secret = newSecret();
 			const host = newPlayer(playerName, true, user?.id ?? null, secret);
@@ -3267,7 +3273,8 @@ export function createPortalServer(io, options = {}) {
 				itemOps: new Map(),
 				seq: 0,
 				records: new Map(),
-				ruleset: null,
+				ruleset,
+				ruleSetName: null,
 				files: new Map(),
 				closed: null,
 				commands: [],
@@ -3599,6 +3606,8 @@ export function createPortalServer(io, options = {}) {
 		through('itemDelete', 'items.delete');
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');
+		// A seat takes an action of the table's rule set on a participation; the rule set says who may and computes the result.
+		through('actionUse', 'actions.use');
 
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
@@ -3791,6 +3800,7 @@ export function createPortalServer(io, options = {}) {
 				/** @type {any} */
 				let extra = null;
 				let nextState = player.diceState;
+				const rules = diceOf(session);
 				if (rules) {
 					try {
 						const who = { host: player.host };
@@ -4017,7 +4027,7 @@ export function createPortalServer(io, options = {}) {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone' }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',
@@ -4047,6 +4057,7 @@ export function createPortalServer(io, options = {}) {
 			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete') },
 			targets: { put: call('targets.put'), delete: call('targets.delete'), audience: call('targets.audience') },
 			values: { correct: call('values.correct') },
+			actions: { use: call('actions.use') },
 			sites: { create: call('sites.create'), list: call('sites.list'), revoke: call('sites.revoke') }
 		},
 		/** Callers this process may name itself: the code that imports the Portal is trusted. */

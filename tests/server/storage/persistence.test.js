@@ -26,12 +26,12 @@ after(removeTmpDirs);
 describe('a session survives a restart', () => {
 	test('seats, ownership, log, dice, fog and chat come back through the protocol alone', async () => {
 		const dir = await tmpDir();
-		const options = () => ({ storage: createFileStorage(dir), diceRules: counting, compactAfterCommands: 4 });
+		const options = () => ({ storage: createFileStorage(dir), ruleSets: [counting], compactAfterCommands: 4 });
 		const first = await startHub(options());
 
 		// ---- before the restart ----
 		const hostSocket = await first.connect();
-		const created = await createSession(hostSocket, 'Friday Game', 'Dana');
+		const created = await createSession(hostSocket, 'Friday Game', 'Dana', 'counting');
 		const aSocket = await first.connect();
 		const a = await joinSession(aSocket, created.sessionId, 'Ari');
 		const bSocket = await first.connect();

@@ -16,13 +16,17 @@ export const tmpDir = async () => {
 /** Pass to `after`. */
 export const removeTmpDirs = () => Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
 
-/** A ruleset whose state is a count, so each seat's pending state is easy to tell apart. */
+/** A rule set whose dice keep a count, so each seat's pending state is easy to tell apart. */
 export const counting = {
-	id: 'counting',
-	resolve: (asked) => ({ expression: asked }),
-	read: () => ({ name: 'roll', dice: [1], kept: 1, picked: false }),
-	after: (_summary, state, who) => (who.host ? '' : (Number(state) || 0) + 1),
-	label: (state) => (state ? `pending ${state}` : '')
+	name: 'counting',
+	version: '1',
+	actions: {},
+	dice: {
+		resolve: (asked) => ({ expression: asked }),
+		read: () => ({ name: 'roll', dice: [1], kept: 1, picked: false }),
+		after: (_summary, state, who) => (who.host ? '' : (Number(state) || 0) + 1),
+		label: (state) => (state ? `pending ${state}` : '')
+	}
 };
 
 /** A host or player socket that numbers its commands as a client does. */

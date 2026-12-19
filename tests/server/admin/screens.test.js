@@ -112,11 +112,11 @@ describe('section 8: settings of a table', () => {
 		const api = await open();
 		const site = await newSite(api);
 		const mine = await api.call(api.operator, 'PUT', '/rooms/mine', { name: 'Mine' });
-		assert.deepEqual(mine.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: 30 });
+		assert.deepEqual(mine.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: 30, ruleset: null });
 		const theirs = await api.call(site.key, 'PUT', '/rooms/theirs', { name: 'Theirs' });
-		assert.deepEqual(theirs.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: null });
+		assert.deepEqual(theirs.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: null, ruleset: null });
 		const changed = await api.call(api.operator, 'PUT', '/rooms/mine', { settings: { autoEndDays: null, autoDeleteDays: 7, privateForGuests: false, invites: false } });
-		assert.deepEqual(changed.body.settings, { invites: false, privateForGuests: false, autoEndDays: null, autoDeleteDays: 7 });
+		assert.deepEqual(changed.body.settings, { invites: false, privateForGuests: false, autoEndDays: null, autoDeleteDays: 7, ruleset: null });
 		assert.deepEqual((await api.call(api.operator, 'GET', '/rooms/mine')).body.settings, changed.body.settings);
 		for (const bad of [{ autoEndDays: 0 }, { autoEndDays: 1.5 }, { autoDeleteDays: '30' }, { autoEndDays: 99999 }, { privateForGuests: 'no' }, { other: true }]) {
 			assert.equal((await api.call(api.operator, 'PUT', '/rooms/mine', { settings: bad })).status, 400, JSON.stringify(bad));

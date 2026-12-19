@@ -29,13 +29,17 @@ const USERS = {
 const authenticate = (handshake) => USERS[handshake.auth?.token];
 const connectAs = (t, token, extra = {}) => t.connect({ token, ...extra });
 
-/** A ruleset that only counts rolls, so a seat's dice state is easy to read. */
+/** A rule set whose dice only count rolls, so a seat's dice state is easy to read. */
 const counting = {
-	id: 'counting',
-	resolve: (asked) => ({ expression: asked }),
-	read: () => ({ name: 'n', dice: [1], kept: 1, picked: true }),
-	after: (summary, state) => (state === '' ? 1 : state + 1),
-	label: (state) => (state ? `n=${state}` : '')
+	name: 'counting',
+	version: '1',
+	actions: {},
+	dice: {
+		resolve: (asked) => ({ expression: asked }),
+		read: () => ({ name: 'n', dice: [1], kept: 1, picked: true }),
+		after: (summary, state) => (state === '' ? 1 : state + 1),
+		label: (state) => (state ? `n=${state}` : '')
+	}
 };
 
 /**
@@ -418,10 +422,10 @@ describe('authenticate: seats', () => {
 	});
 
 	test('leaving keeps the seat with its token and dice state; joining again returns to it', async () => {
-		const t = await startHub({ authenticate, diceRules: counting });
+		const t = await startHub({ authenticate, ruleSets: [counting] });
 		try {
 			const host = await connectAs(t, 'ada');
-			const created = await createSession(host);
+			const created = await createSession(host, undefined, undefined, 'counting');
 			const bo = await connectAs(t, 'bo');
 			const joined = await joinSession(bo, created.sessionId);
 			const tab2 = await connectAs(t, 'bo');
@@ -577,12 +581,12 @@ describe('authenticate: seats', () => {
 	});
 
 	test('a handshake with no sessionId does nothing, and the user id appears in no payload', async () => {
-		const t = await startHub({ authenticate, diceRules: counting });
+		const t = await startHub({ authenticate, ruleSets: [counting] });
 		try {
 			const sockets = [];
 			const host = await connectAs(t, 'ada');
 			sockets.push(host);
-			const created = await createSession(host);
+			const created = await createSession(host, undefined, undefined, 'counting');
 			const bo = await connectAs(t, 'bo');
 			sockets.push(bo);
 			await joinSession(bo, created.sessionId);
@@ -893,10 +897,10 @@ describe('authenticate: guests', () => {
 	const credentials = (payload) => ({ sessionId: payload.sessionId, playerId: payload.player.id, secret: payload.secret });
 
 	test('a guest creates, joins and rolls under the name typed in the form; a reload resumes the seat; Leave removes it', async () => {
-		const t = await startHub({ authenticate: withGuests, diceRules: counting });
+		const t = await startHub({ authenticate: withGuests, ruleSets: [counting] });
 		try {
 			const host = await t.connect();
-			const created = await createSession(host, 'Table', 'Hana');
+			const created = await createSession(host, 'Table', 'Hana', 'counting');
 			assert.equal(created.player.name, 'Hana');
 			assert.equal(typeof created.secret, 'string');
 			const pip = await t.connect();
@@ -1008,10 +1012,10 @@ describe('authenticate: guests', () => {
 	});
 
 	test('a user and a guest sit in one session: each roster shows both and no payload carries the user id', async () => {
-		const t = await startHub({ authenticate: withGuests, diceRules: counting });
+		const t = await startHub({ authenticate: withGuests, ruleSets: [counting] });
 		try {
 			const ada = await connectAs(t, 'ada');
-			const created = await createSession(ada);
+			const created = await createSession(ada, undefined, undefined, 'counting');
 			const bo = await connectAs(t, 'bo');
 			const boSeat = await joinSession(bo, created.sessionId);
 			const gus = await t.connect();

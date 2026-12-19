@@ -4,6 +4,7 @@
 //   node scripts/test-server.js                      every file under tests/server
 //   node scripts/test-server.js session storage      the files of those areas (folders of tests/server)
 //   node scripts/test-server.js tests/server/dice/dice.test.js
+//   node scripts/test-server.js packages/ruleset-dimm-city
 //   node scripts/test-server.js session --test-name-pattern="operation ids"
 //
 // An argument that starts with `-` goes to `node --test` as it is. `npm run test:server -- <args>` is the same.
@@ -26,8 +27,8 @@ for (const arg of process.argv.slice(2)) {
 		process.exit(2);
 	}
 }
-// Every file, the ones not yet in an area folder included.
-if (!files.length) files.push(`${ROOT}/**/*.test.js`);
+// Every file, the ones not yet in an area folder included, and the rule-set packages' own tests (packages/<name>/).
+if (!files.length) files.push(`${ROOT}/**/*.test.js`, 'packages/*/*.test.js');
 
 // The files wait on the network and on timers far more than they use the CPU, so more of them run at once
 // than there are cores: twice as many (8 on 4 cores). Each file is its own process and every hub listens on a

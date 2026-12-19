@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { Server } from 'socket.io';
 import { startHub, createSession, joinSession, received, settle, once } from '../fixtures.js';
-import { dimmCityDice, createPortalServer } from '../../../src/lib/server/PortalServer.js';
+import { createPortalServer } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
+
+/** A rule set that has only dice, for a test of what the hub does with them: a table chooses it by its name. */
+const gameWith = (dice) => ({ name: 'game', version: '1.0.0', actions: {}, dice });
 
 // Deterministic dice: crypto.randomInt takes values from a queue, then falls back to the real one.
 const require = createRequire(import.meta.url);
@@ -38,7 +42,7 @@ async function roll(from, on, expression, diceTheme) {
 async function table(hub) {
 	queue.length = 0;
 	const host = await hub.connect();
-	const created = await createSession(host);
+	const created = await createSession(host, undefined, undefined, 'dimm-city');
 	const a = await hub.connect();
 	const joinedA = await joinSession(a, created.sessionId, 'Ari');
 	const b = await hub.connect();
@@ -51,7 +55,7 @@ async function table(hub) {
 describe('Dimm City rules on the hub', () => {
 	/** @type {Awaited<ReturnType<typeof startHub>>} */
 	let t;
-	before(async () => (t = await startHub({ diceRules: dimmCityDice })));
+	before(async () => (t = await startHub({ ruleSets: [dimmCity] })));
 	after(() => t.close());
 
 	test('a plain check with nothing pending is rolled as asked, with every ruleset field', async () => {
@@ -381,7 +385,7 @@ describe('Dimm City rules on the hub', () => {
 		assert.equal((await roll(s.b, s.host, PLAIN)).expression, SURREAL);
 		// a second session is separate too
 		const host2 = await t.connect();
-		const created2 = await createSession(host2);
+		const created2 = await createSession(host2, undefined, undefined, 'dimm-city');
 		const p2 = await t.connect();
 		await joinSession(p2, created2.sessionId, 'Ari');
 		dice(5);
@@ -447,7 +451,6 @@ describe('no ruleset', () => {
 describe('a misbehaving ruleset never takes the hub down or changes the state', () => {
 	/** A small stateful ruleset whose parts can be broken one at a time. */
 	const make = (broken = {}) => ({
-		id: 'test',
 		resolve: (asked, state) => broken.resolve?.(asked, state) ?? { expression: asked },
 		read: (result) => broken.read?.(result) ?? { name: 'n', dice: [1], kept: 1, picked: true },
 		after: (summary, state) => (broken.after ? broken.after(summary, state) : { n: state.n + 1 }),
@@ -488,10 +491,10 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 	};
 
 	test('the healthy test ruleset rolls, so the cases below fail for their own reason', async () => {
-		const t = await startHub({ diceRules: withState(make()) });
+		const t = await startHub({ ruleSets: [gameWith(withState(make()))] });
 		try {
 			const host = await t.connect();
-			const created = await createSession(host);
+			const created = await createSession(host, undefined, undefined, 'game');
 			const p = await t.connect();
 			await joinSession(p, created.sessionId, 'Pat');
 			const r = await roll(p, host, '1d6');
@@ -506,10 +509,10 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 		test(name, async () => {
 			const errors = mock.method(console, 'error', () => {});
 			const rules = withState(make(broken));
-			const t = await startHub({ diceRules: rules });
+			const t = await startHub({ ruleSets: [gameWith(rules)] });
 			try {
 				const host = await t.connect();
-				const created = await createSession(host);
+				const created = await createSession(host, undefined, undefined, 'game');
 				const p = await t.connect();
 				const joined = await joinSession(p, created.sessionId, 'Pat');
 				await settle();
@@ -537,7 +540,6 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 	test('a failed roll leaves the state alone and a later good roll sees it', async () => {
 		let breakNow = false;
 		const rules = {
-			id: 'counter',
 			resolve: (asked, st) => {
 				if (breakNow) throw new Error('boom');
 				return { expression: asked, note: `n was ${st.n}` };
@@ -554,10 +556,10 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 			label: (st) => rules.label(st === '' ? { n: 0 } : st)
 		};
 		mock.method(console, 'error', () => {});
-		const t = await startHub({ diceRules: wrapped });
+		const t = await startHub({ ruleSets: [gameWith(wrapped)] });
 		try {
 			const host = await t.connect();
-			const created = await createSession(host);
+			const created = await createSession(host, undefined, undefined, 'game');
 			const p = await t.connect();
 			await joinSession(p, created.sessionId, 'Pat');
 			assert.equal((await roll(p, host, '1d6')).note, 'n was 0');
@@ -578,20 +580,20 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 		}
 	});
 
-	test('a ruleset that is not an object with the functions throws at startup', async () => {
+	test('dice that are not an object with the four functions make the rule set refused at startup', async () => {
 		const good = make();
-		for (const diceRules of ['x', 5, [], () => {}, {}, true, { ...good, id: 5 }, { ...good, read: undefined }, { ...good, label: 'x' }]) {
-			assert.throws(() => createPortalServer(new Server(), { diceRules }), TypeError, String(diceRules));
+		for (const dice of ['x', 5, [], () => {}, {}, true, null, { ...good, read: undefined }, { ...good, label: 'x' }]) {
+			assert.throws(() => createPortalServer(new Server(), { ruleSets: [gameWith(dice)] }), TypeError, String(dice));
 		}
-		assert.doesNotThrow(() => createPortalServer(new Server(), { diceRules: undefined }));
-		assert.doesNotThrow(() => createPortalServer(new Server(), { diceRules: null }));
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [gameWith(good)] }));
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ name: 'plain', version: '1', actions: {} }] }), 'dice are optional');
 	});
 
 	test('a class instance works as a ruleset', async () => {
 		class Counting {
-			id = 'class';
+			note = 'class';
 			resolve(asked) {
-				return { expression: asked, note: this.id };
+				return { expression: asked, note: this.note };
 			}
 			read() {
 				return { name: 'n', dice: [1], kept: 1, picked: true };
@@ -603,10 +605,10 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 				return state ? `n=${state}` : '';
 			}
 		}
-		const t = await startHub({ diceRules: new Counting() });
+		const t = await startHub({ ruleSets: [gameWith(new Counting())] });
 		try {
 			const host = await t.connect();
-			const created = await createSession(host);
+			const created = await createSession(host, undefined, undefined, 'game');
 			assert.equal(created.player.diceNext, '');
 			const r = await roll(host, host, '1d6');
 			assert.deepEqual([r.note, r.next], ['class', 'n=1']);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LADDER, isCheck, judgeKept, describeKept, dimmCityDice as rules } from '../../../src/lib/server/dimmCityDice.js';
+import { LADDER, isCheck, judgeKept, describeKept, dice as rules } from './dice.js';
 
 const PLAIN = '1d20{success}';
 const LUCID = '2d20{success}{l}';
@@ -8,8 +8,7 @@ const SURREAL = '2d20{success}{s}';
 const player = { host: false };
 const host = { host: true };
 
-test('the ruleset has the interface the hub needs', () => {
-	assert.equal(rules.id, 'dimm-city');
+test('the dice rules have the interface the hub needs', () => {
 	for (const fn of ['resolve', 'read', 'after', 'label']) assert.equal(typeof rules[fn], 'function', fn);
 });
 

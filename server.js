@@ -1,7 +1,8 @@
 import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
-import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { createFileStorage, createPortalServer } from './src/lib/server/PortalServer.js';
+import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
 
@@ -70,7 +71,7 @@ const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefine
 // WHO_MAY_OPEN: 'anyone' (the default) or 'sites': only sites and the operator open tables, through the API.
 const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
+const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
 serveApi = mountApi(portalServer.handler, API_BASE);
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
