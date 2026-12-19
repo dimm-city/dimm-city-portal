@@ -107,8 +107,7 @@ describe('who may do what', () => {
 	});
 
 	test('a site cannot see, list or guess another site\u2019s table: the same 404 as for a table that is not there', async () => {
-		// eslint-disable-next-line no-unused-vars
-		const { api, a, b, table } = await world();
+		const { api, a, b } = await world();
 		const mine = await api.call(b.key, 'GET', '/rooms/c12');
 		const none = await api.call(b.key, 'GET', '/rooms/nothing-here');
 		assert.deepEqual([mine.status, mine.body], [404, none.body && none.status === 404 ? mine.body : null]);
@@ -123,8 +122,7 @@ describe('who may do what', () => {
 	});
 
 	test('a wrong credential is no credential; a revoked site is nobody, also for its tickets', async () => {
-		// eslint-disable-next-line no-unused-vars
-		const { api, a, table } = await world();
+		const { api, a } = await world();
 		assert.equal((await api.call('dco_wrong', 'GET', '/rooms')).status, 401);
 		assert.equal((await api.call(`${a.key}x`, 'GET', '/rooms')).status, 401);
 		assert.equal((await api.call('Seat c12:bo:wrong', 'GET', '/rooms/c12')).status, 401);
@@ -169,8 +167,6 @@ describe('operation ids, status codes and the answers a repeat gets', () => {
 		assert.equal((await put('ok')).status, 409, 'it exists');
 		assert.equal((await api.call(a.key, 'PUT', '/rooms/c12/items/z', { op: opId(), sitting: table.sitting, generation: 'old', type: 't', audience: 'host' })).status, 409, 'old generation');
 		assert.equal((await api.call(a.key, 'PUT', '/rooms/c12/items/z', { op: opId(), sitting: 'other', generation: table.generation, type: 't', audience: 'host' })).status, 409, 'another sitting');
-		const bad = await api.handlerRaw?.();
-		assert.equal(bad, undefined);
 		const notJson = await t(api, a.key);
 		assert.equal(notJson.status, 400);
 		assert.equal((await api.call(a.key, 'GET', '/nothing')).status, 404);
@@ -202,7 +198,7 @@ describe('operation ids, status codes and the answers a repeat gets', () => {
 
 /** A body that is not JSON, sent to the handler directly. */
 async function t(api, key) {
-	const res = await api.hub.handler(new Request('http://x/api/rooms/c12', { method: 'PUT', headers: { authorization: `Bearer ${key}` }, body: '{nope' }), { base: '/api' });
+	const res = await api.hub.handler(new Request('http://x/api/rooms/c12', { method: 'PUT', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: '{nope' }), { base: '/api' });
 	return { status: res.status };
 }
 
@@ -368,15 +364,14 @@ describe('store before confirm, for every new write', () => {
 	}
 
 	const cases = [
-		['a seat is added', (table) => table.send('PUT', '/seats/cy', { name: 'Cy' }), (s) => s.players.length],
-		['a seat is taken away', (table) => table.send('DELETE', '/seats/bo'), (s) => s.players.length],
-		['a new invite is made', (table) => table.send('POST', '/seats/ana/invite'), (s) => s.secrets],
-		['a participation is registered', (table) => table.send('PUT', '/targets/p1', { seat: 'ana', incarnation: 1, values: { hp: 5 }, basics: { name: 'Rook' }, sheet: { type: 's', revision: 1, files: [], data: { secret: 'x' } } }), (s) => s.targets],
-		['the sitting is paused', (table) => table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' }), (s) => s.state]
+		['a seat is added', (table) => table.send('PUT', '/seats/cy', { name: 'Cy' })],
+		['a seat is taken away', (table) => table.send('DELETE', '/seats/bo')],
+		['a new invite is made', (table) => table.send('POST', '/seats/ana/invite')],
+		['a participation is registered', (table) => table.send('PUT', '/targets/p1', { seat: 'ana', incarnation: 1, values: { hp: 5 }, basics: { name: 'Rook' }, sheet: { type: 's', revision: 1, files: [], data: { secret: 'x' } } })],
+		['the sitting is paused', (table) => table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })]
 	];
 
-	// eslint-disable-next-line no-unused-vars
-	for (const [what, send, observe] of cases) {
+	for (const [what, send] of cases) {
 		test(`${what}: nobody is told, and no answer is given, until it is stored; then both`, async () => {
 			const dir = await tmpDir();
 			const h = held(dir);

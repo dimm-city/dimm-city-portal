@@ -3,7 +3,7 @@
  * socket, a function call or an HTTP request, asks it before anything else.
  */
 
-/** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null, moderate: boolean }} Caller */
+/** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null }} Caller */
 
 export const NO_CALLER = /** @type {Caller} */ ({ kind: 'none' });
 /** What a room, a seat and an id of one's own may look like: they are in addresses, file names and tickets. */

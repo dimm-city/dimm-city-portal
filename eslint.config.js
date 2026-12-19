@@ -15,7 +15,9 @@ export default [
 				...globals.browser,
 				...globals.node
 			}
-		}
+		},
+		// `const { dropped, ...kept } = value` leaves `dropped` unused on purpose.
+		rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }] }
 	},
 	{
 		ignores: ['build/', '.svelte-kit/', 'dist/', 'test-results/', 'playwright-report/']

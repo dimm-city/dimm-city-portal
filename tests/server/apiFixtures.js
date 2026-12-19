@@ -63,7 +63,7 @@ export async function openTable(api, site, room = 'c12', settings = {}) {
 /** A ticket for a seat of a table, as the site would sign it. Anything in `over` replaces a claim. */
 export function ticketFor(table, seat, incarnation, person, over = {}, key = table.site.key) {
 	return createSeatTicket(
-		{ site: table.site.id, portal: table.site.portal, room: table.room, sitting: table.sitting, generation: table.generation, seat, incarnation, person, name: person.replace(/^p-/, 'Name '), ...over },
+		{ site: table.site.id, portal: table.site.portal, room: table.room, sitting: table.sitting, generation: table.generation, seat, incarnation, person, name: person.replace(/^p-/, 'Name '), moderate: seat === 'host', ...over },
 		key
 	);
 }

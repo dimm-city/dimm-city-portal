@@ -34,23 +34,38 @@ const MAX_PERSON_LENGTH = 128;
  * @property {string} [followedBy] - set on a left participation once another has followed it
  */
 
+/** @typedef {{ id: string, host: boolean, incarnation?: number, person?: string|null }} Viewer - a seat, as the person its ticket named */
+
 /**
- * A participation as a seat is sent it. The host sees all of it. A seat in the audience sees the copy and the
- * totals; every other seat sees `basics` only, and nothing at all of a participation that has left but its id,
- * its state and its basics.
- * @param {{ id: string, host: boolean, incarnation?: number }} seat
+ * Whether a viewer may read a participation's copy and tracked values: the host, and the seats of its audience. The
+ * owner's seat counts as the owner only when it is held by the participation's person (where one is named): another
+ * person handed the same seat reads the basics, unless the audience is everyone.
+ * @param {Viewer} viewer
+ * @param {Target} target
+ */
+export function mayRead(viewer, target) {
+	if (viewer.host) return true;
+	if (!maySee(viewer, target)) return false;
+	const otherPerson = viewer.id === target.seat && target.person !== null && (viewer.person ?? null) !== target.person;
+	return target.audience === 'everyone' || !otherPerson;
+}
+
+/**
+ * A participation as a viewer is sent it. The host sees all of it. A viewer who may read it (`mayRead`) sees the copy
+ * and the totals; every other seat sees `basics` only, and nothing at all of a participation that has left but its
+ * id, its state and its basics.
+ * @param {Viewer} viewer
  * @param {Target|null|undefined} target
  */
-export function targetFor(seat, target) {
+export function targetFor(viewer, target) {
 	if (!target) return null;
 	const basics = { id: target.id, basics: target.basics };
-	if (seat.host) {
-		// eslint-disable-next-line no-unused-vars
+	if (viewer.host) {
 		const { inc: _inc, followedBy: _followed, person: _person, ...whole } = target;
 		return whole;
 	}
 	if (target.state === 'left') return { ...basics, state: 'left' };
-	if (!maySee(seat, target)) return basics;
+	if (!mayRead(viewer, target)) return basics;
 	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet };
 }
 
@@ -117,7 +132,6 @@ export function decideTarget(session, kind, p, countNodes) {
 			if (taken) return conflict('That participation is registered: its starting values, copy and basics are taken only when the id is new.');
 			if (predecessor !== undefined) return bad('Only a new participation may name a predecessor.');
 			const moved = before.seat !== seat || before.incarnation !== incarnation;
-			// eslint-disable-next-line no-unused-vars
 			const { audience: _a, inc: _i, ...rest } = before;
 			const after = { ...rest, ...(audience === undefined && !moved ? { audience: before.audience, ...(before.inc ? { inc: before.inc } : {}) } : audienceFields), seat, incarnation, person: person ?? before.person };
 			return { before, after: /** @type {Target} */ (after), answer: { ok: true, target: id, rev: after.rev } };
@@ -151,7 +165,6 @@ export function decideTarget(session, kind, p, countNodes) {
 	if (kind === 'audience') {
 		const clean = cleanAudience(p.audience, players);
 		if (!clean) return bad('That is not an audience.');
-		// eslint-disable-next-line no-unused-vars
 		const { inc: _i, ...rest } = before;
 		const inc = incarnationsOf(clean, players);
 		return { before, after: { ...rest, audience: clean, ...(inc ? { inc } : {}) }, answer: { ok: true, target: id } };

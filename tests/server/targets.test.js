@@ -2,7 +2,8 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, ticketFor, sitWith, opId } from './apiFixtures.js';
 import { received, settle } from './fixtures.js';
-import { removeTmpDirs, until } from './storeFixtures.js';
+import { removeTmpDirs, tmpDir, until } from './storeFixtures.js';
+import { createFileStorage } from '../../src/lib/server/PortalServer.js';
 
 after(removeTmpDirs);
 
@@ -96,7 +97,7 @@ describe('correcting a tracked value', () => {
 		assert.equal((await t.correct('hero', { expect: 1, set: { ap: 2 } }, back)).status, 200);
 		// Another person on the same seat incarnation.
 		const other = `Bearer ${ticketFor(t.table, 'ana', t.ana.incarnation, 'p-other')}`;
-		assert.equal((await t.correct('hero', { expect: 2, set: { ap: 1 } }, other)).status, 403);
+		assert.equal((await t.correct('hero', { expect: 2, set: { ap: 1 } }, other)).status, 404, 'another person on the seat does not see it either');
 		// The seat deleted and added again: a replacement player.
 		await t.table.send('DELETE', '/seats/ana');
 		const again = await t.table.seat('ana');
@@ -232,25 +233,16 @@ describe('a predecessor', () => {
 describe('store before confirm', () => {
 	test('a registration whose write fails changes nothing, and can be retried under the same operation id', async () => {
 		let fail = false;
-		const memory = new Map();
-		const storage = {
-			load: async (id) => memory.get(id) ?? null,
-			saveMeta: async (id, meta) => {
-				if (fail) throw new Error('disk full');
-				memory.set(id, { ...(memory.get(id) ?? { commands: [] }), meta });
-			},
-			appendCommand: async () => {},
-			saveSnapshot: async () => {},
-			remove: async (id) => memory.delete(id)
-		};
-		void storage;
-		// The generic store-before-confirm cases for these writes are in api.test.js; this one checks the retry.
-		const t = await world();
-		const op = opId();
-		const body = { op, ...t.table.fence, seat: 'ana', incarnation: t.ana.incarnation, values: { hp: 1 } };
+		const real = createFileStorage(await tmpDir());
+		const t = await world({ storage: { ...real, saveMeta: async (id, meta) => (fail ? Promise.reject(new Error('disk full')) : real.saveMeta(id, meta)) } });
+		const body = { op: opId(), ...t.table.fence, seat: 'ana', incarnation: t.ana.incarnation, values: { hp: 1 } };
+		fail = true;
+		assert.equal((await t.api.call(t.site.key, 'PUT', '/rooms/c12/targets/hero', body)).status, 503);
+		assert.deepEqual((await t.api.call(t.api.operator, 'GET', '/rooms/c12')).body.targets, [], 'nothing registered');
+		fail = false;
 		const a = await t.api.call(t.site.key, 'PUT', '/rooms/c12/targets/hero', body);
-		const b = await t.api.call(t.site.key, 'PUT', '/rooms/c12/targets/hero', body);
-		assert.deepEqual(a, b);
+		assert.equal(a.status, 200);
+		assert.deepEqual(await t.api.call(t.site.key, 'PUT', '/rooms/c12/targets/hero', body), a);
 		assert.equal((await t.api.call(t.site.key, 'PUT', '/rooms/c12/targets/hero', { ...body, values: { hp: 2 } })).status, 409);
 		await t.close();
 	});

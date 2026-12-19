@@ -46,7 +46,6 @@ export const incarnationsOf = (audience, seats) =>
 export function itemFor(seat, item) {
 	if (!item || !maySee(seat, item)) return null;
 	if (seat.host) {
-		// eslint-disable-next-line no-unused-vars
 		const { inc: _inc, ...whole } = item;
 		return whole;
 	}
@@ -125,7 +124,6 @@ export function decideItem(session, kind, p, countNodes) {
 	const audience = cleanAudience(p.audience, session.players);
 	if (!audience) return { error: 'That is not an audience.', status: 400 };
 	if (!allowed(before, audience)) return { error: 'The host may not give this item that audience.', status: 403 };
-	// eslint-disable-next-line no-unused-vars
 	const { inc: _old, ...rest } = before;
 	const inc = incarnationsOf(audience, session.players);
 	const after = { ...rest, audience, ...(inc ? { inc } : {}), version: before.version + 1 };

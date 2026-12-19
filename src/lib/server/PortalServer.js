@@ -9,8 +9,8 @@ export { createFileStorage } from './fileStorage.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
-import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS, maySee } from './items.js';
-import { decideTarget, targetFor, MAX_SHEET_JSON } from './targets.js';
+import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
+import { decideTarget, mayRead, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
@@ -587,8 +587,12 @@ export function createPortalServer(io, options = {}) {
 			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
 		);
 	}
-	/** A table's id in storage: the 16 characters a browser's table has, else a hash of the id a site chose, so storage keeps its one kind of id. @param {string} id */
-	const keyOf = (id) => (SESSION_ID_PATTERN.test(id) ? id : createHash('sha256').update(id).digest('base64url').slice(0, 16));
+	/**
+	 * A table's id in storage: a browser's table keeps its own 16 characters; a table opened through the API (any id a site
+	 * chose, 16 characters long or not) is a hash of its id with a prefix, so no id a site chooses can name another table's files.
+	 * @param {string} id
+	 */
+	const keyOf = (id) => (admin.rooms.has(id) || apiIds.has(id) ? createHash('sha256').update(`api:${id}`).digest('base64url').slice(0, 16) : id);
 	const storage = given && {
 		load: (/** @type {string} */ id) => given.load(keyOf(id)),
 		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
@@ -791,11 +795,19 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
+	 * Who reads, for `itemFor` and `targetFor`: a seat, as the person its ticket named (null without one).
+	 * @param {PlayerRecord} seat
+	 * @param {string|null} [person]
+	 */
+	const viewer = (seat, person = null) => ({ id: seat.id, host: seat.host, incarnation: seat.incarnation, person: person ?? null });
+
+	/**
 	 * What a seat is sent of the table's state: its history is what it was shown, nothing more.
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} seat
+	 * @param {string|null} [person] - the person the seat's ticket named
 	 */
-	function sessionState(session, seat) {
+	function sessionState(session, seat, person = null) {
 		return {
 			sessionId: session.sessionId,
 			sitting: session.sittingId,
@@ -806,7 +818,7 @@ export function createPortalServer(io, options = {}) {
 			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 			chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-			targets: [...session.targets.values()].map((target) => targetFor(seat, target)).filter((target) => target !== null),
+			targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
 			fog: session.fog.map((entry) => entry.op)
 		};
 	}
@@ -816,10 +828,11 @@ export function createPortalServer(io, options = {}) {
 	 * @param {PlayerRecord} player
 	 * @param {boolean} rejoined
 	 * @param {string} [secret] - only when the seat was just made
+	 * @param {string|null} [person] - the person the seat's ticket named
 	 */
-	function joinPayload(session, player, rejoined, secret) {
+	function joinPayload(session, player, rejoined, secret, person = null) {
 		return {
-			...sessionState(session, player),
+			...sessionState(session, player, person),
 			epoch: session.epoch,
 			now: Date.now(),
 			player: {
@@ -930,8 +943,9 @@ export function createPortalServer(io, options = {}) {
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);
 			if (!seat) continue;
-			const now = view(seat, after);
-			const then = view(seat, before);
+			const who = viewer(seat, s.data.person);
+			const now = view(who, after);
+			const then = view(who, before);
 			if (now && JSON.stringify(now) !== JSON.stringify(then)) s.emit(changed, now);
 			else if (!now && then) s.emit(removed, { id: then.id });
 		}
@@ -1006,8 +1020,9 @@ export function createPortalServer(io, options = {}) {
 		if (sessionId) socket.leave(sessionId);
 		delete socket.data.sessionId;
 		delete socket.data.playerId;
+		delete socket.data.incarnation;
 		delete socket.data.person;
-		delete socket.data.moderate;
+		delete socket.data.ticket;
 	}
 
 	/**
@@ -1019,6 +1034,7 @@ export function createPortalServer(io, options = {}) {
 	function bind(socket, session, player) {
 		socket.data.sessionId = session.sessionId;
 		socket.data.playerId = player.id;
+		socket.data.incarnation = player.incarnation;
 		const user = users.get(socket);
 		// The seat follows the name the site has for the user now.
 		if (user && player.userId === user.id && player.name !== user.name) {
@@ -1047,6 +1063,38 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
+	 * Disconnect a socket from its seat at once, telling it why (`event`). Its seat counts one connection fewer.
+	 * @param {SessionRecord} session
+	 * @param {import('socket.io').Socket} s
+	 * @param {string} event
+	 */
+	function dropSocket(session, s, event) {
+		const player = session.players.get(s.data.playerId);
+		s.emit(event, { sessionId: session.sessionId });
+		unbind(s);
+		if (player) player.connections = Math.max(0, player.connections - 1);
+		s.disconnect(true);
+	}
+
+	/**
+	 * A ticket is checked when it is presented. What makes it no longer good closes the door behind it too: the sockets it
+	 * let in (of one site, or of any) are disconnected, and come back with a fresh ticket.
+	 * @param {SessionRecord} session
+	 * @param {string} [site]
+	 */
+	function dropTicketSockets(session, site) {
+		let dropped = false;
+		for (const s of socketsInRoom(session.sessionId)) {
+			if (!s.data.ticket || (site !== undefined && s.data.ticket !== site)) continue;
+			dropSocket(session, s, 'ticketEnded');
+			dropped = true;
+		}
+		if (!dropped) return;
+		broadcastPlayers(session);
+		startEmptyTimerIfNeeded(session);
+	}
+
+	/**
 	 * The session and player a socket is bound to, or null.
 	 * @param {import('socket.io').Socket} socket
 	 */
@@ -1055,7 +1103,8 @@ export function createPortalServer(io, options = {}) {
 		if (typeof sessionId !== 'string') return null;
 		const session = sessions.get(sessionId);
 		const player = session?.players.get(socket.data.playerId);
-		if (!session || !player) {
+		// A seat taken away and added again is another incarnation: a socket of the old one is nobody.
+		if (!session || !player || player.incarnation !== socket.data.incarnation) {
 			unbind(socket);
 			return null;
 		}
@@ -1327,16 +1376,17 @@ export function createPortalServer(io, options = {}) {
 			(found) => {
 				rejoining.delete(socket);
 				if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
-				if (!found) return refuse();
+				// Checked again now: the seat or the sitting may have changed while the ticket was looked at.
+				if (!found || !ticketHolds(found.session, found.player, found.claims)) return refuse();
 				const { session, player, claims } = found;
 				bind(socket, session, player);
 				socket.data.person = claims.person;
-				socket.data.moderate = claims.moderate;
+				socket.data.ticket = claims.site;
 				if (player.name !== claims.name) {
 					player.name = claims.name;
 					persistMeta(session);
 				}
-				socket.emit('sessionJoined', joinPayload(session, player, true));
+				socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
 				socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
 			},
 			(e) => {
@@ -1788,6 +1838,8 @@ export function createPortalServer(io, options = {}) {
 	async function load(sessionId, attempt) {
 		const stored = await storage?.load(sessionId);
 		if (!stored || attempt.abandoned) return null;
+		// What is stored under a key is that key's table only: an API table's files are never another id's table.
+		if ((stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
 		const session = restore(sessionId, stored);
 		sessions.set(sessionId, session);
 		trackWriter(session);
@@ -1800,7 +1852,7 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
-	const loadable = (id) => SESSION_ID_PATTERN.test(id) || admin.rooms.has(id);
+	const loadable = (id) => !opening.has(id) && (SESSION_ID_PATTERN.test(id) || admin.rooms.has(id));
 
 	/** The one load of a stored session that is under way, or a new one. @param {string} sessionId */
 	function loadingOf(sessionId) {
@@ -1829,6 +1881,7 @@ export function createPortalServer(io, options = {}) {
 	 * @returns {Promise<SessionRecord|null>}
 	 */
 	async function fetchSession(sessionId) {
+		await opening.get(sessionId);
 		const live = sessions.get(sessionId);
 		if (live) return live;
 		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
@@ -1884,6 +1937,10 @@ export function createPortalServer(io, options = {}) {
 		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
 		rooms: new Map()
 	};
+	/** API tables being opened, or deleted, that are not in `admin.rooms` at this moment: their storage key is still an API one. @type {Set<string>} */
+	const apiIds = new Set();
+	/** The tables being opened: done when the open is stored, or has failed. @type {Map<string, Promise<void>>} */
+	const opening = new Map();
 	let adminTail = Promise.resolve();
 
 	/** Write the admin state, one write at a time. Rejects when it could not be stored. */
@@ -1918,15 +1975,14 @@ export function createPortalServer(io, options = {}) {
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
-	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @param {boolean} moderate @returns {Caller} */
-	const seatCaller = (session, player, person, moderate) => ({
+	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
+	const seatCaller = (session, player, person) => ({
 		kind: 'seat',
 		room: session.sessionId,
 		seat: player.id,
 		incarnation: player.incarnation,
 		host: player.host,
-		person,
-		moderate
+		person
 	});
 
 	/**
@@ -1942,9 +1998,30 @@ export function createPortalServer(io, options = {}) {
 		if (!claims || claims.portal !== admin.portalId) return null;
 		const session = await fetchSession(claims.room);
 		const player = session?.players.get(claims.seat);
-		if (!session || !player || session.owner !== site.id) return null;
-		if (session.sittingEnded || session.sittingId !== claims.sitting || session.generationId !== claims.generation || player.incarnation !== claims.incarnation) return null;
+		if (!session || !player || !ticketHolds(session, player, claims)) return null;
 		return { session, player, claims };
+	}
+
+	/**
+	 * Whether a checked ticket's claims hold for the table as it stands: the site still issues tickets and owns the table, the
+	 * sitting and generation and the seat's incarnation are the current ones, and the ticket moderates exactly when its
+	 * seat is the host's.
+	 * @param {SessionRecord} session @param {PlayerRecord} player @param {NonNullable<ReturnType<typeof verifySeatTicket>>} claims
+	 */
+	function ticketHolds(session, player, claims) {
+		const site = admin.sites.get(claims.site);
+		return (
+			!!site &&
+			!site.revoked &&
+			sessions.get(session.sessionId) === session &&
+			session.players.get(player.id) === player &&
+			session.owner === site.id &&
+			!session.sittingEnded &&
+			session.sittingId === claims.sitting &&
+			session.generationId === claims.generation &&
+			player.incarnation === claims.incarnation &&
+			claims.moderate === player.host
+		);
 	}
 
 	/**
@@ -1967,14 +2044,14 @@ export function createPortalServer(io, options = {}) {
 				return site && !site.revoked && secretMatches(value, site.keyHash) ? { kind: 'site', site: site.id } : NO_CALLER;
 			}
 			const found = await ticketSeat(value);
-			return found ? seatCaller(found.session, found.player, found.claims.person, found.claims.moderate) : NO_CALLER;
+			return found ? seatCaller(found.session, found.player, found.claims.person) : NO_CALLER;
 		}
 		if (scheme === 'Seat') {
 			const [room, seat, secret, ...more] = value.split(':');
 			const session = more.length === 0 && ID_PATTERN.test(room ?? '') ? await fetchSession(room) : null;
 			const player = session?.players.get(seat);
 			if (!session || !player || (session.api && !session.invites) || (authenticate && player.userId)) return NO_CALLER;
-			return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null, false) : NO_CALLER;
+			return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null) : NO_CALLER;
 		}
 		return NO_CALLER;
 	}
@@ -1982,7 +2059,6 @@ export function createPortalServer(io, options = {}) {
 	/** @param {number} status @param {string} error @param {Record<string, any>} [more] */
 	const fail = (status, error, more = {}) => ({ ok: false, status, error, ...more });
 	/** What a socket's ack carries: the answer without the HTTP status. @param {Record<string, any>} result */
-	// eslint-disable-next-line no-unused-vars
 	const wire = ({ status: _status, ...answer }) => answer;
 
 	/**
@@ -2017,6 +2093,8 @@ export function createPortalServer(io, options = {}) {
 			const gone = admin.gone.has(room);
 			const denied = authorize(caller, command, command === 'rooms.put' ? {} : { room: gone ? { id: room, owner: admin.gone.get(room) ?? null } : null });
 			if (denied) return fail(denied.status, denied.error);
+			// A repeated delete answers as the first did.
+			if (gone && command === 'rooms.delete') return deleted(room);
 			if (gone) return fail(410, 'That table id was used and is gone; it cannot be used again.');
 			return openRoom(caller, p);
 		}
@@ -2025,16 +2103,18 @@ export function createPortalServer(io, options = {}) {
 			const seat = session.players.get(caller.seat);
 			if (!seat || seat.incarnation !== caller.incarnation) caller = NO_CALLER;
 		}
-		const target = command === 'values.correct' && caller.kind === 'seat' ? session.targets.get(String(p.target)) : undefined;
-		const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 		const denied = authorize(caller, command, {
 			room: { id: room, owner: session.owner },
-			target: command === 'values.correct' ? (target && seat ? { owner: owns(caller, target), canSee: maySee(seat, target) } : null) : undefined
+			...(command === 'values.correct' ? { target: correctable(session, caller, p.target) } : {})
 		});
 		if (denied) return fail(denied.status, denied.error);
 		switch (command) {
-			case 'rooms.get':
+			case 'rooms.get': {
+				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+				const wait = seat ? seatWait(seat, 'read', lim.reads) : 0;
+				if (wait) return { ...refusal(wait), status: 429 };
 				return roomView(session, caller);
+			}
 			case 'rooms.put':
 				return updateRoom(session, p);
 			case 'rooms.delete':
@@ -2066,7 +2146,7 @@ export function createPortalServer(io, options = {}) {
 			case 'targets.audience':
 			case 'values.correct': {
 				const kind = /** @type {'put'|'delete'|'audience'|'correct'} */ (command === 'values.correct' ? 'correct' : command.slice(8));
-				return writeOp(session, caller, command, `target.${kind}`, p, 'active', () => decideTargets(session, kind, p));
+				return writeOp(session, caller, command, `target.${kind}`, p, 'active', () => decideTargets(session, kind, p, caller));
 			}
 			default:
 				return fail(404, 'No such command.');
@@ -2087,7 +2167,6 @@ export function createPortalServer(io, options = {}) {
 	 * @returns {Promise<Record<string, any>>}
 	 */
 	function writeOp(session, caller, command, kind, p, fence, decide) {
-		// eslint-disable-next-line no-unused-vars
 		const { room: _room, op, ...rest } = p;
 		const items = command.startsWith('items.');
 		if (typeof op !== 'string' || op.length < 1 || op.length > MAX_CLIENT_ID_LENGTH) return Promise.resolve(fail(400, 'Invalid operation id.'));
@@ -2168,6 +2247,8 @@ export function createPortalServer(io, options = {}) {
 
 	/** Open a table through the API. @param {Caller} caller @param {Record<string, any>} p */
 	async function openRoom(caller, p) {
+		// Another request for the id got here first while this one looked: it is that table's now.
+		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.put', caller, p);
 		const settings = roomSettings(p);
 		if ('error' in settings) return fail(400, settings.error);
 		const hostName = p.hostName === undefined ? 'Host' : cleanName(p.hostName);
@@ -2208,27 +2289,33 @@ export function createPortalServer(io, options = {}) {
 			emptyTimer: null,
 			wanted: false
 		};
-		sessions.set(session.sessionId, session);
+		// Nobody finds the table until it is stored: a command for its id meanwhile waits for the open (`fetchSession`).
+		const id = session.sessionId;
+		/** @type {() => void} */
+		let opened = () => {};
+		opening.set(id, new Promise((resolve) => (opened = resolve)));
+		apiIds.add(id);
 		trackWriter(session);
-		const undo = () => {
-			sessions.delete(session.sessionId);
-			writers.delete(session.sessionId);
-			admin.rooms.delete(session.sessionId);
-		};
-		if (!(await commitMeta(session, {}))) {
-			undo();
-			return fail(503, 'That could not be saved. Try again.');
-		}
-		admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
 		try {
-			await saveAdmin();
-		} catch (e) {
-			console.error('Portal could not save its tables', e);
-			undo();
-			storage?.remove(session.sessionId).catch(() => {});
+			if (await commitMeta(session, {})) {
+				admin.rooms.set(id, { owner: session.owner, name: session.name });
+				try {
+					await saveAdmin();
+					sessions.set(id, session);
+					return roomView(session, caller);
+				} catch (e) {
+					console.error('Portal could not save its tables', e);
+					admin.rooms.delete(id);
+					await storage?.remove(id).catch(() => {});
+				}
+			}
+			writers.delete(id);
 			return fail(503, 'That could not be saved. Try again.');
+		} finally {
+			apiIds.delete(id);
+			opening.delete(id);
+			opened();
 		}
-		return roomView(session, caller);
 	}
 
 	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
@@ -2245,9 +2332,14 @@ export function createPortalServer(io, options = {}) {
 		return roomView(session, { kind: 'operator' });
 	}
 
+	/** What a delete answers, the first time and on a repeat. @param {string} id */
+	const deleted = (id) => ({ ok: true, room: id, deleted: true });
+
 	/** Remove a table and everything in it. Its id is never used again. @param {SessionRecord} session */
 	async function deleteRoom(session) {
 		const id = session.sessionId;
+		// Until its files are removed, an API table's storage key is still its own.
+		if (session.api) apiIds.add(id);
 		admin.gone.set(id, session.owner);
 		admin.rooms.delete(id);
 		try {
@@ -2256,14 +2348,21 @@ export function createPortalServer(io, options = {}) {
 			console.error('Portal could not save its tables', e);
 			admin.gone.delete(id);
 			if (session.api) admin.rooms.set(id, { owner: session.owner, name: session.name });
+			apiIds.delete(id);
 			return fail(503, 'That could not be done right now. Try again in a moment.');
 		}
-		return new Promise((resolve) => destroySession(session, () => resolve({ ok: true, room: id, deleted: true })));
+		return new Promise((resolve) =>
+			destroySession(session, () => {
+				apiIds.delete(id);
+				resolve(deleted(id));
+			})
+		);
 	}
 
 	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
 	function roomView(session, caller) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
+		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null);
 		const staff = seat.host;
 		return {
 			ok: true,
@@ -2275,7 +2374,7 @@ export function createPortalServer(io, options = {}) {
 			settings: { invites: session.invites },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-			targets: [...session.targets.values()].map((target) => targetFor(seat, target)).filter((target) => target !== null)
+			targets: [...session.targets.values()].map((target) => targetFor(who, target)).filter((target) => target !== null)
 		};
 	}
 
@@ -2322,28 +2421,32 @@ export function createPortalServer(io, options = {}) {
 				site.revoked = false;
 				return fail(503, 'That could not be saved. Try again.');
 			}
+			// Its tickets let nobody in now, and nobody they let in stays.
+			for (const session of sessions.values()) dropTicketSockets(session, site.id);
 		}
 		return { ok: true, site: site.id, revoked: true };
 	}
 
 	const isoNow = () => new Date().toISOString();
 
-	/** A sitting begins in a table with none under way. Items and participations start empty: the site puts them. @param {SessionRecord} session @param {Record<string, any>} p */
+	/**
+	 * A sitting begins in a table with none under way. The items are the table's material and stay (a deleted one stays
+	 * deleted); participations belong to one sitting, so it starts with none: the site registers them.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
 	function decideStart(session, p) {
 		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
 		const sitting = newOpaqueId();
 		const generation = newOpaqueId();
-		const items = new Map();
-		const itemsGone = new Set();
 		const targets = new Map();
 		return {
-			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, items, itemsGone, targets },
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets },
 			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow() },
 			apply() {
-				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, items, itemsGone, targets });
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets });
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
-					if (seat) s.emit('sittingStarted', sessionState(session, seat));
+					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person));
 				}
 			}
 		};
@@ -2366,6 +2469,8 @@ export function createPortalServer(io, options = {}) {
 				if (state === 'ended') Object.assign(session, { sittingEnded: true, paused: false });
 				else Object.assign(session, { paused: state === 'paused', generationId: generation });
 				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: session.paused, ...(state === 'ended' ? { ended: true } : {}) });
+				// A ticket names its sitting and generation: once they are over, the sockets it let in go (Pause keeps both).
+				if (state !== 'paused') dropTicketSockets(session);
 			}
 		};
 	}
@@ -2410,19 +2515,18 @@ export function createPortalServer(io, options = {}) {
 		if (kind === 'delete') {
 			if (seat.host) return { error: 'The host seat cannot be taken away.', status: 409 };
 			const epochs = new Map(session.epochs).set(id, seat.incarnation);
+			// Private talk to and from the seat was its holder's: a seat added again under the id is not among its recipients.
+			const without = (/** @type {any[]} */ feed) => feed.map((m) => (m.to?.includes(id) ? { ...m, to: m.to.filter((/** @type {string} */ r) => r !== id) } : m));
+			const chat = without(session.chat);
+			const diceRolls = without(session.diceRolls);
 			return {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs },
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls },
 				answer: { ok: true, seat: id },
 				apply() {
 					session.players.delete(id);
-					session.epochs = epochs;
+					Object.assign(session, { epochs, chat, diceRolls });
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
-					for (const s of socketsInRoom(session.sessionId)) {
-						if (s.data.playerId !== id) continue;
-						s.emit('seatRemoved', { sessionId: session.sessionId });
-						unbind(s);
-						s.disconnect(true);
-					}
+					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved');
 					seat.connections = 0;
 					broadcastPlayers(session);
 					startEmptyTimerIfNeeded(session);
@@ -2466,8 +2570,24 @@ export function createPortalServer(io, options = {}) {
 		};
 	}
 
-	/** @param {SessionRecord} session @param {'put'|'delete'|'audience'|'correct'} kind @param {Record<string, any>} p */
-	function decideTargets(session, kind, p) {
+	/**
+	 * What `authorize` needs to know about the participation a correction names, as the table stands: null when there is none.
+	 * @param {SessionRecord} session @param {Caller} caller @param {unknown} id
+	 */
+	function correctable(session, caller, id) {
+		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
+		const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
+		if (!target || !seat || seat.incarnation !== /** @type {any} */ (caller).incarnation) return null;
+		return { owner: owns(caller, target), canSee: mayRead(viewer(seat, /** @type {any} */ (caller).person), target) };
+	}
+
+	/** @param {SessionRecord} session @param {'put'|'delete'|'audience'|'correct'} kind @param {Record<string, any>} p @param {Caller} caller */
+	function decideTargets(session, kind, p, caller) {
+		// A correction is authorised again in its turn: the participation, its audience or the seat may have changed while it waited.
+		if (kind === 'correct') {
+			const denied = authorize(caller, 'values.correct', { target: correctable(session, caller, p.target) });
+			if (denied) return denied;
+		}
 		const decided = decideTarget(session, kind, p, countJsonNodes);
 		if ('error' in decided) return decided;
 		const { before, after, also, answer } = decided;
@@ -2653,7 +2773,7 @@ export function createPortalServer(io, options = {}) {
 		});
 
 		/** A caller for the seat this socket is bound to. @param {{ session: SessionRecord, player: PlayerRecord }} ctx @returns {Caller} */
-		const callerOf = ({ session, player }) => seatCaller(session, player, socket.data.person ?? null, socket.data.moderate === true);
+		const callerOf = ({ session, player }) => seatCaller(session, player, socket.data.person ?? null);
 
 		/**
 		 * Run a command for this socket's seat through `api`, the one code path, and answer the ack with what it answered.
