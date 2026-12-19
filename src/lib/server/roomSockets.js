@@ -268,5 +268,43 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		}
 	}
 
-	return { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted };
+	/**
+	 * What happens when a socket goes: it leaves its table's room before Socket.IO keeps the rooms of a lost connection, and its seat
+	 * counts one connection less (the last seat of an API table leaving is stored as activity).
+	 * @param {import('socket.io').Socket} socket
+	 */
+	function watchDisconnect(socket) {
+		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one
+		// what was sent to them meanwhile. A session is never part of that: it leaves the room first, and the
+		// handshake binds the connection to its seat again (and sends what it missed) or does not.
+		socket.on('disconnecting', () => {
+			try {
+				const sessionId = socket.data.sessionId;
+				if (typeof sessionId === 'string') socket.leave(sessionId);
+			} catch (e) {
+				console.error('Portal disconnect failed', e);
+			}
+		});
+
+		socket.on('disconnect', () => {
+			try {
+				const sessionId = socket.data.sessionId;
+				const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
+				const player = session?.players.get(socket.data.playerId);
+				delete socket.data.sessionId;
+				delete socket.data.playerId;
+				if (!session || !player) return;
+				if (session.upload?.socket === socket) session.upload = null;
+				player.connections = Math.max(0, player.connections - 1);
+				if (player.connections === 0) broadcastPlayers(session);
+				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
+				if (session.api && !hasBoundSockets(session)) persistMeta(session);
+				startEmptyTimerIfNeeded(session);
+			} catch (e) {
+				console.error('Portal disconnect failed', e);
+			}
+		});
+	}
+
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted };
 }

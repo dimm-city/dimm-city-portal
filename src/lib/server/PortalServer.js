@@ -161,7 +161,7 @@ export function createPortalServer(io, options = {}) {
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, destroySession, context, broadcastPlayers } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
@@ -367,36 +367,7 @@ export function createPortalServer(io, options = {}) {
 		registerSnapshots(connection);
 		registerFeed(connection);
 
-		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one
-		// what was sent to them meanwhile. A session is never part of that: it leaves the room first, and the
-		// handshake binds the connection to its seat again (and sends what it missed) or does not.
-		socket.on('disconnecting', () => {
-			try {
-				const sessionId = socket.data.sessionId;
-				if (typeof sessionId === 'string') socket.leave(sessionId);
-			} catch (e) {
-				console.error('Portal disconnect failed', e);
-			}
-		});
-
-		socket.on('disconnect', () => {
-			try {
-				const sessionId = socket.data.sessionId;
-				const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
-				const player = session?.players.get(socket.data.playerId);
-				delete socket.data.sessionId;
-				delete socket.data.playerId;
-				if (!session || !player) return;
-				if (session.upload?.socket === socket) session.upload = null;
-				player.connections = Math.max(0, player.connections - 1);
-				if (player.connections === 0) broadcastPlayers(session);
-				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
-				if (session.api && !hasBoundSockets(session)) persistMeta(session);
-				startEmptyTimerIfNeeded(session);
-			} catch (e) {
-				console.error('Portal disconnect failed', e);
-			}
-		});
+		watchDisconnect(socket);
 	});
 
 	/**
