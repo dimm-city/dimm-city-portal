@@ -113,6 +113,5 @@ result below zero (409):
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 
 Where the design gives no number or rule the package leaves it to the sheet's data: a card's cost is read from
-the card in the frozen copy; no healing, rest or level rules exist, and `dimm-city/attack` is not built (the
-design names its input but not its rules). See the package's tests for the exact input shapes
+the card in the frozen copy; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes
 (`packages/ruleset-dimm-city/index.test.js`).
