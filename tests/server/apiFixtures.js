@@ -37,20 +37,22 @@ export async function newSite(api, name = 'A site') {
  * A site opens a table and starts a sitting: `table.fence` is what its commands name; `table.put(...)` sends one with a fresh
  * operation id and the fence (`path` is under the room).
  */
-export async function openTable(api, site, room = 'c12', settings = {}) {
+export async function openTable(api, site, room = 'c12', settings = {}, start = {}) {
 	const opened = await api.call(site.key, 'PUT', `/rooms/${room}`, { name: 'A table', ...settings });
 	if (opened.status !== 200) throw new Error(JSON.stringify(opened));
-	const started = await api.call(site.key, 'POST', `/rooms/${room}/sittings`, { op: opId() });
+	const started = await api.call(site.key, 'POST', `/rooms/${room}/sittings`, { op: opId(), ...start });
 	if (started.status !== 200) throw new Error(JSON.stringify(started));
 	const table = {
 		room,
 		site,
 		sitting: started.body.sitting,
 		generation: started.body.generation,
+		/** The hub it talks to: `restart` in a test points it at the hub that replaced this one. */
+		api,
 		get fence() {
 			return { sitting: table.sitting, generation: table.generation };
 		},
-		send: (method, path, body = {}, key = site.key) => api.call(key, method, `/rooms/${room}${path}`, { op: opId(), ...table.fence, ...body }),
+		send: (method, path, body = {}, key = site.key) => table.api.call(key, method, `/rooms/${room}${path}`, { op: opId(), ...table.fence, ...body }),
 		async seat(id, name = id) {
 			const r = await table.send('PUT', `/seats/${id}`, { name });
 			if (r.status !== 200) throw new Error(JSON.stringify(r));
@@ -74,3 +76,26 @@ export async function sitWith(t, ticket) {
 	await until(() => received(socket, 'sessionJoined').length || received(socket, 'rejoinFailed').length, 'a ticket answer');
 	return { socket, joined: received(socket, 'sessionJoined')[0]?.[0], failed: received(socket, 'rejoinFailed').length > 0 };
 }
+
+/** The smallest PNG there is: the Portal checks that a picture begins as its type says. */
+export const png = (mark = 0) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from([mark])]);
+
+/** Put a picture at the table, as the site (or `key`) would: its bytes are the body and its operation is in the address. */
+export async function putFile(api, table, id, bytes = png(), key = table.site.key, type = 'image/png') {
+	const query = new URLSearchParams({ op: opId(), ...table.fence });
+	const response = await api.hub.handler(
+		new Request(`http://portal.test${BASE}/rooms/${table.room}/files/${id}?${query}`, { method: 'PUT', headers: { ...(key ? { authorization: key.includes(' ') ? key : `Bearer ${key}` } : {}), 'content-type': type }, body: bytes }),
+		{ base: BASE }
+	);
+	return { status: response.status, body: await response.json() };
+}
+
+/** A GET answered as bytes, as `key` (a credential, or null) is served them: `{ status, type, bytes, text }`. `path` is under the API's base. */
+export async function getRaw(api, key, path) {
+	const headers = key ? { authorization: key.includes(' ') ? key : `Bearer ${key}` } : {};
+	const response = await api.hub.handler(new Request(`http://portal.test${BASE}${path}`, { headers }), { base: BASE });
+	const bytes = Buffer.from(await response.arrayBuffer());
+	return { status: response.status, type: response.headers.get('content-type'), bytes, text: bytes.toString('utf8') };
+}
+
+export const getFile = (api, key, room, id) => getRaw(api, key, `/rooms/${room}/files/${id}`);

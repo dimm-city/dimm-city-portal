@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { startApi, newSite, openTable, ticketFor, sitWith, opId } from '../apiFixtures.js';
+import { startApi, newSite, openTable, ticketFor, sitWith, opId, putFile } from '../apiFixtures.js';
 import { received, settle, emitAck } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 
@@ -35,6 +35,7 @@ async function world(options = {}) {
 	const api = await startApi(options);
 	const site = await newSite(api, 'Site A');
 	const table = await openTable(api, site, 'c12');
+	await putFile(api, table, 'portrait-1');
 	const ana = await table.seat('ana');
 	const bo = await table.seat('bo');
 	const t = { ...api, api, site, table, ana, bo };
@@ -266,7 +267,7 @@ describe('the HTTP layer', () => {
 		assert.equal(escape.status, 400);
 		const method = await request(t, '/rooms/c12', { method: 'POST', headers: auth });
 		assert.equal(method.status, 405);
-		assert.equal(method.headers.get('allow'), 'PUT, GET, DELETE');
+		assert.equal(method.headers.get('allow'), 'PUT, GET, PATCH, DELETE');
 		for (const r of [text, escape, method]) assert.equal(r.headers.get('access-control-allow-origin'), null);
 		await t.close();
 	});

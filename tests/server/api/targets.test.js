@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi, newSite, openTable, ticketFor, sitWith, opId } from '../apiFixtures.js';
+import { startApi, newSite, openTable, ticketFor, sitWith, opId, putFile } from '../apiFixtures.js';
 import { received, settle } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
@@ -14,6 +14,7 @@ async function world(options = {}) {
 	const api = await startApi(options);
 	const site = await newSite(api, 'Site A');
 	const table = await openTable(api, site, 'c12');
+	await putFile(api, table, 'portrait-1');
 	const ana = await table.seat('ana');
 	const bo = await table.seat('bo');
 	const t = { ...api, api, site, table, ana, bo };
