@@ -41,6 +41,13 @@ wrong, and it is fixed.
 All session state lives inside that call (no module-level state), so two hubs
 in one process are independent.
 
+`PortalServer.js` wires the hub and holds the connection handler, the one gate (`api` → `dispatch` → `authorize`) and the
+returned object. The rest is in small modules beside it, each a factory that takes the state and functions it needs by name:
+`writers.js` (ordered writes), `writeOp.js` (the one write path), `loader.js` (loading a session), `rooms.js` (the room commands),
+`roomSockets.js` (sockets in a room), `sittings.js`, `tableFiles.js`, `decisions.js`, `tablePeople.js`, `admin.js`,
+`socketFeed.js` (chat and dice), and the pure helpers `views.js`, `seats.js`, `boardCommands.js`, `restore.js`, `limits.js`,
+`limitsOption.js`, `values.js`, `codes.js` and `types.js`.
+
 `options`:
 - `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
