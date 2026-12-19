@@ -82,6 +82,32 @@ Any other expression, including other dice with `{success}` (`3d6{success}`, `2d
 
 Other fields (for example `characters` and the dice theme fields) are kept with the player but nothing acts on them yet. When a session is created or joined, the hub's `id`, `name`, `host` and `tokenComponentId` are merged into this object.
 
+## Running tables from a site (the API)
+
+The hub also answers HTTP commands, so a site can open tables, seat people and register characters without a socket. `server.js` mounts
+the handler at `/portal-api`; in your own server mount it where you like.
+
+- **The operator key.** The hub makes it on its first start and keeps it in the data folder (`DATA_DIR/admin.json`, readable by its
+  owner only). It is never written to a log or an environment variable. Read it from the file, or `hub.operatorKey` after `await hub.ready`.
+  Without a data folder the key is made again at each start.
+- **A site key.** `curl -X POST -H "Authorization: Bearer $OPERATOR_KEY" -H 'content-type: application/json' -d '{"name":"My site"}' https://host/portal-api/sites`
+  answers `{ site, key, portal }`. The key is shown once; the hub keeps a hash of it. Revoke with `DELETE /sites/{site}`.
+- **A seat ticket.** Tickets are HMAC-signed (HS256) with a secret derived from the site key, so a site signs its own and the hub
+  checks them:
+  ```js
+  import { createSeatTicket } from 'dimm-city-portal/token';
+  const ticket = createSeatTicket({ site, portal, room, sitting, generation, seat, incarnation, person, name }, siteKey);
+  ```
+  The client connects with `auth: { ticket }`; the same ticket is an `Authorization: Bearer` credential for that seat.
+- **In SvelteKit,** `src/routes/portal-api/[...path]/+server.js`:
+  ```js
+  export const fallback = ({ request }) => portal.handler(request, { base: '/portal-api' });
+  ```
+  where `portal` is the object `createPortalServer` returned.
+- **Settings.** `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only sites and the operator open
+  tables; the default is `anyone`. A room's `settings.invites: false` turns its invite links off. Tables opened through the API are kept, and
+  a sitting's End does not delete them. See `docs/spec.md` 4.11 for the routes and rules.
+
 ## Portal Styling
 
 The portal reads the roles of the Dimm City core, `@dimm-city/ui/tokens.css`, directly as `--dc-*` custom properties (`--dc-surface-page`, `--dc-text-body`, `--dc-accent`, `--dc-link`, `--dc-danger`, `--dc-font-body`, `--dc-card-radius`, the `--dc-space-*` steps and so on). Its own few properties are set on `.portal-container`, the portal's root element, in [/src/lib/components/theme.css](/src/lib/components/theme.css). The portal's root carries `data-dc-theme="system"`, so the colours are the core's light look (`paper`), or its dark look (`neon`) where the device asks for a dark one. The page must load `tokens.css` before the portal's styles: the standalone app imports it in `src/routes/+layout.svelte`, and a site that embeds the portal imports it, or defines the same `--dc-*` roles, itself. `styles.css` imports `theme.css`. The portal's toasts are the library's (`ToastRegion`): they read the library's `--dcg-toast-*` properties, which `@dimm-city/ui/game/theme.css` defines and the portal imports itself. The portal's own properties:
