@@ -2842,15 +2842,18 @@ export function createPortalServer(io, options = {}) {
 		const sitting = newOpaqueId();
 		const generation = newOpaqueId();
 		const targets = new Map();
+		// The ended sitting's participations go, but their pictures stay private: marked, they can never be put on the board.
+		const files = new Map(session.files);
+		for (const t of session.targets.values()) for (const f of targetFiles(t)) if (files.has(f)) files.set(f, { .../** @type {any} */ (files.get(f)), sheet: true });
 		const records = new Map(session.records);
 		const last = records.get(session.sittingId);
 		if (last && storage) records.set(session.sittingId, kept(last));
 		records.set(sitting, newRecord(generation));
 		return {
-			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, ruleset, records },
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, files, ruleset, records },
 			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow(), ...(ruleset ? { ruleset } : {}) },
 			apply() {
-				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, ruleset });
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, files, ruleset });
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
 					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person));
@@ -3094,7 +3097,12 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/** The protected files: those an item or a participation's copy or basics names (`files.js`). @param {SessionRecord} session */
-	const takenFiles = (session) => protectedFiles(session.items.values(), session.targets.values());
+	const takenFiles = (session) => {
+		const taken = protectedFiles(session.items.values(), session.targets.values());
+		// A file a participation of an earlier sitting named stays a sheet's (`decideStart` marks it): it never becomes board material.
+		for (const [id, meta] of session.files) if (meta.sheet) taken.add(id);
+		return taken;
+	};
 	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
 	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id);
 

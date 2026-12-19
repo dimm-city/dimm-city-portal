@@ -186,6 +186,25 @@ describe('the board never names a file an item or a participation names', () => 
 	});
 });
 
+describe('a sheet\u2019s picture after its sitting', () => {
+	test('a new sitting does not free the last sitting\u2019s sheet pictures for the board', async () => {
+		const t = await world();
+		for (const f of ['thumb', 'full']) await t.put(f);
+		assert.equal((await t.hero()).status, 200);
+		assert.equal((await t.table.send('PATCH', `/sittings/${t.table.sitting}`, { state: 'ended' })).status, 200);
+		const next = await t.table.send('POST', '/sittings', {});
+		assert.equal(next.status, 200);
+		Object.assign(t.table, { sitting: next.body.sitting, generation: next.body.generation });
+		const host = sender((await sitWith(t.api, ticketFor(t.table, 'host', 1, 'p-host'))).socket);
+		for (const f of ['thumb', 'full']) {
+			const ack = await host.send(onBoard(`n-${f}`, f));
+			assert.equal(ack.ok, false, f);
+			assert.match(ack.error, /belongs to an item or a participation/);
+		}
+		await t.close();
+	});
+});
+
 describe('an item or a participation never names a file the board names', () => {
 	test('a seat\u2019s picture an item names first is the item\u2019s: its player cannot place it; a file freed and put again is new', async () => {
 		const t = await world();
