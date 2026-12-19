@@ -357,6 +357,7 @@ Fixtures the Portal ships for a site to test against:
 *   an HP-only Correct table value with full `before` and `result`;
 *   registration with values, copy, basics and files: all stored or none; a second put carrying a copy, refused;
 *   a copy and totals seen by owner and host only, basics by everyone, across events, refusals, files, a reconnect and a late join; sharing turned on and off again;
+*   one image named by a frozen copy and by a revealed item: the reveal hidden, the copy's audience still reads the image and every other seat is refused, also on a reconnect;
 *   a participation deleted, and its audience narrowed, with the copy, totals and files gone from the seats that lose them; the whole copy still readable and usable by its audience after a Pause, a Resume and a same-sitting return; no command that removes one card;
 *   a return in the same sitting after a Pause, under a new id naming its predecessor, with the original copy and last values; a predecessor already followed, of another person, or still present, refused; a return carrying values, refused;
 *   an action naming an old revision, refused, and a record replayed under its frozen revision; an action with an unknown cost used by hand with no debit; an owner's Adjust retried under the same operation id, debited once; an Adjust that would overdraw, refused;
@@ -387,7 +388,7 @@ A signed-in person keeps their seat on any device by asking the site for a fresh
 The Portal sends each thing only to the seats allowed to see it. These rules are tested by planting a marker word in every secret and searching everything each seat received.
 
 *   **Items** go only to their audience: `"everyone"`, `"host"` or a list of seats, each by its current incarnation.
-*   **Files** follow every item that refers to them: a file is sent only to a seat that may see one of those items.
+*   **Files** follow everything that refers to them: a file is sent to a seat that may see at least one item, or one participation's frozen copy or basics, that names it, and to nobody else. Each request for a file is checked this way at that moment. So an image that is on a frozen copy and also in a host's reveal stays readable to the copy's audience when the reveal is hidden, and stops for everyone else.
 *   **The board** carries no secret. Hidden material stays in items, never in shared board commands, snapshots or replays.
 *   **The feed and the log** are filtered for each reader, so nobody reads back what they were never shown. A player who joins later sees the table as it stands now, not its history.
 *   **Hiding wins.** A Hide or deletion can never be undone by a delayed Show.
