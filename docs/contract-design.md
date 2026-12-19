@@ -94,7 +94,7 @@ One set of commands. **Who is calling decides what they may do**, not which scre
 | `PUT` / `DELETE /rooms/{room}/seats/{seat}` | Add or rename a seat; take it away. Taking it away disconnects whoever sits there and ends that seat's tickets. |
 | `POST /rooms/{room}/seats/{seat}/invite` | A fresh invite link for that seat, where invite links are on. The old one stops working. |
 | `PUT` / `PATCH` / `DELETE /rooms/{room}/items/{item}` | Put a thing on the table; show or hide it; take it off. |
-| `PUT` / `DELETE /rooms/{room}/files/{file}` | A picture an item or the board refers to. |
+| `PUT` / `DELETE /rooms/{room}/files/{file}` | A picture an item or the board refers to. The host, a site and the operator put any; a player puts the picture of their own token (3 files a seat, the players together at most half the table's files). |
 | `GET /rooms/{room}/events?after=n` | What happened at this table, in order, as this caller may see it. For screens; a site reconciles from the record. |
 | `GET /rooms/{room}/sittings/{sitting}/record` | The frozen record of a paused or ended sitting (section 5a). |
 | `POST /rooms/{room}/sittings/{sitting}/ack` | The site has committed an ended sitting's record (section 5a). |
