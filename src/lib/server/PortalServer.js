@@ -6,7 +6,7 @@
 export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 
-import { createHash, randomBytes, randomInt, randomUUID } from 'crypto';
+import { randomBytes, randomInt, randomUUID } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
@@ -21,6 +21,7 @@ import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
+import { createRoomStorage } from './roomStorage.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
@@ -70,61 +71,9 @@ export function createPortalServer(io, options = {}) {
 	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
 	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
 	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
-	const given = options.storage;
-	if (
-		given !== undefined &&
-		(!given || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof given[k] !== 'function'))
-	) {
-		throw new TypeError(
-			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
-		);
-	}
-	/**
-	 * A table's id in storage: a browser's table keeps its own 16 characters; a table opened through the API (any id a site
-	 * chose, 16 characters long or not) is a hash of its id with a prefix, so no id a site chooses can name another table's files.
-	 * @param {string} id
-	 */
-	const keyOf = (id) => (admin.rooms.has(id) || apiIds.has(id) ? createHash('sha256').update(`api:${id}`).digest('base64url').slice(0, 16) : id);
-	const storage = given && {
-		load: (/** @type {string} */ id) => given.load(keyOf(id)),
-		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
-		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
-		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),
-		// Optional: a storage that cannot keep files refuses them.
-		saveFile: given.saveFile && ((/** @type {string} */ id, /** @type {string} */ file, /** @type {Buffer} */ bytes) => given.saveFile(keyOf(id), file, bytes)),
-		loadFile: given.loadFile && ((/** @type {string} */ id, /** @type {string} */ file) => given.loadFile(keyOf(id), file)),
-		removeFile: given.removeFile && ((/** @type {string} */ id, /** @type {string} */ file) => given.removeFile(keyOf(id), file)),
-		// Optional: a storage that cannot keep a sitting's record starts no sitting of an API table.
-		appendRecord: given.appendRecord && ((/** @type {string} */ id, /** @type {string} */ sitting, /** @type {string[]} */ lines) => given.appendRecord(keyOf(id), sitting, lines)),
-		loadRecord: given.loadRecord && ((/** @type {string} */ id, /** @type {string} */ sitting) => given.loadRecord(keyOf(id), sitting)),
-		removeRecord: given.removeRecord && ((/** @type {string} */ id, /** @type {string} */ sitting) => given.removeRecord(keyOf(id), sitting)),
-		remove: (/** @type {string} */ id) => given.remove(keyOf(id)),
-		// Optional, and kept apart from the tables: the operator key, the sites, the ids that are gone for good.
-		loadAdmin: given.loadAdmin?.bind(given),
-		saveAdmin: given.saveAdmin?.bind(given),
-		// Optional: the screens' sign-ins; without them a restart signs them out.
-		loadSignIns: given.loadSignIns?.bind(given),
-		saveSignIns: given.saveSignIns?.bind(given),
-		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
-	};
+	const { keyOf, storage, fileBytes, keepsRecords } = createRoomStorage(options.storage, { isApiRoom: (id) => admin.rooms.has(id) || apiIds.has(id) });
 	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
-	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
-	const fileBytes = !storage
-		? (() => {
-				/** @type {Map<string, Buffer>} */
-				const held = new Map();
-				return {
-					put: async (room, id, bytes) => void held.set(`${room}/${id}`, bytes),
-					get: async (room, id) => held.get(`${room}/${id}`) ?? null,
-					drop: async (room, id) => void held.delete(`${room}/${id}`)
-				};
-			})()
-		: storage.saveFile && storage.loadFile && storage.removeFile
-			? { put: storage.saveFile, get: storage.loadFile, drop: storage.removeFile }
-			: null;
-	/** Whether a sitting's record can be kept: always in memory, and by a storage that has the record calls. */
-	const keepsRecords = !storage || !!(storage.appendRecord && storage.loadRecord && storage.removeRecord);
 	const allowedOrigins = options.allowedOrigins;
 	if (
 		allowedOrigins !== undefined &&
@@ -212,7 +161,7 @@ export function createPortalServer(io, options = {}) {
 	 * @type {Awaited<ReturnType<typeof createAccounts>>|null}
 	 */
 	let accounts = null;
-	const accountsFolder = authenticate ? undefined : /** @type {any} */ (given)?.directory;
+	const accountsFolder = authenticate ? undefined : /** @type {any} */ (options.storage)?.directory;
 	/**
 	 * Whether a seat is held back from whoever has only its secret: it belongs to a site's user (with the hook) or to a person of this
 	 * Portal (an id of `PERSON_ID`'s shape). Read from the seat alone, so a file of people that cannot be read gives nobody a bound seat
