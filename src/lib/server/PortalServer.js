@@ -17,7 +17,6 @@ import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pi
 import { MAX_FOG_JSON, importLimit } from './roomExport.js';
 import { installRuleSets, newestPin, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
-import { ticketIssuer, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
@@ -32,6 +31,7 @@ import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
+import { createIdentity } from './identity.js';
 import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
@@ -42,7 +42,7 @@ import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
 import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
-import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
+import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -433,80 +433,7 @@ export function createPortalServer(io, options = {}) {
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
-	/**
-	 * A seat ticket, if it is good now: signed with the key of a site that is not revoked, for this Portal, for a table
-	 * that site opened, for the sitting and generation it is in and for the seat's present incarnation, and not expired.
-	 * @param {unknown} token
-	 */
-	async function ticketSeat(token) {
-		await ready;
-		const site = admin.sites.get(ticketIssuer(token) ?? '');
-		if (!site || site.revoked) return null;
-		const claims = verifySeatTicket(token, site.ticketSecret);
-		if (!claims || claims.portal !== admin.portalId) return null;
-		const session = await fetchSession(claims.room);
-		const player = session?.players.get(claims.seat);
-		if (!session || !player || !ticketHolds(session, player, claims)) return null;
-		return { session, player, claims };
-	}
-
-	/**
-	 * Whether a checked ticket's claims hold for the table as it stands: the site still issues tickets and owns the table, the
-	 * sitting and generation and the seat's incarnation are the current ones, and the ticket moderates exactly when its
-	 * seat is the host's.
-	 * @param {SessionRecord} session @param {PlayerRecord} player @param {NonNullable<ReturnType<typeof verifySeatTicket>>} claims
-	 */
-	function ticketHolds(session, player, claims) {
-		const site = admin.sites.get(claims.site);
-		return (
-			!!site &&
-			!site.revoked &&
-			sessions.get(session.sessionId) === session &&
-			session.players.get(player.id) === player &&
-			session.owner === site.id &&
-			!session.sittingEnded &&
-			session.sittingId === claims.sitting &&
-			session.generationId === claims.generation &&
-			player.incarnation === claims.incarnation &&
-			claims.moderate === player.host
-		);
-	}
-
-	/**
-	 * Who a request is from, by its `Authorization` header: `Bearer <operator key | site key | seat ticket>`, or
-	 * `Seat <table>:<seat>:<secret>` (an invite). No credential, or one that does not hold, is nobody.
-	 * @param {string|null|undefined} header
-	 * @returns {Promise<Caller>}
-	 */
-	async function identify(header) {
-		await ready;
-		if (typeof header !== 'string') return NO_CALLER;
-		const space = header.indexOf(' ');
-		const scheme = header.slice(0, space);
-		const value = header.slice(space + 1).trim();
-		if (scheme === 'Person') {
-			const person = await accounts?.personOf(value);
-			return person ? { kind: 'person', person: person.id } : NO_CALLER;
-		}
-		if (scheme === 'Bearer') {
-			if (value.startsWith('dco_')) return secretMatches(value, hashSecret(admin.operatorKey)) ? { kind: 'operator' } : NO_CALLER;
-			const key = /^dcs_([0-9a-f]{16})_/.exec(value);
-			if (key) {
-				const site = admin.sites.get(key[1]);
-				return site && !site.revoked && secretMatches(value, site.keyHash) ? { kind: 'site', site: site.id } : NO_CALLER;
-			}
-			const found = await ticketSeat(value);
-			return found ? seatCaller(found.session, found.player, found.claims.person) : NO_CALLER;
-		}
-		if (scheme === 'Seat') {
-			const [room, seat, secret, ...more] = value.split(':');
-			const session = more.length === 0 && ID_PATTERN.test(room ?? '') ? await fetchSession(room) : null;
-			const player = session?.players.get(seat);
-			if (!session || !player || (session.api && !session.invites) || isBound(player)) return NO_CALLER;
-			return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null) : NO_CALLER;
-		}
-		return NO_CALLER;
-	}
+	const { ticketSeat, ticketHolds, identify } = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
 
 	/** What a socket's ack carries: the answer without the HTTP status. @param {Record<string, any>} result */
 	const wire = ({ status: _status, ...answer }) => answer;
