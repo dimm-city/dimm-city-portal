@@ -79,7 +79,7 @@ Who is offered an action is the action's `who`, which the Portal sends with the 
 view: the rule set's `act` does.
 
 `views.items` is `{ <item type>: view }` (a type is 1 to 64 characters): how an item of that `type` is drawn in the items panel, in the
-same vocabulary and as safe as the participation view. A view is `{ title?, fields?, picture?, link? }`: `title` is a dotted path into the
+same vocabulary and as safe as the participation view. A view is `{ title?, fields?, picture?, link?, give? }`: `title` is a dotted path into the
 item's `data`; `fields` is `[{ field, label }]` (a path, a label; one with no value is left out); `picture` is `{ field, alt? }`, where
 `field` is the path of a file's id (a file of the table, "Pictures" in docs/spec.md; read per request as the seat, so a seat
 outside the item's audience gets nothing) and `alt` the path of its description; `link` is `{ label, field }` with the same safety as
@@ -88,6 +88,12 @@ else, or a view that is not data, is refused at startup (`viewsOk`). An item wit
 nothing, is the plain entry it always was: its `data.title` (or the type) and `data.text`, as text. The Dimm City package names no item
 view yet: the design names `handout` only generally, so its fields are for the package's authors; `tests/server/testRuleSet.js` shows the
 mechanism.
+
+A rule set can mark an item type with `give: true`. The host then sees **Give** in place of the usual sharing and deletion controls.
+The host chooses a present character. The socket sends `itemGive` through the same `items.give` command as the API. The record
+identifies the host, the item and the participation. Giving does not change who can read the item or write a personal sheet.
+A lost reply can be retried in the same tab and generation, even across a reload. A confirmed gift clears its operation ID
+so a deliberate second gift records a separate operation. The view controls presentation only. The hub checks the caller and target.
 
 ## Delivery
 

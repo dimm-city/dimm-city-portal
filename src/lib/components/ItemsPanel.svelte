@@ -2,6 +2,7 @@
 	import { Field } from '@dimm-city/ui';
 	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
 	import Picture from './Picture.svelte';
+	import PortalGive from './PortalGive.svelte';
 	import { itemParts } from './participationView.js';
 	import { toast } from './toast.js';
 
@@ -57,14 +58,18 @@
 					{#if parts.link}<a href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
 					{#if $isHost}
 						<div class="actions">
-							<button type="button" onclick={() => done(showItem(item.id, 'everyone'))}>Show to everyone</button>
-							<select aria-label="Seat for {parts.title}" bind:value={picked[item.id]}>
-								<option value="">Choose a seat</option>
-								{#each $players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-							</select>
-							<button type="button" disabled={!picked[item.id]} onclick={() => done(showItem(item.id, [picked[item.id]]))}>Show to a seat</button>
-							<button type="button" onclick={() => done(hideItem(item.id))}>Hide</button>
-							<button type="button" onclick={() => done(deleteItem(item.id))}>Delete</button>
+							{#if $ruleSet?.views?.items?.[item.type]?.give}
+								<PortalGive id={item.id} title={parts.title} />
+							{:else}
+								<button type="button" onclick={() => done(showItem(item.id, 'everyone'))}>Show to everyone</button>
+								<select aria-label="Seat for {parts.title}" bind:value={picked[item.id]}>
+									<option value="">Choose a seat</option>
+									{#each $players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+								</select>
+								<button type="button" disabled={!picked[item.id]} onclick={() => done(showItem(item.id, [picked[item.id]]))}>Show to a seat</button>
+								<button type="button" onclick={() => done(hideItem(item.id))}>Hide</button>
+								<button type="button" onclick={() => done(deleteItem(item.id))}>Delete</button>
+							{/if}
 						</div>
 					{/if}
 				</li>

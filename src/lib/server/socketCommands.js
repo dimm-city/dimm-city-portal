@@ -65,6 +65,7 @@ export function createCommandHandlers({ api, context }) {
 		}));
 		through('fileGet', 'files.get', (payload) => ({ file: payload.file }));
 		through('itemPut', 'items.put');
+		through('itemGive', 'items.give');
 		through('itemAudience', 'items.audience');
 		through('itemUpdate', 'items.update');
 		through('itemDelete', 'items.delete');

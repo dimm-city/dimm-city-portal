@@ -12,6 +12,7 @@ describe('item views', () => {
 		const bad = [
 			{ items: [] },
 			{ items: { handout: 'x' } },
+			{ items: { loot: { give: 'yes' } } },
 			{ items: { handout: { html: '<b>' } } },
 			{ items: { handout: { fields: [{ field: 'a' }] } } },
 			{ items: { handout: { fields: [{ field: 'a', label: 'A' }, { field: 'a', label: 'B' }] } } },
@@ -23,7 +24,7 @@ describe('item views', () => {
 			{ participation: { lists: [{ title: 'T', path: 'p', label: 'l', picture: { field: 'f', extra: 1 } }] } }
 		];
 		for (const views of bad) assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views }] }), TypeError, JSON.stringify(views));
-		for (const views of [{ items: { handout } }, { items: { handout: {} } }, { items: {} }, { participation: { lists: [{ title: 'T', path: 'p', label: 'l', picture: { field: 'f', alt: 'a' } }] } }]) {
+		for (const views of [{ items: { loot: { give: true } } }, { items: { handout } }, { items: { handout: {} } }, { items: {} }, { participation: { lists: [{ title: 'T', path: 'p', label: 'l', picture: { field: 'f', alt: 'a' } }] } }]) {
 			assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views }] }), JSON.stringify(views));
 		}
 	});

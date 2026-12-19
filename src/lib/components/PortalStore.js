@@ -826,6 +826,15 @@ export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host
 export const deleteItem = (id) => changeItem('itemDelete', { id });
 
 /**
+ * Give in the host's own name. A definite refusal clears the retry id, but a lost answer or an offline socket must keep it.
+ * @param {{ id: string, target: string, op: string }} gift
+ */
+export function giveItem(gift) {
+	if (!socket?.connected || dropped) return null;
+	return socket.timeout(10000).emitWithAck('itemGive', { ...fence, ...gift });
+}
+
+/**
  * Take an action of the table's rule set on a participation. The hub checks who may, computes the result and answers it.
  * @param {string} target @param {string} action @param {{ ref?: { abilityId: string, revision: number|string, actionId: string }, input?: Record<string, any> }} [fields]
  */

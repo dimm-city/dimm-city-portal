@@ -100,7 +100,8 @@ const listOk = (/** @type {any} */ l) =>
 	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture']) && [l.title, l.path, l.label].every(word) && (l.picture === undefined || pictureOk(l.picture)) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
 /** How an item of one type is drawn: `title` and each field's `field` are dotted paths into the item's `data`. @param {any} v */
 const itemViewOk = (v) =>
-	isObject(v, [], ['title', 'fields', 'picture', 'link']) &&
+	isObject(v, [], ['title', 'fields', 'picture', 'link', 'give']) &&
+	(v.give === undefined || typeof v.give === 'boolean') &&
 	(v.title === undefined || word(v.title)) &&
 	(v.fields === undefined || listOf(v.fields, fieldOk, 'field')) &&
 	(v.picture === undefined || pictureOk(v.picture)) &&
