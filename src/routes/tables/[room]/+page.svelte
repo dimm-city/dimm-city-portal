@@ -18,8 +18,13 @@
 	const credential = (typed) => `${room}:${typed.includes('#') ? typed.slice(typed.indexOf('#') + 1) : typed}`;
 
 	onMount(async () => {
-		const fragment = decodeURIComponent(location.hash.slice(1));
+		let fragment = location.hash.slice(1);
 		if (fragment) history.replaceState(null, '', location.pathname);
+		try {
+			fragment = decodeURIComponent(fragment);
+		} catch {
+			// not a link the Portal made: refused below as it is
+		}
 		const answer = fragment ? await call('POST', '/session', { credential: credential(fragment) }) : await call('GET', '/session');
 		signedIn = answer.ok && answer.role === 'host' && answer.room === room;
 		refused = !!fragment && !signedIn;

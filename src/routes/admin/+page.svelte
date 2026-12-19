@@ -39,10 +39,7 @@
 		}
 		portal = about;
 		sites = siteList.sites ?? [];
-		// The list names each table; its state is a read of the table itself.
-		tables = await Promise.all(
-			(rooms.rooms ?? []).map(async (/** @type {{ room: string, name: string, owner: string|null }} */ t) => ({ ...t, state: (await call('GET', `/rooms/${encodeURIComponent(t.room)}`)).state }))
-		);
+		tables = rooms.rooms ?? [];
 	}
 
 	onMount(async () => {

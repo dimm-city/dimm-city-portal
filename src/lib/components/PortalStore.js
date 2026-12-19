@@ -214,6 +214,26 @@ export function acceptInvite(id, fragment) {
 	if (id && playerId && secret) saveCredentials(id, { playerId, secret });
 }
 
+/**
+ * The seats this browser keeps, by table: `[{ room, playerId, secret }]`. "Your tables" asks the API about each.
+ * @returns {{ room: string, playerId: string, secret: string }[]}
+ */
+export function heldSeats() {
+	const held = [];
+	try {
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (!key?.startsWith(CREDENTIALS_PREFIX)) continue;
+			const room = key.slice(CREDENTIALS_PREFIX.length);
+			const credentials = loadCredentials(room);
+			if (credentials) held.push({ room, ...credentials });
+		}
+	} catch {
+		// Storage unavailable: nothing is kept.
+	}
+	return held;
+}
+
 /** What the socket sends in its handshake for the hub's own purposes. */
 function currentAuth() {
 	if (seat) return { ...seat };

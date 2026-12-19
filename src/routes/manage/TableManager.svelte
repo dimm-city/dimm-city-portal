@@ -34,6 +34,9 @@
 	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
 	let links = $state(null);
 
+	/** What was said and rolled at the table, as this caller may see it (`GET …/events`). @type {any[]} */
+	let events = $state([]);
+
 	/** @type {any} */
 	let record = $state(null);
 	/** @type {any[]} */
@@ -59,12 +62,20 @@
 		record = null;
 		operations = [];
 		moreOperations = false;
+		await readEvents(true);
 		if (operator && ['paused', 'ended'].includes(answer.state)) {
 			const header = await call('GET', `/rooms/${encodeURIComponent(room)}/sittings/${answer.sitting}/record`);
 			if (header.ok) record = header;
 		}
 	}
 	onMount(load);
+
+	/** The table's log: from the start, or what came after the last one shown. @param {boolean} [fresh] */
+	async function readEvents(fresh = false) {
+		const after = !fresh && events.length ? events[events.length - 1].id : 0;
+		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}/events?after=${after}`);
+		if (answer.ok) events = fresh ? answer.events : [...events, ...answer.events];
+	}
 
 	/**
 	 * Send one command, then read the table again. A refusal is shown in the Portal's own words.
@@ -97,7 +108,7 @@
 		const yes = await ask.confirm({
 			title: `End the sitting at ${view.name}`,
 			message: `The sitting at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
-			yes: `End the sitting`
+			yes: `End the sitting at ${view.name}`
 		});
 		if (yes) await change('ended', 'The sitting has ended.');
 	}
@@ -204,6 +215,8 @@
 
 	const sitting = $derived(view?.state);
 	const canSeat = $derived(sitting === 'active');
+	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
+	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
 	/** @param {string} at */
 	const when = (at) => (at ? new Date(at).toLocaleString() : '');
 	/** @param {any} actor */
@@ -250,21 +263,21 @@
 			</Card>
 
 			<Card title="Seats" headingLevel={3}>
-				{#if !canSeat}<p>Start or resume a sitting to add seats and make links.</p>{/if}
+				{#if !canSeat}<p>Start or resume a sitting to add or change seats.</p>{/if}
 				<ul class="seats">
 					{#each view.seats as seat (seat.id)}
 						<li data-seat={seat.id}>
 							<span class="seat-name">{seat.name}</span>
 							<small>{seat.id}{seat.host ? ' · host' : ''} · {seat.connected ? 'here' : 'away'}</small>
+							<ButtonRow>
+								{#if canLink && !(seat.host && !operator)}
+									<Button variant="secondary" {...click(() => invite(seat))}>{seat.host ? 'New host links' : `New link for ${seat.name}`}</Button>
+								{/if}
+								{#if canSeat && !seat.host}
+									<Button variant="outline" {...click(() => dropSeat(seat))}>Remove {seat.name}</Button>
+								{/if}
+							</ButtonRow>
 							{#if canSeat}
-								<ButtonRow>
-									{#if !(seat.host && !operator)}
-										<Button variant="secondary" {...click(() => invite(seat))}>{seat.host ? 'New host links' : `New link for ${seat.name}`}</Button>
-									{/if}
-									{#if !seat.host}
-										<Button variant="outline" {...click(() => dropSeat(seat))}>Remove {seat.name}</Button>
-									{/if}
-								</ButtonRow>
 								<details>
 									<summary>Rename {seat.name}</summary>
 									<form
@@ -296,6 +309,24 @@
 				{/if}
 			</Card>
 		{/if}
+
+		<Card title="Log" headingLevel={3}>
+			<p><small>What was said and rolled at the table, as {operator ? 'everyone could see it' : 'you saw it'}.</small></p>
+			{#if events.length}
+				<ol class="operations" aria-label="Log">
+					{#each events as event (event.id)}
+						<li>
+							<strong>{event.name}</strong>
+							<small>{event.type === 'roll' ? 'rolled' : 'said'}{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
+							<span>{event.type === 'roll' ? `${event.data.expression}: ${event.data.outcome || event.data.result}` : event.data.text}</span>
+						</li>
+					{/each}
+				</ol>
+			{:else}
+				<p>Nothing yet.</p>
+			{/if}
+			<ButtonRow><Button variant="secondary" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
+		</Card>
 
 		{#if operator}
 			<Card title="Settings" headingLevel={3}>

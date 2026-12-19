@@ -1,5 +1,6 @@
 // The built-in screens' only way to the Portal: the HTTP API, the same commands a site sends, with the sign-in cookie
-// the browser keeps (HttpOnly: this code never sees the credential it stands for).
+// the browser keeps (HttpOnly: this code never sees the credential it stands for), or, for "Your tables", the seat this
+// browser already keeps for a table (`Authorization: Seat table:seat:secret`, as a site would send it).
 
 const BASE = '/portal-api';
 
@@ -11,15 +12,16 @@ export const opId = () => crypto.randomUUID();
  * @param {string} method
  * @param {string} path - under the API's base, such as `/rooms/c12`
  * @param {Record<string, any>|BodyInit} [body] - an object is sent as JSON; a `File` or `Blob` as it is
+ * @param {string} [authorization] - a credential to send in place of the cookie
  * @returns {Promise<Record<string, any> & { ok: boolean, status: number }>}
  */
-export async function call(method, path, body) {
+export async function call(method, path, body, authorization) {
 	const plain = body !== undefined && body !== null && !(body instanceof Blob);
 	try {
 		const response = await fetch(BASE + path, {
 			method,
 			credentials: 'same-origin',
-			headers: body === undefined ? {} : { 'content-type': 'application/json' },
+			headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(authorization ? { authorization } : {}) },
 			body: body === undefined ? undefined : plain ? JSON.stringify(body) : body
 		});
 		const answer = await response.json().catch(() => ({}));

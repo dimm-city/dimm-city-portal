@@ -51,6 +51,7 @@
 <section class:in-session={inSession}>
 	{#if !inSession}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
+		<p class="tables"><a href="/tables">Your tables</a></p>
 	{/if}
 	<Portal config={data.portalConfig} player={data.player} />
 </section>
@@ -59,6 +60,10 @@
 	h1 {
 		text-align: center;
 		margin-block: var(--dc-space-lg);
+	}
+
+	.tables {
+		text-align: center;
 	}
 
 	section {
