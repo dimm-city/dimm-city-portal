@@ -2756,6 +2756,8 @@ export function createPortalServer(io, options = {}) {
 			room: session.sessionId,
 			name: session.name,
 			state: stateOf(session),
+			// Whether a site runs this table: its sittings are started by that site alone (the screens offer no Start).
+			managed: session.owner !== null,
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,

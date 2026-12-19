@@ -44,6 +44,9 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'sites.revoke': ['operator']
 });
 
+/** What a refusal says when a host or the operator tries to start a sitting at a table a site runs. */
+export const SITE_STARTS = 'This table\u2019s sittings are started by the site that runs it.';
+
 /** What a refusal says where the browser's screens show it. */
 const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the sitting.' });
 
@@ -75,6 +78,9 @@ export function authorize(caller, command, about = {}) {
 		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
 		return who === undefined || (who.includes('owner') && target.owner) || (who.includes('host') && caller.host) ? null : { status: 403, error: 'The rule set does not let this seat take that action.' };
 	}
+	// A site that manages a table stores the ended sitting's export and commits its digest before the next Start, so on a table a
+	// site opened the site starts the sittings, and nobody else (docs/contract-design.md, section 5a).
+	if (command === 'sittings.start' && room && room.owner !== null && caller.kind !== 'site') return { status: 403, error: SITE_STARTS };
 	return WHO[command]?.includes(role) ? null : { status: 403, error: WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
 }
 

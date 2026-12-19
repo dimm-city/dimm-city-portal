@@ -726,7 +726,12 @@ function on the object `createPortalServer` returns (`api.rooms`, `api.sittings`
 
 **Callers.** `Authorization: Bearer <key>`: the operator key (`dco_...`), a site key (`dcs_...`, issued by the operator with
 `POST /sites`, shown once, revocable with `DELETE /sites/{site}`), or a seat ticket; `Seat room:seat:secret` is an invite secret.
-A site reaches only the rooms it opened; another site's room answers 404, the same as a room that is not there. 401 no credential,
+A site reaches only the rooms it opened; another site's room answers 404, the same as a room that is not there. On a room a site
+opened, `sittings.start` is the site's alone: the host (by socket, by host link or ticket) and the operator are refused 403 (`This
+table's sittings are started by the site that runs it.`), because the site stores the ended sitting's export and commits its digest
+before the next Start; a room no site owns (the operator's, or opened in a browser) is started by its host or the operator as
+before, and Pause, Resume and End are unchanged for everyone. `GET /rooms/{room}` answers `managed: true` for a room a site
+opened, which is how the built-in screens know not to offer Start. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
 content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (read no further), 415 a body that is not
 `application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit. No CORS header is sent: the API
@@ -849,7 +854,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   sign-in. An `Authorization` header always wins over the cookie.
 - `/admin` (operator): the tables (name, id, state, owner site), open a table (`PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
   chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once). `/admin/tables/<table>` and `/tables/<table>`
-  (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start, Pause, Resume and End
+  (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume and End
   (`sittings.*`); the log (`GET …/events`, read again by "Read newer"); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
@@ -874,7 +879,7 @@ content answers the original answer, also after a restart; with other content it
 DELETE answers what the first did; a deleted id is 410 for every PUT, the operator's included, for good. `POST /sites` takes no `op`
 and is not idempotent: if its answer is lost, the operator lists the sites, revokes the one whose key never arrived and asks again.
 A room opened through the API has a host seat `host` and no sitting; it is kept when a sitting ends and when the host disconnects. Start
-begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
+(the site's alone, on a room a site opened) begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
 opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone` or `sites`) says who may open one.
 An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
 the API are not counted in the `sessions` limit and are not swept by the retention: there is no bound on how many a site opens

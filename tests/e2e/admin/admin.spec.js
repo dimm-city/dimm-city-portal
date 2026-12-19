@@ -287,3 +287,31 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect.poll(async () => (await state(visitor)).inSession).toBe(true);
 	});
 });
+
+test.describe('a table a site runs', () => {
+	test('neither the operator\u2019s page nor the host\u2019s offers Start: the site starts the sitting, and Pause is still offered', async ({ participant, app }) => {
+		await app.hub.ready;
+		const { api, callers } = app.hub;
+		const site = await api.sites.create(callers.operator, { name: 'A site' });
+		const asSite = callers.site(site.site);
+		expect((await api.rooms.put(asSite, { room: 'sited', name: 'Sited Table' })).ok).toBe(true);
+		const operator = await participant('operator');
+		await operatorSignsIn(operator, app, undefined, '/admin/tables/sited');
+		await expect(operator.getByRole('heading', { name: 'Sited Table', exact: true })).toBeVisible();
+		await expect(operator.getByTestId('site-starts')).toContainText('The site that runs this table starts its next sitting');
+		await expect(operator.getByRole('button', { name: 'Start a sitting' })).toHaveCount(0);
+		await operator.getByRole('button', { name: 'New host links' }).click();
+		const hostLink = await operator.getByLabel('Host panel link').inputValue();
+		const host = await participant('host');
+		await host.goto(hostLink);
+		await expect(host.getByRole('heading', { name: 'Sited Table', exact: true })).toBeVisible();
+		await expect(host.getByTestId('site-starts')).toBeVisible();
+		await expect(host.getByRole('button', { name: 'Start a sitting' })).toHaveCount(0);
+		// The site starts it; the host then pauses it.
+		const started = await api.sittings.start(asSite, { room: 'sited', op: 'site-start-1' });
+		expect(started.ok).toBe(true);
+		await host.reload();
+		await expect(stateOf(host)).toHaveText('active');
+		await expect(host.getByRole('button', { name: 'Pause' })).toBeVisible();
+	});
+});

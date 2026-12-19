@@ -259,7 +259,9 @@
 					{:else}A sitting is under way.{/if}
 				</p>
 				<ButtonRow>
-					{#if sitting === 'none' || sitting === 'ended'}
+					{#if (sitting === 'none' || sitting === 'ended') && view.managed}
+						<p data-testid="site-starts">The site that runs this table starts its next sitting.</p>
+					{:else if sitting === 'none' || sitting === 'ended'}
 						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a sitting</Button>
 					{:else}
 						{#if sitting === 'active'}
