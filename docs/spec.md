@@ -841,7 +841,12 @@ sitting whose record is not acknowledged is never deleted, whoever opened it (de
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
 - `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
-  and kept in the handler's memory under a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one);
+  and answered with a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one). The operator's sign-ins
+  are kept as the SHA-256 hash of the token and the expiry in `signins.json` beside `admin.json` (mode 0600 set at every write, written by
+  a temporary file and a rename; `signins.js`, which keeps sessions of a `kind` and an opaque `subject` so another kind can use it), read
+  at start with the expired ones dropped, so a restart does not sign the operator out; sign-out and expiry remove the entry, and a sign-in
+  that cannot be written is answered 503 with no cookie. With no data folder (memory storage) they are in memory. A host link's sign-in is
+  kept in memory only, since it holds a credential, and ends with a restart;
   the answer is `{ role: 'operator' }` or `{ role: 'host', room }` and a cookie `portal_session=<token>; HttpOnly; SameSite=Strict;
   Path=<base>` (`Secure` on https or `X-Forwarded-Proto: https`). A sign-in ends the one the request's cookie named, so no token outlives
   a sign-in. Sign-ins are limited by client address with the `joinSession` rule (429 with `Retry-After`); the address is the one the

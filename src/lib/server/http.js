@@ -6,6 +6,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { MAX_FILE_BYTES } from './files.js';
+import { MAX_SIGNINS, SIGNIN_MS, createSignIns } from './signins.js';
 
 const MAX_BODY_BYTES = 1_100_000;
 /** A copy without the properties that are undefined: a request's JSON never has them. @param {Record<string, any>} o */
@@ -14,8 +15,10 @@ const JSON_TYPE = { 'content-type': 'application/json' };
 
 /** The built-in screens' sign-in: an HttpOnly cookie that stands for a credential held here, never in the page. */
 const COOKIE = 'portal_session';
-const LOGIN_MS = 12 * 60 * 60 * 1000;
-const MAX_LOGINS = 200;
+const LOGIN_MS = SIGNIN_MS;
+const MAX_LOGINS = MAX_SIGNINS;
+/** The kind of sign-in the operator key makes, kept by `signIns` (the file, when there is a data folder). */
+const OPERATOR = 'operator';
 
 /**
  * Serve the API from a Node `http` server: `(req, res) => Promise<boolean>`, true when the request was under `base` and is answered.
@@ -76,19 +79,31 @@ async function bodyBytes(request, max) {
 const ownOrigin = (request, url) => `${request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol}//${url.host}`;
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, importBytes: number }} deps
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, importBytes: number, signIns?: ReturnType<typeof createSignIns>, operatorHeader?: () => string }} deps
  *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read;
  *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit;
+ *   `signIns`: where the operator's sign-ins are kept (`signins.js`; in memory when none is given);
+ *   `operatorHeader`: the `Authorization` value of the operator key, which an operator's sign-in stands for and `identify` checks again;
  *   `importBytes`: the most a room export of this Portal can be (`importLimit`, roomExport.js), what `PUT …/export` reads
  */
-export function createApiHandler({ api, identify, mayUpload, portal, signInWait, importBytes }) {
-	/** The built-in screens' sign-ins: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on every request. @type {Map<string, { header: string, expires: number }>} */
+export function createApiHandler({ api, identify, mayUpload, portal, signInWait, importBytes, signIns = createSignIns(), operatorHeader = () => '' }) {
+	/**
+	 * A host link's sign-in: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on
+	 * every request. The value is a credential, so it is kept in memory only and a restart ends these. The operator's sign-ins are
+	 * `signIns`, which hold no credential: the operator key is the hub's own.
+	 * @type {Map<string, { header: string, expires: number }>}
+	 */
 	const logins = new Map();
 	/** @param {Request} request */
-	const loginOf = (request) => {
-		const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
-		const login = token ? logins.get(token) : undefined;
-		return login && login.expires > Date.now() ? { token: /** @type {string} */ (token), header: login.header } : null;
+	const tokenOf = (request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
+	/** The sign-in a request's cookie stands for: its token and the `Authorization` value to check again, or null. @param {Request} request @returns {Promise<{ token: string, header: string }|null>} */
+	const loginOf = async (request) => {
+		const token = tokenOf(request);
+		if (!token) return null;
+		const login = logins.get(token);
+		if (login) return login.expires > Date.now() ? { token, header: login.header } : null;
+		const found = await signIns.find(token);
+		return found?.kind === OPERATOR ? { token, header: operatorHeader() } : null;
 	};
 
 	/** @param {number} status @param {Record<string, any>} body @param {Record<string, string>} [headers] */
@@ -150,13 +165,21 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		const who = (/** @type {any} */ caller) => ({ ok: true, role: caller.kind === 'operator' ? 'operator' : 'host', ...(caller.kind === 'seat' ? { room: caller.room } : {}) });
 		const staff = (/** @type {any} */ caller) => caller.kind === 'operator' || (caller.kind === 'seat' && caller.host);
 		if (request.method === 'GET') {
-			const login = loginOf(request);
+			const login = await loginOf(request);
 			const caller = login ? await identify(login.header) : null;
 			return caller && staff(caller) ? reply(200, who(caller)) : reply(401, { ok: false, error: 'Not signed in.' });
 		}
 		if (request.method === 'DELETE') {
-			const login = loginOf(request);
-			if (login) logins.delete(login.token);
+			const token = tokenOf(request);
+			if (token) {
+				logins.delete(token);
+				try {
+					await signIns.drop(token);
+				} catch (e) {
+					console.error('Portal could not end a sign-in', e);
+					return reply(503, { ok: false, error: 'That could not be done right now. Try again in a moment.' });
+				}
+			}
 			return reply(200, { ok: true }, { 'set-cookie': cookie('', 0) });
 		}
 		if (request.method !== 'POST') return reply(405, { ok: false, error: 'That method is not used here.' }, { allow: 'GET, POST, DELETE' });
@@ -177,12 +200,26 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		const caller = header ? await identify(header) : null;
 		if (!caller || !staff(caller)) return reply(401, { ok: false, error: 'That is not the operator key or a host link.' });
 		// A sign-in ends the one this browser had: a token is never carried from one sign-in to the next.
-		const before = loginOf(request);
-		if (before) logins.delete(before.token);
-		for (const [token, login] of logins) if (login.expires <= Date.now()) logins.delete(token);
-		if (logins.size >= MAX_LOGINS) logins.delete(/** @type {string} */ (logins.keys().next().value));
-		const token = randomBytes(24).toString('base64url');
-		logins.set(token, { header, expires: Date.now() + LOGIN_MS });
+		const before = tokenOf(request);
+		if (before) {
+			logins.delete(before);
+			await signIns.drop(before).catch((e) => console.error('Portal could not end a sign-in', e));
+		}
+		let token;
+		if (caller.kind === OPERATOR) {
+			try {
+				token = await signIns.add(OPERATOR, OPERATOR);
+			} catch (e) {
+				// A cookie that would not survive a restart is not given: the operator is told and tries again.
+				console.error('Portal could not keep a sign-in', e);
+				return reply(503, { ok: false, error: 'The sign-in could not be saved. Try again in a moment.' });
+			}
+		} else {
+			for (const [old, login] of logins) if (login.expires <= Date.now()) logins.delete(old);
+			if (logins.size >= MAX_LOGINS) logins.delete(/** @type {string} */ (logins.keys().next().value));
+			token = randomBytes(24).toString('base64url');
+			logins.set(token, { header, expires: Date.now() + LOGIN_MS });
+		}
 		return reply(200, who(caller), { 'set-cookie': cookie(token, LOGIN_MS / 1000) });
 	}
 
@@ -217,7 +254,7 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			// With no `Authorization` header, a screen's sign-in cookie stands for the credential it was made from. A cookie never
 			// authorizes a request from another origin: a write must come with an `Origin` that is this one.
 			const given = request.headers.get('authorization');
-			const login = given === null ? loginOf(request) : null;
+			const login = given === null ? await loginOf(request) : null;
 			if (login && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}

@@ -7,6 +7,7 @@ import { createReadStream, mkdirSync } from 'node:fs';
 import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
+import { readSignIns, writeSignIns } from './signins.js';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
@@ -180,6 +181,9 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			await chmod(tmp, 0o600);
 			await rename(tmp, path.join(directory, 'admin.json'));
 		},
+		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
+		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
+		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
 		sweep,
 		/** @param {(id: string) => boolean} held */
 		setHeld(held) {

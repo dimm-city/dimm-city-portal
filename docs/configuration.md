@@ -141,8 +141,9 @@ the handler at `/portal-api`; in your own server mount it where you like.
   host with a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
   before the first Start and between sittings): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
   which the page takes out of the address at once and which no browser sends to a server. Signing in posts it to `POST /portal-api/session`,
-  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token; the credential itself stays in the Portal's
-  memory (a sign-in lasts twelve hours or until a restart, and is checked again at every request), and a request that signs on by cookie must
+  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token; the operator key stays in the Portal and is checked again at every request. An operator's
+  sign-in lasts twelve hours and survives a restart: the Portal's data folder keeps `signins.json` (only a hash of each token and its expiry,
+  mode 0600) beside `admin.json`; with no data folder, or for a host link's sign-in, it is in memory and ends with a restart, and a request that signs on by cookie must
   carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
   (`limits.joinSession`, the address from `limits.address`, which `ADDRESS_HEADER` sets in `server.js`); a SvelteKit mount passes it as
   `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage and the key is in no

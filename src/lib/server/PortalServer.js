@@ -19,6 +19,7 @@ import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
+import { createSignIns } from './signins.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -635,6 +636,9 @@ export function createPortalServer(io, options = {}) {
 		// Optional, and kept apart from the tables: the operator key, the sites, the ids that are gone for good.
 		loadAdmin: given.loadAdmin?.bind(given),
 		saveAdmin: given.saveAdmin?.bind(given),
+		// Optional: the screens' sign-ins; without them a restart signs them out.
+		loadSignIns: given.loadSignIns?.bind(given),
+		saveSignIns: given.saveSignIns?.bind(given),
 		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
 	};
 	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
@@ -4246,7 +4250,8 @@ export function createPortalServer(io, options = {}) {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',
