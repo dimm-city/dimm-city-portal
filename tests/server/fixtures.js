@@ -73,6 +73,11 @@ function recorder(socket) {
 		}
 	});
 	/** @type {any} */ (socket).log = log;
+	// Every packet the socket receives, as the bytes the transport delivered: acks and events alike.
+	/** @type {string[]} */
+	const raw = [];
+	/** @type {any} */ (socket).raw = raw;
+	socket.io.on('open', () => /** @type {any} */ (socket.io).engine.on('data', (/** @type {unknown} */ d) => raw.push(String(d))));
 }
 
 /**

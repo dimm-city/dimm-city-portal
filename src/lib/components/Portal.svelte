@@ -5,6 +5,7 @@
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
+	import ItemsPanel from './ItemsPanel.svelte';
 
 	import {
 		connectPortal,
@@ -117,6 +118,7 @@
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
+			<ItemsPanel />
 		{:else}
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}

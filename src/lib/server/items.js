@@ -1,0 +1,118 @@
+/**
+ * Items: things the host puts on the table, each shown to an audience. The hub never reads an item's `data`.
+ * Who may see an item is decided here and nowhere else: `itemFor` is the one way an item leaves the hub.
+ */
+
+export const MAX_ITEMS = 100;
+/** Every id ever used at the table, deleted ones included: a deleted id is never used again. */
+export const MAX_ITEM_IDS = 1000;
+export const MAX_ITEM_JSON = 10000;
+/** How many item operations are remembered for a repeat. */
+export const MAX_ITEM_OPS = 500;
+const MAX_ID_LENGTH = 128;
+const MAX_TYPE_LENGTH = 64;
+
+/**
+ * @typedef {Object} Item
+ * @property {string} id
+ * @property {string} type
+ * @property {'everyone'|'host'|string[]} audience - `'everyone'`, `'host'`, or seat ids
+ * @property {string[]} [audiences] - the audiences the host may give it (a site sets this)
+ * @property {number} version - up by one with every accepted change
+ * @property {unknown} data
+ */
+
+/**
+ * Whether a seat may see an item. The host sees every item, since the host manages them.
+ * @param {{ id: string, host: boolean }} seat
+ * @param {Item} item
+ */
+export const maySee = (seat, item) =>
+	seat.host || item.audience === 'everyone' || (Array.isArray(item.audience) && item.audience.includes(seat.id));
+
+/**
+ * An item as a seat is sent it, or null when the seat may not see it. A player gets no audience:
+ * who else sees it is not theirs to know.
+ * @param {{ id: string, host: boolean }} seat
+ * @param {Item|null|undefined} item
+ */
+export function itemFor(seat, item) {
+	if (!item || !maySee(seat, item)) return null;
+	if (seat.host) return item;
+	return { id: item.id, type: item.type, version: item.version, data: item.data };
+}
+
+/** Whether the host may give an item this audience. `'host'` is always allowed: hiding is never refused. @param {Item} item @param {Item['audience']} audience */
+const allowed = (item, audience) =>
+	!item.audiences ||
+	audience === 'host' ||
+	(Array.isArray(audience) ? audience.every((id) => item.audiences?.includes(id)) : item.audiences.includes(audience));
+
+/**
+ * @param {any} value
+ * @param {Map<string, any>} seats - the table's seats by id
+ * @returns {Item['audience']|null} the audience, cleaned, or null when it is not one
+ */
+function cleanAudience(value, seats) {
+	if (value === 'everyone' || value === 'host') return value;
+	if (!Array.isArray(value) || value.length < 1 || value.length > seats.size) return null;
+	for (const id of value) if (typeof id !== 'string' || !seats.get(id) || seats.get(id).host) return null;
+	return [...new Set(value)];
+}
+
+/**
+ * @param {unknown} data
+ * @param {(value: unknown, depth: number) => number} countNodes
+ */
+const dataOk = (data, countNodes) => countNodes(data ?? null, 64) >= 0 && JSON.stringify(data ?? null).length <= MAX_ITEM_JSON;
+
+/**
+ * Decide an item operation against the table as it stands. Changes nothing.
+ * @param {{ items: Map<string, Item>, itemsGone: Set<string>, players: Map<string, any> }} session
+ * @param {'put'|'audience'|'update'|'delete'} kind
+ * @param {Record<string, any>} p - the operation
+ * @param {(value: unknown, depth: number) => number} countNodes
+ * @returns {{ error: string } | { before: Item|null, after: Item|null, answer: Record<string, any> }}
+ */
+export function decideItem(session, kind, p, countNodes) {
+	const { items, itemsGone } = session;
+	const id = kind === 'put' ? p.item?.id : p.id;
+	if (typeof id !== 'string' || id.length < 1 || id.length > MAX_ID_LENGTH) return { error: 'An item needs an id of 1 to 128 characters.' };
+	const before = items.get(id) ?? null;
+
+	if (kind === 'put') {
+		const { type, audience, audiences, data } = p.item;
+		if (typeof type !== 'string' || type.length < 1 || type.length > MAX_TYPE_LENGTH) return { error: 'An item needs a type of 1 to 64 characters.' };
+		if (itemsGone.has(id)) return { error: 'That item was deleted; its id cannot be used again.' };
+		if (before) return { error: 'That item already exists.' };
+		if (items.size >= MAX_ITEMS || items.size + itemsGone.size >= MAX_ITEM_IDS) return { error: 'The table has as many items as it can hold.' };
+		const clean = cleanAudience(audience, session.players);
+		if (!clean) return { error: 'That is not an audience.' };
+		if (audiences !== undefined && !(Array.isArray(audiences) && audiences.length <= session.players.size + 2 && audiences.every((a) => typeof a === 'string' && a.length >= 1 && a.length <= MAX_ID_LENGTH))) {
+			return { error: 'Invalid list of allowed audiences.' };
+		}
+		if (!dataOk(data, countNodes)) return { error: 'That item is too large or not plain data.' };
+		/** @type {Item} */
+		const after = { id, type, audience: clean, ...(audiences ? { audiences: [...audiences] } : {}), version: 1, data: data ?? null };
+		if (!allowed(after, clean)) return { error: 'The host may not give this item that audience.' };
+		return { before: null, after, answer: { ok: true, id, version: 1 } };
+	}
+
+	if (!before) return { error: itemsGone.has(id) ? 'That item was deleted.' : 'No such item.' };
+	if (kind === 'delete') return { before, after: null, answer: { ok: true, id } };
+
+	// Hiding wins: a Hide applies whatever version it names, so a Show that arrives late (it names a
+	// version from before the Hide) is stale. Everything else must name the version it was made against.
+	const hide = kind === 'audience' && p.audience === 'host';
+	if (!hide && p.version !== before.version) return { error: 'That item has changed since: its version is not the one you named.' };
+	if (kind === 'update') {
+		if (!dataOk(p.data, countNodes)) return { error: 'That item is too large or not plain data.' };
+		const after = { ...before, data: p.data ?? null, version: before.version + 1 };
+		return { before, after, answer: { ok: true, id, version: after.version } };
+	}
+	const audience = cleanAudience(p.audience, session.players);
+	if (!audience) return { error: 'That is not an audience.' };
+	if (!allowed(before, audience)) return { error: 'The host may not give this item that audience.' };
+	const after = { ...before, audience, version: before.version + 1 };
+	return { before, after, answer: { ok: true, id, version: after.version } };
+}

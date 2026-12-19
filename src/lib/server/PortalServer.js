@@ -9,9 +9,11 @@ export { createFileStorage } from './fileStorage.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
+import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
+/** @typedef {import('./items.js').Item} Item */
 
 /**
  * @typedef {Object} PlayerRecord
@@ -57,15 +59,17 @@ import { boundUnread } from './unreadBound.js';
  * @property {string} [description]
  * @property {string} [note]
  * @property {string} [next]
+ * @property {string[]} [to] - a private roll: the seats that get it, the roller among them
  */
 
 /**
  * @typedef {Object} ChatMessage
- * @property {number} id - per session, counts up from 1
+ * @property {number|string} id - a public message's counts up from 1 (so a seat sees no gaps); a private one's is an opaque string
  * @property {string} playerId
  * @property {string} playerName
  * @property {string} text
  * @property {number} at
+ * @property {string[]} [to] - a private message: the seats that get it, the sender among them
  */
 
 /**
@@ -81,6 +85,10 @@ import { boundUnread } from './unreadBound.js';
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls
  * @property {ChatMessage[]} chat - the most recent MAX_CHAT_MESSAGES
+ * @property {number} chatId - the id of the last public message; public ids are never reused
+ * @property {Map<string, Item>} items - what the host has put on the table, by id
+ * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
+ * @property {Map<string, { digest: string, answer: Record<string, any> }>} itemOps - accepted item operations by operation id, oldest first: a repeat gets its answer, stored with the change
  * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
  * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
  * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
@@ -540,7 +548,7 @@ const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -722,8 +730,15 @@ export function createPortalServer(io, options = {}) {
 		};
 	}
 
-	/** @param {SessionRecord} session */
-	function sessionState(session) {
+	/** Whether a private message or roll is for this seat; one with no list is for everyone. @param {{ id: string }} seat @param {{ to?: string[] }} thing */
+	const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
+
+	/**
+	 * What a seat is sent of the table's state: its history is what it was shown, nothing more.
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} seat
+	 */
+	function sessionState(session, seat) {
 		return {
 			sessionId: session.sessionId,
 			sitting: session.sittingId,
@@ -731,8 +746,9 @@ export function createPortalServer(io, options = {}) {
 			paused: session.paused,
 			name: session.name,
 			...playersView(session),
-			diceRolls: [...session.diceRolls],
-			chat: [...session.chat],
+			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)),
+			chat: session.chat.filter((m) => isForSeat(seat, m)),
+			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 			fog: session.fog.map((entry) => entry.op)
 		};
 	}
@@ -745,7 +761,7 @@ export function createPortalServer(io, options = {}) {
 	 */
 	function joinPayload(session, player, rejoined, secret) {
 		return {
-			...sessionState(session),
+			...sessionState(session, player),
 			epoch: session.epoch,
 			now: Date.now(),
 			player: {
@@ -805,6 +821,58 @@ export function createPortalServer(io, options = {}) {
 			sessionId: session.sessionId,
 			...playersView(session)
 		});
+	}
+
+	/**
+	 * Send an event to the sockets of the seats `wanted` picks, and to no one else.
+	 * @param {SessionRecord} session
+	 * @param {string} event
+	 * @param {unknown} payload
+	 * @param {(seat: PlayerRecord) => boolean} wanted
+	 */
+	function sendWhere(session, event, payload, wanted) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat && wanted(seat)) s.emit(event, payload);
+		}
+	}
+
+	/**
+	 * Tell each seat what an item change is to it, through `itemFor` alone: the item as it now stands
+	 * for a seat that may see it, its removal for a seat that saw it and may not now, nothing for the rest.
+	 * @param {SessionRecord} session
+	 * @param {Item|null} before
+	 * @param {Item|null} after
+	 */
+	function tellItem(session, before, after) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (!seat) continue;
+			const now = itemFor(seat, after);
+			if (now) s.emit('itemChanged', now);
+			else if (itemFor(seat, before)) s.emit('itemRemoved', { id: before?.id });
+		}
+	}
+
+	/**
+	 * The recipients of a private message or roll: the sender and the seats named. `undefined` when it is public.
+	 * @param {SessionRecord} session
+	 * @param {PlayerRecord} sender
+	 * @param {unknown} value
+	 * @returns {string[]|undefined|{ error: string }}
+	 */
+	function recipientsOf(session, sender, value) {
+		if (value === undefined || value === null) return undefined;
+		const named = /** @type {string[]} */ (value);
+		if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAYERS || named.some((id) => typeof id !== 'string' || !session.players.has(id))) {
+			return { error: 'Those are not seats at this table.' };
+		}
+		const to = [...new Set([sender.id, ...named])];
+		// A guest is a seat with no site user; the setting turns private messages and rolls off for them.
+		if (options.privateForGuests === false && to.some((id) => !session.players.get(id)?.userId)) {
+			return { error: 'Private messages and rolls are off for guests.' };
+		}
+		return to;
 	}
 
 	/** @param {SessionRecord} session */
@@ -1260,7 +1328,7 @@ export function createPortalServer(io, options = {}) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], fog?: { op: Record<string, any> }[] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
@@ -1279,6 +1347,10 @@ export function createPortalServer(io, options = {}) {
 			})),
 			diceRolls: change.diceRolls ?? session.diceRolls,
 			chat: change.chat ?? session.chat,
+			chatId: change.chatId ?? session.chatId,
+			items: [...(change.items ?? session.items).values()],
+			itemsGone: [...(change.itemsGone ?? session.itemsGone)],
+			itemOps: [...(change.itemOps ?? session.itemOps)],
 			fog: (change.fog ?? session.fog).map((entry) => entry.op)
 		};
 	}
@@ -1471,6 +1543,10 @@ export function createPortalServer(io, options = {}) {
 			players,
 			diceRolls: meta.diceRolls,
 			chat: meta.chat,
+			chatId: Number.isSafeInteger(meta.chatId) ? meta.chatId : Math.max(0, ...meta.chat.map((/** @type {ChatMessage} */ m) => (typeof m.id === 'number' ? m.id : 0))),
+			items: new Map((meta.items ?? []).map((/** @type {Item} */ item) => [item.id, item])),
+			itemsGone: new Set(meta.itemsGone ?? []),
+			itemOps: new Map(meta.itemOps ?? []),
 			commands: [],
 			commandSizes: [],
 			commandCosts: [],
@@ -1700,6 +1776,10 @@ export function createPortalServer(io, options = {}) {
 				players: new Map([[host.id, host]]),
 				diceRolls: [],
 				chat: [],
+				chatId: 0,
+				items: new Map(),
+				itemsGone: new Set(),
+				itemOps: new Map(),
 				commands: [],
 				commandSizes: [],
 				commandCosts: [],
@@ -2028,6 +2108,72 @@ export function createPortalServer(io, options = {}) {
 
 		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
 
+		/**
+		 * The host changes an item. Stored with the operation id before anyone is told or the host is answered. A
+		 * repeat of an accepted operation gets its answer again and changes nothing; the operation names its
+		 * sitting and generation as a command does. A refused operation changes nothing and is not remembered.
+		 * @param {string} event
+		 * @param {'put'|'audience'|'update'|'delete'} kind
+		 */
+		const onItem = (event, kind) =>
+			on(event, (payload, ack) => {
+				const ctx = context(socket);
+				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change items.' });
+				const { session, player } = ctx;
+				if (!isPlainObject(payload) || typeof payload.op !== 'string' || payload.op.length < 1 || payload.op.length > MAX_CLIENT_ID_LENGTH) {
+					return reply(ack, { ok: false, error: 'Invalid operation id.' });
+				}
+				if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string') {
+					return reply(ack, { ok: false, error: 'An item change names its sitting and generation.' });
+				}
+				if (countJsonNodes(payload, MAX_JSON_DEPTH) < 0 || JSON.stringify(payload).length > 2 * MAX_ITEM_JSON) {
+					return reply(ack, { ok: false, error: 'Invalid item change.' });
+				}
+				const wait = seatWait(player, 'item', lim.hostCommands);
+				if (wait) return reply(ack, refusal(wait));
+				if (queueFull(player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
+				const { op, ...rest } = payload;
+				const digest = digestOf({ kind, ...rest });
+				inOrder(session, () => {
+					const seen = session.itemOps.get(op);
+					if (seen) {
+						return reply(ack, seen.digest === digest ? seen.answer : { ok: false, error: 'That operation id was already used for a different change.' });
+					}
+					if (session.sittingEnded || payload.sitting !== session.sittingId) return reply(ack, { ok: false, error: 'That sitting has ended.' });
+					if (session.paused) return reply(ack, { ok: false, error: 'The sitting is paused.' });
+					if (payload.generation !== session.generationId) return reply(ack, { ok: false, error: 'That generation is over: the table was resumed.' });
+					const decided = decideItem(session, kind, payload, countJsonNodes);
+					if ('error' in decided) return reply(ack, { ok: false, error: decided.error });
+					const { before, after, answer } = decided;
+					const items = new Map(session.items);
+					const itemsGone = new Set(session.itemsGone);
+					if (after) items.set(after.id, after);
+					else {
+						items.delete(/** @type {Item} */ (before).id);
+						itemsGone.add(/** @type {Item} */ (before).id);
+					}
+					const itemOps = new Map(session.itemOps).set(op, { digest, answer });
+					while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { items, itemsGone, itemOps })),
+						() => {
+							session.items = items;
+							session.itemsGone = itemsGone;
+							session.itemOps = itemOps;
+							tellItem(session, before, after);
+							reply(ack, answer);
+						},
+						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
+					);
+				}, player);
+			});
+		onItem('itemPut', 'put');
+		onItem('itemAudience', 'audience');
+		onItem('itemUpdate', 'update');
+		onItem('itemDelete', 'delete');
+
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
 			const wait = ctx ? seatWait(ctx.player, 'read', lim.reads) : 0;
@@ -2292,6 +2438,8 @@ export function createPortalServer(io, options = {}) {
 					}
 				}
 
+				const to = recipientsOf(session, player, data?.to);
+				if (to && 'error' in to) return sendError(to.error);
 				/** @type {DiceRoll} */
 				const roll = {
 					sessionId: session.sessionId,
@@ -2301,7 +2449,8 @@ export function createPortalServer(io, options = {}) {
 					result,
 					diceTheme,
 					at: Date.now(),
-					...(extra ?? {})
+					...(extra ?? {}),
+					...(to ? { to } : {})
 				};
 				const diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
 				return store(
@@ -2310,7 +2459,7 @@ export function createPortalServer(io, options = {}) {
 					() => {
 						player.diceState = nextState;
 						session.diceRolls = diceRolls;
-						io.to(session.sessionId).emit('diceRollResult', roll);
+						sendWhere(session, 'diceRollResult', roll, (seat) => isForSeat(seat, roll));
 					},
 					() => sendError('That roll could not be saved. Try again.')
 				);
@@ -2325,25 +2474,30 @@ export function createPortalServer(io, options = {}) {
 			if (wait) return tooFast('sendChat', wait);
 			inOrder(session, () => {
 				if (session.paused) return sendError('The sitting is paused.');
+				const to = recipientsOf(session, player, data?.to);
+				if (to && 'error' in to) return sendError(to.error);
 				const text = typeof data?.text === 'string' ? data.text.trim() : '';
 				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
 					return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
 				}
 				/** @type {ChatMessage} */
 				const message = {
-					id: (session.chat.at(-1)?.id ?? 0) + 1,
+					id: to ? newOpaqueId() : session.chatId + 1,
 					playerId: player.id,
 					playerName: player.name,
 					text,
-					at: Date.now()
+					at: Date.now(),
+					...(to ? { to } : {})
 				};
 				const chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
+				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
 				return store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat })),
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId })),
 					() => {
 						session.chat = chat;
-						io.to(session.sessionId).emit('chatMessage', message);
+						session.chatId = chatId;
+						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
 					},
 					() => sendError('That message could not be saved. Try again.')
 				);

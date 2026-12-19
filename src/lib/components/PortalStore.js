@@ -80,6 +80,12 @@ export const diceRolls = writable([]);
  */
 export const chatMessages = writable([]);
 
+/**
+ * The items this seat may see, as the hub sends them: the join payload fills it, `itemChanged` and `itemRemoved` change it.
+ * @type {import('svelte/store').Writable<{ id: string, type: string, version: number, data: any, audience?: any, audiences?: string[] }[]>}
+ */
+export const items = writable([]);
+
 /** Whether the chat panel is open. */
 export const chatOpen = writable(false);
 
@@ -280,6 +286,8 @@ export function connectPortal(config = {}) {
 	s.on('disconnect', onDisconnect);
 	s.on('diceRollResult', onDiceRollResult);
 	s.on('chatMessage', onChatMessage);
+	s.on('itemChanged', onItemChanged);
+	s.on('itemRemoved', onItemRemoved);
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -435,6 +443,7 @@ function resetSession() {
 	host.set(null);
 	diceRolls.set([]);
 	chatMessages.set([]);
+	items.set([]);
 	chatOpen.set(false);
 	chatUnread.set(0);
 	chatAnnouncement.set('');
@@ -523,6 +532,7 @@ function onSessionStarted(data) {
 		chatUnread.update((n) => n + chat.filter((m) => m.id > last).length);
 	}
 	chatMessages.set(chat);
+	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -598,6 +608,51 @@ function onChatMessage(message) {
 		chatAnnouncement.set(`New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
 	}
 }
+
+/** @param {{ id: string }} item */
+function onItemChanged(item) {
+	if (!get(sessionId) || typeof item?.id !== 'string') return;
+	items.update((all) => (all.some((i) => i.id === item.id) ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
+}
+
+/** @param {{ id: string }} gone */
+function onItemRemoved(gone) {
+	items.update((all) => all.filter((i) => i.id !== gone?.id));
+}
+
+/**
+ * Host only: change an item. Each call is one operation with an id of its own, naming the sitting and generation the
+ * page was told. The answer is the hub's; by the time it resolves the store has the change. Never rejects.
+ * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'} event
+ * @param {Record<string, any>} fields
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function changeItem(event, fields) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the item was not changed.' };
+	try {
+		const result = await socket.emitWithAck(event, { op: crypto.randomUUID(), ...fence, ...fields });
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; the change may or may not have reached the hub.' };
+	}
+}
+
+/** @param {string} id */
+const versionOf = (id) => get(items).find((i) => i.id === id)?.version;
+
+/**
+ * Host only. An item's audience is `'everyone'`, `'host'` or seat ids; the hub does not read `data`.
+ * @param {{ id: string, type: string, audience?: 'everyone'|'host'|string[], audiences?: string[], data?: any }} item
+ */
+export const putItem = (item) => changeItem('itemPut', { item: { audience: 'host', ...item } });
+/** @param {string} id @param {'everyone'|string[]} audience */
+export const showItem = (id, audience) => changeItem('itemAudience', { id, audience, version: versionOf(id) });
+/** @param {string} id */
+export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host' });
+/** @param {string} id @param {any} data */
+export const updateItem = (id, data) => changeItem('itemUpdate', { id, data, version: versionOf(id) });
+/** @param {string} id */
+export const deleteItem = (id) => changeItem('itemDelete', { id });
 
 /** @param {string} text */
 export function sendChat(text) {

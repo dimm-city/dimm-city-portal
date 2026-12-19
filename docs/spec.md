@@ -292,6 +292,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
+| `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
 | `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -400,7 +401,7 @@ There is no other trigger.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `itemChanged(item)`, `itemRemoved({ id })` (4.10), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
@@ -667,6 +668,39 @@ entry that is not a pair of finite numbers.
 - Chat lives on the session record only: it is not a canvas command, is not in the command log
   and takes no part in sequence numbers. It goes when the session does. Rate: one bucket per seat (`limits.chat`, 4):
   a burst of 10, then one every 2 seconds. Counted before the text is checked; over it `error({ message, action: 'sendChat', retryAfterMs })` and nothing is stored.
+
+### 4.10 Items and who sees what
+
+An item is `{ id, type, audience, audiences?, version, data }`: something the host puts on the table. `audience` is
+`'everyone'`, `'host'` or a list of seat ids. `audiences` (set when the item is put, never changed) limits the
+audiences the host may give it: a seat list is allowed when every seat is in it; `'host'` (Hide) is always allowed.
+The hub never reads `data`: it must be plain JSON of at most 10 000 characters. A table holds 100 items, and 1000 ids
+in all (deleted ones count).
+
+- `itemPut { op, sitting, generation, item: { id, type, audience, audiences?, data } }`, `itemAudience { ..., id, audience, version }`,
+  `itemUpdate { ..., id, version, data }`, `itemDelete { ..., id }`. Host only, each with an ack `{ ok: true, id, version }`
+  (`{ ok: true, id }` for a delete) or `{ ok: false, error }`. They are stored with the operation id, sitting and generation
+  before anyone, the host included, is told, in the session's write order, and refused when the sitting has ended or is
+  paused or the generation is not the room's. `itemAudience` and `itemUpdate` must name the item's current `version`; every
+  accepted change adds 1. **Hiding wins**: a change of audience to `'host'` applies whatever version it names, so a Show made
+  against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
+  put) brings it back.
+- An accepted operation is remembered (the last 500, stored with the table): the same `op` with the same content gets the same
+  answer and changes nothing twice, with other content it is refused. A refused operation is not remembered.
+- **One check decides every send**: `itemFor(seat, item)` (`src/lib/server/items.js`, built on `maySee`). The host sees every
+  item. A player is sent `{ id, type, version, data }` of an item only when its audience is `'everyone'` or lists their seat,
+  never its audience; a seat outside it gets nothing about the item (not its id, type or a count). The join payload's `items`,
+  a rejoin after a drop or a restart, and every change go through it. A change sends `itemChanged(item)` to the seats that may
+  see the item now, and `itemRemoved({ id })` to a seat that saw it and may not now (narrowed, hidden or deleted). A seat that
+  joins later sees the items as they stand now, not their history.
+- Private messages and rolls: `sendChat` and `requestDiceRoll` take an optional `to`, a list of seat ids at this table. The
+  message or roll is stored with `to` (the sender added) and sent, and put in the join payload, only to those seats. A private
+  message's `id` is an opaque string, so the numeric ids of public messages run without a gap for every seat. Unknown seats get
+  `error`. The hub option `privateForGuests: false` refuses a private message or roll when the sender or a recipient is a guest
+  (a seat with no site user); the default is on.
+- The board, fog and the command log stay public: nothing secret may be put there.
+- The built-in view draws an item's `data.title` and `data.text` as text, never as HTML. The host's panel (`ItemsPanel`) lists
+  items with Show to everyone, Show to a seat, Hide and Delete and adds a note; a player's list is "Shown to you".
 
 ## 5. Client behaviour
 
