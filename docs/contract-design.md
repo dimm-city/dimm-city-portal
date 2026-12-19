@@ -61,7 +61,7 @@ Two identical gifts meant twice are two operations with two ids.
 A site that wants the lasting copy of a table (dimm.city keeps campaigns indefinitely) does not need the Portal to call it, and does not need to watch every change:
 
 1.  **Start or Resume.** The site puts the table, seats and items, and may import a whole room it exported earlier.
-2.  **During play** the site sends commands when its own facts change: a player admitted or removed, a sheet refreshed, a table closed. The Portal never asks the site anything.
+2.  **During play** the site sends commands when its own facts change: a player admitted or removed, a table closed. It does not send character values during play (section 5a). The Portal never asks the site anything.
 3.  **Pause.** The Portal freezes the sitting: nothing more is accepted in this generation. The site reads the sitting's record (section 5a) and exports the room as a point to resume from, on this Portal or another. Nothing is committed yet, and a Pause is not acknowledged.
 4.  **End.** The Portal freezes the sitting for good. The site reads the record, commits it in one transaction of its own, and only then acknowledges. The Portal keeps the record until it is acknowledged, also when the Portal ended the sitting by itself. Reading twice changes nothing.
 
@@ -194,7 +194,6 @@ A **participation** is a target the site registers: one character taking part at
 | Command | Meaning |
 | --- | --- |
 | `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, values? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named, starting from those tracked values. |
-| `PATCH /rooms/{room}/targets/{target}` `{ origin, expect, set }` | A correction or grant from the site to its tracked values (below). |
 | `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
 
 A character leaving while its player goes on with another, in a sitting with two generations:
@@ -233,37 +232,30 @@ A character leaving while its player goes on with another, in a sitting with two
 *   **Checking it.** Each action explains itself: `before` and `input` must give `result` under that rule set. And the chain must hold: an action's `before` equals the `result` of the last action for the same participation, or, for its first, the values the site put on the table. A `before` that matches neither is a value no action explains. The last `result` for a participation is its final values.
 *   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation and under a new operation id (the refused one keeps its refusal). Until then the participation is still present, so the site sends it before it lets that character act. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
 
-### Tracked values, corrections and grants
+### Tracked values at the table
 
-**Tracked values** are the numbers a rule set says it keeps for a participation (for Dimm City: HP, AP, Dream Credits). They live on the participation, not in the sheet item, and each participation has a **revision** that goes up by one with every accepted change to them. Three things change them, and nothing else can:
+**Tracked values** are the numbers a rule set says it keeps for a participation (for Dimm City: HP, AP, Dream Credits). They live on the participation and belong to the table for the length of the sitting.
 
-1.  a rule-set **action** at the table;
-2.  a **correction** from the site (the owner fixed a value on the site's own page);
-3.  a **grant** from the site (credits awarded outside the table).
+*   **A fresh Start** takes them from the site: each `target.put` carries the starting values the site read from the personal sheet at that moment. That is revision 1.
+*   **During play the site sends no values.** A personal edit or a grant made outside play stays on the site and does not reach the table. There is no refresh, no mirrored grant and nothing to match up.
+*   **Resume** starts from the frozen values and revisions in the Pause's export, here or on another Portal. The site does not send values again. A reconnect changes nothing.
+*   **An ordinary End** leaves the results and the gear earned in the record. The site shows them beside its own editor and the player decides what to carry forward. The Portal writes no personal sheet, ever.
+*   **A forced close** discards the whole unfinished sitting, every Pause included.
 
-A sheet item's other content (a backstory, a portrait) is an item update. It carries no tracked value and cannot change one, so an unrelated edit never overwrites damage.
+Only table actions change tracked values, each one an operation in the record with its real actor:
 
-A correction or grant names the edit it came from and the revision it expects:
+1.  a rule-set **action** (damage, spend, the host's award, the host's adjustment), allowed to whoever the rule set says;
+2.  **Correct table value**: the participation's owner sets a value by hand, naming the revision they are looking at.
 
-```json
-PATCH /rooms/c12/targets/p-9e07…
-{ "op": "k-88…", "generation": "g-4f2a…", "origin": "console-edit-7710",
-  "expect": 13, "set": { "hp": 6 }, "kind": "correction" }
-```
-
-If the participation is no longer at revision 13 the Portal refuses it and says the current revision and values; the site looks again and decides. Only the named values change.
+Each participation has a **revision**, up by one with every accepted change. A correction that names an older revision is refused, with the current revision and values.
 
 Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action starts at 6 (lines from a longer record, later in a sitting):
 
 ```json
 {"n":7,"seq":1180,"op":"d60…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":13,"before":{"hp":8,"ap":1,"dreamCredits":0},"result":{"hp":5,"ap":1,"dreamCredits":0}}}
-{"n":8,"seq":1183,"op":"k-88…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"values.set","target":"p-9e07…","data":{"kind":"correction","origin":"console-edit-7710","expect":13,"rev":14,"before":{"hp":5,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":1,"dreamCredits":0}}}
+{"n":8,"seq":1183,"op":"k-88…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"values.correct","target":"p-9e07…","data":{"expect":13,"set":{"hp":6},"rev":14,"before":{"hp":5,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":1,"dreamCredits":0}}}
 {"n":9,"seq":1186,"op":"d61…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/attack","input":{"ap":1,"adjust":{"damage":1,"note":"house rule: high ground"}},"rolls":[{"dice":"1d20","values":[14]}],"rev":15,"before":{"hp":6,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":0}}}
 ```
-
-**The chain, restated.** A participation's `target.put` sets its starting values and is revision 1; it has a `result` and no `before`. From the next change on, every operation that changes its tracked values (`action`, `values.set`) has a `rev` one higher than the last and a `before` equal to the last one's `result`. A break in either is a value nothing explains. Operations that change no tracked value (a gift of an item) carry no `rev`.
-
-**Values and revision are kept.** A reconnect changes nothing. A Pause's export holds each participation's values and revision, and a Resume, here or on another Portal, starts from exactly those; the site does not send starting values again.
 
 **An award at the table, then a spend.** The rule set says who may take each action; an award is the host's. The Portal checks that and computes the result itself. Nothing calls the site.
 
@@ -272,17 +264,13 @@ Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action sta
 {"n":11,"seq":1194,"op":"d62…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"dreamCredits":1},"rolls":[],"rev":17,"before":{"hp":6,"ap":0,"dreamCredits":2},"result":{"hp":6,"ap":0,"dreamCredits":1}}}
 ```
 
-**A grant from the site** mirrors an award the site already recorded outside play. Its `origin` is that award's id, and **an origin is applied to a participation once**: the same origin again, under any operation id, in any generation, changes nothing and answers what the first one did. The origins applied travel in the export, so this holds across a Resume and on another Portal. A forced close discards the mirror with the rest of the sitting; the award itself is the site's and is untouched.
-
-```json
-{"n":12,"seq":1199,"op":"k-90…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"values.set","target":"p-9e07…","data":{"kind":"grant","origin":"console-award-5521","expect":17,"rev":18,"before":{"hp":6,"ap":0,"dreamCredits":1},"result":{"hp":6,"ap":0,"dreamCredits":3}}}
-```
-
-A grant says what to add (`"add": { "dreamCredits": 2 }`), a correction what a value becomes (`"set"`).
+**The chain.** A participation's `target.put` sets its starting values and is revision 1; it has a `result` and no `before`. From the next change on, every operation that changes its tracked values (`action`, `values.correct`) has a `rev` one higher than the last and a `before` equal to the last one's `result`. A break in either is a value nothing explains. Operations that change no tracked value (a gift of an item) carry no `rev`.
 
 **The rule set is pinned for the sitting.** Its name and version are fixed at Start, written in the export and the record's header, and a Resume, on this Portal or another, is refused before anyone joins if that exact version is not installed.
 
 **Replaying an action.** An action's operation holds everything that went in: `input` as the rule set accepted it, `rolls` with the dice as they fell, and any `adjust` the host made, with its note. The rule set's function is pure, so the same `before`, `input` and `rolls` under the pinned version give the same `result`. A house rule is an explicit `adjust`: it shows as a stated adjustment, not as an inconsistency.
+
+**What a site still sends during play.** Membership and nothing about values: a seat added or taken away, a participation registered or marked as left, a close. These are the site's own facts and cannot be read from the table.
 
 ### The record's bytes, and the room export
 
@@ -298,7 +286,18 @@ A grant says what to add (`"add": { "dreamCredits": 2 }`), a correction what a v
 *   **End straight from Pause** is allowed: the End names the paused generation, nothing new is accepted, and its record has the Pause's operations and digest with `"state": "ended"` and the End's own `op`.
 *   **A lost End acknowledgement.** The record stays readable until it is acknowledged. After that the header stays, with `"state": "acknowledged"`, until the room is deleted, and the same acknowledgement sent again gets the same answer. So a site that does not know whether its acknowledgement arrived reads the header or sends it again; either is safe.
 
-Fixtures the Portal ships for a site to test against: a two-generation sitting; a sitting with an empty generation; a participation refused after its seat's incarnation changed; `lastN` beside a `target.left`; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting; a correction between two actions; a correction refused for a stale revision; a sheet edit that leaves tracked values alone; a grant, the same grant sent again under a new operation id and after a Resume, and a close after a grant; an award and a spend with no site call; values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version; an action with rolls and an adjustment, replayed; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
+Fixtures the Portal ships for a site to test against:
+
+*   a two-generation sitting, and one with an empty generation;
+*   a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left`;
+*   a participation refused after its seat's incarnation changed; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting;
+*   a fresh Start that takes the starting values it is given, and a second fresh Start that takes different ones;
+*   no command by which a site can change tracked values during play: an item update to the sheet leaves them and their revision alone;
+*   Correct table value between two actions, changing only the table; one refused for a stale revision; one refused from someone who is not the owner;
+*   an award and a spend with no site call; an action with rolls and an adjustment, replayed;
+*   values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version;
+*   End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause, discarding every Pause.
+
 
 * * *
 
