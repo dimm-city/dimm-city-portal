@@ -84,3 +84,11 @@ export async function world({ dir, ...options } = {}, room = 'c12', ruleSets = [
 	t.exported = (sitting = table.sitting) => getRaw(api, site.key, `/rooms/${room}/export?sitting=${sitting}`);
 	return t;
 }
+
+/** Import `exported` on a Portal of its own, as `room`. Resolves with that Portal, its site and the answer. */
+export async function importOn(exported, room = 'c12') {
+	const other = await startApi({ ruleSets: [testRuleSet] });
+	const site = await newSite(other);
+	const answer = await other.hub.handler(new Request(`http://portal.test/api/rooms/${room}/export`, { method: 'PUT', headers: { authorization: `Bearer ${site.key}`, 'content-type': 'application/json' }, body: exported.bytes }), { base: '/api' });
+	return { other, site, status: answer.status, body: await answer.json() };
+}

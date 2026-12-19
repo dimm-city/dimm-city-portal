@@ -14,9 +14,131 @@ export const MAX_RECORD_OPS = 5000;
 export const MAX_RECORD_BYTES = 8_000_000;
 
 /**
+ * The reserve (design section 5a). A record is full for ordinary operations before it is full: the last operations and bytes are
+ * kept for the ones that REDUCE access, so a full record never leaves something open that a site could have closed. For each
+ * participation present: one final narrowing and one departure; for each seat (the host's cannot be removed): one removal; for
+ * each item: one Hide and one removal. An ordinary operation is taken only while the record leaves the reserve of the table as
+ * that operation leaves it, so one that adds a participation, a seat or an item is refused when its own reserve is not free.
+ * A reduction is taken up to the caps, and each one it takes frees at least its own line of what the table still needs (a
+ * participation narrowed has no narrowing left, see `narrowsTarget`), so at every moment the reductions still possible fit.
+ *
+ * Each line is held to the worst it can be: every field at the most its validator, or an import, lets in, and a field of any
+ * characters at six bytes each (JSON writes a control character or a lone surrogate as `\u00XX`, and nothing longer).
+ *   op: `writeOp`, 1 to 64 of any characters; seat: 64 of `A-Za-z0-9_-`, 128 in an import (`roomExport.js`); person: a
+ *   ticket's, 1 to 128 of any; target: 1 to 128 of `A-Za-z0-9_-`; item: 1 to 128 of any; generation: the Portal's own, or
+ *   128 of `A-Za-z0-9_-` an import names. `tests/server/records/reserve.test.js` holds each validator to these.
+ */
+export const FIELD_MAX = Object.freeze({ op: 64, seat: 128, person: 128, target: 128, item: 128, generation: 128 });
+const SIX = '\u0001'; // JSON writes it as six bytes: the most one character can be
+/** The longest line of each type a reduction can be, in UTF-8 bytes (no line feed). */
+export const REDUCTION_LINE_MAX = (() => {
+	const make = (/** @type {string} */ type, /** @type {boolean} */ target, /** @type {Record<string, any>} */ data) =>
+		Buffer.byteLength(
+			JSON.stringify({
+				n: MAX_RECORD_OPS, seq: Number.MAX_SAFE_INTEGER, op: SIX.repeat(FIELD_MAX.op), generation: 'g'.repeat(FIELD_MAX.generation), at: '2000-01-01T00:00:00.000Z',
+				actor: { seat: 's'.repeat(FIELD_MAX.seat), incarnation: Number.MAX_SAFE_INTEGER, person: SIX.repeat(FIELD_MAX.person) },
+				type, ...(target ? { target: 't'.repeat(FIELD_MAX.target) } : {}), data
+			})
+		);
+	const seat = 's'.repeat(FIELD_MAX.seat);
+	const item = SIX.repeat(FIELD_MAX.item);
+	return /** @type {Record<string, number>} */ ({
+		'target.audience': make('target.audience', true, { audience: [seat], audienceVersion: Number.MAX_SAFE_INTEGER }),
+		'target.left': make('target.left', true, {}),
+		'seat.delete': make('seat.delete', false, { seat, incarnation: Number.MAX_SAFE_INTEGER }),
+		'item.audience': make('item.audience', false, { item, audience: 'host', version: Number.MAX_SAFE_INTEGER }),
+		'item.removed': make('item.removed', false, { item })
+	});
+})();
+const L = REDUCTION_LINE_MAX;
+
+/** What the reserve is for a table holding `participations` present participations, `seats` removable seats and `items` items. @param {{ participations: number, seats: number, items: number }} held */
+export const reserveOf = ({ participations, seats, items }) => ({
+	ops: 2 * participations + seats + 2 * items,
+	bytes: participations * (L['target.audience'] + L['target.left']) + seats * L['seat.delete'] + items * (L['item.audience'] + L['item.removed'])
+});
+
+/**
+ * What a table still has to reduce, in operations and bytes (each line at its worst): for each present participation its
+ * departure and, unless its audience is already final, one narrowing; for each seat but the host's one removal; for each item
+ * its removal and, unless it is host-only already, a Hide. A record has room for the table's reductions exactly when it has this
+ * left under its caps: the import of a paused room and a Resume ask it (`reserveMissing`), and no reduction ever leaves less than
+ * it needs, since each takes at most its own line of it. It is never more than `reserveOf`, which an ordinary operation leaves free.
+ * @param {{ targets: Iterable<Shared & { state: string }>, seats: number, items: Iterable<{ audience: unknown }> }} held - `seats` the seats but the host's
+ */
+export function outstandingOf({ targets, seats, items }) {
+	let ops = seats;
+	let bytes = seats * L['seat.delete'];
+	for (const t of targets) {
+		if (t.state !== 'present') continue;
+		ops += final(t) ? 1 : 2;
+		bytes += L['target.left'] + (final(t) ? 0 : L['target.audience']);
+	}
+	for (const item of items) {
+		ops += item.audience === 'host' ? 1 : 2;
+		bytes += L['item.removed'] + (item.audience === 'host' ? 0 : L['item.audience']);
+	}
+	return { ops, bytes };
+}
+
+/** Whether a record, under its caps, has no room for what the table still has to reduce. @param {{ count: number, lines?: string[], bytes?: number }} rec @param {Parameters<typeof outstandingOf>[0]} held */
+export function reserveMissing(rec, held) {
+	const need = outstandingOf(held);
+	return rec.count + need.ops > MAX_RECORD_OPS || bytesOf(/** @type {SittingRecord} */ (rec)) + need.bytes > MAX_RECORD_BYTES;
+}
+
+/**
+ * Whether a restriction changes nothing: the participation's audience set to the final one it has, an item hidden that is host-only.
+ * Past the ordinary budget it is answered as done, with the record reductions-only (`SittingRecord.reductionsOnly`).
+ * @param {{ audience: unknown, seat?: string, incarnation?: number, inc?: Record<string, number> }} before @param {typeof before} after
+ */
+export const restrictsNothing = (before, after) => final(/** @type {Shared} */ (before)) && final(/** @type {Shared} */ (after)) && same(before.audience, after.audience);
+
+/**
+ * @typedef {{ seat: string, incarnation: number, audience: unknown, inc?: Record<string, number> }} Shared - a participation as
+ *   far as who sees it: a list audience names seats, each at the incarnation in `inc` (any incarnation where `inc` has none)
+ */
+/** Whether a list audience lets in the participation's own seat at its own incarnation. @param {Shared} t */
+const namesOwner = (t) => Array.isArray(t.audience) && t.audience.includes(t.seat) && (t.inc?.[t.seat] ?? t.incarnation) === t.incarnation;
+/** The owner and the host and nobody else: the participation's seat at its incarnation alone. @param {Shared} t */
+const ownerAlone = (t) => Array.isArray(t.audience) && t.audience.length === 1 && namesOwner(t) && t.inc?.[t.seat] === t.incarnation;
+/** An audience in its final form: the owner and the host, or the host alone. @param {Shared} t */
+const final = (t) => t.audience === 'host' || ownerAlone(t);
+/**
+ * Whether a change of a participation's audience is its final narrowing, which a full record still takes: it ends at the owner
+ * and the host (only when the owner was in the audience before) or at the host alone, and the audience was not final before.
+ * So it never lets anyone in, and a participation has at most one past the ordinary budget (a widening is ordinary), which
+ * is what the reserve holds for. Anything else, a narrowing to some other list too, is ordinary.
+ * @param {Shared} before @param {Shared} after - the same participation, its audience changed
+ */
+export const narrowsTarget = (before, after) => !final(before) && (after.audience === 'host' || (ownerAlone(after) && (before.audience === 'everyone' || namesOwner(before))));
+/** Whether a change of an item's audience is a Hide: it ends at the host alone and did not start there. @param {{ audience: unknown }} before @param {{ audience: unknown }} after */
+export const hidesItem = (before, after) => after.audience === 'host' && before.audience !== 'host';
+
+/**
+ * Whether a record takes one more line. An ordinary operation must leave the reserve of the table as it will be; a reduction
+ * only the caps themselves, which stay the hard ceiling, and its own line's maximum, which the reserve counted it at.
+ * @param {SittingRecord} rec @param {string} line @param {{ participations: number, seats: number, items: number }} held - the table after the operation
+ * @param {string|null} reduction - the line type of a reduction, null for an ordinary operation
+ */
+export function takes(rec, line, held, reduction) {
+	const size = Buffer.byteLength(line);
+	const count = rec.count + 1;
+	const bytes = bytesOf(rec) + size;
+	if (count > MAX_RECORD_OPS || bytes > MAX_RECORD_BYTES) return false;
+	if (reduction) return size <= (L[reduction] ?? 0);
+	if (rec.reductionsOnly) return false;
+	const reserve = reserveOf(held);
+	return count + reserve.ops <= MAX_RECORD_OPS && bytes + reserve.bytes <= MAX_RECORD_BYTES;
+}
+
+/**
  * @typedef {Object} SittingRecord
  * @property {'active'|'paused'|'ended'|'acknowledged'} state
  * @property {number} count - the operations it holds
+ * @property {boolean} [reductionsOnly] - set once the record has refused an operation as full, for the rest of the sitting: it then takes
+ *   reductions only, whatever has been freed since, so a delayed Show can never undo a restriction the record could not hold. Kept with the
+ *   record, carried in a paused export, cleared by a new sitting
  * @property {string[]} [lines] - in memory: each operation as JSON, with no line feed; `lines[n - 1]` is operation n. Held for
  *   the table's current sitting; another sitting's are read from storage when asked for
  * @property {{ id: string, firstN: number|null, lastN: number|null }[]} generations - every generation of the sitting, in order

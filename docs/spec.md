@@ -744,6 +744,72 @@ or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{ta
 files routes are in the paragraphs below. `GET /rooms` answers each table's `state` (`none`, `active`, `paused`, `ended`, `closed`,
 as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table.
 
+**Refusal codes.** A refusal a site must tell apart carries `code` beside `error` (the text and the HTTP status are as they were); the
+names are the constants of `src/lib/server/codes.js`. The same refusal carries the same code over HTTP, from the function API, in a
+socket's ack (the commands the built-in screens send, a board command) and in a socket's `error` event (a public roll, a chat line while
+paused). No other refusal has one: a site goes by the status and the text.
+
+| `code` | Status | Meaning |
+| --- | --- | --- |
+| `record_full` | 409 | The sitting's record does not take this operation: an ordinary one past the ordinary budget, or a reduction past the caps (below). End the sitting. |
+| `reserve_missing` | 409 | A paused room's record has no room left, under its caps, for the reductions the table still needs: its import (before any room is made), or the Resume of a table stored before the reserve existed. End and a close are not refused (below). |
+| `copy_budget_full` | 413 | The table's frozen copies and basics would pass 20 MB (a registration or a return). |
+| `files_full` | 413 | The table already holds the most files, or the most bytes of them, it may (a file put). |
+| `stale_audience_version` | 409 | A change of a participation's audience named a version that is not the current one; the answer carries `audienceVersion`. |
+| `stale_generation` | 409 | The command names a sitting that is not the table's current one (an earlier one, or one it never had; the text says "That sitting has ended."), or a generation of it that is over. |
+| `sitting_paused` | 409 | The sitting is paused; a command that needs play is refused. |
+| `sitting_ended` | 409 | The command names the table's current sitting, and it has ended. |
+| `room_closed` | 409 | The table was closed from outside; nothing but the close again and an acknowledgement is accepted. |
+
+Without a code, for example: an operation id used for different content, a retry of an operation of a sitting that is over, a table id
+in use, Pause of a paused sitting and Resume of one that is not paused, a Resume that this Portal's rule sets cannot play, an item's
+version that is not the one named, a participation that has left, a table with its most participations, seats or items, a record not
+frozen, an export of a sitting that is not frozen, a file still named by something, a file put twice, a second host seat, the host seat
+taken away and a full table of seats (all 409), and a request body over its limit (413).
+
+**The record's reserve.** The sitting's record holds at most 5,000 operations and 8,000,000 bytes (the ceiling the export's limits are
+computed from), but an ordinary operation is recorded only while the record stays at or under the *ordinary budget*, the cap less a reserve
+that the table's present state needs to close what is open: for each present participation one final narrowing and one departure, for
+each seat but the host's one removal, for each item one Hide and one removal, in operations and in bytes (each line at the worst it can be:
+`REDUCTION_LINE_MAX` in `records.js`, from the field limits `FIELD_MAX`, which the validators and an import hold to). It is worked out from
+the table as the operation leaves it, so registering a participation, putting a seat or an item is itself refused (`record_full`) when the
+reserve it would need is no longer free. A **reduction** is recorded whenever the caps take it: a `DELETE` of a participation or of a seat;
+an item's removal; an audience change of an item to the host alone from another audience (a Hide); and a participation's **final
+narrowing**, an audience change from an audience that is not final to one that is: the host alone, or the owner alone (its seat at its own
+incarnation; the host always sees too) when the owner was in the audience before. So a reduction never lets anyone in: an audience of
+`["bo"]` is narrowed to the host, not to the owner `["ana"]`, which is ordinary, and so is the owner's seat after it came back as a new
+incarnation. Every other change, a narrowing to some other list, a change to the audience a participation has, a second narrowing (from
+the owner to the host) included, is ordinary. A widening is ordinary, so past the budget each participation and each item is reduced once,
+which is what the reserve holds. Each reduction frees at least its own line of what the table still needs, so whatever order the
+reductions come in, they all fit. Pause, Resume, End and a close record nothing and work at any size.
+
+**Reductions only, once the record has refused.** When a sitting's record refuses any operation as `record_full`, it is *reductions-only* for
+the rest of that sitting: every ordinary operation is refused `record_full` whatever room is freed afterwards (a deleted participation or
+item, a seat taken away), so an enable held back by a site (a Share at `expect: 1`, a Show at an item's version 1) can never undo a
+restriction the record could not hold. The mark is part of the sitting's record: it is stored with the record before the refusal is
+answered, survives a restart, is carried in a paused export (`record.reductionsOnly`) and restored by an import, and only a new sitting
+(Start) clears it. No single operation sets it on a record far from its budget: a command's body is at most 20,000 characters and what
+a line keeps of a participation's command is small, so an ordinary line is under 70 KB, and an ordinary operation is refused only when less
+than that, its own reserve included, or fewer than three operations are left above the reserve. A restriction that changes nothing, a participation's audience set to the final audience it already has (the host
+alone, or the owner alone) or an item hidden that is host-only already, cannot be recorded past the ordinary budget either: it is answered as done,
+`{ ok, target, audienceVersion }` or `{ ok, id, version }` with the version as it is, with no record line and no change, and with the record
+marked reductions-only by that same answer, stored before it is given; its retry gets the same answer. A restriction that does narrow is
+recorded as above, advances the version, and its retry is answered from its line. While the record has room for it, a restriction that
+changes nothing is an ordinary operation and is recorded as one.
+
+**What is still outstanding.** `outstandingOf` (`records.js`) is what the table still has to reduce: for each present participation its
+departure and, unless its audience is final already (the host alone, or the owner alone, the seat at its own incarnation), one
+narrowing; for each seat but the host's one removal; for each item its removal and, unless it is host-only already, one Hide, each line at its worst. It is never more than
+the reserve an ordinary operation leaves free. A paused import, and a Resume, need that room under the caps (`reserveMissing`), not the
+whole reserve: an export of a real Pause with 4,994 lines, one private participation, two seats and two hidden items has six lines left and
+needs five, and imports, resumes and takes all five removals. A paused import without it is refused, 409 `reserve_missing`, before the room is
+created; the Resume of a stored table without it (written before the reserve existed) is refused 409 `reserve_missing` and the sitting stays
+paused; End and a close are never refused for it, and an ended export needs no reserve. A record filled past its ordinary budget before the
+reserve existed that is resumed with room for what is outstanding refuses its next ordinary operation, and is reductions-only from then on. At the caps a reduction is refused
+`record_full` like anything else and the access stays as it was: a change the record does not hold is never applied, since the record is
+the site's whole account of the sitting. The site then Ends the sitting, which ends every ticket of it, or, to stop everything at once (a seat
+joined by an invite link too), closes the table (section 4); in the next sitting's record the reserve holds again.
+
 **Events** (`GET /rooms/{room}/events?after=n`, `events.read`; the operator, the owning site and any seat of the table). What was said
 and rolled at the table, oldest first, as this caller may see it, by the one rule the socket feed follows: a seat gets the public messages
 and rolls and the private ones it is in (as sender or recipient); the operator and a site, who hold no seat, the public ones. A private
@@ -831,7 +897,7 @@ HTTP (`GET /rooms/{room}`) share its `reads` rate limit with its socket; its wri
 
 **Participations (targets).** `PUT /targets/{target}` registers a character at the table once, in one write: `seat`, `incarnation`,
 optional `person` (the site's opaque id), `values` (up to 32 numbers; revision 1), `basics` (up to 2000 bytes of JSON, shown to every
-seat), `sheet` (`{ type, revision, files, data }`, up to 100000 bytes of JSON, files as ids only; the Portal never reads `data`).
+seat), `sheet` (`{ type, revision, files, data }`, up to 100000 bytes of JSON, files as ids only, at most 64 of them; the Portal never reads `data`).
 A later put on the id with `values`, `sheet`, `basics` or `audience` is 409; one without may move it to a new seat or incarnation, and a
 list audience that named the seat it was played from then names the new one in its place (a change of audience: the version moves). `DELETE` marks it
 left; the id is not used again in the sitting (a new sitting starts with no participations). One audience covers the sheet and the
@@ -884,8 +950,18 @@ record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.p
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
 that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
-must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
+must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
+(409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501.
+
+**A seat taken away leaves its marks.** The hub never rewrites what named a seat when it is taken away: a participation, present or
+left, keeps its seat id, its incarnation and its evidence, and an audience (a participation's or an item's) keeps naming the seat at the
+incarnation it had (`inc`); a seat put again under the id is a later incarnation (`epochs`), a stranger to both. An export holds them as
+they are, and an import takes back what the hub writes and nothing more: a participation is played from a player seat, seated or gone, at an
+incarnation its id has reached (the seat's own while it is seated, else the last `epochs` shows), and every seat a list audience names, seated or
+gone, comes with the incarnation it had in `inc`, at most the one its id has reached, never the host's. The hub reads a member with no `inc` as
+any incarnation, so one with none, one at an incarnation its id has not reached yet, or a seat the table never had would let a later holder of
+the id in: each is 400.
 
 **What an export can be, and what an import takes.** Every room this Portal accepted exports to a document its import takes: the
 import reads up to `importLimit(maxLogBytes)` bytes (`roomExport.js`), the sum of what each part of an export can be at the limits the
