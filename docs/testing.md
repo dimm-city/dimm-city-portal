@@ -12,9 +12,9 @@ a change can be checked by the part it touches before the whole suite runs.
 | `npm run test:server -- <area> [<area>…]` | the hub tests of those areas | 1 to 22 s an area |
 | `npm test` (or `npm run test:server`) | every hub test | about 28 s |
 | `npm run test:e2e:smoke` | ten end-to-end tests of the main paths (tagged `@smoke`) | about 35 s |
-| `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | see below |
+| `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | 25 s to 2.5 min an area |
 | `npm run test:e2e` | every end-to-end test: the dev project, then the built app | about 7 min |
-| `npm run test:e2e:production` | the built app alone (`vite build` and `node server.js`) | about 1 min |
+| `npm run test:e2e:production` | the built app alone (`vite build` and `node server.js`) | about 40 s |
 | `npm run test:all` | lint, type check, every hub test and every end-to-end test | about 8 min |
 
 `npm run test:server` takes a file too (`npm run test:server -- tests/server/dice/dice.test.js`) and passes
@@ -24,18 +24,18 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 
 ## The areas
 
-| Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`) |
+| Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
 | --- | --- | --- | --- |
-| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 74 tests, 8 s | 21 tests |
-| `board` | the command log, permissions, compaction and snapshots, fog, the canvas kept in step | 87 tests, 9 s | 59 tests |
-| `storage` | persistence, restarts, loading and unloading, ending a session | 69 tests, 8 s | 17 tests |
-| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests |
-| `dice` | rolls, rulesets, the Dimm City dice | 64 tests, 6 s | 14 tests |
-| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests |
-| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests |
-| `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests |
-| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests |
-| `production` | end-to-end only: the built app behind `server.js` | | 9 tests |
+| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 74 tests, 8 s | 21 tests, 50 s |
+| `board` | the command log, permissions, compaction and snapshots, fog, the canvas kept in step | 87 tests, 9 s | 59 tests, 2.4 min |
+| `storage` | persistence, restarts, loading and unloading, ending a session | 69 tests, 8 s | 17 tests, 55 s |
+| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
+| `dice` | rolls, rulesets, the Dimm City dice | 64 tests, 6 s | 14 tests, 60 s |
+| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
+| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
+| `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |
+| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests, 56 s |
+| `production` | end-to-end only: the built app behind `server.js` | | 9 tests, 37 s (`npm run test:e2e:production`) |
 
 A hub test file that is not in an area folder still runs with `npm test`; put it in a folder.
 
