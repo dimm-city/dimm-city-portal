@@ -93,10 +93,8 @@ describe('a full record never leaves access open', () => {
 		const t = await fullTable();
 		const { refused } = await until(t.big);
 		assert.deepEqual([refused.status, refused.body.code], [409, CODES.recordFull]);
-		// A small operation fits where a large one did not, until the budget itself is used.
-		const small = await until(t.update);
-		assert.ok(small.accepted > 0);
-		assert.equal(small.refused.body.code, CODES.recordFull, 'a small ordinary operation too: the reserve is kept');
+		// The refusal made the record reductions-only: a small ordinary operation is refused too, whatever bytes are left.
+		assert.equal((await t.update()).body.code, CODES.recordFull);
 		await reductions(t);
 		assert.equal((await t.table.send('PATCH', '/items/note', { audience: 'host', version: 1 })).status, 200);
 		assert.equal((await t.table.send('DELETE', '/items/note')).status, 200);
@@ -110,13 +108,24 @@ describe('a full record never leaves access open', () => {
 	});
 
 	test('a registration, a seat or an item that would not leave its own reserve is refused with record_full, while an ordinary operation that adds none still fits', { timeout: 120_000 }, async () => {
-		const t = await fullTable();
-		for (let i = 0; i < MAX_RECORD_OPS - RESERVE.ops - SETUP - 1; i++) assert.equal((await t.update()).status, 200);
-		const register = await t.register('hero2', { audience: 'everyone' });
-		assert.deepEqual([register.status, register.body.code], [409, CODES.recordFull], 'a participation needs a departure and a narrowing kept');
-		assert.equal((await t.table.send('PUT', '/seats/cy', { name: 'Cy' })).body.code, CODES.recordFull, 'a seat needs its removal kept');
-		const item = await t.table.send('PUT', '/items/other', { type: 'handout', audience: 'everyone', data: {} });
-		assert.equal(item.body.code, CODES.recordFull, 'an item needs a Hide and a removal kept');
+		const nearly = async () => {
+			const t = await fullTable();
+			for (let i = 0; i < MAX_RECORD_OPS - RESERVE.ops - SETUP - 1; i++) assert.equal((await t.update()).status, 200);
+			return t;
+		};
+		const adds = {
+			participation: (t) => t.register('hero2', { audience: 'everyone' }),
+			seat: (t) => t.table.send('PUT', '/seats/cy', { name: 'Cy' }),
+			item: (t) => t.table.send('PUT', '/items/other', { type: 'handout', audience: 'everyone', data: {} })
+		};
+		for (const [what, add] of Object.entries(adds)) {
+			const t = await nearly();
+			const refused = await add(t);
+			assert.deepEqual([what, refused.status, refused.body.code], [what, 409, CODES.recordFull], 'it needs its own reserve kept');
+			assert.equal((await t.update()).body.code, CODES.recordFull, 'and the record takes reductions only from then on');
+			await t.close();
+		}
+		const t = await nearly();
 		assert.equal((await t.update()).status, 200, 'the last ordinary slot is still there');
 		assert.equal((await t.update()).body.code, CODES.recordFull);
 		await t.pause();
@@ -325,7 +334,8 @@ describe('past the budget a reduction never lets anyone in', () => {
 		const widen = await t.table.send('PATCH', '/targets/other', { audience: ['ana'], expect: 1 });
 		assert.deepEqual([widen.status, widen.body.code], [409, CODES.recordFull], 'ana would be let in');
 		assert.equal((await t.table.send('PATCH', '/targets/other', { audience: 'host', expect: 1 })).status, 200);
-		assert.equal((await t.table.send('PATCH', '/targets/other', { audience: 'host', expect: 2 })).body.code, CODES.recordFull, 'final already: no second reduction');
+		const again = await t.table.send('PATCH', '/targets/other', { audience: 'host', expect: 2 });
+		assert.deepEqual(again.body, { ok: true, target: 'other', audienceVersion: 2 }, 'final already: no second reduction, answered as done, unchanged');
 		await t.close();
 	});
 
@@ -343,30 +353,42 @@ describe('past the budget a reduction never lets anyone in', () => {
 	});
 });
 
-describe('a record already past its budget, with no reserve (made before the reserve existed)', () => {
-	test('imported: ordinary operations are refused, reductions are taken up to the caps; at the caps a reduction too is refused record_full, and End is accepted', { timeout: 120_000 }, async () => {
+describe('a record with the least reserve the import takes (the reductions the table still needs, and no more)', () => {
+	test('imported: ordinary operations are refused, every reduction is taken up to the caps, End is accepted; one line more and the import is refused', { timeout: 120_000 }, async () => {
 		const t = await fullTable();
 		assert.equal((await t.pause()).status, 200);
 		const doc = JSON.parse((await t.exported()).text);
 		const generation = doc.record.generations.at(-1).id;
-		const lines = [...doc.record.lines];
-		// One line short of the cap: room for one reduction and no more.
-		for (let n = lines.length + 1; n < MAX_RECORD_OPS; n++) lines.push(JSON.stringify({ n, seq: n, op: `pad-${n}`, generation, at: '2026-01-01T00:00:00.000Z', actor: { caller: 'site' }, type: 'item.update', data: { item: 'note', version: n } }));
-		const padded = { ...doc, record: { ...doc.record, lines } };
+		const padTo = (count) => {
+			const lines = [...doc.record.lines];
+			for (let n = lines.length + 1; n <= count; n++) lines.push(JSON.stringify({ n, seq: n, op: `pad-${n}`, generation, at: '2026-01-01T00:00:00.000Z', actor: { caller: 'site' }, type: 'item.update', data: { item: 'note', version: n } }));
+			return { ...doc, record: { ...doc.record, lines } };
+		};
+		// hero (shared with everyone), seats ana and bo, the item note: a narrowing and a departure, two removals, a Hide and a removal.
+		const need = reserveOf({ participations: 1, seats: 2, items: 1 }).ops;
 		const other = await startApi({ ruleSets: [testRuleSet] });
 		const site = await newSite(other);
-		assert.equal((await other.call(site.key, 'PUT', '/rooms/c12/export', padded)).status, 200);
+		const refused = await other.call(site.key, 'PUT', '/rooms/c12/export', padTo(MAX_RECORD_OPS - need + 1));
+		assert.deepEqual([refused.status, refused.body.code], [409, CODES.reserveMissing]);
+		assert.equal((await other.call(site.key, 'GET', '/rooms/c12')).status, 404, 'no room was made');
+		assert.equal((await other.call(site.key, 'PUT', '/rooms/c12/export', padTo(MAX_RECORD_OPS - need))).status, 200);
 		const sitting = t.table.sitting;
 		const resumed = await other.call(site.key, 'PATCH', `/rooms/c12/sittings/${sitting}`, { op: opId(), generation: t.table.generation, state: 'active' });
 		assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
 		const send = (method, path, body = {}) => other.call(site.key, method, `/rooms/c12${path}`, { op: opId(), sitting, generation: resumed.body.generation, ...body });
 		assert.equal((await send('PATCH', '/items/note', { version: 1, data: {} })).body.code, CODES.recordFull, 'ordinary');
-		assert.equal((await send('PATCH', '/targets/hero', { audience: 'host', expect: 1 })).status, 200, 'a reduction, past the budget');
-		const departure = await send('DELETE', '/targets/hero');
-		assert.deepEqual([departure.status, departure.body.code], [409, CODES.recordFull], 'at the cap a reduction is refused: it is not applied unrecorded');
+		assert.equal((await send('PATCH', '/targets/hero', { audience: 'host', expect: 1 })).status, 200, 'a narrowing');
+		assert.equal((await send('DELETE', '/targets/hero')).status, 200);
+		assert.equal((await send('DELETE', '/seats/ana')).status, 200);
+		assert.equal((await send('DELETE', '/seats/bo')).status, 200);
+		assert.equal((await send('PATCH', '/items/note', { audience: 'host', version: 1 })).status, 200, 'a Hide');
+		assert.equal((await send('DELETE', '/items/note')).status, 200);
 		const ended = await other.call(site.key, 'PATCH', `/rooms/c12/sittings/${sitting}`, { op: opId(), generation: resumed.body.generation, state: 'ended' });
-		assert.equal(ended.status, 200, 'End records nothing: it is what stops the sitting, and every ticket of it, at the cap');
-		assert.equal(ended.body.count, MAX_RECORD_OPS);
+		assert.equal(ended.status, 200);
+		assert.equal(ended.body.count, MAX_RECORD_OPS, 'the record is exactly full, and End records nothing');
+		// An ended export needs no reserve: it is never resumed.
+		const endedDoc = await other.call(site.key, 'GET', '/rooms/c12/export');
+		assert.equal(endedDoc.status, 200);
 		await other.close();
 		await t.close();
 	});

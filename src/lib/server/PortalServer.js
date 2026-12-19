@@ -11,7 +11,7 @@ import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
-import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines, takes } from './records.js';
+import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, reserveMissing, restrictsNothing, resumed, sha256, storedLines, takes } from './records.js';
 import { FILE_ID_PATTERN, MAX_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
@@ -156,6 +156,8 @@ const MAX_USER_ID_LENGTH = 128;
 const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 const MAX_CLIENT_IDS_PER_SEAT = 16;
+const RESERVE_MISSING = 'The sitting\u2019s record has no room left for the reductions the table still needs: end the sitting (or close the table), it cannot be resumed.';
+const RECORD_FULL = 'This sitting\u2019s record is full: end the sitting.';
 /** How many of a seat's commands, pauses and resumes may wait for the session's writes; beyond it they are refused at once. */
 const MAX_WAITING_PER_SEAT = 16;
 const MAX_DICE_ROLLS = 50;
@@ -2378,21 +2380,35 @@ export function createPortalServer(io, options = {}) {
 					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.', { code: CODES.sittingPaused }));
 					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.', { code: CODES.staleGeneration }));
 				}
-				const decided = await decide();
+				let decided = await decide();
 				if ('error' in decided) {
 					const { error, status, ...more } = decided;
 					return done(fail(status ?? 400, error, more));
 				}
 				// A write inside a sitting takes the room's next number; one the record holds also takes the sitting's next `n`.
-				const seq = fence === 'active' ? session.seq + 1 : session.seq;
+				let seq = fence === 'active' ? session.seq + 1 : session.seq;
 				let records = decided.change?.records ?? session.records;
 				/** @type {string|null} */
 				let line = null;
 				let answer = decided.answer;
 				if (decided.record && session.api) {
 					const added = recordLine(session, records, { seq, op, actor: actorOf(caller), ...decided.record }, decided.change, decided.reduction);
-					if (!added) return done(fail(409, 'This sitting\u2019s record is full: end the sitting.', { code: CODES.recordFull }));
-					({ line, records } = added);
+					if (!added) {
+						// A record that refuses anything as full takes reductions only for the rest of the sitting: that is stored before any answer.
+						const flagged = reductionsOnlyIn(session, records);
+						if (!decided.unchanged) {
+							const full = fail(409, RECORD_FULL, { code: CODES.recordFull });
+							if (flagged === records) return done(full);
+							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
+						}
+						// A restriction that changes nothing is done, together with that guarantee: the current version, no line, no change.
+						({ answer, seq, records } = { answer: decided.unchanged, seq: session.seq, records: flagged });
+						decided = { answer, apply() {} };
+					} else {
+						({ line, records } = added);
+					}
+				}
+				if (line) {
 					const rec = /** @type {SittingRecord} */ (records.get(session.sittingId));
 					answer = answerOf(/** @type {string[]} */ (rec.lines), rec.count);
 				}
@@ -2427,6 +2443,12 @@ export function createPortalServer(io, options = {}) {
 				player
 			);
 		});
+	}
+
+	/** The records with the current sitting's marked reductions-only (`SittingRecord.reductionsOnly`); the same map when it is already. @param {SessionRecord} session @param {SessionRecord['records']} records */
+	function reductionsOnlyIn(session, records) {
+		const rec = records.get(session.sittingId);
+		return !rec || rec.reductionsOnly ? records : new Map(records).set(session.sittingId, { ...rec, reductionsOnly: true });
 	}
 
 	/**
@@ -2596,6 +2618,8 @@ export function createPortalServer(io, options = {}) {
 		const fog = doc.fog.map(cleanFogOp);
 		if (fog.length > MAX_FOG_OPS || fog.includes(null)) return fail(400, 'That is not a room export: its fog.');
 		const paused = doc.state === 'paused';
+		// A paused room is imported only with room in its record for every reduction it still needs (an ended one is never resumed).
+		if (paused && reserveMissing({ count: doc.record.lines.length, lines: doc.record.lines }, { targets: doc.targets, seats: doc.seats.length - 1, items: doc.items })) return fail(409, RESERVE_MISSING, { code: CODES.reserveMissing });
 		const meta = {
 			name: given.name ?? room,
 			hostId: 'host',
@@ -2621,7 +2645,7 @@ export function createPortalServer(io, options = {}) {
 			itemOps: [],
 			fog,
 			seq: doc.seq,
-			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats }]] : [],
+			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats, ...(doc.record.reductionsOnly ? { reductionsOnly: true } : {}) }]] : [],
 			ruleset: doc.ruleset,
 			ruleSetName: given.ruleSetName ?? null,
 			files: [...read.files].map(([id, f]) => [id, { type: f.type, size: f.bytes.length, sha256: sha256(f.bytes) }]),
@@ -2844,6 +2868,9 @@ export function createPortalServer(io, options = {}) {
 		if (state === 'active' && session.ruleset && !ruleSets.has(pinKey(session.ruleset))) {
 			return { error: `This Portal does not have the rule set ${pinKey(session.ruleset)}: the sitting cannot be resumed here.`, status: 409 };
 		}
+		// A table stored before the reserve may have none left: it is Ended or closed, not resumed.
+		const held = { targets: session.targets.values(), seats: session.players.size - 1, items: session.items.values() };
+		if (state === 'active' && session.api && reserveMissing(session.records.get(session.sittingId) ?? newRecord(session.generationId), held)) return { error: RESERVE_MISSING, status: 409, code: CODES.reserveMissing };
 		const generation = state === 'active' ? newOpaqueId() : session.generationId;
 		const at = isoNow();
 		/** @type {Record<string, any>} */
@@ -2999,7 +3026,7 @@ export function createPortalServer(io, options = {}) {
 			},
 			fog: session.fog.map((entry) => entry.op),
 			pause,
-			record: pause ? { lines: rec.lines ?? [], generations: rec.generations } : null
+			record: pause ? { lines: rec.lines ?? [], generations: rec.generations, ...(rec.reductionsOnly ? { reductionsOnly: true } : {}) } : null
 		});
 	}
 
@@ -3209,6 +3236,7 @@ export function createPortalServer(io, options = {}) {
 			answer,
 			record,
 			reduction: !after || (kind === 'audience' && hidesItem(before, after)),
+			...(after && kind === 'audience' && restrictsNothing(/** @type {Item} */ (before), after) ? { unchanged: { ok: true, id: after.id, version: /** @type {Item} */ (before).version } } : {}),
 			apply() {
 				session.items = items;
 				session.itemsGone = itemsGone;
@@ -3253,6 +3281,7 @@ export function createPortalServer(io, options = {}) {
 			answer,
 			record: { type, target: after.id, data },
 			reduction: kind === 'delete' || (kind === 'audience' && !!before && narrowsTarget(before, after)),
+			...(kind === 'audience' && before && restrictsNothing(before, after) ? { unchanged: { ok: true, target: after.id, audienceVersion: before.audienceVersion } } : {}),
 			apply() {
 				session.targets = targets;
 				tellTarget(session, before, after);
@@ -3971,7 +4000,12 @@ export function createPortalServer(io, options = {}) {
 				let line = null;
 				if (session.api && !to) {
 					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
-					if (!added) return sendError('This sitting\u2019s record is full: end the sitting.', { code: CODES.recordFull });
+					if (!added) {
+						const flagged = reductionsOnlyIn(session, records);
+						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
+						if (flagged === records) return full();
+						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; full(); }, full);
+					}
 					({ line, records } = added);
 				}
 				return store(

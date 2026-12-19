@@ -752,6 +752,7 @@ paused). No other refusal has one: a site goes by the status and the text.
 | `code` | Status | Meaning |
 | --- | --- | --- |
 | `record_full` | 409 | The sitting's record does not take this operation: an ordinary one past the ordinary budget, or a reduction past the caps (below). End the sitting. |
+| `reserve_missing` | 409 | A paused room's record has no room left, under its caps, for the reductions the table still needs: its import (before any room is made), or the Resume of a table stored before the reserve existed. End and a close are not refused (below). |
 | `copy_budget_full` | 413 | The table's frozen copies and basics would pass 20 MB (a registration or a return). |
 | `files_full` | 413 | The table already holds the most files, or the most bytes of them, it may (a file put). |
 | `stale_audience_version` | 409 | A change of a participation's audience named a version that is not the current one; the answer carries `audienceVersion`. |
@@ -782,8 +783,27 @@ the owner to the host) included, is ordinary. A widening is ordinary, so past th
 which is what the reserve holds. Each reduction frees at least its own line of what the table still needs, so whatever order the
 reductions come in, they all fit. Pause, Resume, End and a close record nothing and work at any size.
 
-A record filled before the reserve existed (a table a Portal of an earlier version stored, or an export of one imported) may have no
-reserve left: there too ordinary operations are refused and reductions taken up to the caps. At the caps a reduction is refused
+**Reductions only, once the record has refused.** When a sitting's record refuses any operation as `record_full`, it is *reductions-only* for
+the rest of that sitting: every ordinary operation is refused `record_full` whatever room is freed afterwards (a deleted participation or
+item, a seat taken away), so an enable held back by a site (a Share at `expect: 1`, a Show at an item's version 1) can never undo a
+restriction the record could not hold. The mark is part of the sitting's record: it is stored with the record before the refusal is
+answered, survives a restart, is carried in a paused export (`record.reductionsOnly`) and restored by an import, and only a new sitting
+(Start) clears it. A restriction that changes nothing, a participation's audience set to the final audience it already has (the host
+alone, or the owner alone) or an item hidden that is host-only already, cannot be recorded past the ordinary budget either: it is answered as done,
+`{ ok, target, audienceVersion }` or `{ ok, id, version }` with the version as it is, with no record line and no change, and with the record
+marked reductions-only by that same answer, stored before it is given; its retry gets the same answer. A restriction that does narrow is
+recorded as above, advances the version, and its retry is answered from its line. While the record has room for it, a restriction that
+changes nothing is an ordinary operation and is recorded as one.
+
+**What is still outstanding.** `outstandingOf` (`records.js`) is what the table still has to reduce: for each present participation its
+departure and, unless its audience is final already (the host alone, or the owner alone, the seat at its own incarnation), one
+narrowing; for each seat but the host's one removal; for each item its removal and, unless it is host-only already, one Hide, each line at its worst. It is never more than
+the reserve an ordinary operation leaves free. A paused import, and a Resume, need that room under the caps (`reserveMissing`), not the
+whole reserve: an export of a real Pause with 4,994 lines, one private participation, two seats and two hidden items has six lines left and
+needs five, and imports, resumes and takes all five removals. A paused import without it is refused, 409 `reserve_missing`, before the room is
+created; the Resume of a stored table without it (written before the reserve existed) is refused 409 `reserve_missing` and the sitting stays
+paused; End and a close are never refused for it, and an ended export needs no reserve. A record filled before the reserve existed that
+is resumed with room for what is outstanding takes ordinary operations never again, reductions up to the caps. At the caps a reduction is refused
 `record_full` like anything else and the access stays as it was: a change the record does not hold is never applied, since the record is
 the site's whole account of the sitting. The site then Ends the sitting, which ends every ticket of it, or, to stop everything at once (a seat
 joined by an invite link too), closes the table (section 4); in the next sitting's record the reserve holds again.
@@ -928,8 +948,16 @@ record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.p
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
 that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
-must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
+must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
+(409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501.
+
+**A seat taken away leaves its marks.** The hub never rewrites what named a seat when it is taken away: a participation, present or
+left, keeps its seat id, its incarnation and its evidence, and an audience (a participation's or an item's) keeps naming the seat at the
+incarnation it had (`inc`); a seat put again under the id is a later incarnation (`epochs`), a stranger to both. An export holds them as
+they are, and an import takes them back: a participation's seat may be one that is gone when `epochs` shows the id held that incarnation, and a list
+audience may name a seat that is gone when it names the incarnation it had, at most the last the id held; one that names a seat the table
+never had, or none for a seat that is gone, is 400.
 
 **What an export can be, and what an import takes.** Every room this Portal accepted exports to a document its import takes: the
 import reads up to `importLimit(maxLogBytes)` bytes (`roomExport.js`), the sum of what each part of an export can be at the limits the

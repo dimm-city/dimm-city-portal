@@ -5,6 +5,8 @@
 export const CODES = Object.freeze({
 	/** The sitting's record does not take the operation (`records.js`): an ordinary one past the ordinary budget, a reduction past the caps. */
 	recordFull: 'record_full',
+	/** A paused room has no room left in its record for the reductions it still needs: its import, or its Resume, is refused (End and a close are not). */
+	reserveMissing: 'reserve_missing',
 	/** The table's frozen copies and basics are at their 20 MB budget. */
 	copyBudgetFull: 'copy_budget_full',
 	/** The table holds as many files, or as many bytes of them, as it may. */

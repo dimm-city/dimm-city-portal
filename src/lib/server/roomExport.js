@@ -7,7 +7,6 @@
  * passes the hub can hold.
  */
 
-import { cleanAudience } from './items.js';
 import { MAX_ITEMS, MAX_ITEM_IDS } from './items.js';
 import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, copyBytes, valuesOk } from './targets.js';
 import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles } from './files.js';
@@ -76,6 +75,22 @@ function numberOf(line) {
 		return null;
 	}
 }
+/**
+ * Whether `value` is an audience the hub could hold, as the hub itself leaves it: a seat taken away stays in the audiences that
+ * named it, at the incarnation it had (`inc`), which is at most the last the seat id held (`epochs`); a new holder of the id is a
+ * later incarnation, so it is no member. A seat named that this table has not had is not one the hub produced.
+ * @param {unknown} value @param {Record<string, any>|undefined} inc @param {Map<string, any>} seats @param {Map<string, number>} epochs
+ */
+function audienceOk(value, inc, seats, epochs) {
+	if (value === 'everyone' || value === 'host') return true;
+	if (!Array.isArray(value) || value.length < 1 || value.length > 64 || new Set(value).size !== value.length) return false;
+	return value.every((id) => {
+		if (typeof id !== 'string' || !ID.test(id)) return false;
+		const seat = seats.get(id);
+		if (seat) return !seat.host;
+		return whole(epochs.get(id), 1) && plain(inc) && whole(inc[id], 1) && inc[id] <= /** @type {number} */ (epochs.get(id));
+	});
+}
 /** @param {unknown} v @param {number} max */
 const list = (v, max) => Array.isArray(v) && v.length <= max;
 
@@ -109,18 +124,19 @@ export function readExport(doc) {
 	}
 	if ([...seats.values()].filter((s) => s.host).length !== 1 || !seats.get('host')?.host) return no('it needs exactly the host seat');
 	if (!list(d.epochs, MAX_SEAT_IDS) || d.epochs.some((e) => !Array.isArray(e) || typeof e[0] !== 'string' || !whole(e[1], 1))) return no('its seat incarnations');
+	const epochs = new Map(d.epochs);
 
 	if (!list(d.items, MAX_ITEMS) || !list(d.itemsGone, 1000) || d.itemsGone.some((/** @type {unknown} */ id) => typeof id !== 'string')) return no('its items');
 	for (const i of d.items) {
-		if (!plain(i) || typeof i.id !== 'string' || !ID.test(i.id) || typeof i.type !== 'string' || !whole(i.version, 1) || !cleanAudience(i.audience, seats)) return no('an item');
+		if (!plain(i) || typeof i.id !== 'string' || !ID.test(i.id) || typeof i.type !== 'string' || !whole(i.version, 1) || !audienceOk(i.audience, i.inc, seats, epochs)) return no('an item');
 		if (i.files !== undefined && !(list(i.files, 16) && i.files.every((/** @type {unknown} */ f) => typeof f === 'string'))) return no('an item\u2019s files');
 	}
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
 	if (d.targets.some((/** @type {unknown} */ t) => !plain(t))) return no('a participation');
 	if (d.targets.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + copyBytes(t), 0) > MAX_TABLE_COPY_BYTES) return no(`its frozen copies and basics are more than ${MAX_TABLE_COPY_BYTES} bytes`);
 	for (const t of d.targets) {
-		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || !seats.has(t.seat) || !whole(t.incarnation, 1) || !['present', 'left'].includes(t.state)) return no('a participation');
-		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !cleanAudience(t.audience, seats) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
+		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || typeof t.seat !== 'string' || !whole(t.incarnation, 1) || !(seats.has(t.seat) || /** @type {number} */ (epochs.get(t.seat)) >= t.incarnation) || !['present', 'left'].includes(t.state)) return no('a participation');
+		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !audienceOk(t.audience, t.inc, seats, epochs) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
 		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s copy');
 	}
 
@@ -149,6 +165,7 @@ export function readExport(doc) {
 		if (r.lines.some((/** @type {unknown} */ l, /** @type {number} */ i) => typeof l !== 'string' || /[\n\r]/.test(l) || numberOf(l) !== i + 1)) return no('its record\u2019s operations are not one line each, numbered from 1');
 		if (r.lines.reduce((/** @type {number} */ n, /** @type {string} */ l) => n + Buffer.byteLength(l), 0) > MAX_RECORD_BYTES) return no('its record is more than the bytes a sitting may hold');
 		if (r.generations.some((/** @type {any} */ g) => !plain(g) || typeof g.id !== 'string')) return no('its record\u2019s generations');
+		if (r.reductionsOnly !== undefined && r.reductionsOnly !== true) return no('its record\u2019s reductions-only mark');
 	}
 	return { doc: d, files };
 }
