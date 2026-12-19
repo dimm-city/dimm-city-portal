@@ -193,7 +193,8 @@ A **participation** is a target the site registers: one character taking part at
 
 | Command | Meaning |
 | --- | --- |
-| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, values? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named, starting from those tracked values. |
+| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, audience?, values? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named. `values` are its starting tracked values and are taken only when the id is new. |
+| `PATCH /rooms/{room}/targets/{target}` `{ audience }` | Who may see its tracked values. It changes no value and no revision. |
 | `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
 
 A character leaving while its player goes on with another, in a sitting with two generations:
@@ -249,7 +250,7 @@ Only table actions change tracked values, each one an operation in the record wi
 
 Each participation has a **revision**, up by one with every accepted change. A correction that names an older revision is refused, with the current revision and values.
 
-Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action starts at 6 (lines from a longer record, later in a sitting):
+Damage takes HP from 8 to 5, the owner corrects HP alone to 6, and the next action starts at 6 (lines from a longer record, later in a sitting). The correction names only `hp`; its `before` and `result` are the full values, with AP and Dream Credits unchanged:
 
 ```json
 {"n":7,"seq":1180,"op":"d60…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":13,"before":{"hp":8,"ap":1,"dreamCredits":0},"result":{"hp":5,"ap":1,"dreamCredits":0}}}
@@ -270,7 +271,17 @@ Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action sta
 
 **Replaying an action.** An action's operation holds everything that went in: `input` as the rule set accepted it, `rolls` with the dice as they fell, and any `adjust` the host made, with its note. The rule set's function is pure, so the same `before`, `input` and `rolls` under the pinned version give the same `result`. A house rule is an explicit `adjust`: it shows as a stated adjustment, not as an inconsistency.
 
-**What a site still sends during play.** Membership and nothing about values: a seat added or taken away, a participation registered or marked as left, a close. These are the site's own facts and cannot be read from the table.
+**Starting values are given once.** A participation gets its starting values in the `target.put` that first registers its id, also when it is admitted in the middle of a sitting. A later put of the same id (to move it to a new seat incarnation, say) that carries `values` is refused: an existing participation cannot be reseeded. A participation that has left keeps its id for good; the same character admitted again is a new id with its own starting values. A disconnect is not a departure: the participation stays, and a reconnect finds the same values and revision. Only the site's `DELETE` marks a departure; there is no leave action at the table.
+
+**Access is separate from values.** Who may see something and what a value is are changed by different commands, and neither touches the other:
+
+*   a participation's `audience` says who sees its tracked values at the table (for example its owner and the host, or everyone). Changing it writes a `target.audience` operation with no `rev`;
+*   protected content is withdrawn by deleting its items and files. From then on no seat receives them and no export holds them; the record keeps only that the item was put and removed, by id, never its content;
+*   neither changes a tracked value or a revision.
+
+The Portal does not need a copy of a full sheet. The Dimm City rule set shows a participation's name and tracked values and opens the full sheet as a link to the site's own page, which checks permission on every view. Turning sheet sharing off is then the site's matter alone, and nothing has to be taken back from the table.
+
+**What a site still sends during play.** Membership and nothing about values: a seat added or taken away, a participation registered or marked as left, who may see what, a close. These are the site's own facts and cannot be read from the table.
 
 ### The record's bytes, and the room export
 
@@ -292,6 +303,9 @@ Fixtures the Portal ships for a site to test against:
 *   a departure before, and refused at, a Pause and an End; `lastN` beside a `target.left`;
 *   a participation refused after its seat's incarnation changed; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting;
 *   a fresh Start that takes the starting values it is given, and a second fresh Start that takes different ones;
+*   a participation admitted mid-sitting, seeded once; a put with `values` for an existing id, refused; a departure and the same character admitted again under a new id; a disconnect and reconnect with the old values and revision;
+*   with both players seated: a participation's audience narrowed, and a protected item withdrawn; later reads and the next export honour both, and every tracked value and revision is as it was;
+*   an HP-only Correct table value with full `before` and `result`;
 *   no command by which a site can change tracked values during play: an item update to the sheet leaves them and their revision alone;
 *   Correct table value between two actions, changing only the table; one refused for a stale revision; one refused from someone who is not the owner;
 *   an award and a spend with no site call; an action with rolls and an adjustment, replayed;
