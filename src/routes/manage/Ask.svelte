@@ -7,6 +7,9 @@
 	let question = $state({ title: '', message: '', yes: '' });
 	/** @type {((yes: boolean) => void) | null} */
 	let resolve = null;
+	/** The answer given, until the dialog has closed. @type {boolean | null} */
+	let answer = null;
+	let shut = true;
 
 	/**
 	 * @param {{ title: string, message: string, yes: string }} asked
@@ -14,6 +17,8 @@
 	 */
 	export function confirm(asked) {
 		question = asked;
+		answer = null;
+		shut = false;
 		open = true;
 		return new Promise((done) => (resolve = done));
 	}
@@ -21,17 +26,38 @@
 	/** @param {boolean} yes */
 	function finish(yes) {
 		open = false;
-		resolve?.(yes);
+		answer = yes;
+		settle();
+	}
+
+	// The asker hears the answer once the dialog has closed: what it does next may take this component off the page,
+	// and the dialog must not be closing then.
+	function settle() {
+		if (answer === null || !shut) return;
+		resolve?.(answer);
 		resolve = null;
+	}
+
+	function closed() {
+		shut = true;
+		settle();
 	}
 </script>
 
-<ConfirmDialog
-	bind:open
-	title={question.title}
-	message={question.message}
-	confirmLabel={question.yes}
-	cancelLabel="Keep it"
-	onconfirm={() => finish(true)}
-	oncancel={() => finish(false)}
-/>
+<div onclosecapture={closed}>
+	<ConfirmDialog
+		bind:open
+		title={question.title}
+		message={question.message}
+		confirmLabel={question.yes}
+		cancelLabel="Keep it"
+		onconfirm={() => finish(true)}
+		oncancel={() => finish(false)}
+	/>
+</div>
+
+<style>
+	div {
+		display: contents;
+	}
+</style>
