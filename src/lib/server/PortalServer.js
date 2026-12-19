@@ -31,6 +31,7 @@ import { createWriteOp } from './writeOp.js';
 import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
+import { createTables } from './tables.js';
 import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
@@ -149,8 +150,8 @@ export function createPortalServer(io, options = {}) {
 	// What the hub holds for a connection that does not read (see unreadBound.js). No engine: nothing to bound.
 	boundUnread(/** @type {any} */ (io).engine, { unreadBytes: lim.unreadBytes, totalUnreadBytes: lim.totalUnreadBytes });
 
-	/** @type {Map<string, SessionRecord>} */
-	const sessions = new Map();
+	const tables = createTables({ totalLogBytes: lim.totalLogBytes, addressShare: lim.addressShare, maxLogBytes });
+	const { sessions } = tables;
 	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
 	/** @type {Map<string, Bucket>} */
 	const createBuckets = new Map();
@@ -290,13 +291,6 @@ export function createPortalServer(io, options = {}) {
 		};
 	}
 
-	function newSessionId() {
-		for (;;) {
-			const id = randomBytes(12).toString('base64url');
-			if (!sessions.has(id)) return id;
-		}
-	}
-
 	/**
 	 * @param {unknown} fn
 	 * @param {unknown} value
@@ -332,35 +326,6 @@ export function createPortalServer(io, options = {}) {
 		if (!rule) return 0;
 		forgetFull(buckets, rule);
 		return takeToken(buckets, address, rule);
-	}
-
-	/** What a session counts for in the total: its log, and how far an upload under way would take it above that. @param {SessionRecord} s */
-	const logCost = (s) => s.logBytes + (s.upload ? Math.max(0, s.upload.cost - s.logBytes) : 0);
-
-	/**
-	 * Whether `extra` more bytes in `session` would take every session's log, or those of the address that
-	 * created it, past the total (`'total'`) or the address's share of it (`'address'`).
-	 * @param {SessionRecord} session
-	 * @param {number} extra
-	 * @returns {'total'|'address'|null}
-	 */
-	function overTotal(session, extra) {
-		if (lim.totalLogBytes === Infinity) return null;
-		let total = extra;
-		let mine = extra;
-		for (const s of sessions.values()) {
-			total += logCost(s);
-			if (session.address !== undefined && s.address === session.address) mine += logCost(s);
-		}
-		if (total > lim.totalLogBytes) return 'total';
-		return session.address !== undefined && mine > lim.totalLogBytes * lim.addressShare ? 'address' : null;
-	}
-
-	/** @param {string} address */
-	function sessionsOf(address) {
-		let n = 0;
-		for (const s of sessions.values()) if (s.address === address) n += 1;
-		return n;
 	}
 
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
@@ -526,9 +491,6 @@ export function createPortalServer(io, options = {}) {
 	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView, roomsList } = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false }, dispatch });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
-
-	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
-	const boundOf = (session) => session.bound ?? maxLogBytes;
 
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
 	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
@@ -858,7 +820,7 @@ export function createPortalServer(io, options = {}) {
 			if (options.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
 			if (options.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
-			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
+			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && tables.openedBy(address()) >= lim.sessions * lim.addressShare)) {
 				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
 			}
 			const wait = addressWait(createBuckets, lim.createSession, address());
@@ -874,7 +836,7 @@ export function createPortalServer(io, options = {}) {
 			const host = newPlayer(playerName, true, user?.id ?? null, secret);
 			/** @type {SessionRecord} */
 			const session = {
-				sessionId: newSessionId(),
+				sessionId: tables.newId(),
 				sittingId: newOpaqueId(),
 				generationId: newOpaqueId(),
 				paused: false,
@@ -1131,16 +1093,16 @@ export function createPortalServer(io, options = {}) {
 						error: 'This session has reached its command limit; no more changes can be saved.'
 					});
 				}
-				if (session.logBytes + cost > boundOf(session)) {
+				if (session.logBytes + cost > tables.boundOf(session)) {
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
 						error: 'This session has reached its size limit; no more changes can be saved.'
 					});
 				}
-				const full = overTotal(session, cost);
+				const full = tables.overTotal(session, cost);
 				if (full) {
-					wantCompaction(full === 'total' ? sessions.values() : [...sessions.values()].filter((s) => s.address === session.address), cost);
+					wantCompaction(tables.sharing(session, full), cost);
 					return answer({ ok: false, error: 'This server has no room for more changes right now.' });
 				}
 				const share = player.host ? null : shareOf(session, player);
@@ -1379,12 +1341,12 @@ export function createPortalServer(io, options = {}) {
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);
 				upload.cost += costOf(size, nodes);
-				if (upload.cost > boundOf(session)) return fail('This session has reached its size limit; the snapshot is too large.');
+				if (upload.cost > tables.boundOf(session)) return fail('This session has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
 				upload.elements.push(elem);
 				upload.sizes.push(size);
 			}
-			if (overTotal(session, 0)) return fail('This server has no room for this snapshot right now.');
+			if (tables.overTotal(session, 0)) return fail('This server has no room for this snapshot right now.');
 			reply(ack, { ok: true });
 		});
 
@@ -1416,11 +1378,11 @@ export function createPortalServer(io, options = {}) {
 				for (const id of session.elements.keys()) entries += entryCost(id);
 				for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
 				cost += entries;
-				if (cost > boundOf(session)) {
+				if (cost > tables.boundOf(session)) {
 					return refuse('This session has reached its size limit; the snapshot is too large.');
 				}
 				// A snapshot replaces what it covers: only what it adds to the log counts against the total.
-				if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {
+				if (cost > session.logBytes && tables.overTotal(session, cost - session.logBytes)) {
 					return refuse('This server has no room for this snapshot right now.');
 				}
 
