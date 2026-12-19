@@ -1,0 +1,178 @@
+/**
+ * Rule sets: a table's game rules as a pure module, chosen for the table and pinned (name and version) for the sitting.
+ * The contract, in full, is docs/rulesets.md. In brief:
+ *
+ *   { name, version,
+ *     dice?: { resolve, read, after, label },
+ *     actions: { 'game/spend': { who: ['owner'], roll?: (input) => ['1d20'], act: ({ before, sheet, ref, input, rolls }) =>
+ *       ({ result }) | ({ error, status? }) } },
+ *     views?: { participation: { ... } } }
+ *
+ * `act` must be pure: the same `before`, `sheet`, `ref`, `input` and `rolls` give the same `result`, which is how a
+ * record is checked. The Portal rolls the dice `roll` names and records them, so no client sends a result or a roll.
+ * The input is recorded as it was asked: a rule set accepts it or refuses it, and never rewrites it, so a retry is
+ * recognised by its record line and a replay gives the result again. The Portal checks what comes back (the participation's
+ * values, every one of them, as numbers) before anything is stored, and a rule set that throws or answers anything else is
+ * a 500 that changes nothing. The Portal never reads the frozen copy or a cost; `views` is data its components draw, of the
+ * shape `viewsOk` holds them to.
+ */
+
+import { valuesOk, withValues } from './targets.js';
+
+const WHO = ['owner', 'host'];
+const MAX_INPUT_JSON = 4000;
+const MAX_ROLLS = 8;
+const MAX_VIEWS_JSON = 20000;
+const MAX_ERROR_LENGTH = 300;
+const DICE_FUNCTIONS = ['resolve', 'read', 'after', 'label'];
+/** A rule set's name and version: they are in every export and record header. */
+const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
+export const pinKey = ({ name, version }) => `${name}@${version}`;
+
+/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+
+/** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
+export function installRuleSets(list) {
+	if (list === undefined) return new Map();
+	const bad = (/** @type {string} */ why) => new TypeError(`createPortalServer: ruleSets ${why}`);
+	if (!Array.isArray(list)) throw bad('must be an array of rule sets');
+	const sets = new Map();
+	for (const set of /** @type {any[]} */ (list)) {
+		if (!set || !PIN_PART.test(set.name) || !PIN_PART.test(set.version)) throw bad('each need a name and a version: 1 to 64 letters, digits, ., _ or -');
+		if (sets.has(pinKey(set))) throw bad(`${pinKey(set)} twice`);
+		const actions = set.actions;
+		if (!actions || typeof actions !== 'object') throw bad(`${pinKey(set)} needs actions`);
+		for (const [name, a] of Object.entries(actions)) {
+			if (!a || typeof a.act !== 'function' || !Array.isArray(a.who) || a.who.length < 1 || a.who.some((/** @type {string} */ w) => !WHO.includes(w)) || (a.roll !== undefined && typeof a.roll !== 'function')) {
+				throw bad(`${pinKey(set)}: action ${name} needs who (owner and/or host) and act`);
+			}
+		}
+		if (set.dice !== undefined && (!set.dice || typeof set.dice !== 'object' || DICE_FUNCTIONS.some((k) => typeof set.dice[k] !== 'function'))) {
+			throw bad(`${pinKey(set)}: dice are an object with resolve, read, after and label functions`);
+		}
+		if (set.views !== undefined && !viewsOk(set.views)) throw bad(`${pinKey(set)}: views are plain data (JSON) of at most ${MAX_VIEWS_JSON} bytes`);
+		sets.set(pinKey(set), set);
+	}
+	return sets;
+}
+
+/**
+ * Views are data the Portal's components draw, in the Portal's vocabulary (docs/rulesets.md, "Views"): what survives JSON
+ * unchanged, is not too large, and has exactly the shape the play screen reads, so a malformed view is refused at startup and
+ * never reaches a page. @param {unknown} views
+ */
+function viewsOk(views) {
+	try {
+		// A function or an undefined is not data (JSON would drop it silently): refuse it.
+		const text = JSON.stringify(views, (_key, value) => {
+			if (typeof value === 'function' || value === undefined) throw new TypeError('not data');
+			return value;
+		});
+		return (
+			isObject(views, [], ['participation', 'items']) &&
+			text.length <= MAX_VIEWS_JSON &&
+			JSON.stringify(JSON.parse(text)) === text &&
+			(views.participation === undefined || participationOk(views.participation)) &&
+			(views.items === undefined || itemsOk(views.items))
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** @param {unknown} v @returns {v is string} */
+const word = (v) => typeof v === 'string' && v.length >= 1 && v.length <= 200;
+/** A plain object with every key of `need` and no key but those and `may`. @param {any} v @param {string[]} need @param {string[]} may @returns {v is Record<string, any>} */
+const isObject = (v, need, may = []) =>
+	!!v && typeof v === 'object' && !Array.isArray(v) && need.every((k) => Object.hasOwn(v, k)) && Object.keys(v).every((k) => need.includes(k) || may.includes(k));
+/** A list of objects each checked by `ok`, none sharing `key`. @param {unknown} v @param {(x: any) => boolean} ok @param {string} key */
+const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map((x) => x[key])).size === v.length;
+/** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
+const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
+const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
+const inputOk = (/** @type {any} */ f) => isObject(f, ['name', 'label', 'kind']) && word(f.name) && word(f.label) && ['number', 'text'].includes(f.kind);
+const actionOk = (/** @type {any} */ a) => isObject(a, ['action', 'label', 'fields']) && word(a.action) && word(a.label) && listOf(a.fields, inputOk, 'name');
+const entryActionsOk = (/** @type {any} */ a) =>
+	isObject(a, ['path', 'key', 'label', 'cost', 'use'], ['adjust']) && [a.path, a.key, a.label, a.cost, a.use].every(word) && (a.adjust === undefined || actionOk(a.adjust));
+const listOk = (/** @type {any} */ l) =>
+	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture']) && [l.title, l.path, l.label].every(word) && (l.picture === undefined || pictureOk(l.picture)) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
+/** How an item of one type is drawn: `title` and each field's `field` are dotted paths into the item's `data`. @param {any} v */
+const itemViewOk = (v) =>
+	isObject(v, [], ['title', 'fields', 'picture', 'link']) &&
+	(v.title === undefined || word(v.title)) &&
+	(v.fields === undefined || listOf(v.fields, fieldOk, 'field')) &&
+	(v.picture === undefined || pictureOk(v.picture)) &&
+	(v.link === undefined || fieldOk(v.link));
+/** The item views, by item type (an item's `type` is 1 to 64 characters). @param {any} items */
+const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArray(items) && Object.entries(items).every(([type, v]) => type.length <= 64 && itemViewOk(v));
+/** @param {any} p */
+const participationOk = (p) =>
+	isObject(p, [], ['basics', 'values', 'link', 'lists', 'actions']) &&
+	(p.basics === undefined || listOf(p.basics, fieldOk, 'field')) &&
+	(p.values === undefined || listOf(p.values, fieldOk, 'field')) &&
+	(p.link === undefined || fieldOk(p.link)) &&
+	(p.lists === undefined || listOf(p.lists, listOk, 'path')) &&
+	(p.actions === undefined || listOf(p.actions, actionOk, 'action'));
+
+/**
+ * The pin a table's chosen rule set starts a sitting with: the newest version of `name` this Portal has (the one installed
+ * last), or null when it has none.
+ * @param {Map<string, RuleSet>} sets @param {string} name
+ */
+export function newestPin(sets, name) {
+	const found = [...sets.values()].filter((set) => set.name === name).at(-1);
+	return found ? { name: found.name, version: found.version } : null;
+}
+
+/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
+export const ruleSetFor = (set) =>
+	set ? { name: set.name, version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
+
+/** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
+const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;
+
+const isRef = (/** @type {any} */ r) =>
+	r && typeof r === 'object' && !Array.isArray(r) && typeof r.abilityId === 'string' && typeof r.actionId === 'string' && (typeof r.revision === 'string' || Number.isFinite(r.revision)) && Object.keys(r).length === 3;
+
+/**
+ * Decide an action by the table's rule set. Changes nothing.
+ * @param {{ rules: RuleSet|null, target: import('./targets.js').Target, p: Record<string, any>, roll: (expression: string) => number[]|null }} args
+ */
+export function decideAction({ rules, target, p, roll }) {
+	if (!rules) return { error: 'This table has no rule set.', status: 409 };
+	const spec = typeof p.action === 'string' && Object.hasOwn(rules.actions, p.action) ? rules.actions[p.action] : null;
+	if (!spec) return { error: 'That is not an action of this table\u2019s rule set.', status: 400 };
+	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action names its ability, the revision and the action: { abilityId, revision, actionId }.', status: 400 };
+	const input = p.input ?? {};
+	if (input === null || typeof input !== 'object' || Array.isArray(input) || JSON.stringify(input).length > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
+	/** @type {{ dice: string, values: number[] }[]} */
+	const rolls = [];
+	try {
+		const wanted = spec.roll?.(structuredClone(input)) ?? [];
+		if (!Array.isArray(wanted) || wanted.length > MAX_ROLLS) throw new Error('bad rolls');
+		for (const dice of wanted) {
+			const values = roll(dice);
+			if (!values) throw new Error('bad dice');
+			rolls.push({ dice, values });
+		}
+		const done = spec.act({ before: structuredClone(target.values), sheet: structuredClone(target.sheet), ref: structuredClone(p.ref), input: structuredClone(input), rolls: structuredClone(rolls) });
+		if (done !== null && typeof done === 'object' && typeof done.error === 'string') {
+			// A refusal says the rule set's own words, briefly, with a 4xx: never a status that would read as success or as the Portal's fault.
+			const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
+			return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
+		}
+		if (!resultOk(done?.result, target.values)) return { error: 'The rule set gave values that are not the participation\u2019s.', status: 500 };
+		const after = withValues(target, { ...done.result });
+		return {
+			before: target,
+			after,
+			answer: { ok: true, target: target.id, rev: after.rev, values: after.values, rolls },
+			record: { type: 'action', target: target.id, data: { action: p.action, ...(p.ref ? { ref: p.ref } : {}), input, rolls, rev: after.rev, before: target.values, result: after.values } }
+		};
+	} catch (e) {
+		console.error('Portal rule set failed', e);
+		return { error: 'The rule set could not do that.', status: 500 };
+	}
+}

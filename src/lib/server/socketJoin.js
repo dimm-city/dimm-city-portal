@@ -1,0 +1,191 @@
+/**
+ * A browser opening a table, or joining one by its id, over its socket: who may (the site's hook, the `guestsCanCreate` and
+ * `whoMayOpen` options, a person's list of tables), the hub's limits by address, and the new table or seat stored before the
+ * socket is told it has it.
+ */
+
+import { addressWait } from './connections.js';
+import { LIST_FULL, MAX_PLAYERS } from './limits.js';
+import { newestPin } from './rulesets.js';
+import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
+import { cleanName } from './values.js';
+import { playersView } from './views.js';
+import { randomBytes } from 'crypto';
+
+/** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
+/** @typedef {import('./rateLimit.js').Rule} Rule */
+/** @typedef {import('./rateLimit.js').Bucket} Bucket */
+
+/**
+ * @param {{
+ *   tables: ReturnType<typeof import('./tables.js').createTables>,
+ *   users: import('./middlewares.js').Users,
+ *   policy: { guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', privateForGuests: boolean },
+ *   rules: { sessions: number, addressShare: number, createSession: Rule|null, joinSession: Rule|null },
+ *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,
+ *   writing: ReturnType<typeof import('./writers.js').createWriters>,
+ *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
+ *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
+ *   accountsOf: () => { people: { addTable: (person: string, room: string) => unknown }|null }|null,
+ *   listFull: (person: string) => boolean,
+ *   joinPayload: ReturnType<typeof import('./seatPayload.js').createJoinPayload>,
+ *   whenLoaded: ReturnType<typeof import('./socketRejoin.js').createRejoin>['whenLoaded']
+ * }} deps - `policy`: who may open a table here, from the options; `rules`: the hub's limits on tables and on opening and joining, by address
+ */
+export function createJoinHandlers({ tables, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
+	const { sessions } = tables;
+	const { inOrder, store, metaOf, trackWriter, writers } = writing;
+	const { bind, unbind } = sockets;
+	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
+	/** @type {Map<string, Bucket>} */
+	const createBuckets = new Map();
+	/** @type {Map<string, Bucket>} */
+	const joinBuckets = new Map();
+
+	/** @param {import('./connection.js').Connection} connection */
+	return function registerJoin({ socket, on, sendError, address, tooFast }) {
+		on('createSession', (data) => {
+			if (socket.data.sessionId) return sendError('Already in a session.');
+			const user = users.get(socket);
+			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
+			if (policy.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
+			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
+			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
+			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
+				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
+			}
+			const wait = addressWait(createBuckets, rules.createSession, address());
+			if (wait) return tooFast('createSession', wait);
+			const playerName = user ? user.name : cleanName(data?.player?.name);
+			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
+			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
+			// A browser's table starts its sitting here, so it pins the rule set it asks for (by name: the newest installed version).
+			const ruleset = data?.ruleset === undefined ? null : typeof data.ruleset === 'string' ? newestPin(ruleSets, data.ruleset) : null;
+			if (data?.ruleset !== undefined && !ruleset) return sendError('This server does not have that rule set.');
+
+			const secret = newSecret();
+			const host = newPlayer(playerName, true, user?.id ?? null, secret);
+			/** @type {SessionRecord} */
+			const session = {
+				sessionId: tables.newId(),
+				sittingId: newOpaqueId(),
+				generationId: newOpaqueId(),
+				paused: false,
+				sittingEnded: false,
+				api: false,
+				owner: null,
+				invites: true,
+				autoEndDays: null,
+				autoDeleteDays: null,
+				privateForGuests: policy.privateForGuests,
+				activeAt: Date.now(),
+				targets: new Map(),
+				epochs: new Map(),
+				epoch: randomBytes(12).toString('base64url'),
+				name: sessionName,
+				host,
+				players: new Map([[host.id, host]]),
+				diceRolls: [],
+				chat: [],
+				chatId: 0,
+				items: new Map(),
+				itemsGone: new Set(),
+				itemOps: new Map(),
+				seq: 0,
+				records: new Map(),
+				ruleset,
+				ruleSetName: null,
+				files: new Map(),
+				closed: null,
+				commands: [],
+				commandSizes: [],
+				commandCosts: [],
+				lastId: 0,
+				logBytes: 0,
+				snapshot: null,
+				upload: null,
+				elements: new Map(),
+				fog: [],
+				fogBytes: 0,
+				emptyTimer: null,
+				wanted: false,
+				address: address()
+			};
+			sessions.set(session.sessionId, session);
+			trackWriter(session);
+			bind(socket, session, host);
+			// The table exists once it is stored; what the host sends meanwhile waits behind this write.
+			inOrder(session, () =>
+				store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session)),
+					() => {
+						socket.emit('sessionCreated', joinPayload(session, host, false, secret));
+						if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);
+					},
+					() => {
+						sessions.delete(session.sessionId);
+						writers.delete(session.sessionId);
+						unbind(socket);
+						sendError('The portal could not be saved. Try again in a moment.');
+					}
+				)
+			);
+		});
+
+		on('joinSession', (data) => {
+			if (socket.data.sessionId) return sendError('Already in a session.');
+			const wait = addressWait(joinBuckets, rules.joinSession, address());
+			if (wait) return tooFast('joinSession', wait);
+			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
+			whenLoaded(socket, sessionId, (session) => {
+				if (socket.data.sessionId) return sendError('Already in a session.');
+				// The seats of a table the API opened are the site's to make.
+				if (!session || session.api) return sendError('Invalid portal ID');
+				const user = users.get(socket);
+				const seat = user ? seatOf(session, user.id) : undefined;
+				if (!seat) {
+					let others = 0;
+					for (const p of session.players.values()) if (!p.host) others += 1;
+					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+				}
+				const playerName = user ? user.name : cleanName(data?.player?.name);
+				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
+				if (!seat && user?.person && listFull(user.id)) return sendError(LIST_FULL);
+
+				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
+					bind(socket, session, player);
+					if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);
+					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret));
+					socket.to(session.sessionId).emit('playersUpdated', {
+						sessionId: session.sessionId,
+						...playersView(session)
+					});
+				};
+				if (seat) return announce(seat, undefined);
+				// A new seat is stored before the player is told they have it.
+				const secret = newSecret();
+				const player = newPlayer(playerName, false, user?.id ?? null, secret);
+				inOrder(session, () => {
+					if (session.sittingEnded) return sendError('Invalid portal ID');
+					// The user's other tab may have been given a seat meanwhile: it is theirs too.
+					const given = user ? seatOf(session, user.id) : undefined;
+					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
+					let others = 0;
+					for (const p of session.players.values()) if (!p.host) others += 1;
+					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] })),
+						() => {
+							session.players.set(player.id, player);
+							if (socket.connected && !socket.data.sessionId) announce(player, secret);
+						},
+						() => sendError('You could not be seated. Try again in a moment.')
+					);
+				});
+			});
+		});
+	};
+}

@@ -1,18 +1,27 @@
 import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
-import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { createFileStorage, createPortalServer } from './src/lib/server/PortalServer.js';
+import { dimmCity } from './packages/ruleset-dimm-city/index.js';
+import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
+// The Portal's HTTP API (rooms, sittings, seats, items, participations) and the built-in screens' sign-in, at /portal-api.
+// Set once the hub exists.
+const API_BASE = '/portal-api';
+/** @type {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<boolean>) | undefined} */
+let serveApi;
+
 // /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK.
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
 	if (req.url === '/healthz') {
 		res.writeHead(200, { 'content-type': 'text/plain' });
 		return res.end('ok');
 	}
+	if (serveApi && (await serveApi(req, res))) return;
 	handler(req, res);
 });
 
@@ -59,7 +68,13 @@ const address = (handshake) => {
 const authSecret = process.env.PORTAL_AUTH_SECRET;
 const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefined;
 
-const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate });
+// WHO_MAY_OPEN: 'anyone' (the default), 'sites' (only sites and the operator open tables, through the API) or 'people' (only
+// signed-in people open them on the front page; accounts, docs/accounts.md).
+const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
+
+const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
+serveApi = mountApi(portalServer.handler, API_BASE);
+// The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
 let stopping = false;
 function shutdown() {

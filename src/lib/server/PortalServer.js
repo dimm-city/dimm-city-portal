@@ -1,562 +1,100 @@
 /**
- * The Portal hub: sessions, players, the shared command log and dice, over Socket.IO.
- * All state lives inside `createPortalServer`, so two hubs in one process are independent.
+ * The Portal hub: tables, seats, the shared command log and dice, over Socket.IO, and the API over HTTP and function calls.
+ * This file is the composition root: it checks the options, makes each part (one module each) with what that part needs, and wires
+ * them together. All state lives inside `createPortalServer`, so two hubs in one process are independent. Every API command goes
+ * through `api`, then `dispatch` (dispatch.js): `authorize` (callers.js) decides, `writeOp` (writeOp.js) stores before it confirms.
  */
 
-export { dimmCityDice } from './dimmCityDice.js';
 export { createFileStorage } from './fileStorage.js';
+export { DEFAULT_LIMITS } from './limitsOption.js';
+export { CONTRACT } from './limits.js';
 
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
-import { takeToken, forgetFull } from './rateLimit.js';
-import { boundUnread } from './unreadBound.js';
+import { addressReader, addressWait, limitConnections } from './connections.js';
+import { checkOriginAndHook, signInPeople } from './middlewares.js';
+import { importLimit } from './roomExport.js';
+import { installRuleSets, pinKey } from './rulesets.js';
+import { authorize, ID_PATTERN } from './callers.js';
+import { createApiHandler } from './http.js';
+import { createSignIns } from './signins.js';
+import { createRoomStorage } from './roomStorage.js';
+import { createWriters } from './writers.js';
+import { createRoomSockets } from './roomSockets.js';
+import { createSittings } from './sittings.js';
+import { createTableFiles } from './tableFiles.js';
+import { createDecisions } from './decisions.js';
+import { createAdmin, createSiteCommands } from './admin.js';
+import { createWriteOp } from './writeOp.js';
+import { createLoader } from './loader.js';
+import { createTablePeople } from './tablePeople.js';
+import { createRooms } from './rooms.js';
+import { createTables } from './tables.js';
+import { createJoinPayload } from './seatPayload.js';
+import { createLeaving } from './leaving.js';
+import { createRejoin } from './socketRejoin.js';
+import { createJoinHandlers } from './socketJoin.js';
+import { openConnection } from './connection.js';
+import { createCommandHandlers } from './socketCommands.js';
+import { createBoardHandlers } from './socketBoard.js';
+import { createSnapshotHandlers } from './socketSnapshots.js';
+import { createIdentity } from './identity.js';
+import { createDispatch } from './dispatch.js';
+import { createFeedHandlers } from './socketFeed.js';
+import { restoreSession } from './restore.js';
+import { newOpaqueId } from './seats.js';
+import { accountCommands } from './accounts/commands.js';
+import { createAccountRoutes } from './accounts/routes.js';
+import { createAccounts } from './accounts/service.js';
+import { PERSON_ID } from './accounts/people.js';
+import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
+import { resolveLimits } from './limitsOption.js';
+import { fail, isPlainObject } from './values.js';
 
-/** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
-
-/**
- * @typedef {Object} PlayerRecord
- * @property {string} id
- * @property {string} name
- * @property {boolean} host
- * @property {string} secretHash - SHA-256 of the seat's secret, hex; the secret itself is never kept
- * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
- * @property {string|null} tokenComponentId
- * @property {number} connections
- * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number }>} sequences - per client id: the last `seq` processed, its answer and the id of the last command accepted from that client id (0 when none), oldest use first
- * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
- * @property {Map<string, Bucket>} [buckets] - this seat's rate limits, by event; made when first used
- * @property {{ count: number, cost: number }} [share] - this seat's commands in the retained log; counted when first needed
- */
-
-/**
- * @typedef {Object} Command
- * @property {number} id
- * @property {string} playerId
- * @property {string} clientId
- * @property {number} seq
- * @property {Object} data
- */
-
-/**
- * @typedef {Object} DiceRoll
- * @property {string} sessionId
- * @property {string} playerId
- * @property {string} playerName
- * @property {string} expression
- * @property {string} result
- * @property {Object|null} diceTheme
- * @property {number} at
- * Ruleset only (see `diceRules`):
- * @property {string} [asked]
- * @property {string} [name]
- * @property {number[]} [dice]
- * @property {number} [kept]
- * @property {boolean} [picked]
- * @property {string} [outcome]
- * @property {string} [description]
- * @property {string} [note]
- * @property {string} [next]
- */
-
-/**
- * @typedef {Object} ChatMessage
- * @property {number} id - per session, counts up from 1
- * @property {string} playerId
- * @property {string} playerName
- * @property {string} text
- * @property {number} at
- */
-
-/**
- * @typedef {Object} SessionRecord
- * @property {string} sessionId
- * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
- * @property {string} name
- * @property {PlayerRecord} host
- * @property {Map<string, PlayerRecord>} players - every player including the host, by id
- * @property {DiceRoll[]} diceRolls
- * @property {ChatMessage[]} chat - the most recent MAX_CHAT_MESSAGES
- * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
- * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
- * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
- * @property {number} lastId - the id of the last command accepted; ids are never reused
- * @property {number} logBytes - what `maxLogBytes` limits: the snapshot's cost, the retained commands' cost and a charge for every ownership entry as of the last compaction, plus the cost of each command accepted since
- * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
- * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
- * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
- * @property {{ op: Record<string, any>, size: number }[]} fog - the fog operations in order, with each one's JSON length
- * @property {number} fogBytes - JSON length of the list: the operations' sizes plus a comma for each
- * @property {ReturnType<typeof setTimeout>|null} emptyTimer
- * @property {boolean} wanted - a refused command made the session want a snapshot; the next snapshot clears it
- * @property {string} [address] - the client address that created the session (see `limits.address`); absent for a session made some other way, which counts for no address
- */
-
-/** What a session id must look like; it is a storage key and a directory name. */
-const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
-const DEFAULT_EMPTY_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
-const DEFAULT_MAX_COMMANDS = 10000;
-const DEFAULT_COMPACT_AFTER_COMMANDS = 2000;
-/** Charged against `maxLogBytes` for every element id the hub remembers, on top of the id's length. */
-const ENTRY_COST = 64;
-/** A load that has not settled after this long is answered as failed, and the next request loads again. */
-const LOAD_TIMEOUT_MS = 10000;
-/** How long after a failed removal from storage it is tried again. */
-const REMOVE_RETRY_MS = 30000;
-const MAX_NAME_LENGTH = 60;
-const MAX_USER_ID_LENGTH = 128;
-const MAX_CLIENT_ID_LENGTH = 64;
-/** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
-const MAX_CLIENT_IDS_PER_SEAT = 16;
-const MAX_DICE_ROLLS = 50;
-const MAX_CHAT_MESSAGES = 100;
-const MAX_CHAT_LENGTH = 500;
-const MAX_DICE_THEME_JSON = 2048;
-const MAX_COMMAND_DEPTH = 8;
-const MAX_JSON_DEPTH = 64;
-const DEFAULT_MAX_LOG_BYTES = 256 * 1024 * 1024;
-const MAX_PLAYERS = 64;
-const MAX_PLAYER_COMMAND_JSON = 1000000;
-const PAGE_BYTES = 8 * 1024 * 1024;
-const MAX_ELEMENT_ID_LENGTH = 128;
-const MAX_Z_INDEX = 1e9;
-const MAX_UNION_COMMANDS = 8;
-const MAX_DESCRIPTION_LENGTH = 200;
-const MAX_LOAD_SAVE_DATA_JSON = 256;
-/**
- * Charged per node on top of the JSON length. Measured: JSON.parse output kept alive costs 15 to 37
- * bytes more than its JSON for a node in a small array or object or a short string, and up to 61 for
- * an empty object (V8 gives it room for four properties). 64 covers every shape measured.
- */
-const NODE_COST = 64;
-/**
- * The `limits` option's defaults. A rule is a token bucket: `burst` uses at once, then `perSecond` more each second.
- * Anything set to `Infinity` is off.
- */
-export const DEFAULT_LIMITS = {
-	connections: 2000,
-	sessions: 200,
-	totalLogBytes: 1024 * 1024 * 1024,
-	unreadBytes: 64 * 1024 * 1024,
-	totalUnreadBytes: 1024 * 1024 * 1024,
-	addressShare: 0.25,
-	playerShare: 0.25,
-	createSession: { burst: 10, perSecond: 10 / 3600 },
-	joinSession: { burst: 30, perSecond: 0.5 },
-	hostCommands: { burst: 600, perSecond: 100 },
-	playerCommands: { burst: 60, perSecond: 20 },
-	reads: { burst: 100, perSecond: 20 },
-	diceRolls: { burst: 10, perSecond: 1 },
-	chat: { burst: 10, perSecond: 0.5 },
-	fog: { burst: 2002, perSecond: 100 }
-};
-const MAX_FOG_OPS = 1000;
-const MAX_FOG_JSON = 1000000;
-const MAX_FOG_POINTS = 2000;
-const MAX_RULESET_TEXT = 200;
-const MAX_STATE_JSON = 1000;
-const TOKEN_KIND = 'image-component';
-const DICE_PATTERN = /^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$/i;
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, any>}
- */
-function isPlainObject(value) {
-	if (value === null || typeof value !== 'object') return false;
-	const proto = Object.getPrototypeOf(value);
-	return proto === Object.prototype || proto === null;
-}
-
-/**
- * @param {unknown} value
- * @returns {string|null} the trimmed name, or null when it is not a valid name
- */
-function cleanName(value) {
-	if (typeof value !== 'string') return null;
-	const name = value.trim();
-	return name.length >= 1 && name.length <= MAX_NAME_LENGTH ? name : null;
-}
-
-/**
- * What a command or a snapshot element costs against `maxLogBytes`: its JSON length and a charge per node.
- * @param {number} size
- * @param {number} nodes
- */
-const costOf = (size, nodes) => size + NODE_COST * nodes;
-/** What an ownership entry costs against `maxLogBytes`. @param {string} id */
-const entryCost = (id) => id.length + ENTRY_COST;
-/** What a fog operation of JSON length `size` adds to `fogBytes`: its length and a comma. @param {number} size */
-const fogCost = (size) => size + 1;
-
-/** @param {string} secret */
-const hashSecret = (secret) => createHash('sha256').update(secret).digest('hex');
-
-/**
- * @param {unknown} given
- * @param {string} expectedHash
- */
-function secretMatches(given, expectedHash) {
-	if (typeof given !== 'string') return false;
-	const a = createHash('sha256').update(given).digest();
-	const b = Buffer.from(expectedHash, 'hex');
-	return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/**
- * True when `value` is JSON-safe all the way down (null, booleans, finite numbers, strings,
- * arrays, plain objects) and at most `maxDepth` levels deep. Iterative, so depth cannot overflow
- * the stack.
- * @param {unknown} value
- * @param {number} maxDepth
- * @returns {number} the number of nodes (every array, object, string, number, boolean and null),
- *   or -1 when the value is not JSON-safe
- */
-function countJsonNodes(value, maxDepth) {
-	let nodes = 0;
-	/** @type {[unknown, number][]} */
-	const stack = [[value, 1]];
-	while (stack.length) {
-		const [v, depth] = /** @type {[unknown, number]} */ (stack.pop());
-		nodes += 1;
-		if (v === null || typeof v === 'boolean' || typeof v === 'string') continue;
-		if (typeof v === 'number') {
-			if (!Number.isFinite(v)) return -1;
-			continue;
-		}
-		if (depth > maxDepth) return -1;
-		if (Array.isArray(v)) {
-			for (const item of v) stack.push([item, depth + 1]);
-		} else if (isPlainObject(v)) {
-			for (const key of Object.keys(v)) stack.push([v[key], depth + 1]);
-		} else {
-			return -1;
-		}
-	}
-	return nodes;
-}
-
-/** @param {unknown} v */
-const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
-/** @param {unknown} v */
-const isZIndex = (v) => isFiniteNumber(v) && Math.abs(/** @type {number} */ (v)) <= MAX_Z_INDEX;
-/** @param {unknown} v */
-const isMatrix = (v) => Array.isArray(v) && v.length === 9 && v.every(isFiniteNumber);
-/** @param {unknown} v */
-const isElementId = (v) => typeof v === 'string' && v.length >= 1 && v.length <= MAX_ELEMENT_ID_LENGTH;
-
-/**
- * Whether a serialized element is something js-draw can load and the hub will let a player
- * place: an image component with a data URL, positive size and a 9 number transform.
- * @param {any} elem
- */
-function isPlayerElement(elem) {
-	if (!isPlainObject(elem) || elem.name !== TOKEN_KIND) return false;
-	if (!isElementId(elem.id) || !isZIndex(elem.zIndex)) return false;
-	const d = elem.data;
-	if (!isPlainObject(d)) return false;
-	if (typeof d.src !== 'string' || !d.src.startsWith('data:image/')) return false;
-	if (!isFiniteNumber(d.width) || d.width <= 0 || !isFiniteNumber(d.height) || d.height <= 0) {
-		return false;
-	}
-	if (d.label !== undefined && typeof d.label !== 'string') return false;
-	const lsd = elem.loadSaveData;
-	if (lsd !== undefined) {
-		if (!isPlainObject(lsd) || JSON.stringify(lsd).length > MAX_LOAD_SAVE_DATA_JSON) return false;
-	}
-	return isMatrix(d.transform);
-}
-
-/**
- * A fog operation as the hub keeps it: `cover`, or a `paint` or `erase` stroke with a width and points.
- * Anything else, extra fields included, is dropped or refused.
- * @param {unknown} op
- * @returns {Record<string, any>|null} the clean operation, or null when `op` is not one
- */
-function cleanFogOp(op) {
-	if (!isPlainObject(op)) return null;
-	if (op.op === 'cover') return { op: 'cover' };
-	if (op.op !== 'paint' && op.op !== 'erase') return null;
-	const { width, points } = op;
-	if (!isFiniteNumber(width) || width <= 0) return null;
-	if (!Array.isArray(points) || points.length > MAX_FOG_POINTS) return null;
-	for (const p of points) {
-		if (!Array.isArray(p) || p.length !== 2 || !isFiniteNumber(p[0]) || !isFiniteNumber(p[1])) return null;
-	}
-	return { op: op.op, width, points: points.map((p) => [p[0], p[1]]) };
-}
-
-/**
- * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[] }} Effect
- */
-
-/**
- * Reduce a serialized js-draw command to an ordered list of effects.
- * With `strict`, also enforce the shape rules for players: anything js-draw would choke on, or
- * could loop on, is not reducible.
- * @param {unknown} cmd
- * @param {number} depth
- * @param {Effect[] & { bad?: boolean }} out - `bad` is set when the command must be refused
- *   whoever sent it (a union that would make js-draw loop forever)
- * @param {boolean} strict
- * @returns {boolean} false when the command is not reducible
- */
-function collectEffects(cmd, depth, out, strict) {
-	if (depth > MAX_COMMAND_DEPTH) return false;
-	if (!isPlainObject(cmd) || typeof cmd.commandType !== 'string') return false;
-	const data = cmd.data;
-
-	switch (cmd.commandType) {
-		case 'add-element': {
-			const elem = data?.elemData;
-			if (!isPlainObject(elem) || typeof elem.id !== 'string' || typeof elem.name !== 'string') {
-				return false;
-			}
-			if (strict && !isPlayerElement(elem)) return false;
-			out.push({ op: 'add', ids: [elem.id], kinds: [elem.name] });
-			return true;
-		}
-		case 'erase': {
-			if (!Array.isArray(data)) return false;
-			const ids = [];
-			const kinds = [];
-			for (const elem of data) {
-				if (!strict && typeof elem === 'string') {
-					// js-draw's erase also accepts bare id strings; only the host may use them.
-					ids.push(elem);
-					kinds.push('');
-					continue;
-				}
-				if (!isPlainObject(elem) || typeof elem.id !== 'string' || typeof elem.name !== 'string') {
-					return false;
-				}
-				if (strict && !isPlayerElement(elem)) return false;
-				ids.push(elem.id);
-				kinds.push(elem.name);
-			}
-			out.push({ op: 'erase', ids, kinds });
-			return true;
-		}
-		case 'transform-element': {
-			if (!isPlainObject(data) || typeof data.id !== 'string') return false;
-			if (strict) {
-				if (!isElementId(data.id) || !isMatrix(data.transfm) || !isZIndex(data.targetZIndex)) {
-					return false;
-				}
-				if (data.origZIndex != null && !isZIndex(data.origZIndex)) return false;
-			}
-			out.push({ op: 'transform', ids: [data.id], kinds: [] });
-			return true;
-		}
-		case 'selection-tool-transform': {
-			if (!isPlainObject(data) || !Array.isArray(data.elems)) return false;
-			if (!data.elems.every((id) => typeof id === 'string')) return false;
-			if (strict) {
-				if (!data.elems.every(isElementId)) return false;
-				if (data.elems.length !== 1) return false;
-				if (!isMatrix(data.transform) || !isZIndex(data.deltaZIndex)) return false;
-				const center = data.selectionCenter;
-				// js-draw reads null as absent.
-				if (center != null && !(Array.isArray(center) && center.length <= 3 && center.every(isFiniteNumber))) {
-					return false;
-				}
-			}
-			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
-			return true;
-		}
-		case 'union': {
-			if (!isPlainObject(data) || !Array.isArray(data.data)) return false;
-			const chunk = data.applyChunkSize;
-			if (chunk !== undefined && !(Number.isInteger(chunk) && chunk > 0)) {
-				out.bad = true;
-				return false;
-			}
-			if (strict) {
-				if (data.data.length < 1 || data.data.length > MAX_UNION_COMMANDS) return false;
-				const desc = data.description;
-				if (desc !== undefined && (typeof desc !== 'string' || desc.length > MAX_DESCRIPTION_LENGTH)) {
-					return false;
-				}
-			}
-			for (const inner of data.data) {
-				// For the host an unreadable part is skipped; the readable parts are still tracked.
-				if (!collectEffects(inner, depth + 1, out, strict) && strict) return false;
-			}
-			return true;
-		}
-		case 'inverse': {
-			/** @type {Effect[]} */
-			const inner = [];
-			if (!collectEffects(data, depth + 1, inner, strict) && strict) return false;
-			if (/** @type {any} */ (inner).bad) out.bad = true;
-			for (let i = inner.length - 1; i >= 0; i--) {
-				const effect = inner[i];
-				const op = effect.op === 'add' ? 'erase' : effect.op === 'erase' ? 'add' : effect.op;
-				out.push({ ...effect, op });
-			}
-			return true;
-		}
-		default:
-			return false;
-	}
-}
-
-/**
- * Decide whether a non-host may post a command, against the session's element ownership.
- * Does not change anything; the caller applies the returned `elements` changes on acceptance.
- * @param {unknown} command
- * @param {Effect[]} effects - receives the command's effects
- * @param {string} playerId
- * @param {string|null} tokenComponentId - the player's current token
- * @param {Map<string, { owner: string, live: boolean }>} elements
- * @returns {{ ok: true, tokenComponentId: string|null, changes: Map<string, { owner: string, live: boolean }> } | { ok: false, error: string }}
- */
-function checkPlayerCommand(command, effects, playerId, tokenComponentId, elements) {
-	if (!collectEffects(command, 0, effects, true) || effects.length === 0) {
-		return { ok: false, error: 'Players cannot post this kind of command.' };
-	}
-	/** @type {Map<string, { owner: string, live: boolean }>} */
-	const changes = new Map();
-	const known = (/** @type {string} */ id) => changes.get(id) ?? elements.get(id);
-	let token = tokenComponentId;
-	for (const effect of effects) {
-		if (effect.op === 'add') {
-			if (effect.ids.length !== 1 || effect.kinds[0] !== TOKEN_KIND) {
-				return { ok: false, error: 'Players can only add their own token.' };
-			}
-			if (token !== null) {
-				return { ok: false, error: 'You already have a token.' };
-			}
-			const id = effect.ids[0];
-			const existing = known(id);
-			if (existing && (existing.owner !== playerId || existing.live)) {
-				return { ok: false, error: 'That element already exists.' };
-			}
-			changes.set(id, { owner: playerId, live: true });
-			token = id;
-		} else if (effect.op === 'erase') {
-			if (token === null || effect.ids.length !== 1 || effect.ids[0] !== token) {
-				return { ok: false, error: 'Players can only remove their own token.' };
-			}
-			changes.set(token, { owner: playerId, live: false });
-			token = null;
-		} else {
-			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token)) {
-				return { ok: false, error: 'Players can only move their own token.' };
-			}
-		}
-	}
-	return { ok: true, tokenComponentId: token, changes };
-}
-
-/**
- * A dice ruleset: pure functions the hub calls on every roll. See `dimmCityDice`.
- * @typedef {Object} DiceRules
- * @property {string} id
- * @property {(asked: string, state: any, who: { host: boolean }) => { expression: string, note?: string }} resolve
- * @property {(result: string) => { name: string, dice: number[], kept: number, picked: boolean, outcome?: string, description?: string }} read
- * @property {(summary: any, state: any, who: { host: boolean }) => any} after
- * @property {(state: any) => string} label
- */
-
-/**
- * Parse and cap-check a dice expression.
- * @param {unknown} text
- * @returns {{ expression: string, count: number, sides: number } | { error: string }}
- */
-function parseDice(text) {
-	const match = typeof text === 'string' ? DICE_PATTERN.exec(text) : null;
-	if (!match) return { error: 'Invalid dice expression.' };
-	const count = parseInt(match[1], 10);
-	const sides = parseInt(match[2], 10);
-	if (count < 1 || count > 50 || sides < 2 || sides > 1000) {
-		return { error: 'Dice count must be 1 to 50 and sides 2 to 1000.' };
-	}
-	return { expression: `${count}d${sides}${match[3].toLowerCase()}`, count, sides };
-}
-
-/**
- * The `limits` option with its defaults: a number or a rule per field, `null` for a rule that is off.
- * @param {unknown} option
- */
-function resolveLimits(option) {
-	if (option !== undefined && option !== false && !isPlainObject(option)) {
-		throw new TypeError('createPortalServer: limits must be an object or false');
-	}
-	const given = /** @type {Record<string, any>} */ (option || {});
-	/** @type {Record<string, any>} */
-	const out = { address: given.address === undefined ? (/** @type {any} */ handshake) => handshake.address : given.address };
-	if (typeof out.address !== 'function') throw new TypeError('createPortalServer: limits.address must be a function');
-	for (const [key, def] of Object.entries(DEFAULT_LIMITS)) {
-		const value = given[key] === undefined ? def : given[key];
-		if (typeof def === 'number') {
-			if (typeof value !== 'number' || !(value > 0)) throw new TypeError(`createPortalServer: limits.${key} must be a number above 0`);
-			out[key] = option === false ? Infinity : value;
-			continue;
-		}
-		if (value !== Infinity && !isPlainObject(value)) throw new TypeError(`createPortalServer: limits.${key} must be { burst, perSecond } or Infinity`);
-		const rule = value === Infinity ? null : { ...def, ...value };
-		if (rule && !(typeof rule.burst === 'number' && typeof rule.perSecond === 'number' && rule.burst >= 1 && rule.perSecond > 0)) {
-			throw new TypeError(`createPortalServer: limits.${key} needs a burst of at least 1 and a perSecond above 0, both numbers`);
-		}
-		out[key] = option === false || !rule || rule.burst === Infinity || rule.perSecond === Infinity ? null : rule;
-	}
-	return /** @type {{ address: (handshake: any) => unknown, connections: number, sessions: number, totalLogBytes: number, unreadBytes: number, totalUnreadBytes: number, addressShare: number, playerShare: number, createSession: Rule|null, joinSession: Rule|null, hostCommands: Rule|null, playerCommands: Rule|null, reads: Rule|null, diceRolls: Rule|null, chat: Rule|null, fog: Rule|null }} */ (out);
-}
-
-/** @param {number} ms */
-const slowDown = (ms) => `Too many requests. Try again in ${Math.ceil(ms / 1000)} s.`;
-/** What an ack says to a request over a rate limit. @param {number} ms */
-const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });
-
-/**
- * Where sessions are kept so they survive a restart (see docs/server-example.md). `meta` is everything
- * about a session but its canvas; `snapshot` also carries the ownership map as it stood when the
- * snapshot was installed (`owners`, `ownersUptoId`, `tokens`); `commands` are the accepted commands.
- * @typedef {Object} Storage
- * @property {(sessionId: string) => Promise<{ meta: Record<string, any>, snapshot: Record<string, any>|null, commands: Command[] }|null>} load
- * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - replaces the whole metadata object
- * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
- * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
- * @property {(sessionId: string) => Promise<void>} remove
- * @property {(isHeld: (sessionId: string) => boolean) => void} [setHeld] - optional; given once, when the hub is made: a storage that deletes sessions by itself leaves alone every id `isHeld` says is held (in memory or being loaded)
- */
+/** @typedef {import('./callers.js').Caller} Caller */
+/** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
+/** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {import('./types.js').DiceRules} DiceRules */
+/** @typedef {import('./types.js').Storage} Storage */
 
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, diceRules?: DiceRules, allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', accounts?: { clients?: Record<string, any> }, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
 	const maxCommands = options.maxCommands ?? DEFAULT_MAX_COMMANDS;
 	const compactAfterCommands = options.compactAfterCommands ?? DEFAULT_COMPACT_AFTER_COMMANDS;
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
-	const rules = options.diceRules ?? null;
-	if (
-		rules !== null &&
-		(typeof rules !== 'object' ||
-			typeof rules.id !== 'string' ||
-			['resolve', 'read', 'after', 'label'].some((k) => typeof rules[k] !== 'function'))
-	) {
-		throw new TypeError(
-			'createPortalServer: diceRules must be an object with an id and resolve, read, after and label functions'
-		);
-	}
-	const storage = options.storage;
-	if (
-		storage !== undefined &&
-		(!storage || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof storage[k] !== 'function'))
-	) {
-		throw new TypeError(
-			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
-		);
-	}
+	/** The rule sets this Portal has, by `name@version`: a table chooses one by name, a sitting pins it at Start and keeps it. */
+	const ruleSets = installRuleSets(options.ruleSets);
+	/** The rule set a table's sitting is pinned to, when this Portal has it. @param {SessionRecord} session */
+	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
+	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
+	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
+	/** What belongs to no table (admin.js): made first, since which ids are API tables decides where a table is stored. */
+	const adminState = createAdmin(options.storage);
+	const { admin, opening, readAdmin, adminSettled } = adminState;
+	const roomStorage = createRoomStorage(options.storage, { isApiRoom: adminState.isApiRoom });
+	const { keyOf, storage, fileBytes, keepsRecords } = roomStorage;
+	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
+	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	const allowedOrigins = options.allowedOrigins;
 	if (
 		allowedOrigins !== undefined &&
 		(!Array.isArray(allowedOrigins) || allowedOrigins.some((o) => typeof o !== 'string'))
 	) {
 		throw new TypeError('createPortalServer: allowedOrigins must be an array of origin strings');
+	}
+	if (options.whoMayOpen !== undefined && !['anyone', 'sites', 'people'].includes(options.whoMayOpen)) {
+		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone', 'sites' or 'people'");
+	}
+	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
+	// opened (not a site) is deleted after 30 days with no change. `null` turns each off.
+	const autoEndDays = options.autoEndDays === undefined ? 30 : options.autoEndDays;
+	const autoDeleteDays = options.autoDeleteDays === undefined ? 30 : options.autoDeleteDays;
+	for (const days of [autoEndDays, autoDeleteDays]) {
+		if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_AUTO_DAYS)) throw new TypeError('createPortalServer: autoEndDays and autoDeleteDays are whole days or null');
 	}
 	const authenticate = options.authenticate;
 	if (authenticate !== undefined && typeof authenticate !== 'function') {
@@ -572,1580 +110,241 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	const lim = resolveLimits(options.limits);
+	const addressOf = addressReader(lim);
 
-	// Engine.IO connections, counted when the handshake request arrives: before Socket.IO's connect, and
-	// whatever the transport. An engine without `use` (or no engine yet) is left unbounded.
-	const engine = /** @type {any} */ (io).engine;
-	if (lim.connections !== Infinity && typeof engine?.use === 'function') {
-		/** The address of each open connection's handshake request, until it closes. @type {Map<string, number>} */
-		const connectionsByAddress = new Map();
-		/** @type {WeakMap<object, string>} */
-		const handshakeAddress = new WeakMap();
-		// The same fields as a Socket.IO handshake, without the `auth` that does not exist yet.
-		const addressOfRequest = (/** @type {any} */ req) =>
-			addressOf(/** @type {any} */ ({ handshake: { headers: req.headers, address: req.socket?.remoteAddress, query: req._query } }));
-		engine.use((/** @type {any} */ req, /** @type {any} */ _res, /** @type {(e?: Error) => void} */ next) => {
-			// Requests of a connection that exists (polling, the upgrade) are not new.
-			if (req._query?.sid) return next();
-			const address = addressOfRequest(req);
-			handshakeAddress.set(req, address);
-			const perAddress = lim.connections * lim.addressShare;
-			if (engine.clientsCount >= lim.connections || (connectionsByAddress.get(address) ?? 0) >= perAddress) {
-				return next(new Error('Too many connections'));
-			}
-			next();
-		});
-		engine.on('connection', (/** @type {any} */ conn) => {
-			const address = handshakeAddress.get(conn.request) ?? addressOfRequest(conn.request);
-			connectionsByAddress.set(address, (connectionsByAddress.get(address) ?? 0) + 1);
-			conn.once('close', () => {
-				const left = (connectionsByAddress.get(address) ?? 1) - 1;
-				if (left > 0) connectionsByAddress.set(address, left);
-				else connectionsByAddress.delete(address);
-			});
-		});
-	}
-	// What the hub holds for a connection that does not read (see unreadBound.js). No engine: nothing to bound.
-	boundUnread(/** @type {any} */ (io).engine, { unreadBytes: lim.unreadBytes, totalUnreadBytes: lim.totalUnreadBytes });
+	limitConnections(io, lim, addressOf);
 
-	/** @type {Map<string, SessionRecord>} */
-	const sessions = new Map();
-	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
-	/** @type {Map<string, Bucket>} */
-	const createBuckets = new Map();
-	/** @type {Map<string, Bucket>} */
-	const joinBuckets = new Map();
+	const tables = createTables({ totalLogBytes: lim.totalLogBytes, addressShare: lim.addressShare, maxLogBytes });
+	const { sessions } = tables;
 
-	// Origin first, then the site's hook. Registered only when an option asks for it, so a hub
-	// with neither option behaves exactly as before. The messages are short and say nothing about why.
-	// What the hook said about each socket. Kept here, not on `socket.data`, which a site's own
+	// What the hook, or a person's cookie, said about each socket (middlewares.js). Kept here, not on `socket.data`, which a site's own
 	// middleware may write to.
-	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean }>} */
+	/** @type {WeakMap<object, { id: string, name: string, canCreate: boolean, person?: string }>} */
 	const users = new WeakMap();
+	/**
+	 * Accounts on a standalone Portal (accounts/service.js): null until the data folder is read. A Portal whose people a site signs in
+	 * (`authenticate`) has none of its own, and one with no data folder cannot keep any.
+	 * @type {Awaited<ReturnType<typeof createAccounts>>|null}
+	 */
+	let accounts = null;
+	const accountsFolder = authenticate ? undefined : /** @type {any} */ (options.storage)?.directory;
+	/**
+	 * Whether a seat is held back from whoever has only its secret: it belongs to a site's user (with the hook) or to a person of this
+	 * Portal (an id of `PERSON_ID`'s shape). Read from the seat alone, so a file of people that cannot be read gives nobody a bound seat
+	 * back; a seat a site's user had is given back by its secret once the hook is gone, as before.
+	 * @param {PlayerRecord} player
+	 */
+	const isBound = (player) => !!player.userId && (!!authenticate || PERSON_ID.test(player.userId));
 
-	if (allowedOrigins || authenticate) {
-		io.use(async (socket, next) => {
-			try {
-				const handshake = socket.handshake;
-				const origin = handshake?.headers?.origin;
-				// No Origin header: a same-origin GET, or a client that is not a browser. Accepted.
-				// JSONP polling (`j` in the query) is not: a <script src> on any site sends a GET with no
-				// Origin and can read the answer, so the rule above would let that site in.
-				if (
-					allowedOrigins &&
-					((origin !== undefined && !allowedOrigins.includes(origin)) ||
-						handshake.query?.j !== undefined)
-				) {
-					return next(new Error('Origin not allowed'));
-				}
-				if (authenticate) {
-					const { headers, auth, query, address } = handshake;
-					const result = /** @type {any} */ (await authenticate({ headers, auth, query, address }));
-					// `{ guest: true }`: no user. The connection is handled as on a hub without the hook.
-					if (result?.guest === true) return next();
-					const name = cleanName(result?.name);
-					const id = result?.id;
-					const canCreate = result?.canCreate === undefined ? true : result.canCreate;
-					if (
-						!result ||
-						typeof id !== 'string' ||
-						id.length < 1 ||
-						id.length > MAX_USER_ID_LENGTH ||
-						!name ||
-						typeof canCreate !== 'boolean'
-					) {
-						return next(new Error('Authentication failed'));
-					}
-					users.set(socket, { id, name, canCreate });
-				}
-				next();
-			} catch {
-				// Touch nothing about `e`: its text may carry a credential, and a hostile value can throw
-				// when read, which would escape this middleware and take the process down.
-				console.error('Portal connection check failed');
-				next(new Error('Authentication failed'));
+	// Origin first, then the site's hook; then a signed-in person's cookie.
+	checkOriginAndHook(io, { allowedOrigins, authenticate, users });
+	if (typeof accountsFolder === 'string') {
+		signInPeople(io, {
+			users,
+			sessionOf: async (token) => {
+				await ready;
+				return accounts?.sessionOf(token) ?? null;
 			}
 		});
 	}
 
-	/**
-	 * The ruleset's label for a state, '' when there is no ruleset or it misbehaves.
-	 * @param {unknown} state
-	 */
-	function safeLabel(state) {
-		try {
-			const text = rules?.label(structuredClone(state));
-			return typeof text === 'string' && text.length <= MAX_RULESET_TEXT ? text : '';
-		} catch {
-			return '';
-		}
-	}
+	const writing = createWriters({ storage });
+	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
+	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, destroySession, context, watchDisconnect } = sockets;
+	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
+	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
+	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
+	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
+	const { isoNow, exportDoc } = sittings;
+	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
+	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
 
-	/** @param {boolean} host */
-	function limits(host) {
-		const max = /** @type {any} */ (io.engine)?.opts?.maxHttpBufferSize ?? 1e6;
-		const bytes = Math.max(0, max - 16384);
-		return { maxCommandBytes: host ? bytes : Math.min(bytes, MAX_PLAYER_COMMAND_JSON) };
-	}
+	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
+	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
+	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
+	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
+	const { seatCaller, listFull, personRooms, claimSeats, roomAbout } = people;
+	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
+	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
-	/** @param {PlayerRecord} p */
-	function publicPlayer(p) {
-		return {
-			id: p.id,
-			name: p.name,
-			connected: p.connections > 0,
-			tokenComponentId: p.host ? null : p.tokenComponentId
-		};
-	}
-
-	/** @param {SessionRecord} session */
-	function playersView(session) {
-		return {
-			host: publicPlayer(session.host),
-			players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer)
-		};
-	}
-
-	/** @param {SessionRecord} session */
-	function sessionState(session) {
-		return {
-			sessionId: session.sessionId,
-			name: session.name,
-			...playersView(session),
-			diceRolls: [...session.diceRolls],
-			chat: [...session.chat],
-			fog: session.fog.map((entry) => entry.op)
-		};
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {boolean} rejoined
-	 * @param {string} [secret] - only when the seat was just made
-	 */
-	function joinPayload(session, player, rejoined, secret) {
-		return {
-			...sessionState(session),
-			epoch: session.epoch,
-			now: Date.now(),
-			player: {
-				id: player.id,
-				name: player.name,
-				host: player.host,
-				tokenComponentId: player.tokenComponentId,
-				...(rules ? { diceNext: safeLabel(player.diceState) } : {})
-			},
-			...(secret ? { secret } : {}),
-			rejoined,
-			limits: limits(player.host),
-			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {})
-		};
-	}
-
-	/**
-	 * A session wants the host to send a snapshot while it holds more retained commands than `compactAfterCommands`,
-	 * or after a command was refused because something it counts toward is full (`wantCompaction`).
-	 * @param {SessionRecord} session
-	 */
-	function wantsSnapshot(session) {
-		return session.wanted || session.commands.length > compactAfterCommands;
-	}
-
-	/**
-	 * A command that cost `cost` was refused because something is full: each of `sessions` that counts toward it
-	 * and holds retained commands that cost at least as much wants a snapshot, and its host is told. Less retained
-	 * than the command's own cost, a compaction could not make room for it.
-	 * @param {Iterable<SessionRecord>} sessions
-	 * @param {number} cost
-	 */
-	function wantCompaction(sessions, cost) {
-		for (const s of sessions) {
-			if (wantsSnapshot(s)) continue;
-			let retained = 0;
-			for (const c of s.commandCosts) retained += c;
-			if (retained < cost) continue;
-			s.wanted = true;
-			tellHostSnapshotWanted(s);
-		}
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
-	 */
-	function tellHostSnapshotWanted(session, except) {
-		for (const s of socketsInRoom(session.sessionId)) {
-			if (s !== except && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
-		}
-	}
-
-	/** @param {SessionRecord} session */
-	function broadcastPlayers(session) {
-		io.to(session.sessionId).emit('playersUpdated', {
-			sessionId: session.sessionId,
-			...playersView(session)
-		});
-	}
-
-	/** @param {SessionRecord} session */
-	function hasBoundSockets(session) {
-		for (const p of session.players.values()) if (p.connections > 0) return true;
-		return false;
-	}
-
-	/** @param {SessionRecord} session */
-	function cancelEmptyTimer(session) {
-		if (session.emptyTimer) clearTimeout(session.emptyTimer);
-		session.emptyTimer = null;
-	}
-
-	/** @param {SessionRecord} session */
-	function startEmptyTimerIfNeeded(session) {
-		if (session.emptyTimer || hasBoundSockets(session)) return;
-		session.emptyTimer = setTimeout(() => {
-			session.emptyTimer = null;
-			if (sessions.get(session.sessionId) !== session) return;
-			// With storage the session is only unloaded, and only once everything it has is stored.
-			const w = writers.get(session.sessionId);
-			if (w && (w.running || w.meta || w.snapshot || w.stored < session.lastId)) {
-				persist(session);
-				startEmptyTimerIfNeeded(session);
-				return;
-			}
-			sessions.delete(session.sessionId);
-			writers.delete(session.sessionId);
-		}, emptySessionTtlMs);
-		session.emptyTimer.unref();
-	}
-
-	/**
-	 * Sockets currently in a session's room.
-	 * @param {string} sessionId
-	 */
-	function socketsInRoom(sessionId) {
-		const ids = io.sockets.adapter.rooms.get(sessionId);
-		if (!ids) return [];
-		return [...ids].map((id) => io.sockets.sockets.get(id)).filter((s) => s !== undefined);
-	}
-
-	/** @param {import('socket.io').Socket} socket */
-	function unbind(socket) {
-		const sessionId = socket.data.sessionId;
-		if (sessionId) socket.leave(sessionId);
-		delete socket.data.sessionId;
-		delete socket.data.playerId;
-	}
-
-	/**
-	 * Bind a socket to a player record. The only place that sets who a socket is.
-	 * @param {import('socket.io').Socket} socket
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 */
-	function bind(socket, session, player) {
-		socket.data.sessionId = session.sessionId;
-		socket.data.playerId = player.id;
-		const user = users.get(socket);
-		// The seat follows the name the site has for the user now.
-		if (user && player.userId === user.id && player.name !== user.name) {
-			player.name = user.name;
-			persistMeta(session);
-		}
-		player.connections += 1;
-		cancelEmptyTimer(session);
-		socket.join(session.sessionId);
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 */
-	function destroySession(session) {
-		cancelEmptyTimer(session);
-		io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
-		for (const s of socketsInRoom(session.sessionId)) unbind(s);
-		sessions.delete(session.sessionId);
-		persistRemoval(session);
-	}
-
-	/**
-	 * The session and player a socket is bound to, or null.
-	 * @param {import('socket.io').Socket} socket
-	 */
-	function context(socket) {
-		const sessionId = socket.data.sessionId;
-		if (typeof sessionId !== 'string') return null;
-		const session = sessions.get(sessionId);
-		const player = session?.players.get(socket.data.playerId);
-		if (!session || !player) {
-			unbind(socket);
-			return null;
-		}
-		return { session, player };
-	}
-
-	function newSessionId() {
-		for (;;) {
-			const id = randomBytes(12).toString('base64url');
-			if (!sessions.has(id)) return id;
-		}
-	}
-
-	const newSecret = () => randomBytes(24).toString('base64url');
-
-	/**
-	 * @param {string} name
-	 * @param {boolean} host
-	 * @param {string|null} userId
-	 * @param {string} secret - given to the client once; only its hash is kept
-	 * @returns {PlayerRecord}
-	 */
-	function newPlayer(name, host, userId, secret) {
-		return {
-			id: randomUUID(),
-			name,
-			host,
-			secretHash: hashSecret(secret),
-			userId,
-			tokenComponentId: null,
-			diceState: '',
-			connections: 0,
-			sequences: new Map()
-		};
-	}
-
-	/**
-	 * @param {unknown} fn
-	 * @param {unknown} value
-	 */
-	function reply(fn, value) {
-		if (typeof fn !== 'function') return;
-		try {
-			fn(value);
-		} catch (e) {
-			console.error('Portal ack failed', e);
-		}
-	}
-
-	/**
-	 * Use one of a seat's tokens for `name`. The buckets live on the seat, so a new socket does not refill them.
-	 * @param {PlayerRecord} player
-	 * @param {string} name
-	 * @param {Rule|null} rule
-	 * @returns {number} 0 when allowed, else the milliseconds to wait
-	 */
-	function seatWait(player, name, rule) {
-		return rule ? takeToken((player.buckets ??= new Map()), name, rule) : 0;
-	}
-
-	/**
-	 * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own.
-	 * @param {import('socket.io').Socket} socket
-	 */
-	function addressOf(socket) {
-		try {
-			return String(lim.address(socket.handshake));
-		} catch {
-			return String(socket.handshake?.address);
-		}
-	}
-
-	/**
-	 * @param {Map<string, Bucket>} buckets
-	 * @param {Rule|null} rule
-	 * @param {string} address
-	 * @returns {number} 0 when allowed, else the milliseconds to wait
-	 */
-	function addressWait(buckets, rule, address) {
-		if (!rule) return 0;
-		forgetFull(buckets, rule);
-		return takeToken(buckets, address, rule);
-	}
-
-	/** What a session counts for in the total: its log, and how far an upload under way would take it above that. @param {SessionRecord} s */
-	const logCost = (s) => s.logBytes + (s.upload ? Math.max(0, s.upload.cost - s.logBytes) : 0);
-
-	/**
-	 * Whether `extra` more bytes in `session` would take every session's log, or those of the address that
-	 * created it, past the total (`'total'`) or the address's share of it (`'address'`).
-	 * @param {SessionRecord} session
-	 * @param {number} extra
-	 * @returns {'total'|'address'|null}
-	 */
-	function overTotal(session, extra) {
-		if (lim.totalLogBytes === Infinity) return null;
-		let total = extra;
-		let mine = extra;
-		for (const s of sessions.values()) {
-			total += logCost(s);
-			if (session.address !== undefined && s.address === session.address) mine += logCost(s);
-		}
-		if (total > lim.totalLogBytes) return 'total';
-		return session.address !== undefined && mine > lim.totalLogBytes * lim.addressShare ? 'address' : null;
-	}
-
-	/** @param {string} address */
-	function sessionsOf(address) {
-		let n = 0;
-		for (const s of sessions.values()) if (s.address === address) n += 1;
-		return n;
-	}
-
-	/**
-	 * How much of the retained log a seat's commands take; counted when first needed, and again after a compaction.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 */
-	function shareOf(session, player) {
-		if (!player.share) {
-			let count = 0;
-			let cost = 0;
-			for (let i = 0; i < session.commands.length; i++) {
-				if (session.commands[i].playerId === player.id) {
-					count += 1;
-					cost += session.commandCosts[i];
-				}
-			}
-			player.share = { count, cost };
-		}
-		return player.share;
-	}
-
-	/**
-	 * The seat a site user has in a session, if any.
-	 * @param {SessionRecord} session
-	 * @param {string} userId
-	 */
-	function seatOf(session, userId) {
-		for (const p of session.players.values()) if (p.userId === userId) return p;
-		return undefined;
-	}
-
-	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
-	const rejoining = new WeakSet();
-	/** @type {WeakSet<object>} */
-	const leftWhileLoading = new WeakSet();
-
-	/**
-	 * Leaves pressed by a page that was not in the session (the load failed, or had not ended), kept until
-	 * the session is next loaded: who left, and what they can show for the seat.
-	 * @type {Map<string, { playerId?: string, secret?: string, userId?: string }[]>}
-	 */
-	const pendingLeaves = new Map();
-
-	/**
-	 * A leave from a socket that is in no session: it is applied to the seat its handshake names when the
-	 * session is there and the credentials check out, else when it is next loaded.
-	 * @param {import('socket.io').Socket} socket
-	 */
-	function leaveLater(socket) {
-		const auth = socket.handshake?.auth;
-		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || !SESSION_ID_PATTERN.test(auth.sessionId)) return;
-		const intent = { playerId: auth.playerId, secret: auth.secret, userId: users.get(socket)?.id };
-		const live = sessions.get(auth.sessionId);
-		if (live) return applyLeave(live, intent);
-		// With no storage no load will come to apply it.
-		if (!storage || ended.has(auth.sessionId)) return;
-		const list = pendingLeaves.get(auth.sessionId) ?? [];
-		if (list.length < MAX_PLAYERS) list.push(intent);
-		pendingLeaves.set(auth.sessionId, list);
-		// Few and short-lived, but not unbounded: the oldest session's go first.
-		if (pendingLeaves.size > 500) pendingLeaves.delete(pendingLeaves.keys().next().value);
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 * @param {{ playerId?: string, secret?: string, userId?: string }} intent
-	 */
-	function applyLeave(session, intent) {
-		const player = intent.userId
-			? seatOf(session, intent.userId)
-			: typeof intent.playerId === 'string'
-				? session.players.get(intent.playerId)
-				: undefined;
-		// With the hook, a seat that belongs to a user is only given to that user.
-		if (player && (intent.userId || ((!authenticate || !player.userId) && secretMatches(intent.secret, player.secretHash)))) leave(null, session, player, !!intent.userId);
-	}
-
-	/**
-	 * A seat is left: a player's goes for good (with a hook it stays), the host's ends the session.
-	 * @param {import('socket.io').Socket|null} socket - null: a leave told to the hub by a socket that is gone
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {boolean} [keepSeat] - with a hook the seat stays
-	 */
-	function leave(socket, session, player, keepSeat = !!socket && users.has(socket)) {
-		if (player.host) return destroySession(session);
-
-		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
-		if (!keepSeat) {
-			session.players.delete(player.id);
-			persistMeta(session);
-		}
-		for (const s of socketsInRoom(session.sessionId)) {
-			if (s.data.playerId !== player.id) continue;
-			// Other tabs of the leaver must not sit on a dead canvas.
-			if (s !== socket) s.emit('rejoinFailed', { sessionId: session.sessionId });
-			unbind(s);
-		}
-		player.connections = 0;
-		broadcastPlayers(session);
-		startEmptyTimerIfNeeded(session);
-	}
-
-	/** @param {import('socket.io').Socket} socket */
-	function tryRejoin(socket) {
-		const auth = socket.handshake?.auth;
-		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
-		rejoining.add(socket);
-		whenLoaded(socket, auth.sessionId, (session) => {
-			rejoining.delete(socket);
-			// A Leave pressed meanwhile was kept (`leaveLater`) and is applied with the load: nothing is sent.
-			if (leftWhileLoading.delete(socket)) return;
-			if (socket.data.sessionId) return;
-			const user = users.get(socket);
-			// With a hook the seat belongs to the user; playerId and secret are not looked at.
-			const player = !session
-				? undefined
-				: user
-					? seatOf(session, user.id)
-					: typeof auth.playerId === 'string'
-						? session.players.get(auth.playerId)
-						: undefined;
-			// With the hook, a connection with no user is not given a seat that belongs to a user.
-			if (!session || !player || (!user && ((authenticate && player.userId) || !secretMatches(auth.secret, player.secretHash)))) {
-				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
-				return;
-			}
-			bind(socket, session, player);
-			socket.emit('sessionJoined', joinPayload(session, player, true));
-			socket.to(session.sessionId).emit('playersUpdated', {
-				sessionId: session.sessionId,
-				...playersView(session)
-			});
-		}, true);
-	}
-
-	/**
-	 * Update element ownership and player tokens from an accepted host command.
-	 * @param {SessionRecord} session
-	 * @param {Effect[]} effects
-	 */
-	function trackHostEffects(session, effects) {
-		for (const effect of effects) {
-			if (effect.op === 'add') {
-				for (const id of effect.ids) {
-					const prior = session.elements.get(id);
-					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
-					const owner = prior && session.players.get(prior.owner);
-					if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
-				}
-			} else if (effect.op === 'erase') {
-				for (const id of effect.ids) {
-					const prior = session.elements.get(id);
-					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: false });
-					for (const p of session.players.values()) {
-						if (!p.host && p.tokenComponentId === id) p.tokenComponentId = null;
-					}
-				}
-			}
-		}
-	}
-
-	/**
-	 * Decide what a command does to element ownership and to the seats' tokens, without changing
-	 * anything. Playing and loading from storage both ask this.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player - who posted it
-	 * @param {Record<string, any>} data
-	 * @returns {{ ok: true, effects: Effect[], verdict: Extract<ReturnType<typeof checkPlayerCommand>, { ok: true }>|null } | { ok: false, error: string }}
-	 */
-	function interpret(session, player, data) {
-		/** @type {Effect[] & { bad?: boolean }} */
-		const effects = [];
-		if (player.host) {
-			// Host commands are never refused for their content, but are tracked when readable.
-			collectEffects(data, 0, effects, false);
-			if (effects.bad) return { ok: false, error: 'Invalid command.' };
-			return { ok: true, effects, verdict: null };
-		}
-		const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
-		return verdict.ok ? { ok: true, effects, verdict } : verdict;
-	}
-
-	/**
-	 * Apply what `interpret` said about an accepted command. Playing and loading from storage both call this.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {Extract<ReturnType<typeof interpret>, { ok: true }>} judged
-	 */
-	function applyAccepted(session, player, { effects, verdict }) {
-		if (!verdict) return trackHostEffects(session, effects);
-		for (const [id, state] of verdict.changes) {
-			const prior = session.elements.get(id);
-			session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
-		}
-		player.tokenComponentId = verdict.tokenComponentId;
-	}
-
-	/**
-	 * Every non-host's token id, as one comparable string.
-	 * @param {SessionRecord} session
-	 */
-	function tokenKey(session) {
-		return JSON.stringify([...session.players.values()].map((p) => (p.host ? null : p.tokenComponentId)));
-	}
-
-	// ---- Storage. Everything below is inert without the `storage` option. ----
-
-	/**
-	 * What still has to reach storage for a session, and the one loop that writes it. Handlers only
-	 * mark what changed; the loop takes the latest state when it gets to it, so a slow store costs
-	 * a bounded amount of memory: one snapshot, one metadata flag, and the commands the session
-	 * holds anyway. A failed call stops the loop and keeps everything pending; the next change retries.
-	 * A session has one writer from the moment it is in memory until it is unloaded or ended.
-	 * @typedef {{ session: SessionRecord, meta: boolean, snapshot: Record<string, any>|null, stored: number, removed: boolean, failed: boolean, running: Promise<void>|null }} Writer
-	 */
-	/** @type {Map<string, Writer>} */
-	const writers = new Map();
-	/** Ended sessions whose removal from storage is not done yet: no such session meanwhile. @type {Set<string>} */
-	const ended = new Set();
-
-	/** Start writing for a session the hub has just made or loaded. @param {SessionRecord} session */
-	function trackWriter(session) {
-		if (!storage) return;
-		writers.set(session.sessionId, {
-			session,
-			meta: false,
-			snapshot: null,
-			stored: session.lastId,
-			removed: false,
-			failed: false,
-			running: null
-		});
-	}
-
-	/**
-	 * What is stored apart from the canvas.
-	 * @param {SessionRecord} session
-	 */
-	function metaOf(session) {
-		return {
-			name: session.name,
-			hostId: session.host.id,
-			players: [...session.players.values()].map((p) => ({
-				id: p.id,
-				name: p.name,
-				host: p.host,
-				secretHash: p.secretHash,
-				userId: p.userId,
-				diceState: p.diceState
-			})),
-			diceRolls: session.diceRolls,
-			chat: session.chat,
-			fog: session.fog.map((entry) => entry.op)
-		};
-	}
-
-	/** @param {Writer} w */
-	async function drain(w) {
-		const { session } = w;
-		const id = session.sessionId;
-		try {
-			for (;;) {
-				if (w.removed) {
-					await storage?.remove(id);
-					writers.delete(id);
-					ended.delete(id);
-					return;
-				}
-				// The metadata first: a stored snapshot names seats, which the stored metadata must have.
-				if (w.meta) {
-					w.meta = false;
-					try {
-						await storage?.saveMeta(id, metaOf(session));
-					} catch (e) {
-						w.meta = true;
-						throw e;
-					}
-				} else if (w.snapshot) {
-					const snapshot = w.snapshot;
-					await storage?.saveSnapshot(id, snapshot);
-					if (w.snapshot === snapshot) w.snapshot = null;
-					// It holds the commands up to `ownersUptoId` too.
-					w.stored = Math.max(w.stored, snapshot.ownersUptoId);
-				} else if (w.stored < session.lastId) {
-					const command = session.commands[w.stored - (session.snapshot?.uptoId ?? 0)];
-					if (!command) break;
-					await storage?.appendCommand(id, command);
-					w.stored = command.id;
-				} else break;
-			}
-			w.failed = false;
-		} catch (e) {
-			if (!w.failed) console.error('Portal storage failed; the session carries on in memory', e);
-			w.failed = true;
-			if (w.removed) setTimeout(() => persist(session), REMOVE_RETRY_MS).unref();
-		}
-	}
-
-	/** Write what is pending, in the background. @param {SessionRecord} session */
-	function persist(session) {
-		const w = writers.get(session.sessionId);
-		if (!w || w.running) return;
-		// Not in this call: the handler's answer must not wait for the store, not even to start.
-		w.running = Promise.resolve()
-			.then(() => drain(w))
-			.finally(() => {
-				w.running = null;
-			});
-	}
-
-	/** The metadata changed. @param {SessionRecord} session */
-	function persistMeta(session) {
-		const w = writers.get(session.sessionId);
-		if (w) w.meta = true;
-		persist(session);
-	}
-
-	/** Forget the session in storage too, and from now on answer "no such session" for its id. @param {SessionRecord} session */
-	function persistRemoval(session) {
-		const w = writers.get(session.sessionId);
-		if (w) {
-			w.removed = true;
-			ended.add(session.sessionId);
-		}
-		persist(session);
-	}
-
-	/**
-	 * A snapshot has just been installed: store it with the ownership as it stands now, and the
-	 * retained commands that ownership reflects, so one call holds a map and everything it is made of.
-	 * @param {SessionRecord} session
-	 */
-	function persistSnapshot(session) {
-		const w = writers.get(session.sessionId);
-		if (!w || !session.snapshot) return;
-		/** @type {Record<string, string>} */
-		const tokens = {};
-		for (const p of session.players.values()) if (p.tokenComponentId !== null) tokens[p.id] = p.tokenComponentId;
-		w.snapshot = {
-			uptoId: session.snapshot.uptoId,
-			elements: session.snapshot.elements,
-			owners: [...session.elements].map(([id, e]) => [id, e.owner, e.live]),
-			ownersUptoId: session.lastId,
-			tokens,
-			commands: [...session.commands]
-		};
-		persist(session);
-	}
-
-	/** Resolves when everything pending has been written, or has failed. */
-	async function flush() {
-		await Promise.all([...writers.values()].map((w) => w.running));
-	}
-
-	/**
-	 * Build a session from what storage holds. Its derived numbers are worked out again here, and the
-	 * commands after the stored ownership go through `interpret` and `applyAccepted`, as during play.
-	 * @param {string} sessionId
-	 * @param {{ meta: Record<string, any>, snapshot?: Record<string, any>|null, commands?: Command[] }} stored
-	 * @returns {SessionRecord}
-	 */
-	function restore(sessionId, { meta, snapshot: snap = null, commands = [] }) {
-		const tokens = snap?.tokens ?? {};
-		/** @type {Map<string, PlayerRecord>} */
-		const players = new Map();
-		for (const p of meta.players) {
-			players.set(p.id, {
-				id: p.id,
-				name: p.name,
-				host: p.host === true,
-				secretHash: p.secretHash,
-				userId: p.userId ?? null,
-				tokenComponentId: tokens[p.id] ?? null,
-				diceState: p.diceState ?? '',
-				connections: 0,
-				sequences: new Map()
-			});
-		}
-		const host = players.get(meta.hostId);
-		if (!host) throw new Error('The stored session has no host');
-		const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
-			const size = JSON.stringify(op).length;
-			return { op, size };
-		});
-		/** @type {SessionRecord} */
-		const session = {
-			sessionId,
-			epoch: randomBytes(12).toString('base64url'),
-			name: meta.name,
-			host,
-			players,
-			diceRolls: meta.diceRolls,
-			chat: meta.chat,
-			commands: [],
-			commandSizes: [],
-			commandCosts: [],
-			lastId: 0,
-			logBytes: 0,
-			snapshot: null,
-			upload: null,
-			elements: new Map(),
-			fog,
-			fogBytes: fog.reduce((/** @type {number} */ n, /** @type {{ size: number }} */ e) => n + fogCost(e.size), 0),
-			emptyTimer: null,
-			wanted: false
-		};
-		const base = snap?.uptoId ?? 0;
-		const ownersUptoId = snap?.ownersUptoId ?? 0;
-		if (snap) {
-			const sizes = snap.elements.map((/** @type {Record<string, any>} */ e) => JSON.stringify(e).length);
-			session.snapshot = { uptoId: base, elements: snap.elements, sizes };
-			let cost = 0;
-			snap.elements.forEach((/** @type {Record<string, any>} */ e, /** @type {number} */ i) => {
-				cost += costOf(sizes[i], countJsonNodes(e, MAX_JSON_DEPTH));
-			});
-			for (const [id, owner, live] of snap.owners) {
-				session.elements.set(id, { owner, live });
-				cost += entryCost(id);
-			}
-			session.logBytes = cost;
-		}
-		// A seat that has left since is still a seat while its commands are replayed: a host's erase clears its token as it did during play.
-		/** @type {Set<string>} */
-		const departed = new Set();
-		const seatFor = (/** @type {string} */ id) => {
-			let seat = players.get(id);
-			if (!seat) {
-				seat = /** @type {PlayerRecord} */ ({ id, host: false, tokenComponentId: tokens[id] ?? null });
-				players.set(id, seat);
-				departed.add(id);
-			}
-			return seat;
-		};
-		for (const id of Object.keys(tokens)) seatFor(id);
-		let next = base + 1;
-		// The commands the snapshot holds come first; the stored log may repeat them, and may repeat ones the snapshot covers.
-		for (const command of [...(snap?.commands ?? []), ...commands]) {
-			if (command.id < next) continue;
-			if (command.id > next) throw new Error('The stored log has a gap');
-			next += 1;
-			const author = seatFor(command.playerId);
-			const size = JSON.stringify(command).length;
-			const cost = costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
-			session.commands.push(command);
-			session.commandSizes.push(size);
-			session.commandCosts.push(cost);
-			session.logBytes += cost;
-			if (command.id > ownersUptoId) {
-				const judged = interpret(session, author, command.data);
-				if (judged.ok) applyAccepted(session, author, judged);
-			}
-		}
-		for (const id of departed) players.delete(id);
-		session.lastId = Math.max(base, ownersUptoId, next - 1);
-		return session;
-	}
-
-	/** @type {Map<string, Promise<SessionRecord|null>>} */
-	const loads = new Map();
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
-	if (typeof storage?.setHeld === 'function') storage.setHeld((id) => sessions.has(id) || loads.has(id));
+	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
+
+	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
+	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
+	// decides what the caller may do, and the write goes through `writeOp`, which stores before it confirms.
+
+	/** Resolves when the admin state is read (or made on first start: the operator key is kept in the storage's folder, never in a setting). */
+	const ready = (async () => {
+		accounts = await createAccounts({ directory: accountsFolder, clients: options.accounts?.clients, signIns }).catch(async (e) => {
+			// An unreadable file of providers or people must not take the whole Portal down, and nothing is written over it.
+			console.error('Portal could not read its sign-in providers or people; accounts are off', e?.code ?? e?.name);
+			return createAccounts({ signIns });
+		});
+		await readAdmin();
+	})();
+	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
+
+	const identity = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
 
 	/**
-	 * Read a session from storage into memory. Resolves null when storage has none, rejects when it
-	 * cannot be read. Writes nothing.
-	 * @param {string} sessionId
-	 * @param {{ abandoned: boolean }} attempt - set when nobody waits for this load any more
-	 * @returns {Promise<SessionRecord|null>}
+	 * Run a command. The one entry: a socket's handler, a function call and an HTTP request all come here.
+	 * @param {string} command - 'rooms.put', 'items.put', 'values.correct' ...
+	 * @param {Caller} caller
+	 * @param {Record<string, any>} params
+	 * @returns {Promise<Record<string, any> & { ok: boolean, status?: number }>}
 	 */
-	async function load(sessionId, attempt) {
-		const stored = await storage?.load(sessionId);
-		if (!stored || attempt.abandoned) return null;
-		const session = restore(sessionId, stored);
-		sessions.set(sessionId, session);
-		trackWriter(session);
-		for (const intent of pendingLeaves.get(sessionId) ?? []) applyLeave(session, intent);
-		pendingLeaves.delete(sessionId);
-		if (!sessions.has(sessionId)) return null; // its host left
-		startEmptyTimerIfNeeded(session);
-		return session;
-	}
-
-	/**
-	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
-	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
-	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
-	 * page answers by trying again) or as a request (`error`).
-	 * @param {import('socket.io').Socket} socket
-	 * @param {string} sessionId
-	 * @param {(session: SessionRecord|undefined) => void} then
-	 * @param {boolean} [rejoin]
-	 */
-	function whenLoaded(socket, sessionId, then, rejoin = false) {
-		const live = sessions.get(sessionId);
-		if (live || !storage || !SESSION_ID_PATTERN.test(sessionId) || ended.has(sessionId)) return then(live);
-		let loading = loads.get(sessionId);
-		if (!loading) {
-			const attempt = { abandoned: false };
-			const started = new Promise((resolve, reject) => {
-				const timer = setTimeout(() => {
-					attempt.abandoned = true;
-					reject(new Error('The load did not finish in time'));
-				}, LOAD_TIMEOUT_MS);
-				timer.unref();
-				load(sessionId, attempt).then(resolve, reject).finally(() => clearTimeout(timer));
-			}).finally(() => {
-				if (loads.get(sessionId) === started) loads.delete(sessionId);
-			});
-			loads.set(sessionId, started);
-			loading = started;
+	async function api(command, caller, params) {
+		try {
+			await ready;
+			return await dispatch(command, caller, isPlainObject(params) ? params : {});
+		} catch (e) {
+			console.error('Portal command failed', e);
+			return fail(503, 'That could not be done right now. Try again in a moment.');
 		}
-		loading
-			.then(
-				(session) => {
-					if (socket.connected) then(session ?? undefined);
-				},
-				(e) => {
-					console.error('Portal could not load a session', e);
-					const message = 'This portal could not be loaded right now. Try again in a moment.';
-					if (rejoin) rejoining.delete(socket);
-					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
-					if (rejoin && leftWhileLoading.delete(socket)) return;
-					if (socket.connected) {
-						if (rejoin) socket.emit('rejoinUnavailable', { sessionId, message });
-						else socket.emit('error', { message });
-					}
-				}
-			)
-			.catch((e) => console.error('Portal handler failed', e));
 	}
+
+	const runAccountCommand = accountCommands({
+		get accounts() {
+			return /** @type {any} */ (accounts);
+		},
+		why: authenticate ? 'site' : accountsFolder ? 'unreadable' : 'memory',
+		dropSockets: (key) => {
+			for (const s of io.sockets.sockets.values()) if (users.get(s)?.person === key) s.disconnect(true);
+		}
+	});
+	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
+	async function accountCommand(command, caller, p) {
+		const denied = authorize(caller, command);
+		if (denied) return fail(denied.status, denied.error);
+		if (command === 'account.claim') return claimSeats(/** @type {any} */ (caller).person, p);
+		return runAccountCommand(command, caller, p);
+	}
+
+	/** The one gate (dispatch.js): every command, from a socket, a function call or an HTTP request, is authorized there and written by writeOp. */
+	const dispatch = createDispatch({ admin, tables, opening, fetchSession, sitesCommand, accountCommand, rooms, people, decisions, sittings, files: { readFile, decideFile, fileBytes }, writeOp, destroySession, readRule: lim.reads });
+
+	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
+
+	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving });
+	const registerJoin = createJoinHandlers({ tables, users, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
+	const registerCommands = createCommandHandlers({ api, context });
+	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
+	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 
 	io.on('connection', (socket) => {
-		socket.data ??= {};
-		// A recovered connection is bound to no seat until its handshake binds it (below). With an adapter that
-		// copies the stored session data, `socket.data` still names the seat it had.
-		if (socket.recovered) {
-			delete socket.data.sessionId;
-			delete socket.data.playerId;
-		}
+		const connection = openConnection(socket, { addressOf, seatCaller });
 
-		/**
-		 * Register a handler that can never throw out into the process.
-		 * @param {string} event
-		 * @param {(...args: any[]) => void} fn
-		 */
-		const on = (event, fn) => {
-			socket.on(event, (...args) => {
-				try {
-					fn(...args);
-				} catch (e) {
-					console.error(`Portal handler ${event} failed`, e);
-				}
-			});
-		};
+		registerRejoin(connection);
+		registerJoin(connection);
+		registerCommands(connection);
+		registerBoard(connection);
+		registerSnapshots(connection);
+		registerFeed(connection);
 
-		const sendError = (message, more) => socket.emit('error', { message, ...more });
-		let addressCache = '';
-		/** The client address of this connection, found when first needed. */
-		const address = () => (addressCache ||= addressOf(socket));
-		/** An event with no ack that is over a rate limit. */
-		const tooFast = (event, ms) => sendError(slowDown(ms), { action: event, retryAfterMs: ms });
-
-		try {
-			tryRejoin(socket);
-		} catch (e) {
-			console.error('Portal rejoin failed', e);
-		}
-
-		on('createSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
-			const user = users.get(socket);
-			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
-			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
-				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
-			}
-			const wait = addressWait(createBuckets, lim.createSession, address());
-			if (wait) return tooFast('createSession', wait);
-			const playerName = user ? user.name : cleanName(data?.player?.name);
-			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
-			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
-
-			const secret = newSecret();
-			const host = newPlayer(playerName, true, user?.id ?? null, secret);
-			/** @type {SessionRecord} */
-			const session = {
-				sessionId: newSessionId(),
-				epoch: randomBytes(12).toString('base64url'),
-				name: sessionName,
-				host,
-				players: new Map([[host.id, host]]),
-				diceRolls: [],
-				chat: [],
-				commands: [],
-				commandSizes: [],
-				commandCosts: [],
-				lastId: 0,
-				logBytes: 0,
-				snapshot: null,
-				upload: null,
-				elements: new Map(),
-				fog: [],
-				fogBytes: 0,
-				emptyTimer: null,
-				wanted: false,
-				address: address()
-			};
-			sessions.set(session.sessionId, session);
-			trackWriter(session);
-			persistMeta(session);
-			bind(socket, session, host);
-			socket.emit('sessionCreated', joinPayload(session, host, false, secret));
-		});
-
-		on('joinSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
-			const wait = addressWait(joinBuckets, lim.joinSession, address());
-			if (wait) return tooFast('joinSession', wait);
-			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
-			whenLoaded(socket, sessionId, (session) => {
-				if (socket.data.sessionId) return sendError('Already in a session.');
-				if (!session) return sendError('Invalid portal ID');
-				const user = users.get(socket);
-				const seat = user ? seatOf(session, user.id) : undefined;
-				if (!seat) {
-					let others = 0;
-					for (const p of session.players.values()) if (!p.host) others += 1;
-					if (others >= MAX_PLAYERS) return sendError('This session is full.');
-				}
-				const playerName = user ? user.name : cleanName(data?.player?.name);
-				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
-
-				const secret = seat ? undefined : newSecret();
-				const player = seat ?? newPlayer(playerName, false, user?.id ?? null, /** @type {string} */ (secret));
-				if (!seat) {
-					session.players.set(player.id, player);
-					persistMeta(session);
-				}
-				bind(socket, session, player);
-				socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined, secret));
-				socket.to(session.sessionId).emit('playersUpdated', {
-					sessionId: session.sessionId,
-					...playersView(session)
-				});
-			});
-		});
-
-		on('leaveSession', (ack) => {
-			const ctx = context(socket);
-			if (!ctx) {
-				if (rejoining.has(socket)) leftWhileLoading.add(socket);
-				leaveLater(socket);
-			} else leave(socket, ctx.session, ctx.player);
-			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
-		});
-
-		on('endSession', () => {
-			const ctx = context(socket);
-			if (!ctx || !ctx.player.host) return;
-			destroySession(ctx.session);
-		});
-
-		on('postCommand', (payload, ack) => {
-			const ctx = context(socket);
-			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
-			const { session, player } = ctx;
-			// A player always learns their token from the hub's decision, accepted or refused.
-			const withToken = (/** @type {Record<string, any>} */ result) =>
-				player.host ? result : { ...result, tokenComponentId: player.tokenComponentId ?? null };
-			if (!isPlainObject(payload)) return reply(ack, withToken({ ok: false, error: 'Invalid command.' }));
-			const { data, clientId, seq } = payload;
-			if (typeof clientId !== 'string' || clientId.length < 1 || clientId.length > MAX_CLIENT_ID_LENGTH) {
-				return reply(ack, withToken({ ok: false, error: 'Invalid client id.' }));
-			}
-			if (!Number.isSafeInteger(seq) || seq < 1) {
-				return reply(ack, withToken({ ok: false, error: 'Invalid sequence number.' }));
-			}
-			// Each seat numbers its commands per client id. Client ids are public, so one table per
-			// session would let any member use up the host's next number.
-			const seen = player.sequences.get(clientId);
-			if (seen) {
-				player.sequences.delete(clientId);
-				player.sequences.set(clientId, seen); // most recently used goes last
-			}
-			if (seen && seq === seen.lastSeq) return reply(ack, withToken(seen.lastAnswer)); // a repeat
-			if (seq !== (seen ? seen.lastSeq + 1 : 1)) {
-				return reply(ack, withToken({ ok: false, error: 'Out of sequence.', resync: true }));
-			}
-			// From here the number is used, whatever the answer is.
-			const answer = (/** @type {Record<string, any>} */ result) => {
-				player.sequences.delete(clientId);
-				player.sequences.set(clientId, {
-					lastSeq: seq,
-					lastAnswer: result,
-					lastCommandId: result.ok ? result.id : (seen?.lastCommandId ?? 0)
-				});
-				if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
-					player.sequences.delete(player.sequences.keys().next().value);
-				}
-				return reply(ack, withToken(result));
-			};
-			const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
-			if (wait) return answer(refusal(wait));
-			if (!isPlainObject(data) || typeof data.commandType !== 'string') {
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
-
-			const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
-			if (nodes < 0) {
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
-			if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
-				return answer({ ok: false, error: 'That command is too large.' });
-			}
-
-			const judged = interpret(session, player, data);
-			if (!judged.ok) return answer({ ok: false, error: judged.error });
-
-			/** @type {Command} */
-			const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
-			const size = JSON.stringify(command).length;
-			// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
-			const cost = costOf(size, nodes);
-			if (session.commands.length >= maxCommands) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: 'This session has reached its command limit; no more changes can be saved.'
-				});
-			}
-			if (session.logBytes + cost > maxLogBytes) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: 'This session has reached its size limit; no more changes can be saved.'
-				});
-			}
-			const full = overTotal(session, cost);
-			if (full) {
-				wantCompaction(full === 'total' ? sessions.values() : [...sessions.values()].filter((s) => s.address === session.address), cost);
-				return answer({ ok: false, error: 'This server has no room for more changes right now.' });
-			}
-			const share = player.host ? null : shareOf(session, player);
-			if (share && (share.count >= maxCommands * lim.playerShare || share.cost + cost > maxLogBytes * lim.playerShare)) {
-				wantCompaction([session], cost);
-				return answer({
-					ok: false,
-					error: "You have used your share of this session's history. It is freed when the host's canvas is next compacted."
-				});
-			}
-
-			// Broadcast first: if it throws the command is refused and never stored.
-			try {
-				socket.to(session.sessionId).emit('newCommand', command);
-			} catch (e) {
-				console.error('Portal broadcast failed', e);
-				return answer({ ok: false, error: 'Invalid command.' });
-			}
-			const tokensBefore = tokenKey(session);
-			session.commands.push(command);
-			session.commandSizes.push(size);
-			session.commandCosts.push(cost);
-			session.lastId = command.id;
-			session.logBytes += cost;
-			if (share) {
-				share.count += 1;
-				share.cost += cost;
-			}
-
-			applyAccepted(session, player, judged);
-			answer({ ok: true, id: command.id });
-			persist(session);
-			if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
-			if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
-		});
-
-		/**
-		 * The host changes the fog; everyone, the host's other tabs and this one included, is told.
-		 * @param {string} event
-		 * @param {(session: SessionRecord, payload: unknown) => { error: string } | { change: Record<string, any> }} apply
-		 */
-		const onFog = (event, apply) =>
-			on(event, (...args) => {
-				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
-				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
-				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
-				const wait = seatWait(ctx.player, 'fog', lim.fog);
-				if (wait) return reply(ack, refusal(wait));
-				const result = apply(ctx.session, args[0]);
-				if ('error' in result) return reply(ack, { ok: false, error: result.error });
-				persistMeta(ctx.session);
-				io.to(ctx.session.sessionId).emit('fogChanged', result.change);
-				reply(ack, { ok: true });
-			});
-
-		onFog('fogAdd', (session, payload) => {
-			const op = cleanFogOp(payload);
-			if (!op) return { error: 'That is not a fog operation.' };
-			const size = JSON.stringify(op).length;
-			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
-				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
-			}
-			session.fog.push({ op, size });
-			session.fogBytes += fogCost(size);
-			return { change: { type: 'add', op } };
-		});
-
-		onFog('fogUndo', (session) => {
-			const last = session.fog.pop();
-			if (!last) return { error: 'There is no fog to undo.' };
-			session.fogBytes -= fogCost(last.size);
-			return { change: { type: 'undo' } };
-		});
-
-		onFog('fogClear', (session) => {
-			session.fog = [];
-			session.fogBytes = 0;
-			return { change: { type: 'clear' } };
-		});
-
-		on('commandsSince', (sinceId, ack) => {
-			const ctx = context(socket);
-			const wait = ctx ? seatWait(ctx.player, 'read', lim.reads) : 0;
-			if (wait) return reply(ack, refusal(wait));
-			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) {
-				return reply(ack, { commands: [], hasMore: false });
-			}
-			const { commands, commandSizes, snapshot } = ctx.session;
-			const base = snapshot?.uptoId ?? 0;
-			// What came before the snapshot is gone: the caller has to load the snapshot instead.
-			if (sinceId < base) return reply(ack, { commands: [], hasMore: false, snapshot: { uptoId: base } });
-			// The retained commands are the ids after `base`, one after the other.
-			const start = sinceId - base;
-			let end = start;
-			let bytes = 0;
-			while (end < commands.length && (end === start || bytes <= PAGE_BYTES)) {
-				bytes += commandSizes[end];
-				end += 1;
-			}
-			reply(ack, { commands: commands.slice(start, end), hasMore: end < commands.length });
-		});
-
-		on('snapshotPage', (payload, ack) => {
-			const ctx = context(socket);
-			const wait = ctx ? seatWait(ctx.player, 'read', lim.reads) : 0;
-			if (wait) return reply(ack, refusal(wait));
-			const snapshot = ctx?.session.snapshot;
-			const offset = payload?.offset;
-			if (!snapshot || !Number.isSafeInteger(offset) || offset < 0 || offset >= snapshot.elements.length) {
-				return reply(ack, { uptoId: snapshot?.uptoId ?? 0, elements: [], nextOffset: null });
-			}
-			let end = offset;
-			let bytes = 0;
-			while (end < snapshot.elements.length && (end === offset || bytes + snapshot.sizes[end] <= PAGE_BYTES)) {
-				bytes += snapshot.sizes[end];
-				end += 1;
-			}
-			reply(ack, {
-				uptoId: snapshot.uptoId,
-				elements: snapshot.elements.slice(offset, end),
-				nextOffset: end < snapshot.elements.length ? end : null
-			});
-		});
-
-		/**
-		 * The host's snapshot upload: begin, parts, end. Each step is answered `{ ok: true }` or
-		 * `{ ok: false, error, wanted }`; `wanted` says whether the session still wants a snapshot.
-		 * @param {unknown} ack
-		 * @returns {{ session: SessionRecord, refuse: (error: string) => void } | null} the host's session and a way to refuse,
-		 *   or null when this socket is not a host (already refused)
-		 */
-		const uploader = (ack) => {
-			const ctx = context(socket);
-			const refuse = (/** @type {string} */ error) =>
-				reply(ack, { ok: false, error, wanted: ctx ? wantsSnapshot(ctx.session) : false });
-			if (!ctx || !ctx.player.host) {
-				refuse('Only the host can send a snapshot.');
-				return null;
-			}
-			return { session: ctx.session, refuse };
-		};
-
-		on('snapshotBegin', (payload, ack) => {
-			const up = uploader(ack);
-			if (!up) return;
-			const { session, refuse } = up;
-			const mine = session.upload?.socket === socket;
-			if (session.upload && !mine) return refuse('Another snapshot is being uploaded.');
-			session.upload = null;
-			if (!wantsSnapshot(session)) return refuse('No snapshot is wanted.');
-			const base = session.snapshot?.uptoId ?? 0;
-			const { uptoId, clientId, seq, count } = isPlainObject(payload) ? payload : /** @type {Record<string, any>} */ ({});
-			if (!Number.isSafeInteger(uptoId) || uptoId < base || uptoId > session.lastId) {
-				return refuse('That snapshot does not cover a command the log holds.');
-			}
-			if (typeof clientId !== 'string' || clientId.length < 1 || clientId.length > MAX_CLIENT_ID_LENGTH) {
-				return refuse('Invalid client id.');
-			}
-			if (!Number.isSafeInteger(seq) || seq < 0 || !Number.isSafeInteger(count) || count < 0) {
-				return refuse('Invalid snapshot.');
-			}
-			// The proof that the client's outbox was empty: the hub has processed exactly the commands the
-			// client numbered, and none of those it accepted is newer than the snapshot claims to cover.
-			const seen = session.host.sequences.get(clientId);
-			if ((seen?.lastSeq ?? 0) !== seq || (seen?.lastCommandId ?? 0) > uptoId) {
-				return refuse('The hub holds a command of this editor that the snapshot does not cover.');
-			}
-			session.upload = { socket, uptoId, clientId, count, elements: [], sizes: [], ids: new Set(), cost: 0 };
-			reply(ack, { ok: true });
-		});
-
-		on('snapshotPart', (payload, ack) => {
-			const up = uploader(ack);
-			if (!up) return;
-			const { session, refuse } = up;
-			const upload = session.upload;
-			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
-			// Whatever is wrong with a part, the upload is over: it could never be completed.
-			const fail = (/** @type {string} */ error) => {
-				session.upload = null;
-				return refuse(error);
-			};
-			const elements = payload?.elements;
-			if (!Array.isArray(elements) || upload.elements.length + elements.length > upload.count) {
-				return fail('Invalid snapshot part.');
-			}
-			for (const elem of elements) {
-				if (!isPlainObject(elem) || !isElementId(elem.id) || typeof elem.name !== 'string' || !isFiniteNumber(elem.zIndex)) {
-					return fail('Invalid snapshot element.');
-				}
-				if (upload.ids.has(elem.id)) return fail('Two snapshot elements share an id.');
-				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
-				if (nodes < 0) return fail('Invalid snapshot element.');
-				const size = JSON.stringify(elem).length;
-				upload.cost += costOf(size, nodes);
-				if (upload.cost > maxLogBytes) return fail('This session has reached its size limit; the snapshot is too large.');
-				upload.ids.add(elem.id);
-				upload.elements.push(elem);
-				upload.sizes.push(size);
-			}
-			if (overTotal(session, 0)) return fail('This server has no room for this snapshot right now.');
-			reply(ack, { ok: true });
-		});
-
-		on('snapshotEnd', (...args) => {
-			// There is no payload: the ack is the first argument when the client sends none.
-			const ack = args.find((arg) => typeof arg === 'function');
-			const up = uploader(ack);
-			if (!up) return;
-			const { session, refuse } = up;
-			const upload = session.upload;
-			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
-			session.upload = null;
-			if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
-
-			// Everything is checked before anything changes. Nothing the hub already knows about an
-			// element is changed or forgotten: an id it has no entry for is the host's.
-			const base = session.snapshot?.uptoId ?? 0;
-			const dropped = upload.uptoId - base;
-			let cost = upload.cost;
-			for (let i = dropped; i < session.commandCosts.length; i++) cost += session.commandCosts[i];
-			let entries = 0;
-			for (const id of session.elements.keys()) entries += entryCost(id);
-			for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
-			cost += entries;
-			if (cost > maxLogBytes) {
-				return refuse('This session has reached its size limit; the snapshot is too large.');
-			}
-			// A snapshot replaces what it covers: only what it adds to the log counts against the total.
-			if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {
-				return refuse('This server has no room for this snapshot right now.');
-			}
-
-			session.commands.splice(0, dropped);
-			session.commandSizes.splice(0, dropped);
-			session.commandCosts.splice(0, dropped);
-			session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
-			session.logBytes = cost;
-			session.wanted = false;
-			for (const p of session.players.values()) p.share = undefined;
-			for (const id of upload.ids) {
-				if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
-			}
-			persistSnapshot(session);
-			// The uploader learns from the answer, not from an event that can overtake it; the host's other tabs get the event.
-			const wanted = wantsSnapshot(session);
-			reply(ack, { ok: true, wanted });
-			if (wanted) tellHostSnapshotWanted(session, socket);
-		});
-
-		on('requestDiceRoll', (data) => {
-			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
-			const { session, player } = ctx;
-			const wait = seatWait(player, 'dice', lim.diceRolls);
-			if (wait) return tooFast('requestDiceRoll', wait);
-			const asked = parseDice(data?.expression);
-			if ('error' in asked) return sendError(asked.error);
-
-			// With a ruleset, what is rolled is decided by it. Every call is guarded and nothing is
-			// stored until all of them have succeeded, so a bad ruleset changes nothing.
-			let rolled = asked;
-			let note = '';
-			/** @type {any} */
-			let extra = null;
-			let nextState = player.diceState;
-			if (rules) {
-				try {
-					const who = { host: player.host };
-					const resolved = rules.resolve(asked.expression, structuredClone(player.diceState), who);
-					if (!isPlainObject(resolved)) throw new Error('resolve returned no object');
-					if (resolved.note !== undefined && typeof resolved.note !== 'string') {
-						throw new Error('note is not a string');
-					}
-					note = resolved.note ?? '';
-					if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
-					const parsed = parseDice(resolved.expression);
-					if ('error' in parsed) throw new Error(parsed.error);
-					rolled = parsed;
-				} catch (e) {
-					console.error('Portal dice rules failed', e);
-					return sendError('The dice rules could not roll that.');
-				}
-			}
-			const values = [];
-			for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
-			const result = `${rolled.expression}@${values.join(',')}`;
-			if (rules) {
-				try {
-					const who = { host: player.host };
-					const summary = rules.read(result);
-					if (!isPlainObject(summary) || typeof summary.name !== 'string') throw new Error('bad summary');
-					if (!Array.isArray(summary.dice) || summary.dice.length > 50 || !summary.dice.every(isFiniteNumber)) {
-						throw new Error('bad dice');
-					}
-					if (!isFiniteNumber(summary.kept)) throw new Error('bad kept');
-					if (typeof summary.picked !== 'boolean') throw new Error('bad picked');
-					for (const key of ['outcome', 'description']) {
-						if (summary[key] !== undefined && (typeof summary[key] !== 'string' || summary[key].length > MAX_RULESET_TEXT)) {
-							throw new Error(`bad ${key}`);
-						}
-					}
-					if (summary.name.length > MAX_RULESET_TEXT) throw new Error('name too long');
-					const newState = rules.after(
-						{ ...summary, dice: [...summary.dice] },
-						structuredClone(player.diceState),
-						who
-					);
-					if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
-						throw new Error('bad state');
-					}
-					nextState = structuredClone(newState);
-					const next = rules.label(structuredClone(nextState));
-					if (typeof next !== 'string' || next.length > MAX_RULESET_TEXT) throw new Error('bad label');
-					extra = {
-						asked: asked.expression,
-						name: summary.name,
-						dice: [...summary.dice],
-						kept: summary.kept,
-						picked: summary.picked,
-						outcome: summary.outcome ?? '',
-						description: summary.description ?? '',
-						note,
-						next
-					};
-				} catch (e) {
-					console.error('Portal dice rules failed', e);
-					return sendError('The dice rules could not roll that.');
-				}
-			}
-
-			let diceTheme = null;
-			if (isPlainObject(data.diceTheme)) {
-				try {
-					if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
-						diceTheme = data.diceTheme;
-					}
-				} catch {
-					diceTheme = null;
-				}
-			}
-
-			/** @type {DiceRoll} */
-			const roll = {
-				sessionId: session.sessionId,
-				playerId: player.id,
-				playerName: player.name,
-				expression: rolled.expression,
-				result,
-				diceTheme,
-				at: Date.now(),
-				...(extra ?? {})
-			};
-			player.diceState = nextState;
-			session.diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
-			persistMeta(session);
-			io.to(session.sessionId).emit('diceRollResult', roll);
-		});
-
-		on('sendChat', (data) => {
-			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
-			const { session, player } = ctx;
-			const wait = seatWait(player, 'chat', lim.chat);
-			if (wait) return tooFast('sendChat', wait);
-			const text = typeof data?.text === 'string' ? data.text.trim() : '';
-			if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
-				return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
-			}
-			/** @type {ChatMessage} */
-			const message = {
-				id: (session.chat.at(-1)?.id ?? 0) + 1,
-				playerId: player.id,
-				playerName: player.name,
-				text,
-				at: Date.now()
-			};
-			session.chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
-			persistMeta(session);
-			io.to(session.sessionId).emit('chatMessage', message);
-		});
-
-		// Socket.IO stores the rooms of a lost connection right after this event, and replays to a recovered one
-		// what was sent to them meanwhile. A session is never part of that: it leaves the room first, and the
-		// handshake binds the connection to its seat again (and sends what it missed) or does not.
-		socket.on('disconnecting', () => {
-			try {
-				const sessionId = socket.data.sessionId;
-				if (typeof sessionId === 'string') socket.leave(sessionId);
-			} catch (e) {
-				console.error('Portal disconnect failed', e);
-			}
-		});
-
-		socket.on('disconnect', () => {
-			try {
-				const sessionId = socket.data.sessionId;
-				const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
-				const player = session?.players.get(socket.data.playerId);
-				delete socket.data.sessionId;
-				delete socket.data.playerId;
-				if (!session || !player) return;
-				if (session.upload?.socket === socket) session.upload = null;
-				player.connections = Math.max(0, player.connections - 1);
-				if (player.connections === 0) broadcastPlayers(session);
-				startEmptyTimerIfNeeded(session);
-			} catch (e) {
-				console.error('Portal disconnect failed', e);
-			}
-		});
+		watchDisconnect(socket);
 	});
+
+	/**
+	 * Section 8's two sweeps, through the same commands anyone else would send: a sitting with no activity for the table's
+	 * `autoEndDays` ends (as the operator's End), and a table with no activity for its `autoDeleteDays` is deleted (as the
+	 * operator's Delete). Activity is anything stored of the table (`activeAt`: a write, a message, a roll, the last seat
+	 * leaving) or a seat being there now. A table with an ended sitting whose record is not acknowledged is never deleted:
+	 * the record is kept until it is, also when the Portal ended the sitting by itself (section 4).
+	 * @param {number} [now]
+	 * @returns {Promise<{ ended: string[], deleted: string[] }>}
+	 */
+	async function sweep(now = Date.now()) {
+		await ready;
+		const operator = /** @type {Caller} */ ({ kind: 'operator' });
+		const done = { ended: /** @type {string[]} */ ([]), deleted: /** @type {string[]} */ ([]) };
+		for (const room of [...admin.rooms.keys()]) {
+			const session = await fetchSession(room).catch(() => null);
+			if (!session || hasBoundSockets(session)) continue;
+			const idle = now - session.activeAt;
+			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) {
+				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
+				if (ended.ok !== false) done.ended.push(room);
+			} else if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) {
+				if ((await api('rooms.delete', operator, { room })).ok) done.deleted.push(room);
+			}
+		}
+		return done;
+	}
+	setInterval(() => sweep().catch((e) => console.error('Portal sweep failed', e)), 60 * 60 * 1000).unref();
+
+	const call = (/** @type {string} */ name) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api(name, caller, params);
+	const sittingTo = (/** @type {"paused"|"active"|"ended"} */ to) => (/** @type {Caller} */ caller, /** @type {Record<string, any>} */ params) => api('sittings.change', caller, { ...params, state: to });
+
+	/** The HTTP layer: `(Request) => Promise<Response>`, for a SvelteKit `+server` file or Node's http server. */
+	/**
+	 * Whether a caller may send a picture (`files.put`) or a whole room (`rooms.import`) to a table, asked by the HTTP handler
+	 * before it reads a body that large: the role, and the table's owner where the table exists. What else the command
+	 * needs is checked once the body is read.
+	 * @param {string} command @param {Caller} caller @param {string} room
+	 */
+	async function mayUpload(command, caller, room) {
+		await ready;
+		const session = typeof room === 'string' && ID_PATTERN.test(room) ? await fetchSession(room) : null;
+		if (command === 'rooms.import' && !session) return authorize(caller, command);
+		return authorize(caller, command, { room: session && roomAbout(session) });
+	}
+	// A sign-in from the built-in screens is limited by address as a join is: a sign-in replaces the oldest when the handler holds
+	// as many as it keeps, so this bounds how fast anyone can push others out. No address known: no limit to share.
+	/** @type {Map<string, Bucket>} */
+	const signInBuckets = new Map();
+	const signInWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote) => {
+		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
+		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
+	};
+	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */
+	let accountRoutesOf = null;
+	const accountRoutes = async (/** @type {Request} */ request, /** @type {string[]} */ parts, /** @type {any} */ where) => {
+		if (parts[0] !== 'accounts') return null;
+		await ready;
+		accountRoutesOf ??= createAccountRoutes({ accounts: /** @type {any} */ (accounts), signInWait });
+		return accountRoutesOf(request, parts, where);
+	};
+	const { identify } = identity;
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',
 		io,
-		flush
+		flush: async () => {
+			await flush();
+			await adminSettled();
+		},
+		/** Resolves when the keys are read. Await it before `operatorKey`. */
+		ready,
+		/** The operator key, kept in the storage's folder (`operator` callers present it as `Authorization: Bearer <key>`). */
+		get operatorKey() {
+			return admin.operatorKey;
+		},
+		/** This Portal's id, which a seat ticket names. */
+		get portalId() {
+			return admin.portalId;
+		},
+		identify,
+		handler,
+		sweep,
+		/** The same commands as the HTTP routes, as functions: `(caller, params) => answer`. `caller` comes from `identify` or `callers`. */
+		api: {
+			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), events: call('events.read'), delete: call('rooms.delete') },
+			sittings: { start: call('sittings.start'), pause: sittingTo('paused'), resume: sittingTo('active'), end: sittingTo('ended') },
+			seats: { put: call('seats.put'), delete: call('seats.delete'), invite: call('seats.invite') },
+			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete'), give: call('items.give') },
+			targets: { put: call('targets.put'), delete: call('targets.delete'), audience: call('targets.audience') },
+			values: { correct: call('values.correct') },
+			actions: { use: call('actions.use') },
+			sites: { create: call('sites.create'), list: call('sites.list'), revoke: call('sites.revoke') }
+		},
+		/** Callers this process may name itself: the code that imports the Portal is trusted. */
+		callers: {
+			operator: /** @type {Caller} */ ({ kind: 'operator' }),
+			/** @param {string} site */
+			site: (site) => /** @type {Caller} */ ({ kind: 'site', site })
+		}
 	};
 }

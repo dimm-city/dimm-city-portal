@@ -1,0 +1,146 @@
+/**
+ * The shapes the hub keeps and takes: a table's record, a seat, a command, the storage's calls, the dice rules. Types only; nothing
+ * here runs.
+ */
+
+/** @typedef {import('./rateLimit.js').Rule} Rule */
+/** @typedef {import('./rateLimit.js').Bucket} Bucket */
+/** @typedef {import('./items.js').Item} Item */
+/** @typedef {import('./targets.js').Target} Target */
+/** @typedef {import('./callers.js').Caller} Caller */
+/** @typedef {import('./records.js').SittingRecord} SittingRecord */
+
+/**
+ * @typedef {Object} PlayerRecord
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} host
+ * @property {number} incarnation - 1 when the seat is made; a seat taken away and added again has the next one, so nothing said of the old seat holds for the new
+ * @property {string} secretHash - SHA-256 of the seat's secret, hex; the secret itself is never kept
+ * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
+ * @property {string|null} tokenComponentId
+ * @property {number} connections
+ * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number, digest: string }>} sequences - per client id: the last `seq` (the operation id) processed, its answer, the id of the last command accepted from that client id (0 when none) and a digest of what it asked, oldest use first. Stored with the change, so a repeat is answered the same after a restart
+ * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
+ * @property {Map<string, Bucket>} [buckets] - this seat's rate limits, by event; made when first used
+ * @property {{ count: number, cost: number }} [share] - this seat's commands in the retained log; counted when first needed
+ * @property {number} [waiting] - this seat's commands, pauses and resumes queued behind the session's writes (`inOrder`)
+ */
+
+/**
+ * @typedef {Object} Command
+ * @property {number} id
+ * @property {string} playerId
+ * @property {string} clientId
+ * @property {number} seq
+ * @property {Object} data
+ */
+
+/**
+ * @typedef {Object} DiceRoll
+ * @property {string} sessionId
+ * @property {string} playerId
+ * @property {string} playerName
+ * @property {string} expression
+ * @property {string} result
+ * @property {Object|null} diceTheme
+ * @property {number} at
+ * Dice rules only (the `dice` of the table's rule set):
+ * @property {string} [asked]
+ * @property {string} [name]
+ * @property {number[]} [dice]
+ * @property {number} [kept]
+ * @property {boolean} [picked]
+ * @property {string} [outcome]
+ * @property {string} [description]
+ * @property {string} [note]
+ * @property {string} [next]
+ * @property {string[]} [to] - a private roll: the seats that get it, the roller among them
+ */
+
+/**
+ * @typedef {Object} ChatMessage
+ * @property {number|string} id - a public message's counts up from 1 (so a seat sees no gaps); a private one's is an opaque string
+ * @property {string} playerId
+ * @property {string} playerName
+ * @property {string} text
+ * @property {number} at
+ * @property {string[]} [to] - a private message: the seats that get it, the sender among them
+ */
+
+/**
+ * @typedef {Object} SessionRecord
+ * @property {string} sessionId
+ * @property {string} sittingId - the sitting this session is playing: made with the session, stored with it
+ * @property {string} generationId - the stretch of the sitting now being played: new at Start and at every Resume, an opaque id the hub makes; stored with the session
+ * @property {boolean} paused - a paused sitting accepts no more play; its generation is frozen
+ * @property {boolean} sittingEnded - set when the sitting ends (`endSession`, the host leaving); a command queued for it is refused
+ * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
+ * @property {string} name
+ * @property {PlayerRecord} host
+ * @property {Map<string, PlayerRecord>} players - every player including the host, by id
+ * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS
+ * @property {ChatMessage[]} chat - what `trimFeed` keeps: each seat's most recent MAX_CHAT_MESSAGES
+ * @property {number} chatId - the id of the last public message; public ids are never reused
+ * @property {Map<string, Item>} items - what the host has put on the table, by id
+ * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
+ * @property {Map<string, { digest: string, answer?: Record<string, any> }>} itemOps - the last accepted operations (items, seats, participations, sittings) by operation id, oldest first, stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
+ * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
+ * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
+ * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
+ * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
+ * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
+ * @property {string|null} ruleSetName - the rule set the table has chosen (a setting): the next Start pins its newest installed version
+ * @property {Map<string, { type: string, size: number, sha256: string, by?: string }>} files - the files at the table; the bytes are in storage
+ * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
+ * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
+ * @property {string|null} owner - the site that opened it (null: the operator, or a browser)
+ * @property {boolean} invites - invite links work (an API table's are off for ticket-only tables)
+ * @property {number|null} autoEndDays - days with no activity after which the sitting ends by itself (null: never)
+ * @property {number|null} autoDeleteDays - days with no change after which the table is deleted by itself (null: never)
+ * @property {boolean} privateForGuests - private messages and rolls work for guests at this table
+ * @property {number} activeAt - the table's last activity (ms): the last time anything of it was stored, a seat leaving included; stored
+ * @property {Command[]} commands - the retained commands: ids `snapshot.uptoId + 1` and up, in order
+ * @property {number[]} commandSizes - JSON length of each retained command, same order as `commands`
+ * @property {number[]} commandCosts - cost of each retained command, same order as `commands`
+ * @property {number} lastId - the id of the last command accepted; ids are never reused
+ * @property {{ snapshot: SessionRecord['snapshot'], upto: number, files: Set<string> }} [boardFiles] - the files the board names, read as far as `upto` (`boardFiles`)
+ * @property {number} [bound] - what `logBytes` may reach when it is not `maxLogBytes`: a board stored over it (`restore`)
+ * @property {number} logBytes - what `maxLogBytes` limits: the snapshot's cost, the retained commands' cost and a charge for every ownership entry as of the last compaction, plus the cost of each command accepted since
+ * @property {{ uptoId: number, elements: Record<string, any>[], sizes: number[] }|null} snapshot - the canvas as it stood after command `uptoId`
+ * @property {{ socket: import('socket.io').Socket, uptoId: number, clientId: string, count: number, elements: Record<string, any>[], sizes: number[], ids: Set<string>, cost: number }|null} upload - the snapshot being uploaded
+ * @property {Map<string, { owner: string, live: boolean }>} elements - every element id seen
+ * @property {{ op: Record<string, any>, size: number }[]} fog - the fog operations in order, with each one's JSON length
+ * @property {number} fogBytes - JSON length of the list: the operations' sizes plus a comma for each
+ * @property {ReturnType<typeof setTimeout>|null} emptyTimer
+ * @property {boolean} wanted - a refused command made the session want a snapshot; the next snapshot clears it
+ * @property {string} [address] - the client address that created the session (see `limits.address`); absent for a session made some other way, which counts for no address
+ */
+
+/**
+ * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[] }} Effect
+ */
+
+/**
+ * A rule set's dice: pure functions the hub calls on every roll at a table that plays by it (docs/rulesets.md).
+ * @typedef {Object} DiceRules
+ * @property {(asked: string, state: any, who: { host: boolean }) => { expression: string, note?: string }} resolve
+ * @property {(result: string) => { name: string, dice: number[], kept: number, picked: boolean, outcome?: string, description?: string }} read
+ * @property {(summary: any, state: any, who: { host: boolean }) => any} after
+ * @property {(state: any) => string} label
+ */
+
+/**
+ * Where sessions are kept so they survive a restart (see docs/server-example.md). `meta` is everything
+ * about a session but its canvas; `snapshot` also carries the ownership map as it stood when the
+ * snapshot was installed (`owners`, `ownersUptoId`, `tokens`); `commands` are the accepted commands.
+ * @typedef {Object} Storage
+ * @property {(sessionId: string) => Promise<{ meta: Record<string, any>, snapshot: Record<string, any>|null, commands: Command[] }|null>} load
+ * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - replaces the whole metadata object
+ * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
+ * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
+ * @property {(sessionId: string) => Promise<void>} remove
+ * @property {(isHeld: (sessionId: string) => boolean) => void} [setHeld] - optional; given once, when the hub is made: a storage that deletes sessions by itself leaves alone every id `isHeld` says is held (in memory or being loaded)
+ */
+
+export {};

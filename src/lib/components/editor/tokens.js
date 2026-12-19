@@ -1,7 +1,8 @@
 import { Erase, ImageComponent, Mat33, SelectionTool, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
-import { player } from '../PortalStore.js';
+import { player, putPicture } from '../PortalStore.js';
+import { SafeImageComponent } from './SafeImageComponent.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
@@ -131,6 +132,8 @@ export class TokenController {
 		this.pendingId = null;
 		this.busy = false;
 		this.selectWhenPosted = false;
+		/** The file each picture put at this table is, by the picture's data URL: a token's picture is put once, then referred to. @type {Map<string, string>} */
+		this.putFiles = new Map();
 	}
 
 	/**
@@ -261,10 +264,21 @@ export class TokenController {
 			}
 			showWarning('Your token image could not be loaded; using a placeholder.');
 		}
+		// A picture on the board is a file of the table, put first and then named by its id (`file:<id>`), never carried in the command.
+		let file = this.putFiles.get(url);
+		if (!file) {
+			const put = await putPicture(await (await fetch(url)).blob());
+			if (!put.ok) {
+				showError(put.error);
+				return null;
+			}
+			file = put.file;
+			this.putFiles.set(url, file);
+		}
 		const image = new Image();
 		image.src = url;
 		image.alt = `${TOKEN_LABEL_PREFIX}${get(player)?.name ?? ''}`.slice(0, 80);
-		return ImageComponent.fromImage(image, Mat33.identity);
+		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
 	}
 
 	/**

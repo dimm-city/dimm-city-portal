@@ -37,7 +37,7 @@ if (mode === 'create') {
 		data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l1,1' }]
 	};
 	const posted = await ask(host, 'postCommand', {
-		clientId: 'smoke', seq: 1, data: { commandType: 'add-element', data: { elemData: stroke } }
+		clientId: 'smoke', seq: 1, sitting: hostJoin.sitting, generation: hostJoin.generation, data: { commandType: 'add-element', data: { elemData: stroke } }
 	});
 	assert.equal(posted.ok, true, JSON.stringify(posted));
 	const { commands } = await ask(host, 'commandsSince', 0);

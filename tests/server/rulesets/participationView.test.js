@@ -1,0 +1,18 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { entriesAt, sheetHref } from '../../../src/lib/components/participationView.js';
+
+test('a sheet link is a web address or a path of this site, and nothing a browser would read another way', () => {
+	for (const ok of ['https://dimm.city/characters/7', 'http://example.test/a?b=c#d', 'HTTPS://dimm.city/x', '/characters/7', '/']) assert.equal(sheetHref(ok), ok);
+	for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:alert(1)', '\u0001javascript:alert(1)', 'data:text/html,x', '//evil.test', '/\\evil.test', '\\\\evil.test', '/\t/evil.test', '/\n/evil.test', 'https:/\\evil.test', 'https:///evil.test', 'https://', 'characters/7', '', 7, null, {}, `/${'a'.repeat(2000)}`]) {
+		assert.equal(sheetHref(bad), '', JSON.stringify(bad));
+	}
+});
+
+test('a list of a copy is its plain objects, at an own path; anything else is left out', () => {
+	assert.deepEqual(entriesAt({ cards: [{ a: 1 }, null, 'x', 3, [], { b: 2 }] }, 'cards'), [{ a: 1 }, { b: 2 }]);
+	assert.deepEqual(entriesAt({ cards: 'no' }, 'cards'), []);
+	assert.deepEqual(entriesAt(null, 'cards'), []);
+	assert.deepEqual(entriesAt({}, '__proto__'), []);
+	assert.deepEqual(entriesAt({ a: { b: [{ c: 1 }] } }, 'a.b'), [{ c: 1 }]);
+});

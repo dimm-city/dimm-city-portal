@@ -65,9 +65,27 @@ export async function startHub(options = {}, ioOptions = {}) {
 function recorder(socket) {
 	/** @type {{ event: string, args: any[] }[]} */
 	const log = [];
-	socket.onAny((event, ...args) => log.push({ event, args }));
+	socket.onAny((event, ...args) => {
+		log.push({ event, args });
+		// The sitting and generation the socket is in, as the client keeps them: every command names them.
+		if (['sessionCreated', 'sessionJoined', 'sittingChanged'].includes(event)) {
+			/** @type {any} */ (socket).fence = { sitting: args[0]?.sitting, generation: args[0]?.generation };
+		}
+	});
 	/** @type {any} */ (socket).log = log;
+	// Every packet the socket receives, as the bytes the transport delivered: acks and events alike.
+	/** @type {string[]} */
+	const raw = [];
+	/** @type {any} */ (socket).raw = raw;
+	socket.io.on('open', () => /** @type {any} */ (socket.io).engine.on('data', (/** @type {unknown} */ d) => raw.push(String(d))));
 }
+
+/**
+ * The sitting and generation the socket was last told, for a `postCommand` sent by hand.
+ * @param {import('socket.io-client').Socket} socket
+ * @returns {{ sitting?: string, generation?: string }}
+ */
+export const fenceOf = (socket) => /** @type {any} */ (socket).fence ?? {};
 
 /**
  * @param {import('socket.io-client').Socket} socket
@@ -76,6 +94,25 @@ function recorder(socket) {
  */
 export function received(socket, event) {
 	return /** @type {any} */ (socket).log.filter((e) => e.event === event).map((e) => e.args);
+}
+
+/**
+ * Wait until `check()` (which may be async) gives a truthy value, and return it; never a fixed time.
+ * The cap only stops a test that would otherwise hang.
+ * @template T
+ * @param {() => T | Promise<T>} check
+ * @param {string} [what]
+ * @param {number} [ms]
+ * @returns {Promise<T>}
+ */
+export async function until(check, what = 'condition', ms = 5000) {
+	const end = Date.now() + ms;
+	for (;;) {
+		const value = await check();
+		if (value) return value;
+		if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+		await new Promise((r) => setTimeout(r, 5));
+	}
 }
 
 /** Let in-flight packets land. Every assertion of absence is preceded by a positive control. */
@@ -111,12 +148,21 @@ export function emitAck(socket, event, payload) {
  * @param {import('socket.io-client').Socket} socket
  * @param {string} [name]
  * @param {string} [hostName]
+ * @param {string} [ruleset] - the name of a rule set the hub has: the table plays by it
  */
-export async function createSession(socket, name = 'Test Portal', hostName = 'Host') {
+export async function createSession(socket, name = 'Test Portal', hostName = 'Host', ruleset = undefined) {
 	const p = once(socket, 'sessionCreated');
-	socket.emit('createSession', { name, player: { name: hostName } });
-	return /** @type {Promise<any>} */ (p);
+	socket.emit('createSession', { name, player: { name: hostName }, ...(ruleset === undefined ? {} : { ruleset }) });
+	const created = await p;
+	// A picture is a file of the table: the one every token and image of these tests names (`imageElem`).
+	// (A storage that cannot keep files refuses it, and a test with such a storage places no image.)
+	await emitAck(socket, 'filePut', { file: PICTURE, type: 'image/png', bytes: PICTURE_BYTES });
+	return created;
 }
+
+/** The id of the one picture every session of these tests holds, and its bytes (a PNG signature). */
+export const PICTURE = 'pic';
+export const PICTURE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
 
 /**
  * @param {import('socket.io-client').Socket} socket
@@ -151,7 +197,7 @@ export const post = (socket, data, clientId = 'c1') => {
 	posted.set(socket, used);
 	const seq = (used.get(clientId) ?? 0) + 1;
 	used.set(clientId, seq);
-	return emitAck(socket, 'postCommand', { data, clientId, seq });
+	return emitAck(socket, 'postCommand', { data, clientId, seq, ...fenceOf(socket) });
 };
 
 // ---- command shapes, matching the serialized js-draw commands in docs/reference/jsdraw-command-fixtures.json ----
@@ -163,7 +209,7 @@ export const imageElem = (id, zIndex = 362) => ({
 	zIndex,
 	id,
 	loadSaveData: {},
-	data: { src: 'data:image/png;base64,AAAA', label: '', width: 1, height: 1, transform: IDENTITY }
+	data: { src: `file:${PICTURE}`, label: '', width: 1, height: 1, transform: IDENTITY }
 });
 
 export const strokeElem = (id) => ({

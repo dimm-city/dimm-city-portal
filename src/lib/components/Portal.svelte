@@ -5,6 +5,8 @@
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
+	import ItemsPanel from './ItemsPanel.svelte';
+	import ParticipationsPanel from './ParticipationsPanel.svelte';
 
 	import {
 		connectPortal,
@@ -117,6 +119,10 @@
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
+			<div class="table-panels">
+				<ItemsPanel />
+				<ParticipationsPanel />
+			</div>
 		{:else}
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
@@ -154,6 +160,18 @@
 	}
 	.invite-link {
 		word-break: break-all;
+	}
+	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. */
+	.table-panels {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		z-index: 1;
+		display: grid;
+		gap: var(--dc-space-xs);
+		max-width: min(24rem, 100%);
+		max-height: 60%;
+		overflow-y: auto;
 	}
 	.portal-container.in-session {
 		width: 100%;

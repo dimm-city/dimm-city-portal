@@ -1,0 +1,148 @@
+/**
+ * What a seat, a reader or the table is shown: the seats as others see them, the feed of chat and rolls a seat may read, the state
+ * a seat is sent when it joins. Pure functions of a table's record; nothing here sends anything.
+ */
+
+import { itemFor } from './items.js';
+import { targetFor } from './targets.js';
+import { ruleSetFor } from './rulesets.js';
+import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_PLAYERS } from './limits.js';
+import { fail } from './values.js';
+
+/** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
+/** @typedef {import('./types.js').ChatMessage} ChatMessage */
+/** @typedef {import('./types.js').DiceRoll} DiceRoll */
+
+/** @param {PlayerRecord} p */
+export function publicPlayer(p) {
+	return {
+		id: p.id,
+		name: p.name,
+		connected: p.connections > 0,
+		tokenComponentId: p.host ? null : p.tokenComponentId
+	};
+}
+
+/** @param {SessionRecord} session */
+export function playersView(session) {
+	return {
+		host: publicPlayer(session.host),
+		players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer)
+	};
+}
+
+/** Whether a private message or roll is for this seat; one with no list is for everyone. @param {{ id: string }} seat @param {{ to?: string[] }} thing */
+export const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
+
+/**
+ * The time of a new message or roll: now, and later than any the table holds, so that each has a number of its own in the
+ * events feed (`eventsFor`) that counts nothing a reader was not shown. @param {SessionRecord} session
+ */
+export const feedTime = (session) => Math.max(Date.now(), (session.chat.at(-1)?.at ?? 0) + 1, (session.diceRolls.at(-1)?.at ?? 0) + 1);
+
+/**
+ * `GET /rooms/{room}/events?after=n`: what was said and rolled at the table, oldest first, as this reader may see it, by the
+ * one rule the socket feed follows (`isForSeat`): a seat gets the public ones and the private ones it is in; the operator and a
+ * site, who hold no seat, the public ones. An event's `id` is its time in ms, unique at the table: a reader learns nothing
+ * from the numbers it is not sent. What the table holds is what a seat that joins is sent (the last 100 messages, 50 rolls).
+ * @param {SessionRecord} session @param {PlayerRecord|undefined} seat @param {unknown} after
+ */
+export function eventsFor(session, seat, after = 0) {
+	const from = typeof after === 'string' && /^\d{1,16}$/.test(after) ? Number(after) : after;
+	if (!Number.isSafeInteger(from) || /** @type {number} */ (from) < 0) return fail(400, 'after is a whole number.');
+	const shown = (/** @type {{ to?: string[], at: number }} */ e) => (seat ? isForSeat(seat, e) : !e.to) && e.at > /** @type {number} */ (from);
+	const head = (/** @type {ChatMessage|DiceRoll} */ e, /** @type {string} */ type) => ({ id: e.at, at: new Date(e.at).toISOString(), type, seat: e.playerId, name: e.playerName });
+	const events = [
+		...session.chat.filter(shown).map((m) => ({ ...head(m, 'chat'), data: { text: m.text, ...(m.to ? { to: m.to } : {}) } })),
+		...session.diceRolls.filter(shown).map((r) => {
+			const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
+			return { ...head(r, 'roll'), data };
+		})
+	].sort((a, b) => a.id - b.id);
+	return { ok: true, room: session.sessionId, events };
+}
+
+/**
+ * What a feed keeps: exactly what some seat's last `max` would show it. A public entry is kept while it
+ * is among the last `max` public ones (a seat that joins later sees those); a private one while it is
+ * among the last `max` its sender or a recipient at the table may see. So private talk never takes the
+ * place of what another seat would see, and nobody can count it from what they are sent.
+ * @template {{ to?: string[] }} T
+ * @param {T[]} feed - oldest first
+ * @param {number} max
+ * @param {Map<string, PlayerRecord>} seats
+ * @returns {T[]}
+ */
+export function trimFeed(feed, max, seats) {
+	let publicNewer = 0;
+	/** @type {Map<string, number>} */
+	const privateNewer = new Map();
+	const kept = [];
+	for (let i = feed.length - 1; i >= 0; i--) {
+		const entry = feed[i];
+		if (!entry.to) {
+			if (publicNewer < max) kept.push(entry);
+			publicNewer += 1;
+			continue;
+		}
+		if (entry.to.some((id) => seats.has(id) && publicNewer + (privateNewer.get(id) ?? 0) < max)) kept.push(entry);
+		for (const id of entry.to) privateNewer.set(id, (privateNewer.get(id) ?? 0) + 1);
+	}
+	return kept.reverse();
+}
+
+/**
+ * Who reads, for `itemFor` and `targetFor`: a seat, as the person its ticket named (null without one).
+ * @param {PlayerRecord} seat
+ * @param {string|null} [person]
+ */
+export const viewer = (seat, person = null) => ({ id: seat.id, host: seat.host, incarnation: seat.incarnation, person: person ?? null });
+
+/**
+ * What a seat is sent of the table's state: its history is what it was shown, nothing more.
+ * @param {SessionRecord} session
+ * @param {PlayerRecord} seat
+ * @param {string|null} [person] - the person the seat's ticket named
+ * @param {import('./rulesets.js').RuleSet|undefined} [pinned] - the rule set the table's sitting is pinned to (`ruleSetOf`)
+ */
+export function sessionState(session, seat, person = null, pinned = undefined) {
+	return {
+		sessionId: session.sessionId,
+		sitting: session.sittingId,
+		generation: session.generationId,
+		paused: session.paused,
+		name: session.name,
+		...playersView(session),
+		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
+		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
+		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
+		targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
+		ruleset: ruleSetFor(pinned),
+		fog: session.fog.map((entry) => entry.op)
+	};
+}
+
+/** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
+export const stateOf = (session) => (session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active');
+
+/**
+ * The recipients of a private message or roll: the sender and the seats named. `undefined` when it is public.
+ * @param {SessionRecord} session
+ * @param {PlayerRecord} sender
+ * @param {unknown} value
+ * @returns {string[]|undefined|{ error: string }}
+ */
+export function recipientsOf(session, sender, value) {
+	if (value === undefined || value === null) return undefined;
+	const named = /** @type {string[]} */ (value);
+	if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAYERS || named.some((id) => typeof id !== 'string' || !session.players.has(id))) {
+		return { error: 'Those are not seats at this table.' };
+	}
+	const to = [...new Set([sender.id, ...named])];
+	// A guest is a seat with no site user; the setting turns private messages and rolls off for them.
+	if (!session.privateForGuests && to.some((id) => !session.players.get(id)?.userId)) {
+		return { error: 'Private messages and rolls are off for guests.' };
+	}
+	return to;
+}

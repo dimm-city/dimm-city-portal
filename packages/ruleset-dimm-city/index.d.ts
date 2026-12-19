@@ -1,0 +1,20 @@
+// The types of the Dimm City rule set, for a site that installs it: `createPortalServer(io, { ruleSets: [dimmCity] })`.
+// The contract a rule set meets is docs/rulesets.md of the Portal.
+
+export interface DimmCityRuleSet {
+	name: 'dimm-city';
+	version: string;
+	dice: Record<'resolve' | 'read' | 'after' | 'label', (...args: any[]) => any>;
+	actions: Record<
+		string,
+		{
+			who: ('owner' | 'host')[];
+			roll?: (input: any) => string[];
+			act: (args: { before: Record<string, number>; sheet: any; ref?: { abilityId: string; revision: number | string; actionId: string }; input: any; rolls: { dice: string; values: number[] }[] }) => { result: Record<string, number> } | { error: string; status?: number };
+		}
+	>;
+	views: { participation: Record<string, any> };
+}
+
+export declare const dimmCity: DimmCityRuleSet;
+export default dimmCity;
