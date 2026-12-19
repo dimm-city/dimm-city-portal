@@ -32,11 +32,10 @@ import { randomBytes } from 'crypto';
  *   exportDoc: ReturnType<typeof import('./sittings.js').createSittings>['exportDoc'],
  *   personRooms: ReturnType<typeof import('./tablePeople.js').createTablePeople>['personRooms'],
  *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,
- *   defaults: { autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean },
- *   dispatch: (command: string, caller: Caller, p: Record<string, any>) => Promise<Record<string, any>>
- * }} deps - `defaults`: what a table opened without its own settings is given; `dispatch`: a command that waits on an open under way is asked again
+ *   defaults: { autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean }
+ * }} deps - `defaults`: what a table opened without its own settings is given (dispatch.js asks again a command for an id another request is opening)
  */
-export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults, dispatch }) {
+export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults }) {
 	const { inOrder, store, metaOf, trackWriter, persistSnapshot, writers } = writing;
 	const { admin, apiIds, opening, saveAdmin } = adminState;
 	const { storage, fileBytes, keepsRecords } = roomStorage;
@@ -78,8 +77,6 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 
 	/** Open a table through the API. @param {Caller} caller @param {Record<string, any>} p */
 	async function openRoom(caller, p) {
-		// Another request for the id got here first while this one looked: it is that table's now.
-		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.put', caller, p);
 		const settings = roomSettings(p);
 		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
 		const hostName = p.hostName === undefined ? 'Host' : cleanName(p.hostName);
@@ -180,7 +177,6 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 	 * @param {Caller} caller @param {Record<string, any>} p
 	 */
 	async function importRoom(caller, p) {
-		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.import', caller, p);
 		if (!keepsRecords || !fileBytes) return fail(501, 'This Portal\u2019s storage cannot keep a sitting\u2019s record and files.');
 		const { room, name, settings, ...document } = p;
 		const read = readExport(document);

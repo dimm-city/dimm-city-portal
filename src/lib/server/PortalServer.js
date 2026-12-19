@@ -9,11 +9,9 @@ export { CONTRACT } from './limits.js';
 
 import { addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
-import { decideGive } from './items.js';
-import { sha256 } from './records.js';
 import { importLimit } from './roomExport.js';
 import { installRuleSets, pinKey } from './rulesets.js';
-import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
+import { authorize, ID_PATTERN } from './callers.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
@@ -37,16 +35,16 @@ import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
 import { createIdentity } from './identity.js';
+import { createDispatch } from './dispatch.js';
 import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
-import { newOpaqueId, seatWait } from './seats.js';
-import { eventsFor } from './views.js';
+import { newOpaqueId } from './seats.js';
 import { accountCommands } from './accounts/commands.js';
 import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
 import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
-import { resolveLimits, refusal } from './limitsOption.js';
+import { resolveLimits } from './limitsOption.js';
 import { fail, isPlainObject } from './values.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -164,16 +162,18 @@ export function createPortalServer(io, options = {}) {
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
-	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
-	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
+	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
+	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
+	const { isoNow, exportDoc } = sittings;
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
 	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
-	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
-	const { openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView, roomsList } = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false }, dispatch });
+	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
+	const { seatCaller, listFull, personRooms, claimSeats, roomAbout } = people;
+	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
@@ -213,125 +213,6 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
-	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
-	async function dispatch(command, caller, p) {
-		if (command === 'rooms.list') return roomsList(caller);
-		if (command.startsWith('sites.')) return sitesCommand(command, caller, p);
-		if (command.startsWith('account.') || command.startsWith('providers.')) return accountCommand(command, caller, p);
-		const room = p.room;
-		if (typeof room !== 'string' || !ID_PATTERN.test(room)) {
-			const denied = authorize(caller, command);
-			if (denied) return fail(denied.status, denied.error);
-			return command === 'rooms.put' ? fail(400, 'A table id is 1 to 64 letters, digits, - or _.') : fail(404, 'No such table.');
-		}
-		const session = await fetchSession(room);
-		if (!session) {
-			const gone = admin.gone.has(room);
-			const opens = command === 'rooms.put' || command === 'rooms.import';
-			const denied = authorize(caller, command, opens ? {} : { room: gone ? { id: room, owner: admin.gone.get(room) ?? null } : null });
-			if (denied) return fail(denied.status, denied.error);
-			// A repeated delete answers as the first did, and so does a repeated close, with its receipt.
-			if (gone && command === 'rooms.delete') return deleted(room);
-			if (gone && command === 'rooms.close' && admin.receipts.has(room)) return admin.receipts.get(room) ?? fail(410, 'That table id was used and is gone.');
-			if (gone) return fail(410, 'That table id was used and is gone; it cannot be used again.');
-			return command === 'rooms.import' ? importRoom(caller, p) : openRoom(caller, p);
-		}
-		// A seat that has been taken away, or replaced, is nobody.
-		if (caller.kind === 'seat' && caller.room === room) {
-			const seat = session.players.get(caller.seat);
-			// And a table closed from outside sends no seat anything, an invite link's included.
-			if (!seat || seat.incarnation !== caller.incarnation || session.closed) caller = NO_CALLER;
-		}
-		// A signed-in person is placed at the table (`authorize` says whether they may), and from there acts as the seat that is theirs.
-		// Where that table sends no seat anything (closed), they are nobody, as a seat is.
-		const seat = caller.kind === 'person' ? personSeat(session, caller.person) : null;
-		if (caller.kind === 'person' && seat && session.closed) caller = NO_CALLER;
-		// A command that is about a seat's own participation is asked of the seat the person is.
-		const asked = seat && caller.kind === 'person' && (command === 'values.correct' || command === 'actions.use') ? seat : caller;
-		const denied = authorize(asked, command, {
-			room: roomAbout(session),
-			...(command === 'values.correct' || command === 'actions.use' ? { target: correctable(session, asked, p.target) } : {}),
-			...(command === 'actions.use' ? { who: actionWho(session, p.action) } : {})
-		});
-		if (denied) return fail(denied.status, denied.error);
-		if (caller.kind === 'person') caller = seat ?? NO_CALLER;
-		switch (command) {
-			case 'rooms.get': {
-				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
-				const wait = seat ? seatWait(seat, 'read', lim.reads) : 0;
-				if (wait) return { ...refusal(wait), status: 429 };
-				return roomView(session, caller);
-			}
-			case 'rooms.put':
-				return updateRoom(session, p);
-			case 'events.read': {
-				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
-				const wait = seat ? seatWait(seat, 'read', lim.reads) : 0;
-				if (wait) return { ...refusal(wait), status: 429 };
-				return eventsFor(session, seat, p.after);
-			}
-			case 'rooms.delete':
-				return deleteRoom(session);
-			case 'rooms.close':
-				return writeOp(session, caller, command, 'close', p, 'none', () => decideClose(session, p));
-			case 'rooms.import':
-				return fail(409, 'That table id is in use.');
-			case 'rooms.export':
-				return exportRoom(session, p);
-			case 'records.header':
-			case 'records.operations':
-				return readRecord(session, command, p);
-			case 'sittings.ack':
-				return writeOp(session, caller, command, 'ack', p, 'none', () => decideAck(session, p));
-			case 'files.get':
-				return readFile(session, caller, p);
-			case 'files.put':
-			case 'files.delete': {
-				if (!fileBytes) return fail(501, 'This storage cannot keep files.');
-				const { bytes, ...rest } = p;
-				if (command === 'files.put' && !Buffer.isBuffer(bytes)) return fail(400, 'A file is sent as its bytes.');
-				const named = command === 'files.put' ? { ...rest, size: bytes.length, sha256: sha256(bytes) } : rest;
-				return writeOp(session, caller, command, command, named, 'active', () => decideFile(session, command === 'files.put' ? 'put' : 'delete', p, caller));
-			}
-			case 'actions.use':
-				return writeOp(session, caller, command, 'target.action', p, 'active', () => decideActionOp(session, caller, p));
-			case 'sittings.start':
-				return writeOp(session, caller, command, 'start', p, 'none', () => decideStart(session, p));
-			case 'sittings.change':
-				// A browser's table ends at once, ahead of what waits to be stored: what is queued behind it is refused.
-				if (p.state === 'ended' && !session.api && !session.sittingEnded && p.sitting === session.sittingId) {
-					const { answer } = /** @type {{ answer: Record<string, any> }} */ (await decideSitting(session, p));
-					return new Promise((resolve) => destroySession(session, () => resolve(answer)));
-				}
-				return writeOp(session, caller, command, 'sitting', p, 'any', () => decideSitting(session, p));
-			case 'seats.put':
-				return writeOp(session, caller, command, 'seat.put', p, 'active', () => decideSeat(session, 'put', p));
-			case 'seats.delete':
-				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p));
-			case 'seats.invite':
-				// Between sittings (before the first Start, after an End) a link names no sitting: the host is handed one before play.
-				return writeOp(session, caller, command, 'seat.invite', p, session.sittingEnded ? 'none' : 'active', () => decideSeat(session, 'invite', p));
-			case 'items.put':
-			case 'items.audience':
-			case 'items.update':
-			case 'items.delete': {
-				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
-				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
-			}
-			case 'items.give':
-				return writeOp(session, caller, command, 'item.give', p, 'active', () => decideGive(session, p));
-			case 'targets.put':
-			case 'targets.delete':
-			case 'targets.audience':
-			case 'values.correct': {
-				const kind = /** @type {'put'|'delete'|'audience'|'correct'} */ (command === 'values.correct' ? 'correct' : command.slice(8));
-				return writeOp(session, caller, command, `target.${kind}`, p, 'active', () => decideTargets(session, kind, p, caller));
-			}
-			default:
-				return fail(404, 'No such command.');
-		}
-	}
-
 	const runAccountCommand = accountCommands({
 		get accounts() {
 			return /** @type {any} */ (accounts);
@@ -348,6 +229,9 @@ export function createPortalServer(io, options = {}) {
 		if (command === 'account.claim') return claimSeats(/** @type {any} */ (caller).person, p);
 		return runAccountCommand(command, caller, p);
 	}
+
+	/** The one gate (dispatch.js): every command, from a socket, a function call or an HTTP request, is authorized there and written by writeOp. */
+	const dispatch = createDispatch({ admin, tables, opening, fetchSession, sitesCommand, accountCommand, rooms, people, decisions, sittings, files: { readFile, decideFile, fileBytes }, writeOp, destroySession, readRule: lim.reads });
 
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
