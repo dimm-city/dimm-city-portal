@@ -2,7 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
 import { table, SAMPLES, REF, NO_COST, opId, dimmCity, testRuleSet } from './rulesetFixtures.js';
-import { startApi, newSite, getRaw } from '../apiFixtures.js';
+import { startApi, newSite, getRaw, ticketFor } from '../apiFixtures.js';
 import { received, emitAck, fenceOf } from '../fixtures.js';
 import { tmpDir, removeTmpDirs } from '../storeFixtures.js';
 import { createFileStorage, createPortalServer } from '../../../src/lib/server/PortalServer.js';
@@ -290,5 +290,79 @@ describe('the Dimm City rule set at a table', () => {
 		assert.equal(refused.ok, false);
 		assert.ok(!JSON.stringify(refused).includes('Rook') && !JSON.stringify(refused).includes('"ap"'), 'a refusal tells it nothing it could not see');
 		await t.close();
+	});
+});
+
+describe('what the Portal holds a rule set to at the table', () => {
+	const odd = (act) => ({ name: 'odd', version: '1', actions: { 'odd/x': { who: ['owner'], act } } });
+	const sample = (set) => ({ ...SAMPLES.test, set, start: { hp: 9, ap: 4, credits: 1 } });
+
+	test('a result that leaves out a value, adds one, or is not numbers is the rule set\u2019s fault: 500, and nothing changes', async () => {
+		for (const result of [{ hp: 1 }, { hp: 1, ap: 1, credits: 1, xp: 1 }, { hp: '1', ap: 1, credits: 1 }, { hp: Infinity, ap: 1, credits: 1 }]) {
+			const t = await table(sample(odd(() => ({ result }))));
+			await t.register();
+			const r = await t.act('hero', 'odd/x');
+			assert.equal(r.status, 500, JSON.stringify(result));
+			assert.deepEqual((await t.view()).targets[0].rev, 1);
+			await t.close();
+		}
+	});
+
+	test('a refusal is a 4xx in the rule set\u2019s words, briefly, whatever status it gives', async () => {
+		const t = await table(sample(odd(() => ({ error: 'no'.repeat(500), status: 200 }))));
+		await t.register();
+		const r = await t.act('hero', 'odd/x');
+		assert.equal(r.status, 400);
+		assert.ok(r.body.error.length <= 300);
+		await t.close();
+	});
+
+	test('a rule set that throws, or answers a promise, is a 500 that changes nothing, and the table goes on', async () => {
+		for (const act of [() => { throw new Error('boom'); }, async () => ({ result: { hp: 1, ap: 1, credits: 1 } })]) {
+			const t = await table(sample(odd(act)));
+			await t.register();
+			assert.equal((await t.act('hero', 'odd/x')).status, 500);
+			assert.equal((await t.act('hero', 'odd/x')).status, 500, 'the room\u2019s queue is not wedged');
+			assert.equal((await t.room.send('PATCH', `/sittings/${t.room.sitting}`, { state: 'paused' })).status, 200);
+			await t.close();
+		}
+	});
+
+	test('the input is recorded as it was asked, so a late retry after an import is answered from its line and applied once', async () => {
+		const t = await table(SAMPLES.test);
+		await t.register();
+		const body = { op: opId(), input: { credits: 2 } };
+		const first = await t.act('hero', 'test/award', body, t.asHost());
+		assert.equal(first.status, 200);
+		await t.pause();
+		const { ops } = await t.read();
+		assert.deepEqual(ops.find((o) => o.type === 'action').data.input, { credits: 2 });
+		const doc = JSON.parse((await getRaw(t.api, t.site.key, `/rooms/c12/export?sitting=${t.room.sitting}`)).text);
+		const other = await startApi({ ruleSets: [testRuleSet] });
+		const site = await newSite(other);
+		assert.equal((await other.call(site.key, 'PUT', '/rooms/c12/export', doc)).status, 200);
+		const host = `Bearer ${ticketFor({ ...t.room, site }, 'host', 1, 'p-host')}`;
+		try {
+			const again = await other.call(host, 'POST', '/rooms/c12/targets/hero/actions', { action: 'test/award', ...t.room.fence, ...body });
+			assert.deepEqual(again, first);
+		} finally {
+			await other.close();
+			await t.close();
+		}
+	});
+
+	test('views of another shape than the Portal draws are refused at startup', () => {
+		const base = { name: 'g', version: '1', actions: {} };
+		const views = [
+			{ participation: { values: [{ field: 'hp' }] } },
+			{ participation: { values: [{ field: 'hp', label: 'HP' }, { field: 'hp', label: 'HP again' }] } },
+			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'html' }] }] } },
+			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', actions: { path: 'actions' } }] } },
+			{ participation: { link: { label: 'Open', field: 'url', href: 'javascript:alert(1)' } } },
+			{ participation: {}, item: {} }
+		];
+		for (const v of views) assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: v }] }), TypeError, JSON.stringify(v));
+		assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, name: 'x'.repeat(65) }] }), TypeError, 'a name in every header is short');
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [dimmCity] }));
 	});
 });

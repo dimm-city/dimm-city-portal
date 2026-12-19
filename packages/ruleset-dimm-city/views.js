@@ -38,6 +38,7 @@ export const views = {
 		],
 		actions: [
 			{ action: 'dimm-city/spend', label: 'Spend', fields: amounts() },
+			{ action: 'dimm-city/damage', label: 'Damage', fields: [{ name: 'amount', label: 'HP of damage', kind: 'number' }] },
 			{ action: 'dimm-city/award', label: 'Award', fields: [...amounts('', ' to give'), { name: 'note', label: 'Note', kind: 'text' }] },
 			{ action: 'dimm-city/adjust', label: 'Adjust', fields: [...amounts('debit.', ' to take'), { name: 'note', label: 'Note', kind: 'text' }] }
 		]

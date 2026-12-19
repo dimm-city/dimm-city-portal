@@ -35,17 +35,14 @@ export const testRuleSet = {
 				const found = actionOf(sheet, ref);
 				if (found.error) return found;
 				const { cost } = found.action;
-				if (cost === null) return { result: before, input: {} };
+				if (cost === null) return { result: before };
 				/** @type {Record<string, number>} */
 				const debit = {};
-				let ranged = false;
 				for (const [name, c] of Object.entries(cost)) {
-					ranged ||= typeof c !== 'number';
 					debit[name] = typeof c === 'number' ? c : input[name];
 					if (typeof c !== 'number' && !(debit[name] >= c.min && debit[name] <= c.max)) return { error: `${name} is from ${c.min} to ${c.max}.` };
 				}
-				const done = spend(before, debit);
-				return done.error ? done : { ...done, input: ranged ? debit : {} };
+				return spend(before, debit);
 			}
 		},
 		/** The owner or the host spends something other than the card's cost, with a reason: one operation, the real actor, no approval. */
@@ -55,8 +52,7 @@ export const testRuleSet = {
 				const found = actionOf(sheet, ref);
 				if (found.error) return found;
 				if (typeof input.reason !== 'string' || !input.reason || typeof input.debit !== 'object') return { error: 'An adjustment gives the debit and a reason.' };
-				const done = spend(before, input.debit);
-				return done.error ? done : { ...done, input: { debit: input.debit, reason: input.reason } };
+				return spend(before, input.debit);
 			}
 		},
 		/** The owner spends from their own totals. */
@@ -66,7 +62,7 @@ export const testRuleSet = {
 			who: ['host'],
 			act({ before, input }) {
 				if (!Number.isInteger(input.credits) || input.credits < 1) return { error: 'An award is a whole number of credits.' };
-				return { result: { ...before, credits: before.credits + input.credits }, input: { credits: input.credits, note: String(input.note ?? '') } };
+				return { result: { ...before, credits: before.credits + input.credits } };
 			}
 		},
 		/** Spends AP and rolls a d20; a 15 or more earns a credit. The host's house rule is an explicit `adjust` in the input, with its note. */
@@ -77,7 +73,7 @@ export const testRuleSet = {
 				const done = spend(before, { ap: input.ap ?? 1 });
 				if (done.error) return done;
 				const bonus = input.adjust?.credits ?? 0;
-				return { result: { ...done.result, credits: done.result.credits + (rolls[0].values[0] >= 15 ? 1 : 0) + bonus }, input };
+				return { result: { ...done.result, credits: done.result.credits + (rolls[0].values[0] >= 15 ? 1 : 0) + bonus } };
 			}
 		}
 	}

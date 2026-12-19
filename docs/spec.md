@@ -913,7 +913,8 @@ storage; a custom storage without them answers 501).
 `{ name, version, actions: { name: { who: ['owner'|'host'], roll?(input) → ['1d20'], act({ before, sheet, ref, input, rolls }) → { result } | { error, status } } } }`.
 `POST …/targets/{t}/actions { op, sitting, generation, action, ref: { abilityId, revision, actionId }, input }` runs one in
 its turn: the Portal rolls the dice, computes `result` and stores one operation `{ action, ref, input, rolls, rev, before, result }`
-before it answers. `rev` moves by one and `before` is the last `result`, so a
+before it answers. `result` is every tracked value after the action (the Portal checks the names and that each is a finite number, else
+500 and nothing changes) and `input` is recorded as it was asked. `rev` moves by one and `before` is the last `result`, so a
 Console can replay the chain. A `cost: null` action is used by hand and debits nothing; `cost` is otherwise opaque to the Portal. Start
 may pin `ruleset: { name, version }` (409 if not installed); the pin is in the export and the record's header.
 
