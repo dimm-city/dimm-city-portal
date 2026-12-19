@@ -121,6 +121,20 @@ describe('across a restart', () => {
 		await api.close();
 	});
 
+	test('a sign-in made with a key the Portal no longer has does not sign in', async () => {
+		const dir = await tmpDir();
+		let api = await hubOn(dir);
+		const first = await signIn(api);
+		await api.close();
+		const admin = path.join(dir, 'admin.json');
+		const doc = JSON.parse(await readFile(admin, 'utf8'));
+		doc.operatorKey = `dco_${'k'.repeat(32)}`;
+		await writeFile(admin, JSON.stringify(doc));
+		api = await hubOn(dir);
+		assert.equal((await who(api, first.cookie)).status, 401);
+		await api.close();
+	});
+
 	test('signing out removes the entry from the file, and the cookie is dead after a restart', async () => {
 		const dir = await tmpDir();
 		let api = await hubOn(dir);

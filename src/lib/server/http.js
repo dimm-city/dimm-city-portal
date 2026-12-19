@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { MAX_FILE_BYTES } from './files.js';
-import { MAX_SIGNINS, SIGNIN_MS, createSignIns } from './signins.js';
+import { MAX_SIGNINS, SIGNIN_MS, createSignIns, hashToken } from './signins.js';
 
 const MAX_BODY_BYTES = 1_100_000;
 /** A copy without the properties that are undefined: a request's JSON never has them. @param {Record<string, any>} o */
@@ -103,7 +103,8 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		const login = logins.get(token);
 		if (login) return login.expires > Date.now() ? { token, header: login.header } : null;
 		const found = await signIns.find(token);
-		return found?.kind === OPERATOR ? { token, header: operatorHeader() } : null;
+		// The sign-in names the key it was made with (by its hash): a Portal whose key has changed since does not honour it.
+		return found?.kind === OPERATOR && found.subject === hashToken(operatorHeader()) ? { token, header: operatorHeader() } : null;
 	};
 
 	/** @param {number} status @param {Record<string, any>} body @param {Record<string, string>} [headers] */
@@ -208,7 +209,7 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		let token;
 		if (caller.kind === OPERATOR) {
 			try {
-				token = await signIns.add(OPERATOR, OPERATOR);
+				token = await signIns.add(OPERATOR, hashToken(operatorHeader()));
 			} catch (e) {
 				// A cookie that would not survive a restart is not given: the operator is told and tries again.
 				console.error('Portal could not keep a sign-in', e);
