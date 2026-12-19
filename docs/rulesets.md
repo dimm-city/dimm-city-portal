@@ -78,7 +78,16 @@ Who is offered an action is the action's `who`, which the Portal sends with the 
 `{ action: [roles] }`; the hub enforces it again on every run. The Portal reads no number out of a sheet or a
 view: the rule set's `act` does.
 
-There are no item views: an item of a participation is drawn as an entry of a list.
+`views.items` is `{ <item type>: view }` (a type is 1 to 64 characters): how an item of that `type` is drawn in the items panel, in the
+same vocabulary and as safe as the participation view. A view is `{ title?, fields?, picture?, link? }`: `title` is a dotted path into the
+item's `data`; `fields` is `[{ field, label }]` (a path, a label; one with no value is left out); `picture` is `{ field, alt? }`, where
+`field` is the path of a file's id (a file of the table, "Pictures" in docs/spec.md; read per request as the seat, so a seat
+outside the item's audience gets nothing) and `alt` the path of its description; `link` is `{ label, field }` with the same safety as
+the sheet's (`sheetHref`). `picture` is also allowed on an entry of a participation's `lists` (`{ field, alt? }` into the entry). Anything
+else, or a view that is not data, is refused at startup (`viewsOk`). An item with no view for its type, or a view that finds
+nothing, is the plain entry it always was: its `data.title` (or the type) and `data.text`, as text. The Dimm City package names no item
+view yet: the design names `handout` only generally, so its fields are for the package's authors; `tests/server/testRuleSet.js` shows the
+mechanism.
 
 ## Delivery
 

@@ -7,6 +7,7 @@ import {
 	inApp,
 	joinSession,
 	placeImage,
+	putTestPicture,
 	placeToken,
 	rawPost,
 	state,
@@ -54,7 +55,7 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 	const tab = await host.context().newPage();
 	await tab.goto(`${app.url}/?session=${id}`);
 	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
-	const image = placeImage('host-image', PNG, 200, 200);
+	const image = placeImage('host-image', await putTestPicture(host, [...Buffer.from(PNG.split(',')[1], 'base64')]), 200, 200);
 	image.data.data[0].data.elemData.data.label = 'Token: Dana';
 	expect((await rawPost(host, image)).ok).toBe(true);
 	await expectSameCanvas([tab, bo], 2);

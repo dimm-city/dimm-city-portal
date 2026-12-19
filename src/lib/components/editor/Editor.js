@@ -52,7 +52,7 @@ import {
 	ShareIcon
 } from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
-import './SafeImageComponent.js';
+import { onPictureLoaded } from './SafeImageComponent.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
 import { FogTool, FogWidget } from './FogTool.js';
@@ -99,6 +99,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	});
 
 	let destroyed = false;
+	const stopPictures = onPictureLoaded(() => void _editor.queueRerender());
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
@@ -529,6 +530,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			stopPictures();
 			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();

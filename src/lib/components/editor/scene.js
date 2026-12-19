@@ -1,5 +1,5 @@
 import { AbstractComponent, uniteCommands } from 'js-draw';
-import { changeFog, fog, players, postSerializedCommand, sessionName } from '../PortalStore.js';
+import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from './tokens.js';
 import { get } from 'svelte/store';
@@ -41,13 +41,28 @@ function sceneComponents(editor, chrome) {
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
-export function saveScene(editor, chrome) {
+export async function saveScene(editor, chrome) {
 	const components = sceneComponents(editor, chrome);
+	// A scene file is the whole scene: a picture that is a file of this table is written into it, to be put again where it is loaded.
+	const elements = await Promise.all(
+		components.map(async (comp) => {
+			const elem = comp.serialize();
+			const file = elem.name === 'image-component' && typeof elem.data?.src === 'string' ? /^file:(.+)$/.exec(elem.data.src)?.[1] : undefined;
+			if (file) {
+				try {
+					elem.data.src = await asDataUrl(await (await fetch(await pictureUrl(file))).blob());
+				} catch {
+					return null;
+				}
+			}
+			return elem;
+		})
+	);
 	const scene = {
 		format: SCENE_FORMAT,
 		version: SCENE_VERSION,
 		name: get(sessionName) ?? '',
-		elements: components.map((comp) => comp.serialize()),
+		elements: elements.filter((elem) => elem),
 		fog: get(fog)
 	};
 	const blob = new Blob([JSON.stringify(scene)], { type: 'application/json' });
@@ -62,6 +77,15 @@ export function saveScene(editor, chrome) {
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
 	showAlert(`Saved ${components.length} item${components.length === 1 ? '' : 's'}.`);
 }
+
+/** @param {Blob} blob @returns {Promise<string>} */
+const asDataUrl = (blob) =>
+	new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result));
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(blob);
+	});
 
 /** @returns {string} */
 function newComponentId() {
@@ -126,13 +150,34 @@ export async function loadScene(editor, chrome, host) {
 	const lowest = existing.length ? Math.min(...existing.map((comp) => comp.getZIndex())) : order.length;
 	const base = lowest - order.length;
 
+	/** Failure reasons, to tell the host. @type {Set<string>} */
+	const reasons = new Set();
+	let skipped = 0;
 	/** What can be posted, in order: the add command of each component and its size. */
 	const items = [];
+	/** The file each picture of the scene was put as, so one picture used twice is put once. @type {Map<string, string>} */
+	const putAs = new Map();
 	for (const [index, { elemData }] of order.entries()) {
 		try {
 			// A fresh id and a re-based z-index, so loading the same file twice never collides.
 			const comp = AbstractComponent.deserialize({ ...elemData, id: newComponentId(), zIndex: base + index });
 			if (comp.isBackground()) continue;
+			// A picture of the scene is a file of this table: put it, then name it (the board carries no picture itself).
+			const image = /** @type {any} */ (comp).image;
+			if (image && DATA_IMAGE.test(image.base64Url)) {
+				let file = putAs.get(image.base64Url);
+				if (!file) {
+					const put = await putPicture(await (await fetch(image.base64Url)).blob());
+					if (!put.ok) {
+						reasons.add(put.error);
+						skipped++;
+						continue;
+					}
+					file = put.file;
+					putAs.set(image.base64Url, file);
+				}
+				image.base64Url = `file:${file}`;
+			}
 			const command = editor.image.addElement(comp);
 			items.push({ command, size: JSON.stringify(command.serialize()).length });
 		} catch (e) {
@@ -163,9 +208,6 @@ export async function loadScene(editor, chrome, host) {
 	let added = 0;
 	/** Accepted by the hub but not shown here because the editor was rebuilt meanwhile. */
 	let sentOnly = 0;
-	/** Failure reasons, to tell the host. @type {Set<string>} */
-	const reasons = new Set();
-	let skipped = 0;
 	/** @param {typeof items} group */
 	const post = (group) =>
 		postSerializedCommand(

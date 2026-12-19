@@ -1,4 +1,18 @@
 import { AbstractComponent, ImageComponent } from 'js-draw';
+import { pictureUrl } from '../PortalStore.js';
+
+/** An empty picture, what a `file:` picture is until the hub has sent the file (and what keeps the browser from asking for `file:`). */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const FILE_SRC = /^file:([A-Za-z0-9_-]{1,128})$/;
+/** What the editor in use does to draw again once a picture has arrived. */
+let redraw = () => {};
+/** @param {() => void} again @returns {() => void} Stops it. */
+export function onPictureLoaded(again) {
+	redraw = again;
+	return () => {
+		if (redraw === again) redraw = () => {};
+	};
+}
 
 /**
  * An image component whose rendering never aborts the canvas. js-draw's canvas renderer calls
@@ -38,5 +52,20 @@ export class SafeImageComponent extends ImageComponent {
 }
 
 AbstractComponent.registerComponent('image-component', (/** @type {any} */ data) => {
-	return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image);
+	const file = typeof data?.src === 'string' ? FILE_SRC.exec(data.src)?.[1] : undefined;
+	if (!file) return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image); // a table from before pictures were files
+	const image = ImageComponent.deserializeFromJSON({ ...data, src: BLANK }).image;
+	const component = new SafeImageComponent({ ...image, base64Url: data.src });
+	// The picture is read as this seat: a file it may not read is never drawn.
+	pictureUrl(file).then(
+		(url) => {
+			image.image.onload = () => {
+				/** @type {any} */ (component).recomputeBBox();
+				redraw();
+			};
+			image.image.src = url;
+		},
+		() => {}
+	);
+	return component;
 });

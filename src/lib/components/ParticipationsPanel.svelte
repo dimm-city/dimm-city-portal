@@ -4,7 +4,8 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { correctValues, isHost, ruleSet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
-	import { entriesAt, sheetHref, valueAt } from './participationView.js';
+	import { entriesAt, fileIdOf, sheetHref, valueAt } from './participationView.js';
+	import Picture from './Picture.svelte';
 
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
@@ -96,6 +97,7 @@
 									<ul class="entries">
 										{#each entries as entry, i (i)}
 											<li>
+												{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
 												<span>{textAt(entry, list.label)}</span>
 												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
 													{@const form = `${target.id}|${textAt(entry, list.key)}|${textAt(a, list.actions.key)}`}

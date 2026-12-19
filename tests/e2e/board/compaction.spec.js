@@ -7,6 +7,8 @@ import {
 	drawStroke,
 	expectSameCanvas,
 	inApp,
+	PNG_1PX,
+	putTestPicture,
 	joinSession,
 	placeToken,
 	state,
@@ -723,8 +725,8 @@ test('a player connected throughout a compaction whose own move is the last comm
 	bare.close();
 });
 
-/** Three base64 images of about 3.2 MB each: the snapshot is more than one page of 8 MB. */
-const bigImage = (id, z) => ({
+/** Three images of the table's one picture, each with about 3.2 MB of label: the snapshot is more than one page of 8 MB. */
+const bigImage = (id, z, src) => ({
 	commandType: 'add-element',
 	data: {
 		elemData: {
@@ -732,7 +734,7 @@ const bigImage = (id, z) => ({
 			zIndex: z,
 			id,
 			loadSaveData: {},
-			data: { src: 'data:image/png;base64,' + 'A'.repeat(3_200_000), label: '', width: 10, height: 10, transform: [1, 0, 50 * z, 0, 1, 50, 0, 0, 1] }
+			data: { src, label: 'A'.repeat(3_200_000), width: 10, height: 10, transform: [1, 0, 50 * z, 0, 1, 50, 0, 0, 1] }
 		}
 	}
 });
@@ -754,7 +756,8 @@ test('a snapshot of more than one page is read page by page', async ({ participa
 	const { host, ari, id } = await table(participant, app);
 	const bare = await bareHost(app, host);
 	await bare.strokes('a', 18);
-	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i))).ok).toBe(true);
+	const picture = await putTestPicture(host, PNG_1PX);
+	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i, picture))).ok).toBe(true);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 30_000 }).toBeGreaterThan(20);
 	const pages = countRequests(app, 'snapshotPage');
 	const late = await participant('late');
@@ -769,7 +772,8 @@ test('a compaction between two pages of the snapshot a late joiner reads: the jo
 	const { host, ari, id } = await table(participant, app);
 	const bare = await bareHost(app, host);
 	await bare.strokes('a', 18);
-	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i))).ok).toBe(true);
+	const picture = await putTestPicture(host, PNG_1PX);
+	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i, picture))).ok).toBe(true);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 30_000 }).toBeGreaterThan(20);
 	const first = (await hubState(host)).uptoId;
 	// The joiner's second page waits on the hub; the host compacts again meanwhile. Only the joiner's connection is counted.
@@ -939,7 +943,8 @@ test('a player who moves while offline and missed more than one page of commands
 	await inApp(ari, ({ m }) => m.socket.io.engine.close());
 	await expect.poll(() => connectedOf('Ari')).toBe(false);
 	// More than 8 MB of commands Ari misses: the catch-up takes two pages.
-	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i))).ok).toBe(true);
+	const picture = await putTestPicture(host, PNG_1PX);
+	for (let i = 0; i < 3; i++) expect((await bare.post(bigImage(`img-${i}`, 10 + i, picture))).ok).toBe(true);
 	await bare.strokes('s', 2);
 	// Ari moves the token while offline: it is sent again on the rejoin, between the catch-up's pages.
 	await nudge(ari, 40, 20);

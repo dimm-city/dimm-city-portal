@@ -1,12 +1,12 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elements, joinSession, inApp, placeImage, state, toasts } from '../helpers/portal.js';
+import { createSession, elements, joinSession, inApp, placeImage, PNG_1PX, putTestPicture, state, toasts } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // What the hub holds for a page that does not read is bounded. The bound is 12 MB here: above one page of a
 // catch-up read (8 MB and one command), so the page that comes back is not dropped again.
 test.use({ hubOptions: { ruleSets: [dimmCity], limits: { unreadBytes: 12e6 } } });
 
-const SRC = 'data:image/png;base64,' + Buffer.alloc(675_000, 'x').toString('base64');
+const PADDING = Buffer.alloc(675_000, 'x').toString('base64');
 
 test('a page that stops reading is dropped, comes back in its seat by itself and has every command', async ({ participant, app }) => {
 	const host = await participant('host');
@@ -15,6 +15,8 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 	await joinSession(ari, app.url, id, 'Ari');
 	const before = await state(ari);
 	const socketId = await inApp(ari, ({ m }) => m.socket.id);
+
+	const src = await putTestPicture(host, PNG_1PX);
 
 	// The page's script stops, so nothing it is sent is read.
 	const cdp = await ari.context().newCDPSession(ari);
@@ -29,7 +31,7 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 	while (open() === connectionsBefore) {
 		expect(posted, 'the page was never dropped').toBeLessThan(300);
 		const answer = await inApp(host, ({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', { ...a, ...m.commandFence() }, resolve)), {
-			data: placeImage(`big${posted}`, SRC, 100 + posted, 100, 5 + posted),
+			data: placeImage(`big${posted}`, src, 100 + posted, 100, 5 + posted, 50, 50, PADDING),
 			clientId: 'raw',
 			seq: posted + 1
 		});

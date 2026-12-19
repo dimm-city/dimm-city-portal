@@ -165,6 +165,10 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 				.sort((a, b) => a.zIndex - b.zIndex)
 		);
 		expect(arrived.map((e) => e.name)).toEqual(saved.elements.map((e) => e.name));
-		arrived.forEach((e, i) => expect(e.data).toEqual(saved.elements[i].data));
+		// A picture of an old scene file is put as a file of the table when it is loaded, and the board names the file.
+		arrived.forEach((e, i) => {
+			const wanted = saved.elements[i].data;
+			expect(e.data).toEqual(e.name === 'image-component' ? { ...wanted, src: expect.stringMatching(/^file:[A-Za-z0-9_-]+$/) } : wanted);
+		});
 	}
 });

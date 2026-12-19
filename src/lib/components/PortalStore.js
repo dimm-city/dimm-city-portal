@@ -484,6 +484,7 @@ function onPortalError(error) {
 /** Forget everything about the current session. Local profile fields stay. */
 function resetSession() {
 	epoch = '';
+	forgetPictures();
 	sessionId.set(null);
 	sessionName.set(null);
 	players.set([]);
@@ -701,6 +702,60 @@ async function changeItem(event, fields) {
 	} catch {
 		return { ok: false, error: 'The connection dropped; the change may or may not have reached the hub.' };
 	}
+}
+
+/**
+ * Put a picture at the table as a file (`files.put`, the one way a picture gets there) and say its id. The board, an item or a
+ * participation then names the file by that id. Never rejects.
+ * @param {Blob} blob - a PNG, JPEG, WebP or GIF of at most 1 000 000 bytes
+ * @returns {Promise<{ ok: true, file: string } | { ok: false, error: string }>}
+ */
+export async function putPicture(blob) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
+	const file = crypto.randomUUID();
+	try {
+		const result = await socket.emitWithAck('filePut', { op: crypto.randomUUID(), file, type: blob.type, bytes: await blob.arrayBuffer() });
+		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; the picture may or may not have reached the hub.' };
+	}
+}
+
+/** The address a file's picture is shown from, by file id: made once for each file and kept until the session is left. @type {Map<string, Promise<string>>} */
+const pictureUrls = new Map();
+
+/**
+ * Read a file the hub lets this seat read (`files.get`, asked again for each file) and give its address for an `<img>`. Rejects
+ * when the seat may not read it or the hub is out of reach; the next call asks again.
+ * @param {string} file
+ * @returns {Promise<string>}
+ */
+export function pictureUrl(file) {
+	let found = pictureUrls.get(file);
+	if (!found) {
+		found = readPicture(file);
+		pictureUrls.set(file, found);
+		found.catch(() => pictureUrls.delete(file));
+	}
+	return found;
+}
+
+/** @param {string} file @param {boolean} [again] */
+async function readPicture(file, again = false) {
+	if (!socket?.connected) throw new Error('Offline');
+	const answer = await socket.emitWithAck('fileGet', { file });
+	if (!answer?.ok && !again && typeof answer?.retryAfterMs === 'number') {
+		await new Promise((resolve) => setTimeout(resolve, answer.retryAfterMs));
+		return readPicture(file, true);
+	}
+	if (!answer?.ok || !answer.raw) throw new Error(answer?.error ?? 'No such file.');
+	return URL.createObjectURL(new Blob([answer.raw.body], { type: answer.raw.type }));
+}
+
+/** Let go of the pictures of the session just left. */
+function forgetPictures() {
+	for (const url of pictureUrls.values()) url.then((u) => URL.revokeObjectURL(u), () => {});
+	pictureUrls.clear();
 }
 
 /** @param {string} id */

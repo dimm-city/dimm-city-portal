@@ -11,6 +11,8 @@ import {
 	inApp,
 	joinSession,
 	placeImage,
+	putTestPicture,
+	UNDECODABLE_PNG,
 	placeToken,
 	rawPost,
 	state,
@@ -144,7 +146,7 @@ test('the host duplicates a selection; undo and redo take the copies away and br
 	expect(posted.map((c) => c.data.elemData.id).sort()).toEqual(copies);
 
 	// A player cannot take a copy for a token (bo has none yet).
-	const claim = await rawPost(bo, placeImage(copies[0], 'data:image/png;base64,AAAA', 10, 10));
+	const claim = await rawPost(bo, placeImage(copies[0], await putTestPicture(bo, UNDECODABLE_PNG), 10, 10));
 	expect(claim.ok).toBe(false);
 
 	await host.keyboard.press('Control+z');
@@ -257,7 +259,7 @@ test('an image that cannot be decoded blanks nobody and a late joiner draws norm
 	await expect.poll(() => drawnPixels(host)).toBeGreaterThan(0);
 	const drawn = await drawnPixels(host);
 
-	const ack = await rawPost(ari, placeImage('bad-image', 'data:image/png;base64,AAAA', 100, 100));
+	const ack = await rawPost(ari, placeImage('bad-image', await putTestPicture(ari, UNDECODABLE_PNG), 100, 100));
 	expect(ack.ok).toBe(true);
 	// The raw post bypasses the sender's own editor, so the sender is not compared.
 	await expectSameCanvas([host, bo], 2);

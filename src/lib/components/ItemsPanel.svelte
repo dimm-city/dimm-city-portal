@@ -1,6 +1,8 @@
 <script>
 	import { Field } from '@dimm-city/ui';
-	import { deleteItem, hideItem, isHost, items, putItem, players, showItem } from './PortalStore.js';
+	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
+	import Picture from './Picture.svelte';
+	import { itemParts } from './participationView.js';
 	import { toast } from './toast.js';
 
 	let title = $state('');
@@ -23,11 +25,10 @@
 		text = '';
 	}
 
-	// An item's data is the site's or the host's: it is drawn as text, never as markup.
+	// An item's data is the site's or the host's: it is drawn as text, never as markup, through its type's view when the rule set
+	// gives one (labels and fields by path, a picture by file id, a safe link) and as a plain entry when it does not.
 	/** @param {any} item */
-	const titleOf = (item) => (typeof item.data?.title === 'string' ? item.data.title : item.type);
-	/** @param {any} item */
-	const textOf = (item) => (typeof item.data?.text === 'string' ? item.data.text : '');
+	const partsOf = (item) => itemParts($ruleSet?.views?.items?.[item.type], item);
 	/** @param {any} item */
 	const sharedWith = (item) =>
 		item.audience === 'everyone'
@@ -42,14 +43,22 @@
 		<summary>{$isHost ? 'Items' : 'Shown to you'}</summary>
 		<ul>
 			{#each $items as item (item.id)}
+				{@const parts = partsOf(item)}
 				<li data-item={item.id}>
-					<strong>{titleOf(item)}</strong>
+					<strong>{parts.title}</strong>
 					{#if $isHost}<small>Shown to {sharedWith(item)}</small>{/if}
-					{#if textOf(item)}<p>{textOf(item)}</p>{/if}
+					{#if parts.picture}<Picture id={parts.picture.file} alt={parts.picture.alt} />{/if}
+					{#if parts.fields.length}
+						<dl class="fields">
+							{#each parts.fields as f (f.label)}<div><dt>{f.label}</dt><dd>{f.value}</dd></div>{/each}
+						</dl>
+					{/if}
+					{#if parts.text}<p>{parts.text}</p>{/if}
+					{#if parts.link}<a href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
 					{#if $isHost}
 						<div class="actions">
 							<button type="button" onclick={() => done(showItem(item.id, 'everyone'))}>Show to everyone</button>
-							<select aria-label="Seat for {titleOf(item)}" bind:value={picked[item.id]}>
+							<select aria-label="Seat for {parts.title}" bind:value={picked[item.id]}>
 								<option value="">Choose a seat</option>
 								{#each $players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 							</select>
@@ -108,5 +117,18 @@
 		.items-panel {
 			background: Canvas;
 		}
+	}
+	.fields {
+		margin: 0;
+	}
+	.fields div {
+		display: flex;
+		gap: 0.5rem;
+	}
+	.fields dt {
+		opacity: 0.75;
+	}
+	.fields dd {
+		margin: 0;
 	}
 </style>
