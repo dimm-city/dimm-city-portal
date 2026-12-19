@@ -163,6 +163,9 @@ test.describe('a table, from open to delete', () => {
 		await expect(dialog(page)).toContainText('discards the unfinished sitting');
 		await answer(page, 'Close friday-again');
 		await expect(stateOf(page)).toHaveText('closed');
+		// A closed table is drawn from its receipt alone: no seats, log or settings.
+		await expect(page.locator('[data-receipt="friday-again"]')).toContainText('Discarded');
+		await expect(page.getByRole('button', { name: 'Save settings' })).toHaveCount(0);
 		await page.getByRole('button', { name: 'Delete friday-again' }).click();
 		await expect(dialog(page)).toContainText('friday-again');
 		await answer(page, 'Keep it');

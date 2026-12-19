@@ -59,14 +59,16 @@
 		}
 		view = answer;
 		name = answer.name;
+		record = null;
+		operations = [];
+		moreOperations = false;
+		// A closed table is its name, its state and the close's receipt, nothing more: there is nothing else to read.
+		if (answer.state === 'closed') return;
 		invites = answer.settings.invites;
 		guestsPrivate = answer.settings.privateForGuests;
 		autoEnd = answer.settings.autoEndDays === null ? '' : String(answer.settings.autoEndDays);
 		autoDelete = answer.settings.autoDeleteDays === null ? '' : String(answer.settings.autoDeleteDays);
 		ruleset = answer.settings.ruleset ?? '';
-		record = null;
-		operations = [];
-		moreOperations = false;
 		await readEvents(true);
 		if (operator && ['paused', 'ended'].includes(answer.state)) {
 			const header = await call('GET', `/rooms/${encodeURIComponent(room)}/sittings/${answer.sitting}/record`);
@@ -318,6 +320,17 @@
 			</Card>
 		{/if}
 
+		{#if sitting === 'closed'}
+			<Card title="Closed" headingLevel={3}>
+				<p>This table was closed and accepts nothing more. Only the receipt is kept.</p>
+				<dl class="facts" data-receipt={room}>
+					<div><dt>At</dt><dd>{when(view.receipt?.at)}</dd></div>
+					<div><dt>Sitting</dt><dd>{view.receipt?.sitting ?? 'none'}</dd></div>
+					<div><dt>Last number</dt><dd>{view.receipt?.finalSeq}</dd></div>
+					<div><dt>Discarded</dt><dd>{view.receipt?.discarded ? 'yes' : 'no'}</dd></div>
+				</dl>
+			</Card>
+		{:else}
 		<Card title="Log" headingLevel={3}>
 			<p><small>What was said and rolled at the table, as {operator ? 'everyone could see it' : 'you saw it'}.</small></p>
 			{#if events.length}
@@ -335,8 +348,9 @@
 			{/if}
 			<ButtonRow><Button variant="secondary" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
 		</Card>
+		{/if}
 
-		{#if operator}
+		{#if operator && sitting !== 'closed'}
 			<Card title="Settings" headingLevel={3}>
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
@@ -379,7 +393,9 @@
 					{/if}
 				</Card>
 			{/if}
+		{/if}
 
+		{#if operator}
 			<Card title="Close or delete" headingLevel={3}>
 				<p>Closing discards the unfinished sitting. Deleting removes the table and its id for good.</p>
 				<ButtonRow>
