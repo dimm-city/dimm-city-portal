@@ -29,15 +29,16 @@ import { createDecisions } from './decisions.js';
 import { createAdmin } from './admin.js';
 import { createWriteOp } from './writeOp.js';
 import { createLoader } from './loader.js';
+import { createTablePeople } from './tablePeople.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
-import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
+import { eventsFor, feedTime, isForSeat, playersView, sessionState, stateOf, trimFeed, viewer } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
 import { createAccounts } from './accounts/service.js';
-import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
-import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_CLAIMS, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
+import { PERSON_ID } from './accounts/people.js';
+import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
@@ -544,6 +545,7 @@ export function createPortalServer(io, options = {}) {
 		return session;
 	};
 	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad });
+	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
@@ -599,30 +601,6 @@ export function createPortalServer(io, options = {}) {
 		await readAdmin();
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
-
-	/** The caller a person is at a table: its host seat if they host it, else the seat bound to them; null at a table that is none of theirs or a site's. @param {SessionRecord} session @param {string} person @returns {Caller|null} */
-	function personSeat(session, person) {
-		if (session.owner !== null || !accounts?.kept) return null;
-		const seat = session.host.userId === person ? session.host : seatOf(session, person);
-		return seat ? seatCaller(session, seat, person) : null;
-	}
-
-	/** What `authorize` needs of a table to place a person at it. @param {SessionRecord} session */
-	const roomAbout = (session) => ({
-		id: session.sessionId,
-		owner: session.owner,
-		...(accounts?.kept ? { host: session.host.userId, bound: [...session.players.values()].flatMap((q) => (!q.host && q.userId ? [q.userId] : [])) } : {})
-	});
-
-	/** @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
-	const seatCaller = (session, player, person) => ({
-		kind: 'seat',
-		room: session.sessionId,
-		seat: player.id,
-		incarnation: player.incarnation,
-		host: player.host,
-		person
-	});
 
 	/**
 	 * A seat ticket, if it is good now: signed with the key of a site that is not revoked, for this Portal, for a table
@@ -1095,9 +1073,6 @@ export function createPortalServer(io, options = {}) {
 		);
 	}
 
-	/** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
-	const stateOf = (session) => (session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active');
-
 	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
 	function roomView(session, caller) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
@@ -1136,65 +1111,6 @@ export function createPortalServer(io, options = {}) {
 			})
 		);
 		return { ok: true, rooms };
-	}
-
-	/** Whether a person's list of tables holds as many as it may (`MAX_TABLES`): a table they opened or joined beyond it would be lost to them. @param {string} person */
-	const listFull = (person) => (accounts?.people?.tablesOf(person).length ?? 0) >= MAX_TABLES;
-
-	/** The tables a person hosts or has a seat at, wherever they sign in; one that is gone, or no longer theirs, is forgotten. @param {string} person */
-	async function personRooms(person) {
-		/** @type {Record<string, any>[]} */
-		const rooms = [];
-		for (const room of accounts?.people?.tablesOf(person) ?? []) {
-			const session = await fetchSession(room).catch(() => undefined);
-			const as = session && !session.closed ? personSeat(session, person) : null;
-			if (session === undefined) continue; // not readable now: kept
-			if (!session || !as) {
-				await accounts?.people?.dropTable(person, room);
-				continue;
-			}
-			rooms.push({ room, name: session.name, state: stateOf(session), role: session.host.userId === person ? 'host' : 'player' });
-		}
-		return { ok: true, rooms };
-	}
-
-	/**
-	 * Make a seat a person's, stored before it is confirmed: the table's change is written, then the seat is theirs and their list
-	 * has it. Refused (`failed`) when the seat is another's by then.
-	 * @param {SessionRecord} session @param {PlayerRecord} player @param {string} person @param {() => void} then @param {() => void} failed
-	 */
-	function bindSeat(session, player, person, then, failed) {
-		inOrder(session, () => {
-			if (player.userId && player.userId !== person) return failed();
-			store(
-				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) })),
-				() => {
-					player.userId = person;
-					accounts?.people?.addTable(person, session.sessionId);
-					then();
-				},
-				failed
-			);
-		});
-	}
-
-	/**
-	 * A guest who signs in keeps what their browser holds: each seat they can show the secret of, at a table no site runs, that nobody
-	 * has bound, and where they have no seat yet, becomes theirs. Nothing else is touched.
-	 * @param {string} person @param {Record<string, any>} p
-	 */
-	async function claimSeats(person, p) {
-		if (!Array.isArray(p.seats) || p.seats.length > MAX_CLAIMS) return fail(400, `Name at most ${MAX_CLAIMS} seats.`);
-		let claimed = 0;
-		for (const c of p.seats) {
-			if (!isPlainObject(c) || typeof c.room !== 'string' || !ID_PATTERN.test(c.room) || typeof c.seat !== 'string') continue;
-			const session = await fetchSession(c.room).catch(() => null);
-			const player = session?.players.get(c.seat);
-			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || listFull(person)) continue;
-			await new Promise((done) => bindSeat(session, player, person, () => ((claimed += 1), done(undefined)), () => done(undefined)));
-		}
-		return { ok: true, claimed };
 	}
 
 	const runAccountCommand = accountCommands({

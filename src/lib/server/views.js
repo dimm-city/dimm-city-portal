@@ -122,3 +122,6 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		fog: session.fog.map((entry) => entry.op)
 	};
 }
+
+/** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
+export const stateOf = (session) => (session.closed ? 'closed' : !session.sittingId ? 'none' : session.sittingEnded ? 'ended' : session.paused ? 'paused' : 'active');
