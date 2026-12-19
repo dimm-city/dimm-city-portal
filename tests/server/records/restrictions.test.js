@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { world, opId, importOn } from './recordFixtures.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { CODES } from '../../../src/lib/server/codes.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
 after(removeTmpDirs);
 
@@ -13,8 +14,8 @@ after(removeTmpDirs);
  * The reproduction: `hero` private (`off` is what "turning it off" sets) and a second target `two` shared with everyone; the hidden items
  * `note`, `spare` and `log`, and `shown`, which everyone sees. The record is filled with `log` until it refuses.
  */
-async function table({ dir, off = 'host' } = {}) {
-	const t = await world({ dir });
+async function table({ dir, storage, off = 'host' } = {}) {
+	const t = await world(storage ? { storage } : { dir });
 	assert.equal((await t.register('hero', { audience: off === 'host' ? 'host' : ['ana'] })).status, 200);
 	assert.equal((await t.register('two', { audience: 'everyone' })).status, 200);
 	for (const id of ['note', 'spare', 'log']) assert.equal((await t.table.send('PUT', `/items/${id}`, { type: 'handout', audience: 'host', data: {} })).status, 200);
@@ -24,7 +25,8 @@ async function table({ dir, off = 'host' } = {}) {
 	for (;;) {
 		const r = await t.table.send('PATCH', '/items/log', { version, data: { version } });
 		if (r.status !== 200) {
-			assert.equal(r.body.code, CODES.recordFull);
+			// 503 where the storage refuses to keep the mark (below): the refusal is then not answered as record_full.
+			assert.ok(r.body.code === CODES.recordFull || r.status === 503, JSON.stringify(r.body));
 			break;
 		}
 		version = r.body.version;
@@ -50,6 +52,7 @@ async function restrictAndFree(t) {
 	assert.deepEqual(await t.table.send('PATCH', '/items/note', { op: hide, audience: 'host', version: 1 }), hidden);
 	assert.equal((await t.table.send('DELETE', '/targets/two')).status, 200, 'room is freed');
 	assert.equal((await t.table.send('DELETE', '/items/spare')).status, 200);
+	return { turnOff, off, hide, hidden };
 }
 
 describe('once the record has refused something as full, a delayed enable is refused too', () => {
@@ -65,10 +68,33 @@ describe('once the record has refused something as full, a delayed enable is ref
 		});
 	}
 
-	test('the same after the hub is restarted from storage between freeing the room and the enables', { timeout: 120_000 }, async () => {
+	test('the same after the hub is restarted from storage between freeing the room and the enables; a retry is answered alike after it', { timeout: 120_000 }, async () => {
 		const t = await table({ dir: await tmpDir() });
-		await restrictAndFree(t);
+		const { turnOff, off, hide, hidden } = await restrictAndFree(t);
 		await t.restart();
+		await refusedFull(delayed(t.table.send));
+		assert.deepEqual(await t.table.send('PATCH', '/targets/hero', { op: turnOff, audience: t.off, expect: 1 }), off);
+		assert.deepEqual(await t.table.send('PATCH', '/items/note', { op: hide, audience: 'host', version: 1 }), hidden);
+		await t.close();
+	});
+
+	test('a restriction that changes nothing is not answered as done while the mark cannot be stored', { timeout: 120_000 }, async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		let refuseMark = true;
+		const marked = (meta) => JSON.stringify(meta.records ?? []).includes('"reductionsOnly":true');
+		const storage = { ...real, saveMeta: async (id, meta) => (refuseMark && marked(meta) ? Promise.reject(new Error('disk full')) : real.saveMeta(id, meta)) };
+		const t = await table({ storage });
+		const hide = opId();
+		const turnOff = opId();
+		assert.equal((await t.table.send('PATCH', '/items/note', { op: hide, audience: 'host', version: 1 })).status, 503, 'not done: the mark is not kept');
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { op: turnOff, audience: 'host', expect: 1 })).status, 503);
+		refuseMark = false;
+		const hidden = await t.table.send('PATCH', '/items/note', { op: hide, audience: 'host', version: 1 });
+		assert.deepEqual([hidden.status, hidden.body], [200, { ok: true, id: 'note', version: 1 }], 'the same operation, once the mark is kept');
+		assert.equal((await t.table.send('PATCH', '/targets/hero', { op: turnOff, audience: 'host', expect: 1 })).status, 200);
+		assert.equal((await t.table.send('DELETE', '/targets/two')).status, 200, 'room is freed');
+		assert.equal((await t.table.send('DELETE', '/items/spare')).status, 200);
 		await refusedFull(delayed(t.table.send));
 		await t.close();
 	});
@@ -86,6 +112,7 @@ describe('once the record has refused something as full, a delayed enable is ref
 		const send = (method, path, body) => imp.other.call(imp.site.key, method, `/rooms/c12${path}`, { op: opId(), sitting: t.table.sitting, generation: resumed.body.generation, ...body });
 		await refusedFull(delayed(send));
 		assert.equal((await send('PATCH', '/items/note', { version: 1, data: {} })).body.code, CODES.recordFull, 'any ordinary operation');
+		assert.equal((await send('PUT', '/seats/cy', { name: 'Cy' })).body.code, CODES.recordFull, 'no seat, so no new incarnation to share with');
 		assert.equal((await send('DELETE', '/items/log', {})).status, 200, 'reductions still go');
 		assert.equal((await imp.other.call(imp.site.key, 'GET', '/rooms/c12/export')).status, 409, 'a table resumed and not frozen again is not exported');
 		await imp.other.close();
