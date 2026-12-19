@@ -65,9 +65,22 @@ export async function startHub(options = {}, ioOptions = {}) {
 function recorder(socket) {
 	/** @type {{ event: string, args: any[] }[]} */
 	const log = [];
-	socket.onAny((event, ...args) => log.push({ event, args }));
+	socket.onAny((event, ...args) => {
+		log.push({ event, args });
+		// The sitting and generation the socket is in, as the client keeps them: every command names them.
+		if (['sessionCreated', 'sessionJoined', 'sittingChanged'].includes(event)) {
+			/** @type {any} */ (socket).fence = { sitting: args[0]?.sitting, generation: args[0]?.generation };
+		}
+	});
 	/** @type {any} */ (socket).log = log;
 }
+
+/**
+ * The sitting and generation the socket was last told, for a `postCommand` sent by hand.
+ * @param {import('socket.io-client').Socket} socket
+ * @returns {{ sitting?: string, generation?: string }}
+ */
+export const fenceOf = (socket) => /** @type {any} */ (socket).fence ?? {};
 
 /**
  * @param {import('socket.io-client').Socket} socket
@@ -151,7 +164,7 @@ export const post = (socket, data, clientId = 'c1') => {
 	posted.set(socket, used);
 	const seq = (used.get(clientId) ?? 0) + 1;
 	used.set(clientId, seq);
-	return emitAck(socket, 'postCommand', { data, clientId, seq });
+	return emitAck(socket, 'postCommand', { data, clientId, seq, ...fenceOf(socket) });
 };
 
 // ---- command shapes, matching the serialized js-draw commands in docs/reference/jsdraw-command-fixtures.json ----

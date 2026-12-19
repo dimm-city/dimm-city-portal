@@ -1,7 +1,9 @@
 import { test, describe, after } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../src/lib/server/PortalServer.js';
-import { startHub, createSession, joinSession, received, settle, emitAck, addElement, strokeElem } from './fixtures.js';
+import { startHub, createSession, joinSession, received, settle, emitAck, addElement, strokeElem, fenceOf } from './fixtures.js';
 import { removeTmpDirs, rejoin, tmpDir, until } from './storeFixtures.js';
 
 after(removeTmpDirs);
@@ -9,7 +11,7 @@ after(removeTmpDirs);
 const stroke = (id, zIndex = 1) => ({ ...strokeElem(id), zIndex });
 const cmd = (id) => addElement(stroke(id));
 /** A command as the client outbox sends it: the operation id is `clientId` and `seq`. */
-const post = (socket, data, seq, extra = {}, clientId = 'c1') => emitAck(socket, 'postCommand', { data, clientId, seq, ...extra });
+const post = (socket, data, seq, extra = {}, clientId = 'c1') => emitAck(socket, 'postCommand', { data, clientId, seq, ...fenceOf(socket), ...extra });
 
 /** A storage whose appends can be held or failed, over real files. */
 function gated(dir) {
@@ -274,5 +276,152 @@ describe('sittings and generations', () => {
 		assert.equal((await post(back.socket, cmd('e'), 5, named(resumed.generation))).ok, false, 'still paused');
 		void joined;
 		await second.close();
+	});
+});
+
+/** A storage whose metadata writes can be held or failed, over real files. */
+function gatedMeta(dir) {
+	const real = createFileStorage(dir);
+	const gate = { held: null, release: null, fail: false };
+	const storage = {
+		...real,
+		saveMeta: async (id, meta) => {
+			if (gate.fail) throw new Error('disk full');
+			if (gate.held) await gate.held;
+			return real.saveMeta(id, meta);
+		}
+	};
+	gate.hold = () => (gate.held = new Promise((r) => (gate.release = () => ((gate.held = null), r()))));
+	return { storage, gate, real };
+}
+
+describe('review: what waits for storage is bounded and ordered', () => {
+	test('a seat that floods commands while storage is slow is refused at once beyond a small bound', async () => {
+		const { storage, gate } = gated(await tmpDir());
+		const t = await startHub({ storage });
+		const hostSocket = await t.connect();
+		const created = await createSession(hostSocket);
+		gate.hold();
+		const answers = [];
+		const fence = { sitting: created.sitting, generation: created.generation };
+		for (let i = 1; i <= 60; i++) post(hostSocket, cmd(`h${i}`), i, fence, 'h').then((a) => answers.push(a), () => {});
+		await settle(150);
+		assert.ok(answers.length >= 40, `only ${answers.length} of 60 were answered while storage was held`);
+		assert.ok(answers.every((a) => a.ok === false));
+		gate.release();
+		await until(() => answers.length === 60, 'every answer');
+		await t.close();
+	});
+
+	test('a command that names no sitting or generation is refused and changes nothing', async () => {
+		const t = await startHub({ storage: createFileStorage(await tmpDir()) });
+		const hostSocket = await t.connect();
+		const created = await createSession(hostSocket);
+		for (const extra of [{}, { sitting: created.sitting }, { generation: created.generation }]) {
+			const answer = await emitAck(hostSocket, 'postCommand', { data: cmd('a'), clientId: JSON.stringify(extra), seq: 1, ...extra });
+			assert.equal(answer.ok, false, JSON.stringify(extra));
+		}
+		assert.deepEqual((await emitAck(hostSocket, 'commandsSince', 0)).commands, []);
+		await t.close();
+	});
+
+	test('one user joining from two tabs while the seat is being stored gets one seat', async () => {
+		const { storage, gate } = gatedMeta(await tmpDir());
+		const USERS = { host: { id: 'u-host', name: 'Host' }, ada: { id: 'u-ada', name: 'Ada' } };
+		const t = await startHub({ storage, authenticate: (h) => USERS[h.auth?.token] });
+		const hostSocket = await t.connect({ token: 'host' });
+		const created = await createSession(hostSocket);
+		const a = await t.connect({ token: 'ada' });
+		const b = await t.connect({ token: 'ada' });
+		gate.hold();
+		a.emit('joinSession', { sessionId: created.sessionId, player: { name: 'x' } });
+		b.emit('joinSession', { sessionId: created.sessionId, player: { name: 'x' } });
+		await settle(80);
+		gate.release();
+		await until(() => received(a, 'sessionJoined').length && received(b, 'sessionJoined').length, 'both joined');
+		assert.equal(received(a, 'sessionJoined')[0][0].player.id, received(b, 'sessionJoined')[0][0].player.id);
+		assert.equal(received(b, 'sessionJoined')[0][0].players.length, 1, 'one seat');
+		await t.close();
+	});
+
+	test("the host's leave is acknowledged once the end is stored", async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		const gate = { held: null, release: null };
+		const storage = { ...real, remove: async (id) => (await gate.held, real.remove(id)) };
+		gate.held = new Promise((r) => (gate.release = r));
+		const t = await startHub({ storage });
+		const hostSocket = await t.connect();
+		await createSession(hostSocket);
+		let acked = false;
+		hostSocket.emit('leaveSession', () => (acked = true));
+		await settle(80);
+		assert.equal(acked, false);
+		gate.release();
+		await until(() => acked, 'the ack');
+		await t.close();
+	});
+});
+
+describe('review: a write that failed after it reached the disk', () => {
+	test('the change confirmed under the same id is the one a restart keeps', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		let lie = true;
+		const storage = {
+			...real,
+			appendCommand: async (id, command) => {
+				await real.appendCommand(id, command);
+				if (lie) {
+					lie = false;
+					throw new Error('timed out'); // written, but reported as failed
+				}
+			}
+		};
+		const first = await startHub({ storage });
+		const hostSocket = await first.connect();
+		const created = await createSession(hostSocket);
+		assert.equal((await post(hostSocket, cmd('refused'), 1)).ok, false);
+		assert.deepEqual(await post(hostSocket, cmd('confirmed'), 2), { ok: true, id: 1 });
+		await first.hub.flush();
+		await first.close();
+
+		const second = await startHub({ storage: createFileStorage(dir) });
+		const back = await rejoin(second, created);
+		const ids = (await emitAck(back.socket, 'commandsSince', 0)).commands.map((c) => c.data.data.elemData.id);
+		assert.deepEqual(ids, ['confirmed']);
+		await second.close();
+	});
+});
+
+describe('data stored before sittings', () => {
+	test('loads, gets a sitting and a generation that it keeps, and still answers a repeat from its log', async () => {
+		const dir = await tmpDir();
+		const first = await startHub({ storage: createFileStorage(dir) });
+		const hostSocket = await first.connect();
+		const created = await createSession(hostSocket);
+		assert.deepEqual(await post(hostSocket, cmd('a'), 1), { ok: true, id: 1 });
+		await first.hub.flush();
+		await first.close();
+		const file = path.join(dir, created.sessionId, 'meta.json');
+		const { sittingId, generation, paused, ...old } = JSON.parse(await fs.readFile(file, 'utf8'));
+		assert.equal(typeof sittingId, 'string');
+		void generation, paused;
+		await fs.writeFile(file, JSON.stringify(old));
+
+		const second = await startHub({ storage: createFileStorage(dir) });
+		const back = await rejoin(second, created);
+		assert.equal(typeof back.joined.sitting, 'string');
+		assert.equal(typeof back.joined.generation, 'string');
+		assert.equal(back.joined.paused, false);
+		assert.deepEqual(await post(back.socket, cmd('a'), 1), { ok: true, id: 1 }, 'a repeat');
+		await second.hub.flush();
+		await second.close();
+
+		const third = await startHub({ storage: createFileStorage(dir) });
+		const again = await rejoin(third, created);
+		assert.equal(again.joined.sitting, back.joined.sitting, 'the sitting it was given is kept');
+		assert.equal(again.joined.generation, back.joined.generation);
+		await third.close();
 	});
 });

@@ -126,10 +126,10 @@ async function bareHost(app, page) {
 		transports: ['websocket'],
 		auth: { sessionId, playerId: player.id, secret: credentials.secret }
 	});
-	await new Promise((resolve) => socket.once('sessionJoined', resolve));
+	const { sitting, generation } = await new Promise((resolve) => socket.once('sessionJoined', resolve));
 	let seq = 0;
 	return {
-		post: (data) => socket.emitWithAck('postCommand', { data, clientId: 'bare', seq: ++seq }),
+		post: (data) => socket.emitWithAck('postCommand', { data, clientId: 'bare', seq: ++seq, sitting, generation }),
 		/** `n` strokes, each its own command; ids are `${prefix}-${i}`. */
 		async strokes(prefix, n) {
 			for (let i = 0; i < n; i++) {

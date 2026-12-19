@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { emitAck, received, strokeElem } from './fixtures.js';
+import { emitAck, fenceOf, received, strokeElem } from './fixtures.js';
 
 /** Shared by the persistence tests. */
 
@@ -40,7 +40,7 @@ export function sender(socket, clientId = 'c1') {
 		seq: 0,
 		lastId: 0,
 		send: async (data) => {
-			const ack = await emitAck(socket, 'postCommand', { data, clientId, seq: ++me.seq });
+			const ack = await emitAck(socket, 'postCommand', { data, clientId, seq: ++me.seq, ...fenceOf(socket) });
 			if (ack.ok) me.lastId = ack.id;
 			return ack;
 		}

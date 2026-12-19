@@ -17,7 +17,8 @@ import {
 	transformElement,
 	placeToken,
 	costOf,
-	countNodes
+	countNodes,
+	fenceOf
 } from './fixtures.js';
 import { compact, counting, readLog, rejoin, removeTmpDirs, sender, stroke, tmpDir, until } from './storeFixtures.js';
 
@@ -329,7 +330,7 @@ describe('derived numbers are the ones play computes', () => {
 		ok(await t.host.send(next(4)), 's4');
 		const tryFifth = async (hub) => {
 			const socket = (await rejoin(hub, t.created)).socket;
-			return emitAck(socket, 'postCommand', { data: next(5), clientId: 'z', seq: 1 });
+			return emitAck(socket, 'postCommand', { data: next(5), clientId: 'z', seq: 1, ...fenceOf(socket) });
 		};
 		const before = await tryFifth(t.hub);
 		assert.equal(before.ok, false, 'one byte short is refused before the restart');

@@ -13,7 +13,8 @@ import {
 	emitAck,
 	post,
 	addElement,
-	strokeElem
+	strokeElem,
+	fenceOf
 } from './fixtures.js';
 
 const EVENTS = [
@@ -216,7 +217,7 @@ describe('malformed input never takes the hub down', () => {
 	test('a disconnect storm leaves the hub usable', async () => {
 		const { host, player } = await hostAndPlayer(t);
 		for (let i = 0; i < 5; i++) {
-			player.emit('postCommand', { data: addElement(strokeElem(`s${i}`)), clientId: 'c', seq: i + 1 });
+			player.emit('postCommand', { data: addElement(strokeElem(`s${i}`)), clientId: 'c', seq: i + 1, ...fenceOf(player) });
 		}
 		player.disconnect();
 		host.disconnect();

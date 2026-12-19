@@ -26,6 +26,7 @@ import { boundUnread } from './unreadBound.js';
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
  * @property {Map<string, Bucket>} [buckets] - this seat's rate limits, by event; made when first used
  * @property {{ count: number, cost: number }} [share] - this seat's commands in the retained log; counted when first needed
+ * @property {number} [waiting] - this seat's commands, pauses and resumes queued behind the session's writes (`inOrder`)
  */
 
 /**
@@ -111,6 +112,8 @@ const MAX_USER_ID_LENGTH = 128;
 const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 const MAX_CLIENT_IDS_PER_SEAT = 16;
+/** How many of a seat's commands, pauses and resumes may wait for the session's writes; beyond it they are refused at once. */
+const MAX_WAITING_PER_SEAT = 16;
 const MAX_DICE_ROLLS = 50;
 const MAX_CHAT_MESSAGES = 100;
 const MAX_CHAT_LENGTH = 500;
@@ -875,15 +878,17 @@ export function createPortalServer(io, options = {}) {
 
 	/**
 	 * @param {SessionRecord} session
+	 * @param {() => void} [done] - called once the end is stored
 	 */
-	function destroySession(session) {
+	function destroySession(session, done) {
 		cancelEmptyTimer(session);
 		session.sittingEnded = true;
 		sessions.delete(session.sessionId);
-		// The table is told once the end is stored: a restart before that finds the sitting still going.
+		// The table, and the host, are told once the end is stored: a restart before that finds the sitting still going.
 		persistRemoval(session, () => {
 			io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
 			for (const s of socketsInRoom(session.sessionId)) unbind(s);
+			done?.();
 		});
 	}
 
@@ -1094,13 +1099,11 @@ export function createPortalServer(io, options = {}) {
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} player
 	 * @param {boolean} [keepSeat] - with a hook the seat stays
-	 * @param {() => void} [done] - called once what is pending for the session has been written
+	 * @param {() => void} [done] - called once the end is stored, or what is pending for the session has been tried
 	 */
 	function leave(socket, session, player, keepSeat = !!socket && users.has(socket), done) {
-		if (player.host) {
-			destroySession(session);
-			return done?.();
-		}
+		if (player.host) return destroySession(session, done);
+
 		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
 		if (!keepSeat) {
 			session.players.delete(player.id);
@@ -1115,7 +1118,6 @@ export function createPortalServer(io, options = {}) {
 		player.connections = 0;
 		broadcastPlayers(session);
 		startEmptyTimerIfNeeded(session);
-		// The leaver is answered once the leave is stored.
 		const w = writers.get(session.sessionId);
 		if (done) w ? w.tail.then(done) : done();
 	}
@@ -1286,18 +1288,25 @@ export function createPortalServer(io, options = {}) {
 	 * A task that returns a promise is waited for.
 	 * @param {SessionRecord} session
 	 * @param {() => unknown} task
+	 * @param {PlayerRecord} [seat] - counted in `seat.waiting` until the task is done
 	 */
-	function inOrder(session, task) {
+	function inOrder(session, task, seat) {
 		const w = writers.get(session.sessionId);
 		if (!w) return void task();
 		w.busy += 1;
+		if (seat) seat.waiting = (seat.waiting ?? 0) + 1;
 		w.tail = w.tail
 			.then(task)
 			.catch((e) => console.error('Portal handler failed', e))
 			.finally(() => {
 				w.busy -= 1;
+				if (seat) seat.waiting = /** @type {number} */ (seat.waiting) - 1;
 			});
 	}
+
+	/** True when the seat has as much waiting for the session's writes as it may. @param {PlayerRecord} seat */
+	const queueFull = (seat) => (seat.waiting ?? 0) >= MAX_WAITING_PER_SEAT;
+	const QUEUE_FULL = 'Too many changes are waiting to be saved. Try again in a moment.';
 
 	/**
 	 * Store a change, and only when that has completed run `then` (tell the sender, tell the table).
@@ -1506,9 +1515,14 @@ export function createPortalServer(io, options = {}) {
 		for (const [playerId, clientId, lastSeq, lastAnswer, lastCommandId, digest] of snap?.sequences ?? []) {
 			players.get(playerId)?.sequences?.set(clientId, { lastSeq, lastAnswer, lastCommandId, digest });
 		}
-		let next = base + 1;
 		// The commands the snapshot holds come first; the stored log may repeat them, and may repeat ones the snapshot covers.
-		for (const command of [...(snap?.commands ?? []), ...commands]) {
+		// An id is stored twice with different commands only when a write was reported failed but reached the disk:
+		// that command was refused and its id given to the next one, so the last line of an id is the one confirmed.
+		/** @type {Map<number, Record<string, any>>} */
+		const byId = new Map();
+		for (const command of [...(snap?.commands ?? []), ...commands]) byId.set(command.id, command);
+		let next = base + 1;
+		for (const command of [...byId.values()].sort((a, b) => a.id - b.id)) {
 			if (command.id < next) continue;
 			if (command.id > next) throw new Error('The stored log has a gap');
 			next += 1;
@@ -1739,7 +1753,7 @@ export function createPortalServer(io, options = {}) {
 
 				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
 					bind(socket, session, player);
-					socket.emit('sessionJoined', joinPayload(session, player, seat !== undefined, secret));
+					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret));
 					socket.to(session.sessionId).emit('playersUpdated', {
 						sessionId: session.sessionId,
 						...playersView(session)
@@ -1751,6 +1765,9 @@ export function createPortalServer(io, options = {}) {
 				const player = newPlayer(playerName, false, user?.id ?? null, secret);
 				inOrder(session, () => {
 					if (session.sittingEnded) return sendError('Invalid portal ID');
+					// The user's other tab may have been given a seat meanwhile: it is theirs too.
+					const given = user ? seatOf(session, user.id) : undefined;
+					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This session is full.');
@@ -1795,6 +1812,7 @@ export function createPortalServer(io, options = {}) {
 				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can pause or resume the sitting.' });
 				const { session } = ctx;
+				if (queueFull(ctx.player)) return reply(ack, { ok: false, error: QUEUE_FULL });
 				inOrder(session, () => {
 					if (session.sittingEnded) return reply(ack, { ok: false, error: 'That sitting has ended.' });
 					if (session.paused === pause) return reply(ack, { ok: false, error: pause ? 'The sitting is already paused.' : 'The sitting is not paused.' });
@@ -1811,7 +1829,7 @@ export function createPortalServer(io, options = {}) {
 						},
 						() => reply(ack, { ok: false, error: 'That could not be saved. Try again.' })
 					);
-				});
+				}, ctx.player);
 			});
 		onPause('pauseSitting', true);
 		onPause('resumeSitting', false);
@@ -1831,10 +1849,14 @@ export function createPortalServer(io, options = {}) {
 			if (!Number.isSafeInteger(seq) || seq < 1) {
 				return reply(ack, withToken({ ok: false, error: 'Invalid sequence number.' }));
 			}
+			if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string') {
+				return reply(ack, withToken({ ok: false, error: 'A command names its sitting and generation.' }));
+			}
 			// Each seat numbers its commands per client id. Client ids are public, so one table per
 			// session would let any member use up the host's next number.
 			// The rest runs in the session's write order, so a number that is repeated while the first
 			// try is still being stored finds its answer, and ids follow one another.
+			if (queueFull(player)) return reply(ack, withToken({ ok: false, error: QUEUE_FULL, retryAfterMs: 1000 }));
 			const digest = digestOf(data);
 			inOrder(session, () => {
 				const seen = player.sequences.get(clientId);
@@ -1868,11 +1890,11 @@ export function createPortalServer(io, options = {}) {
 				};
 				// A command names its sitting and generation; one for another sitting, an old generation, or a
 				// sitting that is ended or paused changes nothing.
-				if (session.sittingEnded || (payload.sitting !== undefined && payload.sitting !== session.sittingId)) {
+				if (session.sittingEnded || payload.sitting !== session.sittingId) {
 					return answer({ ok: false, error: 'That sitting has ended.' });
 				}
 				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.' });
-				if (payload.generation !== undefined && payload.generation !== session.generationId) {
+				if (payload.generation !== session.generationId) {
 					return answer({ ok: false, error: 'That generation is over: the table was resumed.' });
 				}
 				const wait = seatWait(player, 'command', player.host ? lim.hostCommands : lim.playerCommands);
@@ -1953,7 +1975,7 @@ export function createPortalServer(io, options = {}) {
 					},
 					() => answer({ ok: false, error: 'That change could not be saved. Try again.' })
 				);
-			});
+			}, player);
 		});
 
 		/**

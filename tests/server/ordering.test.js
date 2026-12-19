@@ -12,11 +12,12 @@ import {
 	erase,
 	imageElem,
 	placeToken,
-	strokeElem
+	strokeElem,
+	fenceOf
 } from './fixtures.js';
 
 /** Send a command with a sequence number of the test's own choosing. */
-const send = (socket, data, clientId, seq) => emitAck(socket, 'postCommand', { data, clientId, seq });
+const send = (socket, data, clientId, seq) => emitAck(socket, 'postCommand', { data, clientId, seq, ...fenceOf(socket) });
 const log = async (socket) => (await emitAck(socket, 'commandsSince', 0)).commands;
 
 describe('ordered, exactly-once commands', () => {
@@ -60,7 +61,7 @@ describe('ordered, exactly-once commands', () => {
 	test('a payload with no valid clientId or seq is refused and changes nothing', async () => {
 		const { host, player } = await hostAndPlayer(t);
 		for (const seq of [undefined, 0, -1, 1.5, '1', null, NaN, Infinity, 2 ** 53, [1], {}]) {
-			const ack = await emitAck(host, 'postCommand', { data: addElement(strokeElem('s')), clientId: 'c', seq });
+			const ack = await emitAck(host, 'postCommand', { data: addElement(strokeElem('s')), clientId: 'c', seq, ...fenceOf(host) });
 			assert.equal(ack.ok, false, String(seq));
 			assert.notEqual(ack.resync, true);
 		}

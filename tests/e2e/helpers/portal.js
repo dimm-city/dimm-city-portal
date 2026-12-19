@@ -187,7 +187,7 @@ export async function expectSameCanvas(pages, count) {
 export const rawPost = (page, data, { clientId = 'raw', seq = 1 } = {}) =>
 	inApp(
 		page,
-		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', a, resolve)),
+		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', { ...a, ...m.commandFence() }, resolve)),
 		{ data, clientId, seq }
 	);
 

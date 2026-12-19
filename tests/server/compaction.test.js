@@ -15,7 +15,8 @@ import {
 	strokeElem,
 	selectionTransform,
 	costOf,
-	countNodes
+	countNodes,
+	fenceOf
 } from './fixtures.js';
 
 /** A host or player socket that numbers its commands as a client does, under the client id `c1`. */
@@ -24,7 +25,7 @@ function sender(socket, clientId = 'c1') {
 		socket,
 		clientId,
 		seq: 0,
-		send: async (/** @type {any} */ data) => emitAck(socket, 'postCommand', { data, clientId, seq: ++me.seq })
+		send: async (/** @type {any} */ data) => emitAck(socket, 'postCommand', { data, clientId, seq: ++me.seq, ...fenceOf(socket) })
 	};
 	return me;
 }

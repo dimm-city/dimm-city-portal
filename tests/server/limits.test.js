@@ -17,7 +17,8 @@ import {
 	imageElem,
 	erase,
 	countNodes,
-	costOf
+	costOf,
+	fenceOf
 } from './fixtures.js';
 import { io as connectClient } from 'socket.io-client';
 import { Socket as EngineClient } from 'engine.io-client';
@@ -225,7 +226,7 @@ describe('canvas commands', () => {
 		await settle(30);
 		assert.equal(received(player, 'newCommand').length, 2, 'the refused command was not broadcast');
 		// A repeat of the refused number gets the same answer and takes no token.
-		assert.deepEqual(await emitAck(host, 'postCommand', { data: addElement(stroke('s3')), clientId: 'c1', seq: 3 }), refused);
+		assert.deepEqual(await emitAck(host, 'postCommand', { data: addElement(stroke('s3')), clientId: 'c1', seq: 3, ...fenceOf(host) }), refused);
 		tick(refused.retryAfterMs);
 		const next = await post(host, addElement(stroke('s3')));
 		assert.deepEqual(next, { ok: true, id: 3 });

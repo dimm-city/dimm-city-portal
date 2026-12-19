@@ -11,7 +11,8 @@ import {
 	emitAck,
 	post,
 	addElement,
-	strokeElem
+	strokeElem,
+	fenceOf
 } from './fixtures.js';
 
 const noSecretsIn = (value, secrets) => {
@@ -235,7 +236,8 @@ describe('isolation', () => {
 			sessionId: created.sessionId,
 			data: addElement(strokeElem('evil')),
 			clientId: 'x',
-			seq: 1
+			seq: 1,
+			...fenceOf(host)
 		});
 		assert.equal(write.ok, false);
 
@@ -253,7 +255,8 @@ describe('isolation', () => {
 			sessionId: b.created.sessionId,
 			data: addElement(strokeElem('x')),
 			clientId: 'c',
-			seq: 1
+			seq: 1,
+			...fenceOf(a.host)
 		});
 		assert.equal(ack.ok, true);
 		assert.equal((await emitAck(b.host, 'commandsSince', 0)).commands.length, 0);
@@ -402,7 +405,9 @@ describe('presence, rejoin and cleanup', () => {
 			const ack = await raw.timeout(2000).emitWithAck('postCommand', {
 				data: addElement(strokeElem('early')),
 				clientId: 'early',
-				seq: 1
+				seq: 1,
+				sitting: created.sitting,
+				generation: created.generation
 			});
 			assert.equal(ack.ok, true);
 			assert.equal(ack.id, 1);

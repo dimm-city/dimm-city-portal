@@ -28,7 +28,7 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 	let posted = 0;
 	while (open() === connectionsBefore) {
 		expect(posted, 'the page was never dropped').toBeLessThan(300);
-		const answer = await inApp(host, ({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', a, resolve)), {
+		const answer = await inApp(host, ({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', { ...a, ...m.commandFence() }, resolve)), {
 			data: placeImage(`big${posted}`, SRC, 100 + posted, 100, 5 + posted),
 			clientId: 'raw',
 			seq: posted + 1

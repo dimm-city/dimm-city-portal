@@ -5,7 +5,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { createFileStorage } from '../../src/lib/server/PortalServer.js';
-import { startHub, createSession, joinSession, received, settle, emitAck, addElement, placeToken } from './fixtures.js';
+import { startHub, createSession, joinSession, received, settle, emitAck, addElement, placeToken, fenceOf } from './fixtures.js';
 import { auth, compact, readLog, rejoin, removeTmpDirs, sender, stroke, tmpDir, until } from './storeFixtures.js';
 
 after(removeTmpDirs);
@@ -109,7 +109,7 @@ describe('unloading an empty session', () => {
 		const hostSocket = await t.connect();
 		await createSession(hostSocket);
 		const big = { ...stroke('big'), data: [{ style: {}, path: 'M0,0' + 'l1,1'.repeat(100000) }] };
-		assert.equal((await emitAck(hostSocket, 'postCommand', { data: addElement(big), clientId: 'c', seq: 1 })).ok, true);
+		assert.equal((await emitAck(hostSocket, 'postCommand', { data: addElement(big), clientId: 'c', seq: 1, ...fenceOf(hostSocket) })).ok, true);
 		await t.hub.flush();
 		assert.ok(ref);
 		hostSocket.disconnect();
@@ -641,7 +641,7 @@ describe('a load that ends late', () => {
 			join(b, 'B');
 			await spin(() => received(b, 'sessionJoined').length, 'the second load');
 			const bPayload = received(b, 'sessionJoined')[0][0];
-			assert.equal((await emitAck(b, 'postCommand', { data: placeToken('tB'), clientId: 'c2', seq: 1 })).ok, true);
+			assert.equal((await emitAck(b, 'postCommand', { data: placeToken('tB'), clientId: 'c2', seq: 1, ...fenceOf(b) })).ok, true);
 			releaseFirst(); // the first load's data arrives late
 			for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
 			assert.ok(bPayload);

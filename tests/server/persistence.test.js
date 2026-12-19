@@ -16,7 +16,8 @@ import {
 	inverse,
 	imageElem,
 	transformElement,
-	placeToken
+	placeToken,
+	fenceOf
 } from './fixtures.js';
 import { auth, counting, readLog, rejoin, removeTmpDirs, sender, stroke, tmpDir, until } from './storeFixtures.js';
 
@@ -378,7 +379,7 @@ describe('writing', () => {
 		const watcher = await t.connect();
 		await joinSession(watcher, created.sessionId, 'Pip');
 		const answers = [];
-		const answered = emitAck(hostSocket, 'postCommand', { data: addElement(stroke('s1')), clientId: 'c1', seq: 1 }).then((a) => answers.push(a), () => {});
+		const answered = emitAck(hostSocket, 'postCommand', { data: addElement(stroke('s1')), clientId: 'c1', seq: 1, ...fenceOf(hostSocket) }).then((a) => answers.push(a), () => {});
 		await settle(150);
 		assert.deepEqual(answers, [], 'no answer while the write is held');
 		assert.equal(received(watcher, 'newCommand').length, 0, 'nothing shown to the table');

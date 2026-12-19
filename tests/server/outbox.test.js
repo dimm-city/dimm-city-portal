@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOutbox } from '../../src/lib/components/commandOutbox.js';
-import { startHub, hostAndPlayer, settle, emitAck, addElement, strokeElem } from './fixtures.js';
+import { startHub, hostAndPlayer, settle, emitAck, addElement, strokeElem, fenceOf } from './fixtures.js';
 
 /**
  * An outbox on top of a real hub connection. `connection.socket` is the current socket; `reconnect()`
@@ -24,7 +24,7 @@ async function client(t, host, created) {
 		const s = connection.socket;
 		if (!s.connected) return Promise.reject(new Error('offline'));
 		connection.sent.push(payload.seq);
-		const answer = s.emitWithAck('postCommand', payload);
+		const answer = s.emitWithAck('postCommand', { ...fenceOf(s), ...payload }); // the sitting the socket is in, as the page's store passes it
 		if (connection.loseAnswers > 0) {
 			connection.loseAnswers--;
 			s.onack = () => {};
@@ -190,5 +190,24 @@ describe('command outbox against a real hub', () => {
 		assert.equal(a.ok, false);
 		const b = await outbox.post(addElement(strokeElem('b')));
 		assert.deepEqual(b, { ok: true, id: 1 });
+	});
+
+	test('a command made before a Pause and Resume is sent with its old generation: refused once, and the queue goes on', async () => {
+		const { host, created } = await hostAndPlayer(t);
+		const { connection, outbox } = await client(t, host, created);
+		const made = fenceOf(host);
+		host.disconnect();
+		const stale = outbox.post(addElement(strokeElem('a')), made);
+		await connection.reconnect();
+		assert.equal((await emitAck(connection.socket, 'pauseSitting')).ok, true);
+		assert.equal((await emitAck(connection.socket, 'resumeSitting')).ok, true);
+		outbox.resume();
+		const answer = await stale;
+		assert.equal(answer.ok, false);
+		assert.match(answer.error, /generation/);
+		assert.deepEqual(connection.sent, [1], 'not sent again');
+		assert.notEqual(fenceOf(connection.socket).generation, made.generation);
+		assert.deepEqual(await outbox.post(addElement(strokeElem('b')), fenceOf(connection.socket)), { ok: true, id: 1 });
+		assert.deepEqual(names(await log(connection.socket)), ['b']);
 	});
 });

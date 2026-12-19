@@ -17,7 +17,8 @@ import {
 	duplicate,
 	placeToken,
 	imageElem,
-	strokeElem
+	strokeElem,
+	fenceOf
 } from './fixtures.js';
 
 describe('command log', () => {
@@ -94,14 +95,15 @@ describe('command log', () => {
 			// A payload with a valid client id and seq uses its number even when refused, so each
 			// gets a client id of its own and reaches the checks on `data`.
 			const clientId = payload.clientId === 'c' ? `c${i}` : payload.clientId;
-			const ack = await emitAck(host, 'postCommand', { seq: 1, ...payload, ...('clientId' in payload && { clientId }) });
+			const ack = await emitAck(host, 'postCommand', { seq: 1, ...fenceOf(host), ...payload, ...('clientId' in payload && { clientId }) });
 			assert.equal(ack.ok, false, JSON.stringify(payload));
 			assert.equal(typeof ack.error, 'string');
 		}
 		const fine = await emitAck(host, 'postCommand', {
 			data: addElement(strokeElem('s')),
 			clientId: 'x'.repeat(64),
-			seq: 1
+			seq: 1,
+			...fenceOf(host)
 		});
 		assert.equal(fine.ok, true);
 		assert.equal(fine.id, 1);
