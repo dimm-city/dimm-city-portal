@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import * as google from '../../../src/lib/server/accounts/google.js';
 import * as itch from '../../../src/lib/server/accounts/itch.js';
 import { DEFAULT_NEXT, challengeOf, decodeFlow, encodeFlow, newFlow, readCookie, safeNext, sameState, setCookie } from '../../../src/lib/server/accounts/oauth.js';
-import { memorySessions } from '../../../src/lib/server/accounts/sessions.js';
 import { cleanPersonName } from '../../../src/lib/server/accounts/people.js';
 
 /** A fetch that answers from a script and records what it was asked: nothing reaches the network. */
@@ -97,25 +96,6 @@ describe('the sign-in\u2019s own rules, pure', () => {
 		assert.equal(readCookie('xportal_oauth=1', 'portal_oauth'), undefined);
 		assert.equal(readCookie(null, 'a'), undefined);
 		assert.equal(setCookie('n', 'v', { path: '/', maxAge: 5, sameSite: 'Strict', secure: true }), 'n=v; Path=/; HttpOnly; SameSite=Strict; Max-Age=5; Secure');
-	});
-
-	test('sessions: only a hash is kept, 12 hours, dropped on request', () => {
-		let now = 1000;
-		const sessions = memorySessions(() => now);
-		const { token, key } = sessions.add('u1');
-		assert.notEqual(token, key);
-		assert.equal(sessions.find(token)?.person, 'u1');
-		assert.equal(sessions.find(key), null, 'the hash is not the credential');
-		assert.equal(sessions.find(undefined), null);
-		now += 12 * 3600 * 1000 - 1;
-		assert.ok(sessions.find(token));
-		now += 2;
-		assert.equal(sessions.find(token), null);
-		const a = sessions.add('u2');
-		const b = sessions.add('u2');
-		assert.equal(sessions.drop(a.token), a.key);
-		assert.equal(sessions.drop(a.token), null);
-		assert.ok(sessions.find(b.token), 'another session of the same person stays');
 	});
 
 	test('a display name is 1 to 60 characters without control characters', () => {

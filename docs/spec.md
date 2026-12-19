@@ -841,9 +841,9 @@ sitting whose record is not acknowledged is never deleted, whoever opened it (de
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
 - `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
-  and answered with a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one). The operator's sign-ins
+  and answered with a token of 192 random bits (twelve hours, at most 200 operator sign-ins at once, the oldest of them dropped for a new one; people's sign-ins are counted apart, at most 5000, so neither kind pushes the other out). The operator's sign-ins
   are kept as the SHA-256 hash of the token and the expiry in `signins.json` beside `admin.json` (mode 0600 set at every write, written by
-  a temporary file and a rename; `signins.js`, which keeps sessions of a `kind` and an opaque `subject` so another kind can use it), read
+  a temporary file and a rename; `signins.js`, which keeps sessions of a `kind` and an opaque `subject` so another kind can use it, as people's sessions do), read
   at start with the expired ones dropped, so a restart does not sign the operator out; sign-out and expiry remove the entry, and a sign-in
   that cannot be written is answered 503 with no cookie. With no data folder (memory storage) they are in memory. A host link's sign-in is
   kept in memory only, since it holds a credential, and ends with a restart;
@@ -1038,7 +1038,7 @@ Code: `src/lib/server/accounts/`.
   state that is missing or not the cookie's (compared in constant time), a state already used, a provider that is off by now (also one turned off
   while its answer was awaited) and anything the provider did not confirm; else it trades the code, makes or finds the person, sets the session
   cookie (`portal_person`: HttpOnly, SameSite=Strict, Path `/`, Secure behind TLS, 12 hours, a random token of which only the hash is kept, in
-  memory behind `add`, `find`, `drop`; the session the browser had before is ended) and sends the browser to `next` if it is a path on this Portal
+  `signins.json` with kind `person` and the person's id, so a restart keeps it; one that cannot be written is answered 303 to `/account?signin=failed` with no cookie; the session the browser had before is ended) and sends the browser to `next` if it is a path on this Portal
   (no scheme, host, `//` or backslash, also once normalised: `/.//x` is not), else `/tables`. Both
   addresses are throttled by client address as the operator's sign-in is. Google (`google.js`): the OpenID Connect endpoints with scope `openid
   profile`; who the person is comes from the userinfo endpoint with the access token the token endpoint gave over TLS (the id token is not read,

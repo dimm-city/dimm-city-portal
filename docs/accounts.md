@@ -50,7 +50,7 @@ In the data folder, next to `admin.json`:
 | `providers.json` | The client ids, and Google's client secret. Readable by its owner only (mode 0600); written in one step. The only place the secret is kept. |
 | `people.json` | One row for each person: an id the Portal made, the provider, the provider's id for the account, and the display name; and which tables they have a seat at. No email address, no provider token. Mode 0600. |
 
-Sessions (the cookie a signed-in person holds, 12 hours) are kept in memory, as a hash: a restart signs everyone out, and they sign in again. A
+Sessions (the cookie a signed-in person holds, 12 hours) are kept as a hash and an expiry in `signins.json` in the data folder, beside the operator's sign-ins (mode 0600): a restart signs nobody out. Without a data folder they are in memory. A
 table's own files hold, for a seat that belongs to a person, that person's id; the room export holds no person.
 
 Nobody is matched by email or name: signing in with Google and with itch.io makes two people. A person can change their display name on `/account`.

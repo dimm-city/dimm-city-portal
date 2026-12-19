@@ -38,9 +38,15 @@ export function accountCommands(deps) {
 			return renamed ? { ok: true, name: renamed.name } : fail(400, 'A name of 1 to 60 characters is required.');
 		}
 		// account.signout: the cookie's own session ends, and so do the sockets it opened.
-		const found = accounts.sessions.find(p.token);
-		if (found && found.person === person.id) {
-			accounts.sessions.drop(p.token);
+		const found = await accounts.sessionOf(p.token);
+		if (found && found.person.id === person.id) {
+			try {
+				await accounts.signIns.drop(p.token);
+			} catch (e) {
+				// The entry stays, so the session is still good: the person is told and tries again.
+				console.error('Portal could not end a sign-in', e);
+				return fail(503, 'That could not be done right now. Try again in a moment.');
+			}
 			dropSockets(found.key);
 		}
 		return { ok: true };

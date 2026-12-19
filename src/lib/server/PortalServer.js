@@ -650,6 +650,8 @@ export function createPortalServer(io, options = {}) {
 		saveSignIns: given.saveSignIns?.bind(given),
 		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
 	};
+	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
+	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
 	const fileBytes = !storage
 		? (() => {
@@ -818,9 +820,8 @@ export function createPortalServer(io, options = {}) {
 				const origin = headers.origin;
 				if (origin !== undefined && (() => { try { return new URL(origin).host; } catch { return null; } })() !== headers.host) return next();
 				await ready;
-				const found = accounts?.sessions.find(token);
-				const person = found && accounts?.people?.get(found.person);
-				if (found && person) users.set(socket, { id: person.id, name: person.name, canCreate: true, person: found.key });
+				const found = await accounts?.sessionOf(token);
+				if (found) users.set(socket, { id: found.person.id, name: found.person.name, canCreate: true, person: found.key });
 			} catch {
 				console.error('Portal sign-in check failed');
 			}
@@ -2146,10 +2147,10 @@ export function createPortalServer(io, options = {}) {
 
 	/** Resolves when the admin state is read (or made on first start: the operator key is kept in the storage's folder, never in a setting). */
 	const ready = (async () => {
-		accounts = await createAccounts({ directory: accountsFolder, clients: options.accounts?.clients }).catch(async (e) => {
+		accounts = await createAccounts({ directory: accountsFolder, clients: options.accounts?.clients, signIns }).catch(async (e) => {
 			// An unreadable file of providers or people must not take the whole Portal down, and nothing is written over it.
 			console.error('Portal could not read its sign-in providers or people; accounts are off', e?.code ?? e?.name);
-			return createAccounts({});
+			return createAccounts({ signIns });
 		});
 		const stored = await storage?.loadAdmin?.();
 		if (stored && typeof stored.operatorKey === 'string') {
@@ -2242,7 +2243,7 @@ export function createPortalServer(io, options = {}) {
 		const scheme = header.slice(0, space);
 		const value = header.slice(space + 1).trim();
 		if (scheme === 'Person') {
-			const person = accounts?.personOf(value);
+			const person = await accounts?.personOf(value);
 			return person ? { kind: 'person', person: person.id } : NO_CALLER;
 		}
 		if (scheme === 'Bearer') {
@@ -4402,7 +4403,6 @@ export function createPortalServer(io, options = {}) {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
-	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */
 	let accountRoutesOf = null;
 	const accountRoutes = async (/** @type {Request} */ request, /** @type {string[]} */ parts, /** @type {any} */ where) => {

@@ -1,6 +1,6 @@
 /**
  * Sign-ins: the sessions a browser holds with an HttpOnly cookie. A session is a random token (the cookie), of a `kind` (what
- * it signs in as: 'operator' now, a person later) and an opaque `subject` (who, for that kind). The hub keeps a SHA-256
+ * it signs in as: 'operator' or 'person') and an opaque `subject` (who, for that kind). The hub keeps a SHA-256
  * hash of the token and the session's expiry, never the token: a copy of the file cannot sign anyone in. A token is found by
  * looking its hash up, so no comparison depends on the token's bytes.
  *
@@ -13,7 +13,7 @@ import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const SIGNINS_FILE = 'signins.json';
-/** How long a sign-in lasts, and how many a hub keeps (the oldest is dropped for a new one). */
+/** How long a sign-in lasts, and how many of one kind a hub keeps (the oldest of that kind is dropped for a new one). */
 export const SIGNIN_MS = 12 * 60 * 60 * 1000;
 export const MAX_SIGNINS = 200;
 
@@ -36,13 +36,15 @@ export function pruneSignIns(map, now) {
 }
 
 /**
- * Add a sign-in: expired ones go first, then the oldest while the map holds `max`. Returns the token (once: only its hash is kept).
+ * Add a sign-in: expired ones go first, then the oldest of its kind while the map holds `max` of that kind, so one kind cannot push
+ * another's out. Returns the token (once: only its hash is kept).
  * @param {SignInMap} map
  * @param {{ kind: string, subject: string, now: number, ttl?: number, max?: number }} made
  */
 export function addSignIn(map, { kind, subject, now, ttl = SIGNIN_MS, max = MAX_SIGNINS }) {
 	pruneSignIns(map, now);
-	while (map.size >= max) map.delete(/** @type {string} */ (map.keys().next().value));
+	const ofKind = [...map].filter(([, s]) => s.kind === kind).map(([hash]) => hash);
+	for (const hash of ofKind.slice(0, Math.max(0, ofKind.length - max + 1))) map.delete(hash);
 	const token = randomBytes(24).toString('base64url');
 	map.set(hashToken(token), { kind, subject, expires: now + ttl });
 	return token;
@@ -120,9 +122,9 @@ export async function writeSignIns(directory, map) {
  * The sign-ins of one hub. With a `store` (`load` and `save`, which a storage may give: `createFileStorage` does) they are kept
  * there too and survive a restart; without one they are in memory. `add` and `drop` answer once the store holds the same, and
  * reject when it cannot be written, with that sign-in as it was.
- * @param {{ store?: { load: (now: number) => Promise<SignInMap>, save: (map: SignInMap) => Promise<void> }|null, now?: () => number, ttl?: number, max?: number }} [options]
+ * @param {{ store?: { load: (now: number) => Promise<SignInMap>, save: (map: SignInMap) => Promise<void> }|null, now?: () => number, ttl?: number }} [options]
  */
-export function createSignIns({ store = null, now = Date.now, ttl = SIGNIN_MS, max = MAX_SIGNINS } = {}) {
+export function createSignIns({ store = null, now = Date.now, ttl = SIGNIN_MS } = {}) {
 	/** @type {SignInMap} */
 	let map = new Map();
 	const ready = (async () => {
@@ -145,8 +147,8 @@ export function createSignIns({ store = null, now = Date.now, ttl = SIGNIN_MS, m
 
 	return {
 		ready,
-		/** A new sign-in: its token (the cookie), after the store holds its hash. @param {string} kind @param {string} subject */
-		async add(kind, subject) {
+		/** A new sign-in: its token (the cookie), after the store holds its hash. `max` is how many of this kind are kept. @param {string} kind @param {string} subject @param {number} [max] */
+		async add(kind, subject, max = MAX_SIGNINS) {
 			await ready;
 			const token = addSignIn(map, { kind, subject, now: now(), ttl, max });
 			try {

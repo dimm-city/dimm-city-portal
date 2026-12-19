@@ -55,6 +55,27 @@ describe('the pure functions', () => {
 		assert.ok(findSignIn(map, tokens[MAX_SIGNINS], 1000));
 	});
 
+	test('the cap is per kind: a flood of one kind does not drop the other\u2019s sign-in, and the other way', () => {
+		const map = new Map();
+		const operator = addSignIn(map, { kind: 'operator', subject: 'operator', now: 0, max: 2 });
+		const people = Array.from({ length: 6 }, (_, i) => addSignIn(map, { kind: 'person', subject: `u${i}`, now: i, max: 3 }));
+		assert.ok(findSignIn(map, operator, 100), 'the operator\u2019s stays');
+		assert.equal([...map.values()].filter((s) => s.kind === 'person').length, 3);
+		assert.equal(findSignIn(map, people[2], 100), null);
+		assert.ok(findSignIn(map, people[3], 100));
+		const more = [1, 2, 3].map(() => addSignIn(map, { kind: 'operator', subject: 'operator', now: 10, max: 2 }));
+		assert.equal(findSignIn(map, operator, 100), null);
+		assert.ok(findSignIn(map, more[2], 100));
+		assert.ok(findSignIn(map, people[5], 100), 'nor do theirs go');
+	});
+
+	test('a store keeps a person\u2019s sign-in beside the operator\u2019s, each under its own cap', async () => {
+		const signIns = createSignIns();
+		const operator = await signIns.add('operator', 'operator', 1);
+		for (let i = 0; i < 4; i += 1) await signIns.add('person', `u${i}`, 2);
+		assert.deepEqual(await signIns.find(operator), { kind: 'operator', subject: 'operator', expires: (await signIns.find(operator))?.expires });
+	});
+
 	test('a file is read back in its order, leaving out the expired and the malformed', () => {
 		const map = new Map();
 		const keep = addSignIn(map, { kind: 'operator', subject: 'operator', now: 100, ttl: 1000 });

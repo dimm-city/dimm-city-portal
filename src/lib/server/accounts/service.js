@@ -10,30 +10,47 @@ import * as itch from './itch.js';
 import { FLOW_MS, challengeOf, decodeFlow, encodeFlow, newFlow, safeNext, sameState } from './oauth.js';
 import { openPeople } from './people.js';
 import { PROVIDERS, openProviders } from './providers.js';
-import { memorySessions } from './sessions.js';
+import { createSignIns, hashToken } from '../signins.js';
 
 /** The most used states remembered at once (each for at most two flows' time): a bound on what callbacks can make the Portal hold. */
 const MAX_USED = 10000;
 
+/** The kind of sign-in a person's session is, and how many a hub keeps (apart from the operator's). */
+export const PERSON = 'person';
+export const MAX_PERSON_SIGNINS = 5000;
+
 /** What talks to a provider: replaced by the tests. @typedef {{ start: (of: { settings: any, redirectUri: string, state: string, challenge: string }) => string, finish: (of: { settings: any, code: string, verifier: string, redirectUri: string }) => Promise<{ subject: string, name: string }|null> }} Client */
 
 /**
- * @param {{ directory?: string, clients?: Record<string, Client>, sessions?: ReturnType<typeof memorySessions> }} [options]
- *   `directory`: the data folder; `clients`: a provider's module, by name (a test's stand-in); `sessions`: where people's sessions are kept
+ * @param {{ directory?: string, clients?: Record<string, Client>, signIns?: ReturnType<typeof createSignIns>, maxSignIns?: number }} [options]
+ *   `directory`: the data folder; `clients`: a provider's module, by name (a test's stand-in); `signIns`: where sessions are kept
+ *   (`signins.js`, shared with the operator's; in memory when none is given); `maxSignIns`: how many people's sessions it keeps
  */
-export async function createAccounts({ directory, clients: given, sessions = memorySessions() } = {}) {
+export async function createAccounts({ directory, clients: given, signIns = createSignIns(), maxSignIns = MAX_PERSON_SIGNINS } = {}) {
 	const clients = { google, itch, ...given };
 	const providers = directory ? await openProviders(directory) : null;
 	const people = directory ? await openPeople(directory) : null;
 	/** States already used, so a callback is never accepted twice: by hash, until the flow would have expired anyway. @type {Map<string, number>} */
 	const used = new Map();
 
+	/**
+	 * The person a session token stands for, with the key the session is known by (the token's hash), or null.
+	 * @param {unknown} token
+	 * @returns {Promise<{ person: import('./people.js').Person, key: string }|null>}
+	 */
+	async function sessionOf(token) {
+		if (typeof token !== 'string' || token.length > 128) return null;
+		const found = await signIns.find(token);
+		const person = found?.kind === PERSON && people ? people.get(found.subject) : null;
+		return person ? { person, key: hashToken(token) } : null;
+	}
+
 	return {
 		/** Whether this Portal can keep providers and people (it has a data folder). */
 		kept: providers !== null,
 		providers,
 		people,
-		sessions,
+		signIns,
 		/** The providers that are on. */
 		on: () => providers?.on() ?? [],
 
@@ -75,13 +92,21 @@ export async function createAccounts({ directory, clients: given, sessions = mem
 			if (!providers?.get(provider)) return { error: 'That way of signing in is off.' };
 			const person = await people.signIn(provider, who.subject, who.name);
 			if (!person) return { error: 'The Portal could not save your sign-in. Try again.' };
-			return { token: sessions.add(person.id).token, person, next: safeNext(flow.next) };
+			try {
+				return { token: await signIns.add(PERSON, person.id, maxSignIns), person, next: safeNext(flow.next) };
+			} catch (e) {
+				// A cookie that would not survive a restart is not given.
+				console.error('Portal could not keep a sign-in', e);
+				return { error: 'The Portal could not save your sign-in. Try again.' };
+			}
 		},
 
+		/** The person a session token stands for, with the key the session is known by. */
+		sessionOf,
+
 		/** The person a session token stands for. @param {unknown} token */
-		personOf(token) {
-			const found = sessions.find(token);
-			return found && people ? people.get(found.person) : null;
+		async personOf(token) {
+			return (await sessionOf(token))?.person ?? null;
 		}
 	};
 }

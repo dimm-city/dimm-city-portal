@@ -122,7 +122,7 @@ describe('the operator turns providers on and off', () => {
 		open.splice(open.indexOf(first), 1);
 		const second = await accounts({}, { directory });
 		assert.deepEqual((await second.http('GET', '/portal')).body.accounts, ['google']);
-		assert.equal((await second.http('GET', '/accounts/me', { cookie })).status, 401, 'sessions are in memory: a restart signs people out');
+		assert.equal((await second.http('GET', '/accounts/me', { cookie })).status, 200, 'sessions are kept in the data folder: a restart signs nobody out');
 		const again = await second.signIn();
 		assert.ok(again.cookie);
 		const people = JSON.parse(await fs.readFile(path.join(directory, 'people.json'), 'utf8')).people;
