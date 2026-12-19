@@ -272,7 +272,7 @@ Damage takes HP from 8 to 5, the owner corrects HP alone to 6, and the next acti
 ```json
 {"n":7,"seq":1180,"op":"d60…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":13,"before":{"hp":8,"ap":1,"dreamCredits":0},"result":{"hp":5,"ap":1,"dreamCredits":0}}}
 {"n":8,"seq":1183,"op":"k-88…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"values.correct","target":"p-9e07…","data":{"expect":13,"set":{"hp":6},"rev":14,"before":{"hp":5,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":1,"dreamCredits":0}}}
-{"n":9,"seq":1186,"op":"d61…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/attack","input":{"ap":1,"adjust":{"damage":1,"note":"house rule: high ground"}},"rolls":[{"dice":"1d20","values":[14]}],"rev":15,"before":{"hp":6,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":0}}}
+{"n":9,"seq":1186,"op":"d61…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"ap":1},"rolls":[],"rev":15,"before":{"hp":6,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":0}}}
 ```
 
 **An award at the table, then a spend.** The rule set says who may take each action; an award is the host's. The Portal checks that and computes the result itself. Nothing calls the site.
