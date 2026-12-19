@@ -2844,7 +2844,7 @@ export function createPortalServer(io, options = {}) {
 		const targets = new Map();
 		// The ended sitting's participations go, and so do the files only they named (an item's stay). The ended sitting's record is its
 		// header and operation lines, which hold no file bytes, and only the room's current sitting is exported: nothing recovers from them.
-		const retired = retiredFiles(session.items.values(), session.targets.values(), boardFiles(session), session.files);
+		const retired = retiredFiles(session.items.values(), session.targets.values(), session.files);
 		const files = new Map(session.files);
 		for (const f of retired) files.delete(f);
 		const records = new Map(session.records);

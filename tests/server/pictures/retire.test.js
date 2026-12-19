@@ -1,7 +1,8 @@
 // A sitting's sheet files leave the table with it: a fresh Start retires every file only the ended sitting's participations named
-// (copy and basics) and no item or the board names. An item's file stays, protected by the item, across a transfer too.
+// (copy and basics) and no item names. An item's file stays, protected by the item, across a transfer too.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { world, importOn, digest, opId, png, putFile, getRaw } from '../records/recordFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { retiredFiles } from '../../../src/lib/server/files.js';
@@ -42,11 +43,11 @@ function watched(dir) {
 }
 
 describe('retiredFiles', () => {
-	test('only files the old participations named, that no item and not the board names, and that the table holds', () => {
+	test('only files the old participations named, that no item names, and that the table holds: one a stored board overlaps too', () => {
 		const items = [{ id: 'i', files: ['shared'] }];
 		const targets = [{ basics: { portrait: 'file:thumb' }, sheet: { files: ['full', 'shared', 'board', 'absent'] } }, { basics: {}, sheet: null }];
 		const files = new Map(['thumb', 'full', 'shared', 'board', 'other'].map((f) => [f, {}]));
-		assert.deepEqual(retiredFiles(items, targets, new Set(['board']), files).sort(), ['full', 'thumb']);
+		assert.deepEqual(retiredFiles(items, targets, files).sort(), ['board', 'full', 'thumb']);
 	});
 });
 
@@ -114,6 +115,41 @@ describe('a fresh Start retires the ended sitting\u2019s sheet files', () => {
 		assert.equal((await t.view()).state, 'active');
 		assert.equal(await fileStatus(t, 'rook-small'), 404);
 		assert.equal(await fileStatus(t, 'rook'), 200);
+		await t.close();
+	});
+
+	test('a sheet file a board stored before the disjointness rule also names is retired too: it never becomes everyone\u2019s', async () => {
+		const dir = await tmpDir();
+		const t = await world({ dir });
+		assert.equal((await t.register('hero')).status, 200);
+		await t.api.hub.flush();
+		// The overlap only a table stored before the rule can hold: the host's board names a picture of the copy.
+		const [stored] = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+		await createFileStorage(dir).appendCommand(stored, { id: 1, playerId: 'host', clientId: 'old', seq: 1, data: onBoard('legacy', 'rook') });
+		await t.restart();
+		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
+		assert.equal((await emitAck(bo, 'fileGet', { file: 'rook' })).ok, false, 'the copy protects it while its sitting lasts');
+		await endAndStart(t);
+		const later = await t.sit('bo', t.bo.incarnation, 'p-bo');
+		assert.equal((await emitAck(later, 'fileGet', { file: 'rook' })).ok, false, 'the picture is not read by a seat outside its copy');
+		assert.equal(await fileStatus(t, 'rook'), 404, 'it left with its sitting');
+		await t.close();
+	});
+
+	test('a table exported between End and Start, imported, then started: the sheet files are retired there', async () => {
+		const t = await world();
+		assert.equal((await t.register('hero')).status, 200);
+		assert.equal((await handout(t, ['rook'])).status, 200);
+		assert.equal((await t.end()).status, 200);
+		const exported = await t.exported();
+		const imp = await importOn(exported);
+		assert.equal(imp.status, 200);
+		const started = await imp.other.call(imp.site.key, 'POST', '/rooms/c12/sittings', { op: opId() });
+		assert.equal(started.status, 200, JSON.stringify(started.body));
+		const fence = { sitting: started.body.sitting, generation: started.body.generation };
+		assert.equal((await imp.other.call(imp.site.key, 'DELETE', '/rooms/c12/files/rook-small', { op: opId(), ...fence })).status, 404, 'the sheet file left');
+		assert.equal((await imp.other.call(imp.site.key, 'DELETE', '/rooms/c12/files/rook', { op: opId(), ...fence })).status, 409, 'the item\u2019s stays');
+		await imp.other.close();
 		await t.close();
 	});
 

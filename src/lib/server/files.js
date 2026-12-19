@@ -47,15 +47,17 @@ export function protectedFiles(items, targets) {
 }
 
 /**
- * The files a fresh Start retires: those only the ended sitting's participations named (copy and basics), that no item names and
- * that the board does not name. They leave the table with the sitting; an item's file stays, protected by the item.
- * @param {Iterable<import('./items.js').Item>} items @param {Iterable<import('./targets.js').Target>} oldTargets @param {Set<string>} board @param {{ has: (id: string) => boolean }} files
+ * The files a fresh Start retires: those only the ended sitting's participations named (copy and basics), that no item names.
+ * They leave the table with the sitting; an item's file stays, protected by the item. A file the board names too (an overlap only
+ * a table stored before the board and the protected files were kept disjoint can hold) goes as well: kept, nothing would protect
+ * it any more and every seat would read it as board material.
+ * @param {Iterable<import('./items.js').Item>} items @param {Iterable<import('./targets.js').Target>} oldTargets @param {{ has: (id: string) => boolean }} files
  * @returns {string[]}
  */
-export function retiredFiles(items, oldTargets, board, files) {
+export function retiredFiles(items, oldTargets, files) {
 	const kept = protectedFiles(items, []);
 	const out = new Set();
-	for (const t of oldTargets) for (const f of targetFiles(t)) if (files.has(f) && !kept.has(f) && !board.has(f)) out.add(f);
+	for (const t of oldTargets) for (const f of targetFiles(t)) if (files.has(f) && !kept.has(f)) out.add(f);
 	return [...out];
 }
 

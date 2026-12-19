@@ -199,7 +199,9 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
 		if (embeddedPicture(basics) || embeddedPicture(sheet)) return bad(EMBEDDED);
 		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, audienceVersion: 1, sheet: sheet ?? null };
-		if (!targetFiles(after).every((f) => session.files.has(f))) return conflict('A file the participation names is not at the table: put the files first.');
+		const missing = targetFiles(after).find((f) => !session.files.has(f));
+		// A file of an earlier sitting's copy left with it (a fresh Start retires them): a returning character's pictures are put again.
+		if (missing !== undefined) return conflict(`The file "${missing}" the participation names is not at the table: put the files first (each sitting puts its own).`);
 		if (overBudget(after)) return full;
 		return { before: null, after, answer: { ok: true, target: id, rev: 1, audienceVersion: 1 } };
 	}

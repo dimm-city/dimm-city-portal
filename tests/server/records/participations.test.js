@@ -48,7 +48,10 @@ describe('starting values', () => {
 		t.table.generation = started.body.generation;
 		assert.deepEqual((await t.view()).targets, [], 'a sitting starts with no participations');
 		await t.table.seat('cy').catch(() => {});
-		// The ended sitting's sheet files left with it: the new sitting puts the pictures it names.
+		// The ended sitting's sheet files left with it: the new sitting puts the pictures it names, and the refusal says which is missing.
+		const missing = await t.register('hero', { values: { hp: 12, ap: 5, credits: 3 } });
+		assert.equal(missing.status, 409);
+		assert.match(missing.body.error, /"rook"/);
 		for (const f of ['rook', 'rook-small']) assert.equal((await putFile(t.api, t.table, f)).status, 200, f);
 		assert.equal((await t.register('hero', { values: { hp: 12, ap: 5, credits: 3 } })).status, 200, 'the same id, in a fresh sitting');
 		const view = (await t.view()).targets[0];
@@ -205,6 +208,7 @@ describe('registration', () => {
 		const t = await world();
 		const none = await t.register('hero', { sheet: { ...SHEET, files: ['rook', 'not-there'] } });
 		assert.equal(none.status, 409, 'files are put first');
+		assert.match(none.body.error, /"not-there"/, 'the refusal names the file that is missing');
 		const none2 = await t.register('hero', { basics: { name: 'Rook', portrait: 'file:not-there' } });
 		assert.equal(none2.status, 409);
 		assert.deepEqual((await t.view()).targets, [], 'nothing is stored');
