@@ -5,7 +5,7 @@
  */
 
 import { maySee } from './items.js';
-import { basicsFiles, mayRead } from './targets.js';
+import { basicsFiles, mayRead, targetFiles } from './targets.js';
 
 export const MAX_FILE_BYTES = 1_000_000;
 export const MAX_FILES = 100;
@@ -35,19 +35,59 @@ export const isPicture = (type, bytes) => typeof type === 'string' && Object.has
 export const itemFiles = (item) => item.files ?? [];
 
 /**
- * Whether a seat may read a file now: the host and a seat in the audience of an item that names it; any seat, for a
- * participation's basics and for a picture the board names (the board is shared); the host and the audience of a present
- * participation's copy, for the copy's files.
+ * The board's files and the protected files are disjoint (design section 7): a file any item names, or any participation's copy
+ * or basics, is protected, so no board command or snapshot may name it and a reveal is an item's Show. The files such things name.
+ * @param {Iterable<import('./items.js').Item>} items @param {Iterable<import('./targets.js').Target>} targets
+ */
+export function protectedFiles(items, targets) {
+	const out = new Set();
+	for (const item of items) for (const f of itemFiles(item)) out.add(f);
+	for (const t of targets) for (const f of targetFiles(t)) out.add(f);
+	return out;
+}
+
+/**
+ * Whether a board command may add a picture of this file: never a protected one, from the host or anyone; otherwise the host any
+ * file at the table, a player one the board names already or a seat put (board material).
+ * @param {{ host: boolean, protectedFile: boolean, onBoard: boolean, bySeat: boolean }} q
+ */
+export const mayPlaceOnBoard = ({ host, protectedFile, onBoard, bySeat }) => !protectedFile && (host || onBoard || bySeat);
+
+/** Why an item or a participation may not name these files, or null: the board (its log or its snapshot) names one. @param {Iterable<string>} files @param {Set<string>} board */
+export function boardNamesRefusal(files, board) {
+	for (const f of files) {
+		if (board.has(f)) {
+			return 'The board names that file, and a file the board names cannot also belong to an item or a participation: put the picture as a file of its own. If the board only named it before, it is free once the host\u2019s canvas is next saved.';
+		}
+	}
+	return null;
+}
+
+/** The first file in both lists, or null. @param {Iterable<string>} a @param {Set<string>} b */
+export function sharedFile(a, b) {
+	for (const f of a) if (b.has(f)) return f;
+	return null;
+}
+
+/**
+ * Whether a seat may read a file now: a protected file (one an item or a participation names) by its audiences alone: the host and
+ * a seat in the audience of an item that names it; any seat, for a participation's basics; the host and the audience of a present
+ * participation's copy, for the copy's files. A file nothing names is board material and every seat reads it when the board names it.
  * @param {import('./targets.js').Viewer} viewer
  * @param {string} id
  * @param {{ items: Iterable<import('./items.js').Item>, targets: Iterable<import('./targets.js').Target>, board: Set<string> }} table
  */
 export function mayReadFile(viewer, id, { items, targets, board }) {
-	if (board.has(id)) return true;
-	for (const item of items) if (itemFiles(item).includes(id) && maySee(viewer, item)) return true;
+	let named = false;
+	for (const item of items) {
+		if (!itemFiles(item).includes(id)) continue;
+		named = true;
+		if (maySee(viewer, item)) return true;
+	}
 	for (const t of targets) {
+		if (targetFiles(t).includes(id)) named = true;
 		if (basicsFiles(t.basics).includes(id)) return true;
 		if (t.sheet?.files.includes(id) && (viewer.host || (t.state === 'present' && mayRead(viewer, t)))) return true;
 	}
-	return false;
+	return !named && board.has(id);
 }

@@ -991,7 +991,7 @@ of the body is read, and the body is cut at the limit whether a length was sent 
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before
 the put. Each request is checked at that moment: a file is read by a seat that may see at least one item or one participation's copy or
-basics naming it, or the board names it (see Pictures). The site, the operator and the host may put and delete; a player seat puts the picture of its token (see Pictures) and never deletes. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
+basics naming it, or, for a file nothing else names, the board names it (see Pictures). The site, the operator and the host may put and delete; a player seat puts the picture of its token (see Pictures) and never deletes. Files are kept beside the room (`saveFile`, `loadFile`, `removeFile` on the
 storage; a custom storage without them answers 501).
 
 **Actions and rule sets** (`rulesets.js`). `createPortalServer(io, { ruleSets: [set] })` installs pure modules
@@ -1554,13 +1554,11 @@ by its id. A data URL is not accepted (a picture a table saved that way can be m
   Nobody frees or overwrites another seat's file (a file id is put once). One line of `callers.js` takes the player's put back.
 - **How the board names a file.** An image component's `data.src` is `file:<id>` (the id pattern of files), as a participation's basics
   name theirs. A command or snapshot naming a file that is not the table's is refused ("That picture is not a file of this table: <id>.
-  Put the file first."). A player names only board material: a file the board names already, or one a seat put that no item or
-  participation names; any other file (a site's or the operator's, an item's, a copy's or basics') gets the same answer as a file that is
-  not there, so a player who knows or guesses an id cannot make a picture everyone's. A snapshot's image is `file:<id>` of the table's,
+  Put the file first."). **The board's files and the protected files are disjoint, for every writer.** A file any item names, or any participation (its copy's `files` and its basics), is protected: no board command (the host's too) may add an image naming it and no snapshot may carry it, however deep (the host is told the file belongs to an item or a participation; a player gets the same answer as for a file that is not there). A player otherwise names board material only: a file the board names already, or one a seat put; the host any file nothing protects. The reverse order is refused too: an item (put, update) or a new participation naming a file the board names (its log or its snapshot, `boardFiles`, an erased picture included until a compaction drops it) is 409 with a message that says so. A room export whose board (elements, commands) names a file an item or a participation names is not a room export (`readExport`); a stored table loaded from disk is not migrated. The decisions are the pure `protectedFiles`, `mayPlaceOnBoard`, `boardNamesRefusal` and `sharedFile` (`files.js`). A reveal is an item's Show. A snapshot's image is `file:<id>` of the table's,
   or a data URL for an element the table already holds (an old table); anything else (an address) is refused. `boardFiles(session)` is
   the set of files the snapshot and the retained commands name, kept as they grow.
 - **Reading.** `files.get` (HTTP, or the socket event `fileGet`, answered `{ ok, raw: { body, type } }`) is checked on every request: a seat
-  reads a file the board names, or one of an item shown to it, or of a participation it may read. A file that is none of these is a 404.
+  reads a file of an item shown to it, or of a participation it may read, or, only when nothing names it (it is not protected), one the board names. A file that is none of these is a 404.
   A file the board names is not deleted (409); compaction without the element frees it. Every seat reads what the board names because
   every seat is sent the whole board: the fog is drawn by each browser over the canvas it holds (4.8), there are no host-only layers and
   no hidden elements, and an erased element stays in the commands every client replays until a compaction drops it. Before pictures

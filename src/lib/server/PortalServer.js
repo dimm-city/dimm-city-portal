@@ -12,8 +12,8 @@ import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
 import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, reserveMissing, restrictsNothing, resumed, sha256, storedLines, takes } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
-import { EMBEDDED, FILE_SRC, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayPlaceOnBoard, mayReadFile, protectedFiles } from './files.js';
+import { EMBEDDED, FILE_SRC, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
@@ -3270,6 +3270,11 @@ export function createPortalServer(io, options = {}) {
 		const decided = decideItem(session, kind, p, countJsonNodes);
 		if ('error' in decided) return decided;
 		const { before, after, answer } = decided;
+		// A file the board names (its log or its snapshot, erased or not) is board material: an item may not name it.
+		if (after && (kind === 'put' || kind === 'update')) {
+			const why = boardNamesRefusal(itemFiles(after), boardFiles(session));
+			if (why) return { error: why, status: 409 };
+		}
 		const items = new Map(session.items);
 		const itemsGone = new Set(session.itemsGone);
 		if (after) items.set(after.id, after);
@@ -3316,6 +3321,10 @@ export function createPortalServer(io, options = {}) {
 		const decided = decideTarget(session, kind, p, countJsonNodes);
 		if ('error' in decided) return decided;
 		const { before, after, also, answer } = decided;
+		if (kind === 'put' && !before) {
+			const why = boardNamesRefusal(targetFiles(after), boardFiles(session));
+			if (why) return { error: why, status: 409 };
+		}
 		const targets = new Map(session.targets).set(after.id, after);
 		if (also) targets.set(also.id, also);
 		const who = { seat: after.seat, incarnation: after.incarnation, person: after.person };
@@ -3633,7 +3642,13 @@ export function createPortalServer(io, options = {}) {
 
 				const judged = interpret(session, player, data);
 				if (!judged.ok) return answer({ ok: false, error: judged.error });
-				const unfiled = pictureRefusal(data, session.files, player.host ? undefined : (id) => boardFiles(session).has(id) || (session.files.get(id)?.by !== undefined && !namedElsewhere(session, id)));
+				const unfiled = pictureRefusal(
+					data,
+					session.files,
+					(id) => mayPlaceOnBoard({ host: player.host, protectedFile: false, onBoard: boardFiles(session).has(id), bySeat: session.files.get(id)?.by !== undefined }),
+					(id) => namedElsewhere(session, id),
+					player.host
+				);
 				if (unfiled) return answer({ ok: false, error: unfiled });
 
 				/** @type {Command} */
@@ -3892,6 +3907,9 @@ export function createPortalServer(io, options = {}) {
 					const kept = typeof src === 'string' && src.startsWith('data:image/') && session.elements.has(elem.id);
 					if (id === null ? !kept : !session.files.has(id)) return fail(id === null ? EMBEDDED : `That picture is not a file of this table: ${id}.`);
 				}
+				// The board's files and the protected files are disjoint: no element, however deep, names a file an item or a participation names.
+				const taken = protectedFiles(session.items.values(), session.targets.values());
+				if (taken.size) for (const f of namedFiles(elem, new Set())) if (taken.has(f)) return fail(PROTECTED(f));
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);

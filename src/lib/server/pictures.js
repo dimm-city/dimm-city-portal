@@ -12,6 +12,10 @@ export const FILE_SRC = /^file:([A-Za-z0-9_-]{1,128})$/;
 export const EMBEDDED =
 	'A picture is a file of the table: put it as a file first, then name it by its id. A data URL is not accepted (a picture a table saved that way can be moved or erased, not added again).';
 
+/** What the host is told of a file an item or a participation names. @param {string} id */
+export const PROTECTED = (id) =>
+	`The file ${id} belongs to an item or a participation, so it cannot also be on the board. Put the picture as a file of its own; to reveal an item's picture, Show the item.`;
+
 /** The file id a board `src` names, or null. @param {unknown} src */
 export const fileOfSrc = (src) => (typeof src === 'string' ? (FILE_SRC.exec(src)?.[1] ?? null) : null);
 
@@ -55,13 +59,17 @@ function addedSources(command) {
  * (board material: a token, a map), so a file a site or the operator put, or one an item or a frozen copy shows to its audience
  * alone, is never made everyone's by a player who knows or guesses its id. Either refusal
  * says the same, so a player learns nothing of a file they may not name.
+ * A file an item or a participation names is protected: no sender may add it, and the host (`reveal`) is told why, a player the same
+ * single message.
  * @param {unknown} command @param {Map<string, unknown>} files @param {(id: string) => boolean} [mayName]
+ * @param {(id: string) => boolean} [isProtected] @param {boolean} [reveal]
  */
-export function pictureRefusal(command, files, mayName = () => true) {
+export function pictureRefusal(command, files, mayName = () => true, isProtected = () => false, reveal = false) {
 	for (const src of addedSources(command)) {
 		const id = fileOfSrc(src);
 		if (id === null) return EMBEDDED;
-		if (!files.has(id) || !mayName(id)) return `That picture is not a file of this table: ${id}. Put the file first.`;
+		if (files.has(id) && isProtected(id) && reveal) return PROTECTED(id);
+		if (!files.has(id) || isProtected(id) || !mayName(id)) return `That picture is not a file of this table: ${id}. Put the file first.`;
 	}
 	return null;
 }
