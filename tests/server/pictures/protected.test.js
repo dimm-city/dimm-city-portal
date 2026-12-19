@@ -187,7 +187,7 @@ describe('the board never names a file an item or a participation names', () => 
 });
 
 describe('a sheet\u2019s picture after its sitting', () => {
-	test('a new sitting does not free the last sitting\u2019s sheet pictures for the board', async () => {
+	test('a new sitting retires the last sitting\u2019s sheet pictures: they are gone, and a file put again under the id is board material', async () => {
 		const t = await world();
 		for (const f of ['thumb', 'full']) await t.put(f);
 		assert.equal((await t.hero()).status, 200);
@@ -197,10 +197,11 @@ describe('a sheet\u2019s picture after its sitting', () => {
 		Object.assign(t.table, { sitting: next.body.sitting, generation: next.body.generation });
 		const host = sender((await sitWith(t.api, ticketFor(t.table, 'host', 1, 'p-host'))).socket);
 		for (const f of ['thumb', 'full']) {
-			const ack = await host.send(onBoard(`n-${f}`, f));
-			assert.equal(ack.ok, false, f);
-			assert.match(ack.error, /belongs to an item or a participation/);
+			assert.equal((await host.send(onBoard(`n-${f}`, f))).ok, false, `${f} is not a file of this table`);
+			assert.equal((await t.table.send('DELETE', `/files/${f}`)).status, 404, f);
 		}
+		await t.put('thumb', 3);
+		assert.equal((await host.send(onBoard('again', 'thumb'))).ok, true, 'a new file of that id belongs to nobody');
 		await t.close();
 	});
 });

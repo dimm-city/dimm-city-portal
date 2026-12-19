@@ -46,6 +46,19 @@ export function protectedFiles(items, targets) {
 	return out;
 }
 
+/**
+ * The files a fresh Start retires: those only the ended sitting's participations named (copy and basics), that no item names and
+ * that the board does not name. They leave the table with the sitting; an item's file stays, protected by the item.
+ * @param {Iterable<import('./items.js').Item>} items @param {Iterable<import('./targets.js').Target>} oldTargets @param {Set<string>} board @param {{ has: (id: string) => boolean }} files
+ * @returns {string[]}
+ */
+export function retiredFiles(items, oldTargets, board, files) {
+	const kept = protectedFiles(items, []);
+	const out = new Set();
+	for (const t of oldTargets) for (const f of targetFiles(t)) if (files.has(f) && !kept.has(f) && !board.has(f)) out.add(f);
+	return [...out];
+}
+
 /** Why an item or a participation may not name these files, or null: the board (its log or its snapshot) names one. @param {Iterable<string>} files @param {Set<string>} board */
 export function boardNamesRefusal(files, board) {
 	for (const f of files) {

@@ -12,7 +12,7 @@ import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
 import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, reserveMissing, restrictsNothing, resumed, sha256, storedLines, takes } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles } from './files.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles, retiredFiles } from './files.js';
 import { EMBEDDED, FILE_SRC, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
@@ -2842,9 +2842,11 @@ export function createPortalServer(io, options = {}) {
 		const sitting = newOpaqueId();
 		const generation = newOpaqueId();
 		const targets = new Map();
-		// The ended sitting's participations go, but their pictures stay private: marked, they can never be put on the board.
+		// The ended sitting's participations go, and so do the files only they named (an item's stay). The ended sitting's record is its
+		// header and operation lines, which hold no file bytes, and only the room's current sitting is exported: nothing recovers from them.
+		const retired = retiredFiles(session.items.values(), session.targets.values(), boardFiles(session), session.files);
 		const files = new Map(session.files);
-		for (const t of session.targets.values()) for (const f of targetFiles(t)) if (files.has(f)) files.set(f, { .../** @type {any} */ (files.get(f)), sheet: true });
+		for (const f of retired) files.delete(f);
 		const records = new Map(session.records);
 		const last = records.get(session.sittingId);
 		if (last && storage) records.set(session.sittingId, kept(last));
@@ -2854,6 +2856,8 @@ export function createPortalServer(io, options = {}) {
 			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow(), ...(ruleset ? { ruleset } : {}) },
 			apply() {
 				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, files, ruleset });
+				// The new table is stored by now: the bytes go last, and a failure here leaves harmless orphans (no metadata names them).
+				for (const f of retired) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
 					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person));
@@ -3098,10 +3102,7 @@ export function createPortalServer(io, options = {}) {
 
 	/** The protected files: those an item or a participation's copy or basics names (`files.js`). @param {SessionRecord} session */
 	const takenFiles = (session) => {
-		const taken = protectedFiles(session.items.values(), session.targets.values());
-		// A file a participation of an earlier sitting named stays a sheet's (`decideStart` marks it): it never becomes board material.
-		for (const [id, meta] of session.files) if (meta.sheet) taken.add(id);
-		return taken;
+		return protectedFiles(session.items.values(), session.targets.values());
 	};
 	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
 	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id);
