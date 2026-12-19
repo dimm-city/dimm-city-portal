@@ -76,20 +76,22 @@ function numberOf(line) {
 	}
 }
 /**
- * Whether `value` is an audience the hub could hold, as the hub itself leaves it: a seat taken away stays in the audiences that
- * named it, at the incarnation it had (`inc`), which is at most the last the seat id held (`epochs`); a new holder of the id is a
- * later incarnation, so it is no member. A seat named that this table has not had is not one the hub produced.
- * @param {unknown} value @param {Record<string, any>|undefined} inc @param {Map<string, any>} seats @param {Map<string, number>} epochs
+ * The latest incarnation a seat id has reached at the table: the seat's own while it is seated, else the last it held (`epochs`);
+ * undefined for an id the table never had. Nothing the hub writes names a later one, and the id's next holder gets a later one.
+ * @param {string} id @param {Map<string, any>} seats @param {Map<string, number>} epochs
+ */
+const reached = (id, seats, epochs) => seats.get(id)?.incarnation ?? epochs.get(id);
+/**
+ * Whether `value` is an audience the hub could hold, as the hub itself leaves it: every seat a list names comes with the
+ * incarnation it had (`inc`; the hub reads a seat without one as any incarnation), at most the latest its id has reached, so a
+ * later holder of the id is no member. A seat taken away stays in the audiences that named it. The host is never in a list.
+ * @param {unknown} value @param {unknown} inc @param {Map<string, any>} seats @param {Map<string, number>} epochs
  */
 function audienceOk(value, inc, seats, epochs) {
 	if (value === 'everyone' || value === 'host') return true;
-	if (!Array.isArray(value) || value.length < 1 || value.length > 64 || new Set(value).size !== value.length) return false;
-	return value.every((id) => {
-		if (typeof id !== 'string' || !ID.test(id)) return false;
-		const seat = seats.get(id);
-		if (seat) return !seat.host;
-		return whole(epochs.get(id), 1) && plain(inc) && whole(inc[id], 1) && inc[id] <= /** @type {number} */ (epochs.get(id));
-	});
+	if (!Array.isArray(value) || value.length < 1 || value.length > 64 || new Set(value).size !== value.length || !plain(inc)) return false;
+	const at = /** @type {Record<string, unknown>} */ (inc);
+	return value.every((id) => typeof id === 'string' && ID.test(id) && !seats.get(id)?.host && whole(at[id], 1) && /** @type {number} */ (at[id]) <= (reached(id, seats, epochs) ?? 0));
 }
 /** @param {unknown} v @param {number} max */
 const list = (v, max) => Array.isArray(v) && v.length <= max;
@@ -135,7 +137,7 @@ export function readExport(doc) {
 	if (d.targets.some((/** @type {unknown} */ t) => !plain(t))) return no('a participation');
 	if (d.targets.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + copyBytes(t), 0) > MAX_TABLE_COPY_BYTES) return no(`its frozen copies and basics are more than ${MAX_TABLE_COPY_BYTES} bytes`);
 	for (const t of d.targets) {
-		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || typeof t.seat !== 'string' || !whole(t.incarnation, 1) || !(seats.has(t.seat) || /** @type {number} */ (epochs.get(t.seat)) >= t.incarnation) || !['present', 'left'].includes(t.state)) return no('a participation');
+		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || typeof t.seat !== 'string' || seats.get(t.seat)?.host || !whole(t.incarnation, 1) || t.incarnation > (reached(t.seat, seats, epochs) ?? 0) || !['present', 'left'].includes(t.state)) return no('a participation');
 		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !audienceOk(t.audience, t.inc, seats, epochs) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
 		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s copy');
 	}
