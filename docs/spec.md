@@ -1249,18 +1249,22 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
   only `package.json` and the lock file). It adds no dependency.
 - The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
-  `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/version.test.js` compares them).
+  `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
   missing-image.png}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
-- `tests/server/ssr.test.js` loads the entry through Vite's server-side module loader and renders
+- `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders
   `Portal` with `svelte/server`: it must not throw and must contain the placeholder.
-- `npm test` runs the hub tests (`node --test tests/server/*.test.js`). `.github/workflows/ci.yml`
+- Both suites are split into areas, a folder each (`tests/server/<area>/`, `tests/e2e/<area>/`); `docs/testing.md`
+  lists them and the scripts that run a part (`npm run test:quick`, `npm run test:server -- <area>`,
+  `npm run test:e2e -- <area>/`, `npm run test:e2e:smoke`).
+- `npm test` runs the hub tests (`scripts/test-server.js`: `node --test` over `tests/server/**/*.test.js`, several
+  files at once). `.github/workflows/ci.yml`
   runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.
-- End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/*.spec.js`). Project `dev` starts
+- End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/<area>/*.spec.js`). Project `dev` starts
   the app itself, once per worker and per set of hub options: `helpers/server.js` runs an HTTP
   server on a free port with a Vite dev server in middleware mode and Socket.IO at `/portal-hub`
   with `createPortalServer(io, hubOptions)`. Instances share no port and no file: Vite's
@@ -1276,8 +1280,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   rolls once to warm Vite's dependency cache, so a cold cache cannot reload a page mid-test.
   Project `production` (after `dev`) runs `vite build`, starts `node server.js` and checks
   create, join and roll with DOM assertions only; it removes `build/` and `.svelte-kit/output`
-  when it is done. `retries` is 0. CI has a separate `e2e` job that installs Chromium, runs both
-  projects and uploads the Playwright report when it fails.
+  when it is done. `retries` is 0. The `dev` project spreads the tests of a file over the workers
+  (`fullyParallel`), one worker per core. CI runs the end-to-end tests in four jobs at once, each installing
+  Chromium: the `dev` project in three shards and the `production` project alone (`--no-deps`), each
+  uploading the Playwright report when it fails.
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
   Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
   implemented.
