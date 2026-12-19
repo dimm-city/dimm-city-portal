@@ -1575,7 +1575,9 @@ by its id. A data URL is not accepted (a picture a table saved that way can be m
   the undo of an old picture's erase) is put as a file and the command, and the component on the host's canvas (what a snapshot saves),
   name the file; changes made meanwhile wait their turn, so the hub gets them in order; a picture that cannot be put undoes the change
   and says why. The board loads `file:` pictures through `fileGet` into the image's blob URL (kept for the session, revoked when it is
-  left) and draws again; a read the hub refuses for its rate is asked again after the wait it names (up to five times), and a picture the
+  left; at a new sitting, `sittingStarted` or a rejoin naming another sitting, every file is read again, because a fresh Start
+  retires the old sitting's sheet files and the site may put another picture under such an id; that event also brings the new
+  sitting's fence, items and participations) and draws again; a read the hub refuses for its rate is asked again after the wait it names (up to five times), and a picture the
   hub did not send is asked for again when what the seat may read may have changed (`pictureAccess`: the seat joined or came back, an item
   or a participation changed), and at no other time. A scene file is written with its pictures inline, and the host is told how many
   could not be read and are not in it; loading one puts each picture as a file first.

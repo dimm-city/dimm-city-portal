@@ -347,6 +347,7 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
+	s.on('sittingStarted', onSittingStarted);
 	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string }} */ data) => {
 		fence = { sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
 	});
@@ -471,6 +472,20 @@ function onDisconnect(reason) {
 	if (reason === 'io server disconnect') socket?.connect();
 }
 
+/**
+ * A fresh Start at the table this page stayed at: the new sitting's fence and the table as it now stands for this seat (no
+ * participations yet), and its files read again (`newSittingPictures`).
+ * @param {{ sessionId?: string, sitting?: string, generation?: string, items?: any[], targets?: any[], ruleset?: any } | undefined} data
+ */
+function onSittingStarted(data) {
+	if (!data || data.sessionId !== get(sessionId)) return;
+	fence = { sitting: data.sitting ?? '', generation: data.generation ?? '' };
+	newSittingPictures();
+	items.set(Array.isArray(data.items) ? [...data.items] : []);
+	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	ruleSet.set(data.ruleset ?? null);
+}
+
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
@@ -567,6 +582,8 @@ function onSessionStarted(data) {
 	const restarted =
 		data.rejoined && data.sessionId === get(sessionId) && epoch !== '' && data.epoch !== epoch;
 	epoch = typeof data.epoch === 'string' ? data.epoch : '';
+	// Back in the same session after a fresh Start there (the page was away for it): its files are read again.
+	if (data.sessionId === get(sessionId) && fence.sitting && data.sitting !== fence.sitting) newSittingPictures();
 	fence = {
 		sitting: typeof data.sitting === 'string' ? data.sitting : '',
 		generation: typeof data.generation === 'string' ? data.generation : ''
@@ -728,7 +745,7 @@ export async function putPicture(blob) {
 	}
 }
 
-/** The address a file's picture is shown from, by file id: made once for each file and kept until the session is left. @type {Map<string, Promise<string>>} */
+/** The address a file's picture is shown from, by file id: made once for each file and kept until the session is left or a new sitting starts. @type {Map<string, Promise<string>>} */
 const pictureUrls = new Map();
 
 /**
@@ -773,10 +790,24 @@ async function readPicture(file, tries = 5) {
 	return URL.createObjectURL(new Blob([answer.raw.body], { type: answer.raw.type }));
 }
 
+/** Addresses made in an earlier sitting of the session this page is in: no longer handed out, let go of with the session. @type {Promise<string>[]} */
+let earlierPictures = [];
+
 /** Let go of the pictures of the session just left. */
 function forgetPictures() {
-	for (const url of pictureUrls.values()) url.then((u) => URL.revokeObjectURL(u), () => {});
+	for (const url of [...pictureUrls.values(), ...earlierPictures]) url.then((u) => URL.revokeObjectURL(u), () => {});
 	pictureUrls.clear();
+	earlierPictures = [];
+}
+
+/**
+ * A new sitting: a fresh Start retires the files only the ended sitting's participations named, and the site may put another
+ * picture under such an id, so every file is read again. What is drawn already keeps its address until the session is left.
+ */
+function newSittingPictures() {
+	earlierPictures.push(...pictureUrls.values());
+	pictureUrls.clear();
+	accessChanged();
 }
 
 /** @param {string} id */
