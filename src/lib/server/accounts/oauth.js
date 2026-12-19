@@ -32,13 +32,20 @@ export function safeNext(next) {
 	if (!next.startsWith('/') || next.startsWith('//') || /[\\\p{Cc}]/u.test(next)) return DEFAULT_NEXT;
 	try {
 		const url = new URL(next, 'http://portal.invalid');
-		return url.origin === 'http://portal.invalid' ? url.pathname + url.search + url.hash : DEFAULT_NEXT;
+		// Checked again once normalised: `/.//evil.test` is the path `//evil.test`, which a browser reads as another host.
+		const path = url.pathname + url.search + url.hash;
+		return url.origin === 'http://portal.invalid' && !path.startsWith('//') ? path : DEFAULT_NEXT;
 	} catch {
 		return DEFAULT_NEXT;
 	}
 }
 
-/** What the flow cookie holds. @typedef {{ provider: string, state: string, verifier: string, next: string, redirectUri: string, expires: number }} Flow */
+/**
+ * What the flow cookie holds. It is not signed: it binds the sign-in to this browser, and nothing in it is trusted beyond that. Where to
+ * go afterwards is checked again when it is used, the redirect address is made again from the Portal's own, and the expiry is held to
+ * `FLOW_MS` from now.
+ * @typedef {{ provider: string, state: string, verifier: string, next: string, expires: number }} Flow
+ */
 
 /** @param {Flow} flow */
 export const encodeFlow = (flow) => Buffer.from(JSON.stringify(flow)).toString('base64url');
@@ -48,7 +55,7 @@ export function decodeFlow(value) {
 	if (typeof value !== 'string' || value.length > 2048) return null;
 	try {
 		const flow = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
-		const text = ['provider', 'state', 'verifier', 'next', 'redirectUri'];
+		const text = ['provider', 'state', 'verifier', 'next'];
 		return flow && text.every((k) => typeof flow[k] === 'string') && Number.isFinite(flow.expires) ? flow : null;
 	} catch {
 		return null;

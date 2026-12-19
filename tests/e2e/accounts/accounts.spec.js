@@ -132,7 +132,7 @@ test('a table a person opens is listed on another device and hosted there withou
 	await expect(cy.getByRole('heading', { name: 'Bo’s table', exact: true })).toHaveCount(0);
 });
 
-test('a guest who signs in keeps the table their browser holds', async ({ participant, app }) => {
+test('a guest who signs in keeps the table their browser holds only when they press Keep, which names who is signed in', async ({ participant, app }) => {
 	const page = await participant('guest-host');
 	const room = await createSession(page, app.url, 'Dee', 'Dee’s table');
 	await page.goto(app.url + '/tables');
@@ -142,10 +142,17 @@ test('a guest who signs in keeps the table their browser holds', async ({ partic
 	await page.getByRole('link', { name: 'Sign in with Google' }).click();
 	await expect(page.getByRole('heading', { name: 'Tables of Dee' })).toBeVisible();
 	await expect(page.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
-	// it is the person's now: another device finds it
+	// signing in bound nothing: another device does not find it yet
 	const other = await participant('dee-phone');
 	await other.goto(app.url + '/tables');
 	await other.getByRole('link', { name: 'Sign in with Google' }).click();
+	await expect(other.getByRole('heading', { name: 'Tables of Dee' })).toBeVisible();
+	await expect(other.locator(`[data-table="${room}"]`)).toHaveCount(0);
+	// Dee says so on her account page
+	await page.goto(app.url + '/account');
+	await page.getByRole('button', { name: 'Keep as Dee' }).click();
+	await expect(page.getByText('A table from this browser is now yours.')).toBeVisible();
+	await other.reload();
 	await expect(other.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
 	// and what the page offers is the same command a site sends: End
 	await other.getByRole('button', { name: 'End Dee’s table' }).click();

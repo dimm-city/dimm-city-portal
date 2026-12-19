@@ -3,8 +3,8 @@
 	// sign-in cookie and taken out of the address at once.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { asking, call } from '../../manage/api.js';
-	import { claimHeld, providersOn, signOut as signOutPerson, whoAmI } from '../../manage/account.js';
+	import { call } from '../../manage/api.js';
+	import { providersOn, signOut as signOutPerson, whoAmI } from '../../manage/account.js';
 	import SignInLinks from '../../manage/SignInLinks.svelte';
 	import Shell from '../../manage/Shell.svelte';
 	import SignIn from '../../manage/SignIn.svelte';
@@ -36,19 +36,15 @@
 		refused = !!fragment && !signedIn;
 		providers = await providersOn();
 		if (!signedIn && providers.length > 0 && (await whoAmI())) {
-			// A person who hosts this table needs no host link: asked as the person, the table says whether they do.
-			await claimHeld();
-			asking.person = true;
+			// A person who hosts this table needs no host link: their cookie stands for them here (the Portal's fixed rule, docs/accounts.md).
 			const mine = await call('GET', '/accounts/rooms');
 			person = signedIn = !!mine.rooms?.some((/** @type {{ room: string, role: string }} */ r) => r.room === room && r.role === 'host');
-			if (!signedIn) asking.person = false;
 		}
 	});
 
 	async function signOut() {
 		if (person) {
 			await signOutPerson();
-			asking.person = false;
 			person = false;
 		} else await call('DELETE', '/session');
 		signedIn = false;

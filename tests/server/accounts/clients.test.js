@@ -99,7 +99,7 @@ describe('the sign-in\u2019s own rules, pure', () => {
 		assert.equal(setCookie('n', 'v', { path: '/', maxAge: 5, sameSite: 'Strict', secure: true }), 'n=v; Path=/; HttpOnly; SameSite=Strict; Max-Age=5; Secure');
 	});
 
-	test('sessions: only a hash is kept, 12 hours, dropped on request, a person\u2019s all at once', () => {
+	test('sessions: only a hash is kept, 12 hours, dropped on request', () => {
 		let now = 1000;
 		const sessions = memorySessions(() => now);
 		const { token, key } = sessions.add('u1');
@@ -115,8 +115,7 @@ describe('the sign-in\u2019s own rules, pure', () => {
 		const b = sessions.add('u2');
 		assert.equal(sessions.drop(a.token), a.key);
 		assert.equal(sessions.drop(a.token), null);
-		sessions.dropPerson('u2');
-		assert.equal(sessions.find(b.token), null);
+		assert.ok(sessions.find(b.token), 'another session of the same person stays');
 	});
 
 	test('a display name is 1 to 60 characters without control characters', () => {

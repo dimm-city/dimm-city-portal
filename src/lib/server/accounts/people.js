@@ -9,6 +9,8 @@ import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const MAX_NAME = 60;
+/** What a person's id looks like: `u` and 128 random bits. A seat bound to such an id is a person's. */
+export const PERSON_ID = /^u[0-9a-f]{32}$/;
 /** The most tables one person's list keeps. */
 export const MAX_TABLES = 200;
 /** @typedef {{ id: string, provider: string, subject: string, name: string, createdAt: string }} Person */
@@ -65,7 +67,7 @@ export async function openPeople(directory) {
 			const known = byId.get(bySubject.get(key(provider, subject)) ?? '');
 			if (known) return known;
 			/** @type {Person} */
-			const person = { id: `u${randomBytes(16).toString('hex')}`, provider, subject, name: cleanPersonName(name) ?? 'Player', createdAt: new Date().toISOString() };
+			const person = { id: `u${randomBytes(16).toString('hex')}`, provider, subject, name: cleanPersonName([...(typeof name === 'string' ? name.trim() : '')].slice(0, MAX_NAME).join('')) ?? 'Player', createdAt: new Date().toISOString() };
 			byId.set(person.id, person);
 			bySubject.set(key(provider, subject), person.id);
 			try {

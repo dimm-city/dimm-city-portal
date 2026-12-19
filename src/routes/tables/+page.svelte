@@ -9,8 +9,8 @@
 	import Ask from '../manage/Ask.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import SignInLinks from '../manage/SignInLinks.svelte';
-	import { asking, call, opId } from '../manage/api.js';
-	import { claimHeld, providersOn, signOut, whoAmI } from '../manage/account.js';
+	import { call, opId } from '../manage/api.js';
+	import { providersOn, signOut, whoAmI } from '../manage/account.js';
 
 	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's). @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, as?: string, role?: string }[]|null} */
 	let tables = $state(null);
@@ -25,11 +25,8 @@
 	let ask;
 
 	onMount(async () => {
-		asking.person = true;
 		providers = await providersOn();
 		me = providers.length > 0 ? await whoAmI() : null;
-		// What this browser holds is kept for the person who signs in, before the list is read.
-		if (me) await claimHeld();
 		const [about, ...answers] = await Promise.all([
 			call('GET', '/portal'),
 			...heldSeats().map(async ({ room, playerId, secret }) => {

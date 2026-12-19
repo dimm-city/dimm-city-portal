@@ -5,6 +5,13 @@
 
 import { PROVIDERS } from './providers.js';
 
+/** Why a Portal that cannot keep providers refuses to set one, by `why`. */
+const REFUSED = /** @type {Record<string, string>} */ ({
+	site: 'This Portal signs people in with its site\u2019s tokens.',
+	memory: 'This Portal keeps nothing between runs, so it cannot keep sign-in providers. Give it a data folder (DATA_DIR).',
+	unreadable: 'The Portal could not read providers.json or people.json in its data folder, so sign-in is off. Restore or remove the damaged file, then restart the Portal.'
+});
+
 /**
  * @param {{ readonly accounts: Awaited<ReturnType<typeof import('./service.js').createAccounts>>, why: string, dropSockets: (key: string) => void }} deps
  *   `accounts` is read when a command runs: the hub reads its data folder after it is made
@@ -18,7 +25,7 @@ export function accountCommands(deps) {
 		const { accounts, why, dropSockets } = deps;
 		if (command === 'providers.list') return { ok: true, kept: accounts.kept, ...(accounts.kept ? { providers: accounts.providers?.view() } : { why }) };
 		if (command === 'providers.put' || command === 'providers.delete') {
-			if (!accounts.providers) return fail(409, why === 'site' ? 'This Portal signs people in with its site\u2019s tokens.' : 'This Portal keeps nothing between runs, so it cannot keep sign-in providers. Give it a data folder (DATA_DIR).');
+			if (!accounts.providers) return fail(409, REFUSED[why] ?? REFUSED.memory);
 			if (typeof p.provider !== 'string' || !(p.provider in PROVIDERS)) return fail(404, 'No such provider.');
 			const done = command === 'providers.put' ? await accounts.providers.set(p.provider, p) : await accounts.providers.remove(p.provider);
 			return 'error' in done ? fail(/saved/.test(done.error) ? 503 : 400, done.error) : { ok: true, providers: accounts.providers.view() };

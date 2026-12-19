@@ -4,9 +4,10 @@
 	import { page } from '$app/state';
 	import { Button, Card, Field } from '@dimm-city/ui';
 	import Shell from '../manage/Shell.svelte';
+	import { click } from '../../lib/components/attach.js';
 	import SignInLinks from '../manage/SignInLinks.svelte';
-	import { asking, call } from '../manage/api.js';
-	import { claimHeld, providersOn, signOut, whoAmI } from '../manage/account.js';
+	import { call } from '../manage/api.js';
+	import { claimHeld, heldCount, providersOn, signOut, whoAmI } from '../manage/account.js';
 
 	/** `undefined` while it is not known. @type {{ name: string, provider: string }|null|undefined} */
 	let me = $state(undefined);
@@ -16,19 +17,29 @@
 	let error = $state('');
 	let notice = $state('');
 	let busy = $state(false);
+	/** How many tables and seats this browser holds that could be kept. */
+	let held = $state(0);
+	let keeping = $state(false);
 	/** Why a sign-in did not end signed in: set by the address the Portal sent the browser back to. */
 	const outcome = $derived(page.url.searchParams.get('signin'));
 
 	onMount(async () => {
-		asking.person = true;
 		providers = await providersOn();
 		me = await whoAmI();
 		if (me) {
 			name = me.name;
-			const claimed = await claimHeld();
-			if (claimed > 0) notice = claimed === 1 ? 'A table from this browser is now yours.' : `${claimed} seats from this browser are now yours.`;
+			held = heldCount();
 		}
 	});
+
+	/** Only on this press: what the browser holds becomes the signed-in person's, whose name is shown beside the button. */
+	async function keep() {
+		keeping = true;
+		const claimed = await claimHeld();
+		keeping = false;
+		held = 0;
+		notice = claimed === 0 ? 'Nothing here could be kept: those tables are gone, or already someone\u2019s.' : claimed === 1 ? 'A table from this browser is now yours.' : `${claimed} tables and seats from this browser are now yours.`;
+	}
 
 	/** @param {SubmitEvent} event */
 	async function rename(event) {
@@ -68,6 +79,12 @@
 			</form>
 			<p><Button variant="secondary" href="/tables">Your tables</Button></p>
 		</Card>
+		{#if held > 0}
+			<Card title={"Keep this browser\u2019s tables"} headingLevel={2}>
+				<p>This browser holds {held === 1 ? 'a table or seat' : `${held} tables and seats`} you joined as a guest. Keep {held === 1 ? 'it' : 'them'} as <strong>{me.name}</strong>, signed in with {me.provider}, to find {held === 1 ? 'it' : 'them'} on any device. Nobody else can then take {held === 1 ? 'it' : 'them'} with the same link.</p>
+				<Button variant="primary" busy={keeping} {...click(keep)}>{keeping ? 'Keeping…' : `Keep as ${me.name}`}</Button>
+			</Card>
+		{/if}
 	{:else}
 		{#if outcome === 'failed'}<p class="refusal" role="alert">That sign-in did not work. Try again.</p>{/if}
 		{#if outcome === 'off'}<p class="refusal" role="alert">That way of signing in is not turned on here.</p>{/if}

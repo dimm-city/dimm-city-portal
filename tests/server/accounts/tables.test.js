@@ -22,7 +22,7 @@ const as = async (t, name, subject = name, provider = 'google') => {
 	t[provider].who = { subject, name };
 	return (await t.signIn(provider, { code: `code-${subject}` })).cookie;
 };
-const mine = (cookie) => ({ cookie, as: 'person' });
+const mine = (cookie) => ({ cookie });
 const rooms = async (t, cookie) => (await t.http('GET', '/accounts/rooms', { cookie })).body.rooms;
 /** The credential a guest's browser keeps for a seat. */
 const secretOf = (payload) => `Seat ${payload.sessionId}:${payload.player.id}:${payload.secret}`;
@@ -71,7 +71,7 @@ describe('what a signed-in person gets', () => {
 		assert.equal(received(guest, 'sessionJoined').length, 0);
 	});
 
-	test('a seat taken by an invite link is bound to the person: any device, and nobody else with the same link', async () => {
+	test('a seat taken by an invite link, and kept by the person on their account page, is bound to them: any device, and nobody else with the same link', async () => {
 		const t = await accounts();
 		const api = apiOf(t.hub);
 		const key = t.operator;
@@ -84,6 +84,9 @@ describe('what a signed-in person gets', () => {
 		const bo = await as(t, 'Bo');
 		const first = await t.connect(ana, link);
 		await until(() => received(first, 'sessionJoined').length === 1, 'Ana takes it');
+		// coming back with the link binds nothing; she keeps it by saying so
+		assert.deepEqual(await rooms(t, ana), []);
+		assert.equal((await t.http('POST', '/accounts/claim', { cookie: ana, body: { seats: [link].map((l) => ({ room: l.sessionId, seat: l.playerId, secret: l.secret })) } })).body.claimed, 1);
 		assert.deepEqual((await rooms(t, ana)).map((r) => [r.room, r.role]), [['t1', 'player']]);
 		// the same link: a guest, and another person
 		for (const cookie of [undefined, bo]) {
@@ -171,8 +174,11 @@ describe('what a signed-in person gets', () => {
 		{
 			const claimed = await t.http('POST', '/accounts/claim', { cookie: ana, body: { seats: [{ room: 'site1', seat: 's1', secret }] } });
 			assert.equal(claimed.body.claimed, 0);
+			// the cookie means nothing there: the link seats her as it seats a guest, and nothing becomes hers
 			const socket = await t.connect(ana, { sessionId: 'site1', playerId: 's1', secret });
-			await until(() => received(socket, 'rejoinFailed').length === 1);
+			await until(() => received(socket, 'sessionJoined').length === 1);
+			assert.deepEqual(await rooms(t, ana), []);
+			assert.equal((await t.http('GET', '/rooms/site1', { authorization: `Seat site1:s1:${secret}` })).status, 200, 'the seat is still the link\u2019s');
 		}
 		assert.equal((await api.call(site.key, 'GET', '/rooms/site1')).status, 200);
 		assert.equal((await api.call(site.key, 'POST', '/rooms/site1/sittings', { op: 'x' })).status !== 403, true, 'the site still starts its sittings');

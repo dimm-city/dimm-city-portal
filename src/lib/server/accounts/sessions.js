@@ -10,7 +10,7 @@ const MAX_SESSIONS = 5000;
 /** The key a token is kept under: its hash. @param {string} token */
 export const keyOf = (token) => createHash('sha256').update(token).digest('hex');
 
-/** @returns {{ add: (person: string) => { token: string, key: string }, find: (token: unknown) => { person: string, key: string }|null, drop: (token: unknown) => string|null, dropPerson: (person: string) => void }} */
+/** @returns {{ add: (person: string) => { token: string, key: string }, find: (token: unknown) => { person: string, key: string }|null, drop: (token: unknown) => string|null }} */
 export function memorySessions(now = Date.now) {
 	/** @type {Map<string, { person: string, expires: number }>} */
 	const held = new Map();
@@ -37,9 +37,6 @@ export function memorySessions(now = Date.now) {
 			if (typeof token !== 'string') return null;
 			const key = keyOf(token);
 			return held.delete(key) ? key : null;
-		},
-		dropPerson(person) {
-			for (const [key, s] of held) if (s.person === person) held.delete(key);
 		}
 	};
 }

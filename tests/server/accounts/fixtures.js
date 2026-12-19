@@ -43,16 +43,15 @@ export async function startAccounts(options = {}, stubs = {}) {
 	const operator = t.hub.operatorKey;
 
 	/**
-	 * One request as a browser makes it. `as: 'person'` is the page's `X-Portal-As`. Answers the status, the JSON body (if any), the
+	 * One request as a browser makes it. Answers the status, the JSON body (if any), the
 	 * `Location` of a redirect and every cookie set, by name.
 	 */
-	async function http(method, path, { body, cookie, origin = ORIGIN, authorization, as, address, headers: more = {} } = {}) {
+	async function http(method, path, { body, cookie, origin = ORIGIN, authorization, address, headers: more = {} } = {}) {
 		const headers = { ...more };
 		if (body !== undefined) headers['content-type'] = 'application/json';
 		if (cookie) headers.cookie = cookie;
 		if (origin) headers.origin = origin;
 		if (authorization) headers.authorization = authorization;
-		if (as) headers['x-portal-as'] = as;
 		const response = await t.hub.handler(new Request(`${ORIGIN}${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' }), { base: BASE, address });
 		const text = await response.text();
 		const set = response.headers.getSetCookie();

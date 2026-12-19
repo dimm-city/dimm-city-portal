@@ -2,7 +2,8 @@
  * itch.io, behind the same interface as Google's. The flow is the authorization code with PKCE, as the Dimm City site already uses it
  * with itch.io (itch.io's OAuth application takes no client secret): the person is sent to `itch.io/user/oauth` with scope `profile:me`,
  * the code is traded at `api.itch.io/oauth/token`, and who the person is comes from `api.itch.io/profile` with that token, which is then
- * discarded. Only the account's number and display name are read.
+ * revoked (`api.itch.io/oauth/revoke`, as the site does: an itch.io token does not end by itself soon) and kept nowhere. Only the
+ * account's number and display name are read.
  */
 
 const AUTHORIZE = 'https://itch.io/user/oauth';
@@ -32,7 +33,7 @@ export async function finish({ settings, code, verifier, redirectUri }, fetcher 
 		if (!token.ok) return null;
 		const access = (await token.json())?.access_token;
 		if (typeof access !== 'string' || access === '') return null;
-		const me = await fetcher(`${API}/profile`, { headers: { authorization: `Bearer ${access}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+		const me = await fetcher(`${API}/profile`, { headers: { authorization: `Bearer ${access}` }, signal: AbortSignal.timeout(TIMEOUT_MS) }).finally(() => revoke(settings.clientId, access, fetcher));
 		if (!me.ok) return null;
 		const user = (await me.json())?.user;
 		if (!Number.isSafeInteger(user?.id) || user.id < 1) return null;
@@ -40,5 +41,22 @@ export async function finish({ settings, code, verifier, redirectUri }, fetcher 
 		return { subject: String(user.id), name };
 	} catch {
 		return null;
+	}
+}
+
+/**
+ * Ends a token: one try, and whether it worked changes nothing for the sign-in.
+ * @param {string} clientId @param {string} token @param {typeof fetch} fetcher
+ */
+async function revoke(clientId, token, fetcher) {
+	try {
+		await fetcher(`${API}/oauth/revoke`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({ token, client_id: clientId }).toString(),
+			signal: AbortSignal.timeout(TIMEOUT_MS)
+		});
+	} catch {
+		// nothing of it is logged: the request holds the token
 	}
 }

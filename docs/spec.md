@@ -1024,37 +1024,49 @@ Code: `src/lib/server/accounts/`.
   /accounts/me { name }`), and the tables they have a seat at. No email address, no token, nobody matched by address or name: a second
   provider's account is a second person.
 - **Sign-in** (`service.js`, `oauth.js`, `routes.js`): `GET /accounts/{provider}/start?next=<path>` makes a state and a PKCE verifier (256 random bits
-  each), keeps them with the redirect address and `next` in one HttpOnly, SameSite=Lax cookie (`portal_oauth`, 10 minutes, Path `<base>/accounts`: Lax
-  because the provider's redirect back is a cross-site navigation) and sends the browser (303) to the provider with the S256 challenge.
+  each), keeps them with `next` in one HttpOnly, SameSite=Lax cookie (`portal_oauth`, 10 minutes, Path `<base>/accounts`: Lax
+  because the provider's redirect back is a cross-site navigation) and sends the browser (303) to the provider with the S256 challenge. The cookie is
+  not signed: it binds the sign-in to the browser, and nothing in it is trusted beyond that (`next` is checked again when used, the redirect
+  address is made again from the request, an expiry more than 10 minutes ahead is refused). The redirect address is `<own origin><base>/accounts/<provider>/callback`,
+  the own origin as the operator's sign-in has it (`Host`, and `X-Forwarded-Proto`); a wrong one is refused by the provider, which redirects only to registered addresses.
   `GET /accounts/{provider}/callback` refuses (303 to `/account?signin=failed`) a missing cookie, a flow for another provider or past its time, a
   state that is missing or not the cookie's (compared in constant time), a state already used, a provider that is off by now (also one turned off
   while its answer was awaited) and anything the provider did not confirm; else it trades the code, makes or finds the person, sets the session
-  cookie (`portal_person`: HttpOnly, SameSite=Strict, Path `/`, 12 hours, a random token of which only the hash is kept, in memory behind
-  `add`, `find`, `drop`) and sends the browser to `next` if it is a path on this Portal (no scheme, host, `//` or backslash), else `/tables`. Both
+  cookie (`portal_person`: HttpOnly, SameSite=Strict, Path `/`, Secure behind TLS, 12 hours, a random token of which only the hash is kept, in
+  memory behind `add`, `find`, `drop`; the session the browser had before is ended) and sends the browser to `next` if it is a path on this Portal
+  (no scheme, host, `//` or backslash, also once normalised: `/.//x` is not), else `/tables`. Both
   addresses are throttled by client address as the operator's sign-in is. Google (`google.js`): the OpenID Connect endpoints with scope `openid
   profile`; who the person is comes from the userinfo endpoint with the access token the token endpoint gave over TLS (the id token is not read,
   so no signature or nonce check is needed), and the token is dropped. itch.io (`itch.js`): the authorization code with PKCE at itch.io's OAuth
-  address (scope `profile:me`), the token traded at `api.itch.io/oauth/token`, the account's number and display name read from `api.itch.io/profile`,
-  and the token dropped. Each provider is one module with `start` and `finish`, which the tests replace (the `accounts: { clients }` option of
+  address (scope `profile:me`), the token traded at `api.itch.io/oauth/token` (no client secret), the account's number and display name read from
+  `api.itch.io/profile`, and the token revoked at `api.itch.io/oauth/revoke` (one try; its failure changes nothing). A provider's name is cut to 60
+  characters. Each provider is one module with `start` and `finish`, which the tests replace (the `accounts: { clients }` option of
   `createPortalServer`).
-- **The caller** (`callers.js`): `{ kind: 'person', person }`, from `Authorization: Person <token>` or the cookie where the request asks as the
-  person (an `/accounts/...` address, or the screens' `X-Portal-As: person`, so a browser that is also signed in as the operator or a host asks as the one
-  it means). A write by cookie must come from the Portal's own origin, as the operator's must. `authorize` decides: at a table whose host seat is
+- **The caller** (`callers.js`): `{ kind: 'person', person }`, from `Authorization: Person <token>` or the cookie. Which cookie stands for a request
+  with no `Authorization` is a fixed rule of the handler (`byCookie`, `http.js`), never the request's choice: `/accounts/providers` the screen
+  sign-in's, the other `/accounts/...` addresses the person's; elsewhere the screen sign-in where it can be the one meant (the operator's everywhere,
+  a host link's at its own table), else the person. A person cookie is never more than the person. A write by cookie must come from the Portal's own
+  origin, as the operator's must. `authorize` decides: at a table whose host seat is
   bound to them a person is a host, at one with another seat bound to them a player, anywhere else 404; a table a site runs is never theirs; with no
   table in question they may list their tables (`GET /accounts/rooms`, `GET /rooms` as a person: `{ room, name, state, role }`) and do what is about
   themselves (`account.get`, `.rename`, `.signout`, `.claim`: `GET|PATCH|DELETE /accounts/me`, `POST /accounts/claim`). The hub then runs the command as that seat, so
   nothing else checks a person. The operator's and a site's keys are unchanged, and only the site starts a sitting on its table.
 - **What a person gets.** A table opened on the front page by a signed-in person has its host seat bound to them (`userId` of the seat, with the person's id; the
-  seat follows their name). A seat taken with an invite link (a connection that shows the seat's id and secret) is bound to the person who takes it
-  if nobody has bound it, at a table no site runs that still takes invite links. A bound seat is the person's alone: its secret (a link, `Seat
-  room:seat:secret`) gets a guest and another person nothing (401 as a credential, `rejoinFailed` at the socket), and the person rejoins from any
-  device with no secret. `POST /accounts/claim { seats: [{ room, seat, secret }] }` (at most 50) binds each unbound seat whose secret is shown, at a table no site runs
-  where the person has no seat yet, and nothing else; the screens send what the browser holds on sign-in. The socket carries the cookie, so a
-  signed-in person's connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin work as they do with a hook); a
-  connection from another origin than the page's is a guest. Sign-out ends the session and the person's connections.
+  seat follows their name), and so has a new seat `joinSession` gives them. Coming back to an existing seat by its id and secret binds nothing: a
+  person with no seat bound to them at that table sits in it as a guest does. Only `POST /accounts/claim { seats: [{ room, seat, secret }] }` (at
+  most 50) binds: each unbound seat whose secret is shown, at a table no site runs that still takes invite links, where the person has no seat yet
+  and their list is not full, and nothing else. The screens send it only when the person presses **Keep as <name>** on `/account`, never on sign-in,
+  so a login CSRF gives the attacker's account nothing unasked. A bound seat (a `userId` of a person's id's shape, `PERSON_ID`, read from the seat
+  alone so an unreadable `people.json` unbinds nothing) is the person's alone: its secret (a link, `Seat room:seat:secret`) gets a guest and another
+  person nothing (401 as a credential, `rejoinFailed` at the socket), and the person rejoins from any device with no secret. A person's list holds
+  at most `MAX_TABLES` (200): with it full, `createSession`, a new seat from `joinSession` and a claim are refused. The room export holds no person
+  and no secret, so an imported table has no bound seat and leaves its people's lists. The socket carries the cookie, so a signed-in person's
+  connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin of their bound seat work as they do with a hook); a
+  connection whose `Origin` is not the `Host` it came to is a guest, and at a site's table a person is a guest. Sign-out ends the session and the
+  person's connections.
 - **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest is told to sign
   in); sites and the operator still open tables through the API.
-- **Screens.** `/account` (name, sign out, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
+- **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
   `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/admin`. The front page does not ask a signed-in person for a name.
 
 ## 5. Client behaviour

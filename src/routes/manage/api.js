@@ -4,12 +4,6 @@
 
 export const BASE = '/portal-api';
 
-/**
- * Whether this page asks as the signed-in person (`X-Portal-As: person`), not as the operator or a host whose cookie the same browser
- * may also hold. A page for people sets it; a request that names its own credential is not affected.
- */
-export const asking = { person: false };
-
 /** An operation id for a write: the caller's, and new for each intended change. */
 export const opId = () => crypto.randomUUID();
 
@@ -27,7 +21,7 @@ export async function call(method, path, body, authorization) {
 		const response = await fetch(BASE + path, {
 			method,
 			credentials: 'same-origin',
-			headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(authorization ? { authorization } : asking.person ? { 'x-portal-as': 'person' } : {}) },
+			headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(authorization ? { authorization } : {}) },
 			body: body === undefined ? undefined : plain ? JSON.stringify(body) : body
 		});
 		const answer = await response.json().catch(() => ({}));

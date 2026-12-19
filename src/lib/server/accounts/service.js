@@ -12,6 +12,9 @@ import { openPeople } from './people.js';
 import { PROVIDERS, openProviders } from './providers.js';
 import { memorySessions } from './sessions.js';
 
+/** The most used states remembered at once (each for at most two flows' time): a bound on what callbacks can make the Portal hold. */
+const MAX_USED = 10000;
+
 /** What talks to a provider: replaced by the tests. @typedef {{ start: (of: { settings: any, redirectUri: string, state: string, challenge: string }) => string, finish: (of: { settings: any, code: string, verifier: string, redirectUri: string }) => Promise<{ subject: string, name: string }|null> }} Client */
 
 /**
@@ -44,32 +47,35 @@ export async function createAccounts({ directory, clients: given, sessions = mem
 			if (!settings || !clients[provider]) return null;
 			const { state, verifier } = newFlow();
 			const url = clients[provider].start({ settings: { clientId: settings.clientId }, redirectUri, state, challenge: challengeOf(verifier) });
-			return { url, flow: encodeFlow({ provider, state, verifier, next: safeNext(next), redirectUri, expires: Date.now() + FLOW_MS }) };
+			return { url, flow: encodeFlow({ provider, state, verifier, next: safeNext(next), expires: Date.now() + FLOW_MS }) };
 		},
 
 		/**
 		 * The second half. The flow cookie must be there, for this provider, unexpired, with the state the provider sent back, and used
 		 * for the first time; the provider must still be on (one turned off meanwhile refuses a callback already in flight).
-		 * @param {string} provider @param {{ flow: string|undefined, state: unknown, code: unknown, denied: boolean }} of
+		 * @param {string} provider @param {{ flow: string|undefined, state: unknown, code: unknown, denied: boolean, redirectUri: string }} of
+		 *   `redirectUri`: the Portal's own callback address, the one `begin` was given
 		 * @returns {Promise<{ token: string, person: import('./people.js').Person, next: string }|{ error: string }>}
 		 */
-		async complete(provider, { flow: cookie, state, code, denied }) {
+		async complete(provider, { flow: cookie, state, code, denied, redirectUri }) {
 			const flow = decodeFlow(cookie);
-			if (!flow || flow.provider !== provider || flow.expires <= Date.now() || !sameState(flow.state, state)) return { error: 'That sign-in did not start here, or it took too long.' };
+			const now = Date.now();
+			if (!flow || flow.provider !== provider || flow.expires <= now || flow.expires > now + FLOW_MS || !sameState(flow.state, state)) return { error: 'That sign-in did not start here, or it took too long.' };
 			const mark = createHash('sha256').update(flow.state).digest('hex');
-			for (const [key, until] of used) if (until <= Date.now()) used.delete(key);
+			for (const [key, until] of used) if (until <= now) used.delete(key);
 			if (used.has(mark)) return { error: 'That sign-in was already used.' };
+			if (used.size >= MAX_USED) used.delete(/** @type {string} */ (used.keys().next().value));
 			used.set(mark, flow.expires + FLOW_MS);
 			if (denied || typeof code !== 'string' || code === '' || code.length > 2048) return { error: 'The sign-in was not completed.' };
 			const settings = providers?.get(provider);
 			if (!settings || !clients[provider] || !people) return { error: 'That way of signing in is off.' };
-			const who = await clients[provider].finish({ settings, code, verifier: flow.verifier, redirectUri: flow.redirectUri });
+			const who = await clients[provider].finish({ settings, code, verifier: flow.verifier, redirectUri });
 			if (!who || typeof who.subject !== 'string' || who.subject === '') return { error: `${PROVIDERS[provider].label} did not confirm who you are.` };
 			// A provider turned off while it was being asked finishes nothing.
 			if (!providers?.get(provider)) return { error: 'That way of signing in is off.' };
 			const person = await people.signIn(provider, who.subject, who.name);
 			if (!person) return { error: 'The Portal could not save your sign-in. Try again.' };
-			return { token: sessions.add(person.id).token, person, next: flow.next };
+			return { token: sessions.add(person.id).token, person, next: safeNext(flow.next) };
 		},
 
 		/** The person a session token stands for. @param {unknown} token */

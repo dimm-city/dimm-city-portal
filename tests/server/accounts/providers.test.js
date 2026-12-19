@@ -81,7 +81,7 @@ describe('the operator turns providers on and off', () => {
 			const body = method === 'GET' ? undefined : { clientId: 'x', clientSecret: 'y' };
 			assert.equal((await t.http(method, path, { authorization: `Bearer ${site.key}`, body })).status, 403, `site ${method}`);
 			assert.equal((await t.http(method, path, { cookie, body })).status, 401, `a person's cookie is not a credential here ${method}`);
-			assert.equal((await t.http(method, path, { cookie, as: 'person', body })).status, 401);
+			assert.equal((await t.http(method, path, { cookie, body })).status, 401);
 			assert.equal((await t.http(method, path, { body })).status, 401, `nobody ${method}`);
 		}
 		const person = await t.http('GET', '/accounts/providers', { authorization: `Person ${cookie.split('=')[1]}` });

@@ -15,9 +15,13 @@ export async function whoAmI() {
 	return me.ok ? { name: me.name, provider: me.provider } : null;
 }
 
+/** How many tables and seats this browser holds, which `claimHeld` would offer. */
+export const heldCount = () => heldSeats().length;
+
 /**
- * A guest who signs in keeps the tables and seats this browser holds: each is shown to the Portal with its secret, and only what that
- * proves becomes theirs. Resolves how many seats were claimed.
+ * The signed-in person keeps the tables and seats this browser holds: each is shown to the Portal with its secret, and only what that
+ * proves becomes theirs. Only ever on the person's own press of a button on their account page, which names who is signed in: never by
+ * itself, so a browser signed in to somebody else's account by a trick gives that account nothing. Resolves how many were kept.
  */
 export async function claimHeld() {
 	const seats = heldSeats().map(({ room, playerId, secret }) => ({ room, seat: playerId, secret }));

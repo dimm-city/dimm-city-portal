@@ -94,6 +94,22 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		return login && login.expires > Date.now() ? { token: /** @type {string} */ (token), header: login.header } : null;
 	};
 
+	/**
+	 * Which of the cookies a browser holds stands for a request with no `Authorization`: a fixed rule, never the request's choice.
+	 * The account's own addresses are the signed-in person's, the providers' the screen sign-in's (the operator). Elsewhere the screen
+	 * sign-in wins where it can be the one meant: the operator's everywhere, a host link's at its own table. At any other table, and
+	 * where there is no screen sign-in, the person. A person cookie is never more than the person.
+	 * @param {string[]} parts @param {{ header: string }|null} login @param {string|undefined} personToken
+	 * @returns {string|null} the `Authorization` value it stands for
+	 */
+	const byCookie = (parts, login, personToken) => {
+		const person = personToken ? `Person ${personToken}` : null;
+		if (parts[0] === 'accounts') return parts[1] === 'providers' ? (login?.header ?? null) : person;
+		const hostOf = login?.header.startsWith('Seat ') ? login.header.slice(5).split(':')[0] : null;
+		const meant = login && (hostOf === null || (parts[0] === 'rooms' && parts[1] === hostOf));
+		return meant ? login.header : (person ?? login?.header ?? null);
+	};
+
 	/** @param {number} status @param {Record<string, any>} body @param {Record<string, string>} [headers] */
 	const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_TYPE, 'cache-control': 'no-store', ...headers } });
 
@@ -233,16 +249,12 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			// With no `Authorization` header, a screen's sign-in cookie stands for the credential it was made from. A cookie never
 			// authorizes a request from another origin: a write must come with an `Origin` that is this one.
 			const given = request.headers.get('authorization');
-			// A signed-in person's cookie stands for them where the request says it is theirs (an account address, or the page's own
-			// `X-Portal-As: person`), so a browser that is also signed in as the operator or a host asks as the one it means.
 			const personToken = given === null ? readCookie(request.headers.get('cookie'), PERSON_COOKIE) : undefined;
-			const wantsPerson = parts[0] === 'accounts' ? parts[1] !== 'providers' : request.headers.get('x-portal-as') === 'person';
-			const login = given === null && !wantsPerson ? loginOf(request) : null;
-			const personHeader = !login && wantsPerson && personToken ? `Person ${personToken}` : null;
-			if ((login || personHeader) && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
+			const cookie = given === null ? byCookie(parts, loginOf(request), personToken) : null;
+			if (cookie && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}
-			const caller = await identify(given ?? login?.header ?? personHeader);
+			const caller = await identify(given ?? cookie);
 			const denied = picture || whole ? await mayUpload(picture ? 'files.put' : 'rooms.import', caller, parts[1]) : null;
 			if (denied) return reply(denied.status, { ok: false, error: denied.error }, denied.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
 			const max = picture ? MAX_FILE_BYTES : whole ? importBytes : MAX_BODY_BYTES;

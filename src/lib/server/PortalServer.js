@@ -23,6 +23,7 @@ import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
 import { createAccounts } from './accounts/service.js';
+import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -175,6 +176,8 @@ const MAX_COMMAND_DEPTH = 8;
 const MAX_JSON_DEPTH = 64;
 const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
 const MAX_PLAYERS = 64;
+/** What a person whose list of tables is full is told when they open or join one more. */
+const LIST_FULL = `You have as many tables as one person may keep (${MAX_TABLES}). Ask the operator to delete the ones you no longer need.`;
 /** The most seats one `account.claim` names. */
 const MAX_CLAIMS = 50;
 const MAX_PLAYER_COMMAND_JSON = 1000000;
@@ -747,8 +750,13 @@ export function createPortalServer(io, options = {}) {
 	 */
 	let accounts = null;
 	const accountsFolder = authenticate ? undefined : /** @type {any} */ (given)?.directory;
-	/** Whether a seat is held back from whoever has only its secret: it belongs to a site's user (with the hook) or to a person of this Portal. @param {PlayerRecord} player */
-	const isBound = (player) => !!player.userId && (!!authenticate || !!accounts?.people?.get(player.userId));
+	/**
+	 * Whether a seat is held back from whoever has only its secret: it belongs to a site's user (with the hook) or to a person of this
+	 * Portal (an id of `PERSON_ID`'s shape). Read from the seat alone, so a file of people that cannot be read gives nobody a bound seat
+	 * back; a seat a site's user had is given back by its secret once the hook is gone, as before.
+	 * @param {PlayerRecord} player
+	 */
+	const isBound = (player) => !!player.userId && (!!authenticate || PERSON_ID.test(player.userId));
 
 	if (allowedOrigins || authenticate) {
 		io.use(async (socket, next) => {
@@ -1411,13 +1419,11 @@ export function createPortalServer(io, options = {}) {
 	 * @param {{ playerId?: string, secret?: string, userId?: string }} intent
 	 */
 	function applyLeave(session, intent) {
-		const player = intent.userId
-			? seatOf(session, intent.userId)
-			: typeof intent.playerId === 'string'
-				? session.players.get(intent.playerId)
-				: undefined;
-		// With the hook, a seat that belongs to a user is only given to that user.
-		if (player && (intent.userId || (!isBound(player) && secretMatches(intent.secret, player.secretHash)))) leave(null, session, player, !!intent.userId);
+		const mine = intent.userId ? seatOf(session, intent.userId) : undefined;
+		// With the hook a user has only their own seat; a signed-in person with none here may leave a guest seat they hold the secret of.
+		const held = !mine && !(intent.userId && authenticate) && typeof intent.playerId === 'string' ? session.players.get(intent.playerId) : undefined;
+		if (mine) leave(null, session, mine, true);
+		else if (held && !isBound(held) && secretMatches(intent.secret, held.secretHash)) leave(null, session, held, false);
 	}
 
 	/**
@@ -1428,7 +1434,7 @@ export function createPortalServer(io, options = {}) {
 	 * @param {boolean} [keepSeat] - with a hook the seat stays
 	 * @param {() => void} [done] - called once the end is stored, or what is pending for the session has been tried
 	 */
-	function leave(socket, session, player, keepSeat = !!socket && users.has(socket), done) {
+	function leave(socket, session, player, keepSeat = !!socket && !!player.userId && users.get(socket)?.id === player.userId, done) {
 		// A table the API opened is the site's: its seats are the site's to add and take away, and it ends when the site deletes it.
 		if (player.host && !session.api) return destroySession(session, done);
 
@@ -1463,35 +1469,20 @@ export function createPortalServer(io, options = {}) {
 			if (leftWhileLoading.delete(socket)) return;
 			if (socket.data.sessionId) return;
 			const user = users.get(socket);
-			// With a hook the seat belongs to the user; playerId and secret are not looked at.
-			const player = !session
-				? undefined
-				: user
-					? seatOf(session, user.id)
-					: typeof auth.playerId === 'string'
-						? session.players.get(auth.playerId)
-						: undefined;
-			const enter = (/** @type {SessionRecord} */ session, /** @type {PlayerRecord} */ player) => {
-				bind(socket, session, player);
-				socket.emit('sessionJoined', joinPayload(session, player, true));
-				socket.to(session.sessionId).emit('playersUpdated', {
-					sessionId: session.sessionId,
-					...playersView(session)
-				});
-			};
-			// A signed-in person with no seat here who shows the secret of one nobody has bound, at a table no site runs and that still takes
-			// invite links, takes it: it is theirs from now on (docs/accounts.md). They need not have been signed in when they were given it.
-			const given = session && !player && user?.person && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined;
-			if (session && given && !given.userId && session.owner === null && !session.closed && !(session.api && !session.invites) && secretMatches(auth.secret, given.secretHash)) {
-				const refuse = () => socket.emit('rejoinFailed', { sessionId: auth.sessionId });
-				return bindSeat(session, given, /** @type {any} */ (user).id, () => (socket.connected && !socket.data.sessionId ? enter(session, given) : undefined), refuse);
-			}
-			// With the hook, a connection with no user is not given a seat that belongs to a user.
-			if (!session || !player || (!user && (isBound(player) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
+			// With a hook the seat belongs to the user; playerId and secret are not looked at. A signed-in person comes back to the seat bound
+			// to them, or, with none here, to a guest seat by its secret as a guest does: coming back binds nothing (only `account.claim` does).
+			const mine = session && user ? seatOf(session, user.id) : undefined;
+			const player = mine ?? (session && (!user || user.person) && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined);
+			if (!session || !player || (!mine && (isBound(player) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
 				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
 				return;
 			}
-			enter(session, player);
+			bind(socket, session, player);
+			socket.emit('sessionJoined', joinPayload(session, player, true));
+			socket.to(session.sessionId).emit('playersUpdated', {
+				sessionId: session.sessionId,
+				...playersView(session)
+			});
 		}, true);
 	}
 
@@ -2861,6 +2852,9 @@ export function createPortalServer(io, options = {}) {
 		return { ok: true, rooms };
 	}
 
+	/** Whether a person's list of tables holds as many as it may (`MAX_TABLES`): a table they opened or joined beyond it would be lost to them. @param {string} person */
+	const listFull = (person) => (accounts?.people?.tablesOf(person).length ?? 0) >= MAX_TABLES;
+
 	/** The tables a person hosts or has a seat at, wherever they sign in; one that is gone, or no longer theirs, is forgotten. @param {string} person */
 	async function personRooms(person) {
 		/** @type {Record<string, any>[]} */
@@ -2911,7 +2905,7 @@ export function createPortalServer(io, options = {}) {
 			if (!isPlainObject(c) || typeof c.room !== 'string' || !ID_PATTERN.test(c.room) || typeof c.seat !== 'string') continue;
 			const session = await fetchSession(c.room).catch(() => null);
 			const player = session?.players.get(c.seat);
-			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person)) continue;
+			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || listFull(person)) continue;
 			await new Promise((done) => bindSeat(session, player, person, () => ((claimed += 1), done(undefined)), () => done(undefined)));
 		}
 		return { ok: true, claimed };
@@ -3553,6 +3547,7 @@ export function createPortalServer(io, options = {}) {
 			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
 			if (options.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
 			if (options.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
+			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && sessionsOf(address()) >= lim.sessions * lim.addressShare)) {
 				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
 			}
@@ -3653,6 +3648,7 @@ export function createPortalServer(io, options = {}) {
 				}
 				const playerName = user ? user.name : cleanName(data?.player?.name);
 				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
+				if (!seat && user?.person && listFull(user.id)) return sendError(LIST_FULL);
 
 				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
 					bind(socket, session, player);

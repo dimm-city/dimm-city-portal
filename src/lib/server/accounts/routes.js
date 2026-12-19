@@ -43,10 +43,13 @@ export function createAccountRoutes({ accounts, signInWait }) {
 			flow: readCookie(request.headers.get('cookie'), FLOW_COOKIE),
 			state: url.searchParams.get('state'),
 			code: url.searchParams.get('code'),
-			denied: url.searchParams.has('error')
+			denied: url.searchParams.has('error'),
+			redirectUri
 		});
 		const cleared = flowCookie('', 0);
 		if ('error' in done) return redirect(FAILED, [cleared]);
+		// A sign-in ends the session this browser had: a token is never carried from one sign-in to the next.
+		accounts.sessions.drop(readCookie(request.headers.get('cookie'), PERSON_COOKIE));
 		return redirect(done.next, [cleared, setCookie(PERSON_COOKIE, done.token, { path: '/', maxAge: SESSION_MS / 1000, sameSite: 'Strict', secure })]);
 	};
 }

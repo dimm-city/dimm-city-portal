@@ -10,8 +10,11 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 
 - **A data folder.** Start the server with `DATA_DIR` set. Without it the Portal keeps nothing between runs, so it cannot keep providers or people,
   and the operator page says so.
-- **The address people reach the Portal at**, the same one `ORIGIN`-style settings and your proxy use. Behind a proxy, let it pass `X-Forwarded-Proto`
-  and the `Host` the browser used, so the Portal builds the right redirect address.
+- **The address people reach the Portal at.** The Portal builds the redirect address from the address the browser used (its `Host`, and https
+  where the request came so or a proxy in front says so with `X-Forwarded-Proto`), as it does for the operator's sign-in. Behind a proxy, let it
+  pass the browser's `Host` and set `X-Forwarded-Proto`; otherwise the provider refuses the sign-in (the address is not one you registered) and
+  signed-in people's connections are treated as guests. The provider sends people back only to an address you registered, so a request that
+  names another host gets nowhere.
 
 ## 1. Get a Google client id and secret
 
@@ -60,7 +63,18 @@ the operator open tables through the API as before. Guests can still join a tabl
 ## What a signed-in person gets
 
 - A table they open is theirs: listed under **Your tables** wherever they sign in, and hosted from `/tables/<table>` without the host link.
-- A seat they take by an invite link is bound to them: they return to it from any device, and a guest or another person holding the same link is refused.
-- A guest who signs in keeps what their browser holds: the Portal asks the browser for each table's seat secret and binds only the seats it can prove. Nothing is
-  granted at a table the browser held no secret for.
-- A site's tables are never listed for, opened by or hosted by a person. The operator's key and a site's key work as before.
+- A table they join from its link while signed in gives them a seat that is theirs: they return to it from any device.
+- A seat they already sat in as a guest (one an invite link gave them, a table they opened before signing in) stays a guest's seat until they keep
+  it: **Your account** shows how many tables and seats the browser holds and a button **Keep as <their name>**. Only that press binds them, never a
+  sign-in or a return to the table, so a browser signed in to someone else's account by a trick gives that account nothing unasked. Once kept, a seat
+  is theirs alone: a guest or another person holding the same link is refused.
+- One person's list holds at most 200 tables. A person whose list is full is told so when they open or join one more; you, the operator, can delete the
+  tables they no longer need at `/admin`.
+- A site's tables are never listed for, opened by or hosted by a person: there a signed-in person is a guest. The operator's key and a site's key
+  work as before.
+- A table exported and imported again (to move it, or to another Portal) has no seat bound to anyone: the export holds no person and no secret, so
+  nobody comes back to it without a new invite link, and it leaves its people's lists.
+- If `people.json` cannot be read, sign-in is off until it is fixed, and the seats bound to people stay bound: an old link opens none of them.
+
+If you are signed in at `/admin` as the operator and also as a person in the same browser, the tables pages act as the operator (who may do
+everything); a host link signed in for one table acts at that table only, and the person at their own.
