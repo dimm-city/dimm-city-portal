@@ -434,10 +434,13 @@ describe('the total over all connections', () => {
 describe('a connection that closes for another reason', () => {
 	/** The same scene on a hub with these limits: a stuck client the hub pings until it times out. */
 	async function timedOut(/** @type {any} */ limits) {
-		const t = await hubWith(limits, { pingInterval: 150, pingTimeout: 150 });
+		// The pings leave time to fill the connection first: on a slow machine a shorter timeout closed it before it held anything.
+		const t = await hubWith(limits, { pingInterval: 1000, pingTimeout: 1000 });
 		const { host, sessionId } = await table(t);
 		const stuck = await stuckWs(t, sessionId);
-		while (hold(stuck.eio) === 0) assert.equal((await post(host, commandOf(CHUNK))).ok, true);
+		// Stops when the connection is gone too: a loop that waits for a closed connection to hold data never ends.
+		while (hold(stuck.eio) === 0 && stuck.eio.readyState === 'open') assert.equal((await post(host, commandOf(CHUNK))).ok, true);
+		assert.equal(stuck.eio.readyState, 'open', 'the connection holds unwritten data before it times out');
 		/** @type {boolean|undefined} */
 		let destroyedAtClose;
 		/** @type {string|undefined} */
