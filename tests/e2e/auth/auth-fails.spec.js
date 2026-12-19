@@ -1,7 +1,7 @@
 // A `config.auth` function that throws or rejects makes no connection: the hub's hook is not called for that page,
 // the page behaves as for a hub it cannot reach, and the connection is made when the function works again.
 import { test, expect } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { createIn, inApp, joinIn, state } from '../helpers/portal.js';
 
 const USERS = { ada: { id: 'u-ada', name: 'Ada' }, bo: { id: 'u-bo', name: 'Bo' } };
@@ -10,7 +10,7 @@ const seen = [];
 
 test.use({
 	hubOptions: {
-		diceRules: dimmCityDice,
+		ruleSets: [dimmCity],
 		authenticate: (h) => {
 			seen.push(JSON.parse(JSON.stringify(h.auth ?? null)));
 			return USERS[h.auth?.token] ?? { guest: true };

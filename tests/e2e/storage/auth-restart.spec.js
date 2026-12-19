@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
 import { createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // With a site sign-in the hub finds a seat by the user, so a rejoin carries no secret.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-auth-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 const USERS = { ada: { id: 'u-ada', name: 'Ada' }, bo: { id: 'u-bo', name: 'Bo' } };
-test.use({ hubOptions: { diceRules: dimmCityDice, authenticate: (h) => USERS[h.auth?.token], storage: createFileStorage(dir) } });
+test.use({ hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token], storage: createFileStorage(dir) } });
 
 const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
 

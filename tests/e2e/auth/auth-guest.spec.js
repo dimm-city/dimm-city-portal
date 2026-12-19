@@ -1,12 +1,12 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { createIn, joinIn, signIn, state } from '../helpers/portal.js';
 
 /** What the embedding site knows: a token stands for a user; anything else is a guest. */
 const USERS = { ada: { id: 'google-sub-ada-1001', name: 'Ada' } };
 
 test.use({
-	hubOptions: { diceRules: dimmCityDice, authenticate: (h) => USERS[h.auth?.token] ?? { guest: true } }
+	hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token] ?? { guest: true } }
 });
 
 test('a signed-in page and a guest page share a session; only the guest is asked for a name', async ({

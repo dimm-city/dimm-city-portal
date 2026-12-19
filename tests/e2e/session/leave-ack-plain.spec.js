@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, joinSession, state } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // Without a site sign-in: the page's Leave and the hub's answer to a rejoin cross.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-leave-ack-plain-'));
@@ -17,7 +18,7 @@ const storage = {
 		return files.load(id);
 	}
 };
-test.use({ hubOptions: { diceRules: dimmCityDice, storage } });
+test.use({ hubOptions: { ruleSets: [dimmCity], storage } });
 test.afterEach(() => Object.assign(control, { loadDelayMs: 0 }));
 
 test('connected but not back in: Leave pressed after the hub bound the rejoin, before its answer arrived', async ({ participant, app }) => {

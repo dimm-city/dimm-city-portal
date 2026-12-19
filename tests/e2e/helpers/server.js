@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Server } from 'socket.io';
 import { createServer as createVite } from 'vite';
-import { createPortalServer, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createPortalServer } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { mountApi } from '../../../src/lib/server/http.js';
 
 /** In `allowedOrigins`: the app's own origin. */
@@ -33,7 +34,7 @@ export const SHARED_CACHE = path.resolve('node_modules/.vite');
  *   `restartHub()` stands for a server restart: what the old hub still has to write is written, every
  *   socket is dropped, and a new hub with the same options (so the same `storage`) takes its place as `hub`.
  */
-export async function startApp(hubOptions = { diceRules: dimmCityDice }, warmCacheDir, publicHubUrl = false) {
+export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheDir, publicHubUrl = false) {
 	let cacheDir = warmCacheDir;
 	if (!cacheDir) {
 		cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-vite-'));

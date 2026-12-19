@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { createIn, inApp, joinSession, state } from '../helpers/portal.js';
 
 // The standalone page imports the Portal only from the package entry (`src/lib/index.js`), as a
@@ -11,7 +11,7 @@ let refuse = false;
 
 test.use({
 	hubOptions: {
-		diceRules: dimmCityDice,
+		ruleSets: [dimmCity],
 		authenticate: () => (refuse ? null : { guest: true })
 	}
 });

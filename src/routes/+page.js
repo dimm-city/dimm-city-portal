@@ -51,6 +51,7 @@ export const load = async () => {
 		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
 		allowHubSwitching: false, //If true, the user can switch between hubs in session manager component.
 		backgroundImageUrl: '',
+		ruleSet: 'dimm-city', // the hub's rule set for the tables opened here: the Dimm City dice
 		diceOptions: [
 			{
 				label: '1d20',

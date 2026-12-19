@@ -1,9 +1,9 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { createIn, createSession, joinSession, state } from '../helpers/portal.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // Two connections in all; every page here has the same address, so it may hold both.
-test.use({ hubOptions: { diceRules: dimmCityDice, limits: { connections: 2, addressShare: 1 } } });
+test.use({ hubOptions: { ruleSets: [dimmCity], limits: { connections: 2, addressShare: 1 } } });
 
 test('a page over the bound says it cannot reach the hub, and gets in on its own once there is room', async ({ participant, app }) => {
 	const host = await participant('host');

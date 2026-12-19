@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
 import { createIn, inApp, joinIn, signIn, state } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-authleft-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
@@ -12,7 +13,7 @@ const files = createFileStorage(dir);
 const control = { loadDelayMs: 0, loads: 0 };
 const storage = { ...files, load: async (id) => { control.loads += 1; if (control.loadDelayMs) await new Promise((r) => setTimeout(r, control.loadDelayMs)); return files.load(id); } };
 const USERS = { ada: { id: 'u-ada', name: 'Ada' }, bo: { id: 'u-bo', name: 'Bo' } };
-test.use({ hubOptions: { diceRules: dimmCityDice, authenticate: (h) => USERS[h.auth?.token], storage } });
+test.use({ hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token], storage } });
 const status = (page) => inApp(page, ({ m, g }) => ({ inSession: g(m.inSession), connection: g(m.connectionStatus), connected: m.socket?.connected }));
 
 test('signed in: left with no connection during the load, then Connect to the same portal', async ({ participant, app }) => {

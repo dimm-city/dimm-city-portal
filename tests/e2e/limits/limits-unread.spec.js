@@ -1,10 +1,10 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, elements, joinSession, inApp, placeImage, state, toasts } from '../helpers/portal.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // What the hub holds for a page that does not read is bounded. The bound is 12 MB here: above one page of a
 // catch-up read (8 MB and one command), so the page that comes back is not dropped again.
-test.use({ hubOptions: { diceRules: dimmCityDice, limits: { unreadBytes: 12e6 } } });
+test.use({ hubOptions: { ruleSets: [dimmCity], limits: { unreadBytes: 12e6 } } });
 
 const SRC = 'data:image/png;base64,' + Buffer.alloc(675_000, 'x').toString('base64');
 

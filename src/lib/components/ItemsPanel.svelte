@@ -74,15 +74,8 @@
 {/if}
 
 <style>
-	/* Over the lower left of the canvas, as the chat is over the lower right; closed it is one line. */
+	/* In the column over the lower left of the canvas (Portal.svelte); closed it is one line. */
 	.items-panel {
-		position: absolute;
-		left: 0;
-		bottom: 0;
-		z-index: 1;
-		max-width: min(24rem, 100%);
-		max-height: 60%;
-		overflow-y: auto;
 		padding: var(--dc-space-xs) var(--dc-space-sm);
 		background: var(--dc-surface-raised);
 		border: 1px solid var(--dc-text-strong);

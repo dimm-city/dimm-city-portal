@@ -6,12 +6,13 @@ import { syncBuiltinESMExports } from 'node:module';
 import { io as connectClient } from 'socket.io-client';
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, inApp, joinSession, state } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // The hub keeps its sessions in a directory of its own, which every process that loads this file removes on exit.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-test.use({ hubOptions: { diceRules: dimmCityDice, storage: createFileStorage(dir) } });
+test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(dir) } });
 
 /** Roll on `socket` (or by `emit`) with the hub's dice forced to `value` for its time only; resolves with the hub's result. */
 async function forcedRoll(socket, value, emit) {

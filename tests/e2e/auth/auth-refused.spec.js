@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { createIn, inApp, joinIn, signIn, state, toasts } from '../helpers/portal.js';
 
 const USERS = {
@@ -14,7 +14,7 @@ const seen = [];
 
 test.use({
 	hubOptions: {
-		diceRules: dimmCityDice,
+		ruleSets: [dimmCity],
 		authenticate: (h) => {
 			seen.push(JSON.parse(JSON.stringify(h.auth ?? null)));
 			return revoked.has(h.auth?.token) ? null : USERS[h.auth?.token];

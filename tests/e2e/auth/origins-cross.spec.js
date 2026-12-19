@@ -1,5 +1,5 @@
 import { test, expect, APP_ORIGIN } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { createSession, drawStroke, expectSameCanvas, inApp, joinSession } from '../helpers/portal.js';
 
 const STROKE = [
@@ -8,7 +8,7 @@ const STROKE = [
 ];
 
 test.use({
-	hubOptions: { diceRules: dimmCityDice, allowedOrigins: [APP_ORIGIN] },
+	hubOptions: { ruleSets: [dimmCity], allowedOrigins: [APP_ORIGIN] },
 	publicHubUrl: true
 });
 

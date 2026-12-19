@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, drag, drawStroke, elementsOfKind, expectSameCanvas, joinSession, toasts } from '../helpers/portal.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 const stroke = (n) => [
 	[100 + (n % 10) * 70, 120 + Math.floor(n / 10) * 70],
@@ -9,7 +9,7 @@ const stroke = (n) => [
 
 // Three strokes, then none: the bucket does not refill within a test.
 test.use({
-	hubOptions: { diceRules: dimmCityDice, limits: { hostCommands: { burst: 3, perSecond: 0.001 } } }
+	hubOptions: { ruleSets: [dimmCity], limits: { hostCommands: { burst: 3, perSecond: 0.001 } } }
 });
 
 test('a command over the limit is undone on the sender\'s canvas, which says why, and every canvas agrees', async ({ participant, app }) => {

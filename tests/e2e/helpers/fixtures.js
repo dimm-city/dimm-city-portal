@@ -1,5 +1,5 @@
 import { test as base, expect } from '@playwright/test';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { startApp } from './server.js';
 
 export { APP_ORIGIN } from './server.js';
@@ -72,7 +72,7 @@ function answerQuestions() {
  *   fails if any page raised an error or opened a native dialog.
  */
 export const test = base.extend({
-	hubOptions: [{ diceRules: dimmCityDice }, { option: true, scope: 'worker' }],
+	hubOptions: [{ ruleSets: [dimmCity] }, { option: true, scope: 'worker' }],
 	publicHubUrl: [false, { option: true, scope: 'worker' }],
 	app: [
 		async ({ hubOptions, publicHubUrl }, use) => {

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, drawStroke, elements, expectSameCanvas, inApp, joinSession, state, toasts } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // The hub's storage is a directory removed on exit, with a `load` the tests can slow down or break.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-recovery-'));
@@ -19,7 +20,7 @@ const storage = {
 		return files.load(id);
 	}
 };
-test.use({ hubOptions: { diceRules: dimmCityDice, storage } });
+test.use({ hubOptions: { ruleSets: [dimmCity], storage } });
 test.afterEach(() => Object.assign(control, { loadDelayMs: 0, failLoad: false, loads: 0 }));
 
 const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';

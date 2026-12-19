@@ -13,11 +13,11 @@ import {
 	toasts,
 	tokenScreenPoint
 } from '../helpers/portal.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { selectionBodySelector } from '../helpers/selectors.js';
 
 // The hub wants a snapshot once it holds more than 20 commands.
-test.use({ hubOptions: { diceRules: dimmCityDice, compactAfterCommands: 20 } });
+test.use({ hubOptions: { ruleSets: [dimmCity], compactAfterCommands: 20 } });
 
 /** Every element in stacking order, with what a late joiner has to get exactly: id, z-index and content. */
 const stack = (page) =>

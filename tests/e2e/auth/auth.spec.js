@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import {
 	createIn,
 	drawStroke,
@@ -27,7 +27,7 @@ const USERS = {
 };
 
 test.use({
-	hubOptions: { diceRules: dimmCityDice, authenticate: (h) => USERS[h.auth?.token] }
+	hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token] }
 });
 
 test('a page with no sign-in is told the hub refused it; an unreachable hub is still "cannot reach"', async ({

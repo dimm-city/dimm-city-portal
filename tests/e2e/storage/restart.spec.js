@@ -13,12 +13,13 @@ import {
 	state,
 	toasts
 } from '../helpers/portal.js';
-import { createFileStorage, dimmCityDice } from '../../../src/lib/server/PortalServer.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // The hub keeps its sessions in a directory of its own, which every process that loads this file removes on exit.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'portal-e2e-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
-test.use({ hubOptions: { diceRules: dimmCityDice, storage: createFileStorage(dir) } });
+test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(dir) } });
 
 const RESTARTED = /loaded again on the server/i;
 const RESTARTED_TEXT = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';

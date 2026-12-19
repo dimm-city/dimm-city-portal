@@ -86,6 +86,20 @@ export const chatMessages = writable([]);
  */
 export const items = writable([]);
 
+/**
+ * The participations this seat may see, as the hub sends them: the join payload fills it, `targetChanged` and `targetRemoved`
+ * change it. A seat outside a participation's audience has its id and basics only; its owner's has `mine`.
+ * @type {import('svelte/store').Writable<{ id: string, basics: Record<string, any>, state?: string, values?: Record<string, number>, rev?: number, sheet?: any, mine?: boolean }[]>}
+ */
+export const targets = writable([]);
+
+/**
+ * The table's rule set as the hub sends it (null: the table has none): its name and version, the `views` the panels draw
+ * and `who` may take each action.
+ * @type {import('svelte/store').Writable<{ name: string, version: string, views: Record<string, any>, who: Record<string, string[]> }|null>}
+ */
+export const ruleSet = writable(null);
+
 /** Whether the chat panel is open. */
 export const chatOpen = writable(false);
 
@@ -321,6 +335,8 @@ export function connectPortal(config = {}) {
 	s.on('chatMessage', onChatMessage);
 	s.on('itemChanged', onItemChanged);
 	s.on('itemRemoved', onItemRemoved);
+	s.on('targetChanged', onTargetChanged);
+	s.on('targetRemoved', onTargetRemoved);
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -477,6 +493,8 @@ function resetSession() {
 	diceRolls.set([]);
 	chatMessages.set([]);
 	items.set([]);
+	targets.set([]);
+	ruleSet.set(null);
 	chatOpen.set(false);
 	chatUnread.set(0);
 	chatAnnouncement.set('');
@@ -567,6 +585,8 @@ function onSessionStarted(data) {
 	}
 	chatMessages.set(chat);
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
+	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	ruleSet.set(data.ruleset ?? null);
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -654,10 +674,22 @@ function onItemRemoved(gone) {
 	items.update((all) => all.filter((i) => i.id !== gone?.id));
 }
 
+/** @param {{ id: string }} target */
+function onTargetChanged(target) {
+	if (!get(sessionId) || typeof target?.id !== 'string') return;
+	targets.update((all) => (all.some((t) => t.id === target.id) ? all.map((t) => (t.id === target.id ? target : t)) : [...all, target]));
+}
+
+/** @param {{ id: string }} gone */
+function onTargetRemoved(gone) {
+	targets.update((all) => all.filter((t) => t.id !== gone?.id));
+}
+
 /**
- * Host only: change an item. Each call is one operation with an id of its own, naming the sitting and generation the
- * page was told. The answer is the hub's; by the time it resolves the store has the change. Never rejects.
- * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'} event
+ * Send a change the hub decides: an item (the host), an action or a correction (a seat's). Each call is one operation with an
+ * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
+ * store has the change. Never rejects.
+ * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'actionUse'|'valuesCorrect'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
@@ -685,6 +717,15 @@ export const showItem = (id, audience) => changeItem('itemAudience', { id, audie
 export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host' });
 /** @param {string} id */
 export const deleteItem = (id) => changeItem('itemDelete', { id });
+
+/**
+ * Take an action of the table's rule set on a participation. The hub checks who may, computes the result and answers it.
+ * @param {string} target @param {string} action @param {{ ref?: { abilityId: string, revision: number|string, actionId: string }, input?: Record<string, any> }} [fields]
+ */
+export const takeAction = (target, action, fields = {}) => changeItem('actionUse', { target, action, ...fields });
+
+/** The owner sets tracked values by hand, naming the revision they are looking at. @param {string} target @param {number} expect @param {Record<string, number>} set */
+export const correctValues = (target, expect, set) => changeItem('valuesCorrect', { target, expect, set });
 
 /** @param {string} text */
 export function sendChat(text) {
@@ -791,10 +832,12 @@ function onSessionEnded(data) {
 /** @param {{ name: string, player: { name: string } }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
+	// The table plays by the rule set the embedding page names (`config.ruleSet`), if the hub has it.
+	const asked = portalConfig.ruleSet ? { ...sessionData, ruleset: portalConfig.ruleSet } : sessionData;
 	if (leaving) {
-		afterLeave = () => socket?.emit('createSession', sessionData);
+		afterLeave = () => socket?.emit('createSession', asked);
 		connectAgain();
-	} else sendWhenConnected(() => socket?.emit('createSession', sessionData));
+	} else sendWhenConnected(() => socket?.emit('createSession', asked));
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */

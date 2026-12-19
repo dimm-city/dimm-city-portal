@@ -26,6 +26,10 @@
 	let autoEnd = $state('');
 	let autoDelete = $state('');
 	let settingsError = $state('');
+	/** The rule set the table plays by ('' for none) and the names this Portal has. */
+	let ruleset = $state('');
+	/** @type {string[]} */
+	let ruleSetNames = $state([]);
 
 	let seatId = $state('');
 	let seatName = $state('');
@@ -59,6 +63,7 @@
 		guestsPrivate = answer.settings.privateForGuests;
 		autoEnd = answer.settings.autoEndDays === null ? '' : String(answer.settings.autoEndDays);
 		autoDelete = answer.settings.autoDeleteDays === null ? '' : String(answer.settings.autoDeleteDays);
+		ruleset = answer.settings.ruleset ?? '';
 		record = null;
 		operations = [];
 		moreOperations = false;
@@ -68,7 +73,10 @@
 			if (header.ok) record = header;
 		}
 	}
-	onMount(load);
+	onMount(() => {
+		call('GET', '/portal').then((portal) => (ruleSetNames = [...new Set((portal.ruleSets ?? []).map((/** @type {{ name: string }} */ r) => r.name))]));
+		load();
+	});
 
 	/** The table's log: from the start, or what came after the last one shown. @param {boolean} [fresh] */
 	async function readEvents(fresh = false) {
@@ -144,7 +152,7 @@
 			return;
 		}
 		settingsError = '';
-		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays: end, autoDeleteDays: del } }), 'Saved.');
+		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays: end, autoDeleteDays: del, ruleset: ruleset || null } }), 'Saved.');
 	}
 
 	/** @param {SubmitEvent} event */
@@ -332,6 +340,10 @@
 			<Card title="Settings" headingLevel={3}>
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
+					<Field label="Rule set" control="select" hint="The next sitting plays by it; the one under way keeps its own." bind:value={ruleset}>
+						<option value="">No rule set</option>
+						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
+					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
 					<Switch label="Private messages and rolls for guests" bind:checked={guestsPrivate} layout="row" />
 					<Field label="End a sitting after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
