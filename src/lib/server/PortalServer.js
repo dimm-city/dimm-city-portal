@@ -12,7 +12,7 @@ import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
 import { CODES } from './codes.js';
 import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrowsTarget, newRecord, operationsText, opsOf, receiptOf, reserveMissing, restrictsNothing, resumed, sha256, storedLines, takes } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayPlaceOnBoard, mayReadFile, protectedFiles } from './files.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles } from './files.js';
 import { EMBEDDED, FILE_SRC, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
@@ -3093,10 +3093,10 @@ export function createPortalServer(io, options = {}) {
 		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
 	}
 
-	/** Whether an item or a participation's copy or basics names a file. @param {SessionRecord} session @param {string} id */
-	const namedElsewhere = (session, id) => [...session.items.values()].some((i) => itemFiles(i).includes(id)) || [...session.targets.values()].some((t) => targetFiles(t).includes(id));
+	/** The protected files: those an item or a participation's copy or basics names (`files.js`). @param {SessionRecord} session */
+	const takenFiles = (session) => protectedFiles(session.items.values(), session.targets.values());
 	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
-	const named = (session, id) => namedElsewhere(session, id) || boardFiles(session).has(id);
+	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id);
 
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
@@ -3642,13 +3642,8 @@ export function createPortalServer(io, options = {}) {
 
 				const judged = interpret(session, player, data);
 				if (!judged.ok) return answer({ ok: false, error: judged.error });
-				const unfiled = pictureRefusal(
-					data,
-					session.files,
-					(id) => mayPlaceOnBoard({ host: player.host, protectedFile: false, onBoard: boardFiles(session).has(id), bySeat: session.files.get(id)?.by !== undefined }),
-					(id) => namedElsewhere(session, id),
-					player.host
-				);
+				const board = boardFiles(session);
+				const unfiled = pictureRefusal(data, session.files, takenFiles(session), board, player.host ? undefined : (id) => board.has(id) || session.files.get(id)?.by !== undefined);
 				if (unfiled) return answer({ ok: false, error: unfiled });
 
 				/** @type {Command} */
@@ -3907,9 +3902,6 @@ export function createPortalServer(io, options = {}) {
 					const kept = typeof src === 'string' && src.startsWith('data:image/') && session.elements.has(elem.id);
 					if (id === null ? !kept : !session.files.has(id)) return fail(id === null ? EMBEDDED : `That picture is not a file of this table: ${id}.`);
 				}
-				// The board's files and the protected files are disjoint: no element, however deep, names a file an item or a participation names.
-				const taken = protectedFiles(session.items.values(), session.targets.values());
-				if (taken.size) for (const f of namedFiles(elem, new Set())) if (taken.has(f)) return fail(PROTECTED(f));
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);
@@ -3932,43 +3924,50 @@ export function createPortalServer(io, options = {}) {
 			const upload = session.upload;
 			if (!upload || upload.socket !== socket) return refuse('No snapshot upload is under way.');
 			session.upload = null;
-			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
-			if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
+			// Installed in the table's turn, after any write that is being stored: what it names is checked against the table it joins.
+			inOrder(session, () => {
+				if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
+				if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
+				if (upload.uptoId < (session.snapshot?.uptoId ?? 0)) return refuse('A newer snapshot was saved meanwhile.');
+				// The board's files and the protected files are disjoint: no element, however deep, brings a file an item or a participation names.
+				const taken = takenFiles(session);
+				const board = boardFiles(session);
+				for (const elem of upload.elements) for (const f of namedFiles(elem, new Set())) if (taken.has(f) && !board.has(f)) return refuse(PROTECTED(f));
+				// Everything is checked before anything changes. Nothing the hub already knows about an
+				// element is changed or forgotten: an id it has no entry for is the host's.
+				const base = session.snapshot?.uptoId ?? 0;
+				const dropped = upload.uptoId - base;
+				let cost = upload.cost;
+				for (let i = dropped; i < session.commandCosts.length; i++) cost += session.commandCosts[i];
+				let entries = 0;
+				for (const id of session.elements.keys()) entries += entryCost(id);
+				for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
+				cost += entries;
+				if (cost > boundOf(session)) {
+					return refuse('This session has reached its size limit; the snapshot is too large.');
+				}
+				// A snapshot replaces what it covers: only what it adds to the log counts against the total.
+				if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {
+					return refuse('This server has no room for this snapshot right now.');
+				}
 
-			// Everything is checked before anything changes. Nothing the hub already knows about an
-			// element is changed or forgotten: an id it has no entry for is the host's.
-			const base = session.snapshot?.uptoId ?? 0;
-			const dropped = upload.uptoId - base;
-			let cost = upload.cost;
-			for (let i = dropped; i < session.commandCosts.length; i++) cost += session.commandCosts[i];
-			let entries = 0;
-			for (const id of session.elements.keys()) entries += entryCost(id);
-			for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
-			cost += entries;
-			if (cost > boundOf(session)) {
-				return refuse('This session has reached its size limit; the snapshot is too large.');
-			}
-			// A snapshot replaces what it covers: only what it adds to the log counts against the total.
-			if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {
-				return refuse('This server has no room for this snapshot right now.');
-			}
-
-			session.commands.splice(0, dropped);
-			session.commandSizes.splice(0, dropped);
-			session.commandCosts.splice(0, dropped);
-			session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
-			session.logBytes = cost;
-			if (cost <= maxLogBytes) delete session.bound;
-			session.wanted = false;
-			for (const p of session.players.values()) p.share = undefined;
-			for (const id of upload.ids) {
-				if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
-			}
-			persistSnapshot(session);
-			// The uploader learns from the answer, not from an event that can overtake it; the host's other tabs get the event.
-			const wanted = wantsSnapshot(session);
-			reply(ack, { ok: true, wanted });
-			if (wanted) tellHostSnapshotWanted(session, socket);
+				session.commands.splice(0, dropped);
+				session.commandSizes.splice(0, dropped);
+				session.commandCosts.splice(0, dropped);
+				session.snapshot = { uptoId: upload.uptoId, elements: upload.elements, sizes: upload.sizes };
+				session.logBytes = cost;
+				if (cost <= maxLogBytes) delete session.bound;
+				session.wanted = false;
+				for (const p of session.players.values()) p.share = undefined;
+				for (const id of upload.ids) {
+					if (!session.elements.has(id)) session.elements.set(id, { owner: session.host.id, live: true });
+				}
+				persistSnapshot(session);
+				// The uploader learns from the answer, not from an event that can overtake it; the host's other tabs get the event.
+				const wanted = wantsSnapshot(session);
+				reply(ack, { ok: true, wanted });
+				if (wanted) tellHostSnapshotWanted(session, socket);
+			});
 		});
 
 		on('requestDiceRoll', (data) => {

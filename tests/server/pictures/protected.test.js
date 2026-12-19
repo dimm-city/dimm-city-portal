@@ -1,14 +1,18 @@
 // The board's files and the protected files are disjoint (design section 7): a file an item or a participation names is never on the
 // board, from the host or anyone, and what the board names no item or participation may name. A reveal is an item's Show.
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, putFile, png, sitWith, ticketFor } from '../apiFixtures.js';
-import { received, emitAck, imageElem, addElement, erase, strokeElem, settle } from '../fixtures.js';
-import { compact, sender } from '../storeFixtures.js';
+import { received, emitAck, imageElem, addElement, erase, inverse, union, strokeElem, settle } from '../fixtures.js';
+import { compact, sender, tmpDir, removeTmpDirs } from '../storeFixtures.js';
 import { readExport } from '../../../src/lib/server/roomExport.js';
-import { mayReadFile, mayPlaceOnBoard } from '../../../src/lib/server/files.js';
+import { mayReadFile } from '../../../src/lib/server/files.js';
+import { pictureRefusal } from '../../../src/lib/server/pictures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { world as recordWorld, importOn } from '../records/recordFixtures.js';
+
+after(removeTmpDirs);
 
 const picture = (id, src) => ({ ...imageElem(id), data: { ...imageElem(id).data, src } });
 const onBoard = (id, file) => addElement(picture(id, `file:${file}`));
@@ -74,6 +78,95 @@ describe('the board never names a file an item or a participation names', () => 
 		await t.close();
 	});
 
+	test('the host\u2019s command that names a protected file anywhere is refused: nested in an element, in an erase, under a union or an inverse', async () => {
+		const t = await world();
+		for (const f of ['thumb', 'full', 'handout-pic']) await t.put(f);
+		assert.equal((await t.hero()).status, 200);
+		assert.equal((await t.handout()).status, 200);
+		const host = sender(t.host);
+		const nested = { ...strokeElem('n'), data: { inner: [picture('y', 'file:full')] } };
+		for (const command of [
+			addElement(nested),
+			erase(picture('ghost', 'file:handout-pic')),
+			union(addElement(strokeElem('s')), erase(picture('ghost2', 'file:full'))),
+			inverse(inverse(erase(picture('ghost3', 'file:full'))))
+		]) {
+			const ack = await host.send(command);
+			assert.equal(ack.ok, false, JSON.stringify(command));
+			assert.match(ack.error, /belongs to an item or a participation/);
+		}
+		await t.close();
+	});
+
+	test('a snapshot is checked when it is installed: a file an item names after the part was sent is refused at the end', async () => {
+		const t = await world({ compactAfterCommands: 1 });
+		await t.put('later');
+		const host = sender(t.host);
+		for (const id of ['a', 'b']) assert.equal((await host.send(addElement(strokeElem(id)))).ok, true);
+		await until(() => received(t.host, 'snapshotWanted').length, 'a snapshot to be wanted');
+		assert.equal((await emitAck(t.host, 'snapshotBegin', { uptoId: 2, clientId: 'c1', seq: host.seq, count: 1 })).ok, true);
+		assert.equal((await emitAck(t.host, 'snapshotPart', { elements: [picture('z', 'file:later')] })).ok, true);
+		assert.equal((await t.table.send('PUT', '/items/h1', { type: 'handout', audience: 'host', files: ['later'], data: {} })).status, 200);
+		const end = await emitAck(t.host, 'snapshotEnd');
+		assert.equal(end.ok, false);
+		assert.match(end.error, /belongs to an item or a participation/);
+		await t.close();
+	});
+
+	test('a snapshot\u2019s end waits for an item write that is being stored, then is refused', async () => {
+		const real = createFileStorage(await tmpDir());
+		const gate = { held: null, release: () => {} };
+		const storage = { ...real, saveMeta: async (id, meta) => (gate.held && (await gate.held), real.saveMeta(id, meta)) };
+		const t = await world({ compactAfterCommands: 1, storage });
+		await t.put('later');
+		const host = sender(t.host);
+		for (const id of ['a', 'b']) assert.equal((await host.send(addElement(strokeElem(id)))).ok, true);
+		await until(() => received(t.host, 'snapshotWanted').length, 'a snapshot to be wanted');
+		assert.equal((await emitAck(t.host, 'snapshotBegin', { uptoId: 2, clientId: 'c1', seq: host.seq, count: 1 })).ok, true);
+		assert.equal((await emitAck(t.host, 'snapshotPart', { elements: [picture('z', 'file:later')] })).ok, true);
+		gate.held = new Promise((r) => (gate.release = () => ((gate.held = null), r())));
+		const item = t.table.send('PUT', '/items/h1', { type: 'handout', audience: 'host', files: ['later'], data: {} });
+		await settle(50);
+		const end = emitAck(t.host, 'snapshotEnd');
+		await settle(50);
+		gate.release();
+		assert.equal((await item).status, 200);
+		const ended = await end;
+		assert.equal(ended.ok, false, 'the snapshot would have put the handout\u2019s picture on the board');
+		assert.match(ended.error, /belongs to an item or a participation/);
+		await t.api.hub.flush();
+		await t.close();
+	});
+
+	test('two snapshots waiting for the table\u2019s turn: the older one is refused once the newer is saved', async () => {
+		const real = createFileStorage(await tmpDir());
+		const gate = { held: null, release: () => {} };
+		const storage = { ...real, saveMeta: async (id, meta) => (gate.held && (await gate.held), real.saveMeta(id, meta)) };
+		const t = await world({ compactAfterCommands: 1, storage });
+		const host = sender(t.host);
+		for (const id of ['a', 'b', 'c']) assert.equal((await host.send(addElement(strokeElem(id)))).ok, true);
+		await until(() => received(t.host, 'snapshotWanted').length, 'a snapshot to be wanted');
+		gate.held = new Promise((r) => (gate.release = () => ((gate.held = null), r())));
+		const item = t.table.send('PUT', '/items/h1', { type: 'note', audience: 'host', data: {} });
+		await settle(50);
+		const upload = async (uptoId, clientId, seq, ids) => {
+			assert.equal((await emitAck(t.host, 'snapshotBegin', { uptoId, clientId, seq, count: ids.length })).ok, true);
+			assert.equal((await emitAck(t.host, 'snapshotPart', { elements: ids.map(strokeElem) })).ok, true);
+			return emitAck(t.host, 'snapshotEnd');
+		};
+		const newer = upload(3, 'c1', host.seq, ['a', 'b', 'c']);
+		await settle(20);
+		const older = upload(2, 'other', 0, ['a', 'b']);
+		await settle(20);
+		gate.release();
+		assert.equal((await item).status, 200);
+		assert.equal((await newer).ok, true);
+		const late = await older;
+		assert.equal(late.ok, false, 'an older snapshot would put back what the newer one dropped');
+		await t.api.hub.flush();
+		await t.close();
+	});
+
 	test('a public map and a player token still work; an item Show reveals the handout\u2019s picture to its audience and a Hide takes it away', async () => {
 		const t = await world();
 		for (const f of ['map', 'handout-pic']) await t.put(f);
@@ -94,6 +187,23 @@ describe('the board never names a file an item or a participation names', () => 
 });
 
 describe('an item or a participation never names a file the board names', () => {
+	test('a seat\u2019s picture an item names first is the item\u2019s: its player cannot place it; a file freed and put again is new', async () => {
+		const t = await world();
+		assert.equal((await emitAck(t.ana, 'filePut', { file: 'tok', type: 'image/png', bytes: png(5) })).ok, true);
+		assert.equal((await t.table.send('PUT', '/items/h1', { type: 'handout', audience: 'host', files: ['tok'], data: {} })).status, 200);
+		const placed = await sender(t.ana, 'a').send(onBoard('token', 'tok'));
+		assert.match(placed.error, /not a file of this table/);
+		const host = sender(t.host);
+		assert.equal((await host.send(onBoard('h', 'tok'))).ok, false);
+		assert.equal((await t.read(t.bo, 'tok')).ok, false);
+		// Deleted, the item frees it; deleted, the file can be put again under its id, and the board may then name it.
+		assert.equal((await t.table.send('DELETE', '/items/h1')).status, 200);
+		assert.equal((await t.table.send('DELETE', '/files/tok')).status, 200);
+		await t.put('tok', 2);
+		assert.equal((await host.send(onBoard('h2', 'tok'))).ok, true);
+		assert.equal((await t.table.send('PUT', '/items/h2', { type: 'handout', audience: 'host', files: ['tok'], data: {} })).status, 409);
+		await t.close();
+	});
 	test('an item: put and update are refused with 409, also when the board named it once and erased it', async () => {
 		const t = await world();
 		for (const f of ['map', 'other']) await t.put(f);
@@ -140,7 +250,24 @@ describe('a room export keeps the two apart', () => {
 		assert.match(viaElement.error, /board names a file/);
 		const command = { id: doc.board.uptoId + 1, playerId: 'host', clientId: 'c', seq: 1, data: addElement(picture('e', 'file:rook')) };
 		assert.match(bad({ commands: [command] }).error, /board names a file/);
+		const deep = (data) => bad({ commands: [{ ...command, data }] }).error;
+		assert.match(deep(union(addElement(strokeElem('s')), inverse(erase(picture('e', 'file:rook'))))), /board names a file/);
+		assert.match(deep(erase(picture('e', 'file:rook'))), /board names a file/, 'an erase in the history names it too');
+		assert.match(bad({ elements: [{ ...strokeElem('n'), data: { inner: [picture('y', 'file:rook')] } }] }).error, /board names a file/);
 		const ok = await clean;
+		assert.equal(ok.status, 200, JSON.stringify(ok.body));
+		await ok.other.close();
+		await t.close();
+	});
+
+	test('an ended room\u2019s export, with an item\u2019s picture, imports', async () => {
+		const t = await recordWorld();
+		assert.equal((await t.register()).status, 200);
+		assert.equal((await t.table.send('PUT', '/items/h1', { type: 'handout', audience: 'host', files: ['rook'], data: {} })).status, 200);
+		assert.equal((await t.end()).status, 200);
+		const exported = await t.exported();
+		assert.equal(exported.status, 200);
+		const ok = await importOn(exported);
 		assert.equal(ok.status, 200, JSON.stringify(ok.body));
 		await ok.other.close();
 		await t.close();
@@ -155,9 +282,19 @@ describe('the decisions are small and pure', () => {
 		assert.equal(mayReadFile(bo, 'p', table), false, 'a stale board reference does not publish it');
 		assert.equal(mayReadFile({ id: 'host', host: true, incarnation: 1 }, 'p', table), true);
 		assert.equal(mayReadFile(bo, 'm', table), true);
-		assert.equal(mayPlaceOnBoard({ host: true, protectedFile: true, onBoard: true, bySeat: true }), false);
-		assert.equal(mayPlaceOnBoard({ host: true, protectedFile: false, onBoard: false, bySeat: false }), true);
-		assert.equal(mayPlaceOnBoard({ host: false, protectedFile: false, onBoard: false, bySeat: false }), false);
+		assert.equal(mayReadFile(bo, 'm', { ...table, targets: [{ id: 't', basics: {}, sheet: { files: ['m'] }, state: 'left', audience: ['ana'] }] }), false, 'a copy that has left still protects its files');
+	});
+
+	test('pictureRefusal: a protected file the board does not name yet is refused to every sender; an erase of one a stored table already overlaps is not', () => {
+		const files = new Map([['p', {}], ['m', {}]]);
+		const taken = new Set(['p']);
+		const add = addElement(picture('e', 'file:p'));
+		assert.match(pictureRefusal(add, files, taken, new Set()), /belongs to an item/);
+		assert.match(pictureRefusal(add, files, taken, new Set(), () => true), /not a file of this table/);
+		assert.equal(pictureRefusal(addElement(picture('e', 'file:m')), files, taken, new Set()), null);
+		assert.match(pictureRefusal(addElement(picture('e', 'file:m')), files, taken, new Set(), () => false), /not a file of this table/);
+		assert.equal(pictureRefusal(erase(picture('e', 'file:p')), files, taken, new Set(['p'])), null, 'a legacy overlap can be erased');
+		assert.match(pictureRefusal(erase(picture('e', 'file:p')), files, taken, new Set()), /belongs to an item/);
 	});
 });
 

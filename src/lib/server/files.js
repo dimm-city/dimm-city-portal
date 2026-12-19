@@ -46,13 +46,6 @@ export function protectedFiles(items, targets) {
 	return out;
 }
 
-/**
- * Whether a board command may add a picture of this file: never a protected one, from the host or anyone; otherwise the host any
- * file at the table, a player one the board names already or a seat put (board material).
- * @param {{ host: boolean, protectedFile: boolean, onBoard: boolean, bySeat: boolean }} q
- */
-export const mayPlaceOnBoard = ({ host, protectedFile, onBoard, bySeat }) => !protectedFile && (host || onBoard || bySeat);
-
 /** Why an item or a participation may not name these files, or null: the board (its log or its snapshot) names one. @param {Iterable<string>} files @param {Set<string>} board */
 export function boardNamesRefusal(files, board) {
 	for (const f of files) {
@@ -60,12 +53,6 @@ export function boardNamesRefusal(files, board) {
 			return 'The board names that file, and a file the board names cannot also belong to an item or a participation: put the picture as a file of its own. If the board only named it before, it is free once the host\u2019s canvas is next saved.';
 		}
 	}
-	return null;
-}
-
-/** The first file in both lists, or null. @param {Iterable<string>} a @param {Set<string>} b */
-export function sharedFile(a, b) {
-	for (const f of a) if (b.has(f)) return f;
 	return null;
 }
 

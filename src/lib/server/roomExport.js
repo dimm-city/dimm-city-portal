@@ -9,7 +9,7 @@
 
 import { MAX_ITEMS, MAX_ITEM_IDS } from './items.js';
 import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, copyBytes, valuesOk } from './targets.js';
-import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, protectedFiles, sharedFile } from './files.js';
+import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, protectedFiles } from './files.js';
 import { namedFiles } from './pictures.js';
 import { targetFiles } from './targets.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS, sha256 } from './records.js';
@@ -161,7 +161,7 @@ export function readExport(doc) {
 	if (b.commands.some((/** @type {any} */ c, /** @type {number} */ i) => !plain(c) || c.id !== b.uptoId + i + 1 || typeof c.playerId !== 'string' || typeof c.clientId !== 'string' || !whole(c.seq, 1))) return no('its board\u2019s commands');
 	// The board's files and the protected files are disjoint: a board that names a file an item or a participation names is refused.
 	const onBoard = namedFiles(b.commands.map((/** @type {any} */ c) => c.data), namedFiles(b.elements, new Set()));
-	if (sharedFile(protectedFiles(d.items, d.targets), onBoard) !== null) return no('its board names a file an item or a participation names');
+	if ([...protectedFiles(d.items, d.targets)].some((f) => onBoard.has(f))) return no('its board names a file an item or a participation names');
 	if (!Array.isArray(d.fog) || d.fog.some((/** @type {unknown} */ f) => !plain(f))) return no('its fog');
 
 	if (d.state === 'paused') {
