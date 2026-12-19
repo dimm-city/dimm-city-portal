@@ -23,7 +23,7 @@ Three goals constrain every change:
 3. **Dice.** The Dimm City system rolls 1d20 or 2d20 with its own rules (4.7). Those rules live
    in one ruleset module that the standalone servers pass to the hub; the hub itself knows no game.
    Which dice are offered is configuration (`diceOptions`), and which rules apply is the hub's
-   `diceRules` option, so another game system is configuration, not a code change.
+   `ruleSets` option, so another game system is configuration, not a code change.
 
 ## 2. Not built yet
 
@@ -42,7 +42,7 @@ All session state lives inside that call (no module-level state), so two hubs
 in one process are independent.
 
 `options`:
-- `diceRules` (default none): a dice ruleset, see 4.7.
+- `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
   functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
@@ -538,19 +538,17 @@ All effects allowed: accept the command and store the working token id on the pl
 Otherwise refuse with `{ ok: false, error }` and change nothing. Guard against deep nesting (cap
 recursion depth at 8, refuse beyond).
 
-### 4.7 Dice rulesets
+### 4.7 Dice rules
 
-`createPortalServer(io, { diceRules })` takes an optional ruleset: a plain object of pure
-functions that the hub calls. Without one the hub rolls exactly what it is asked, and
-the fields below marked "ruleset only" are absent.
+Dice rules belong to a rule set (see [rulesets.md](rulesets.md)): `createPortalServer(io, { ruleSets })`
+installs rule sets, a table chooses one (`settings.ruleset`) and a Start pins its name and version. A table with
+no rule set, or a rule set with no `dice`, rolls exactly what it is asked and the fields below marked "ruleset
+only" are absent. The pinned rule set's optional `dice` is a plain object of pure functions the hub calls:
 
 ```
-diceRules = {
-  id,                                   // short string, for example 'dimm-city'
+dice = {
   resolve(asked, state, { host }),      // -> { expression, note? }: what to actually roll
   read(result),                         // -> { name, dice, kept, picked, outcome?, description? }
-                                        //    picked: true when `kept` is one of the dice, false
-                                        //    when it is a total or anything else
   after(summary, state, { host }),      // -> the player's state after this roll
   label(state)                          // -> text for a pending state, '' when there is none
 }
@@ -560,7 +558,7 @@ diceRules = {
   whatever `after` and `label` treat as empty: use `''`). It lives with the seat, so it survives
   a reload or reconnect, is not limited to recent rolls, and cannot race between two sockets of
   one player: each `requestDiceRoll` is handled to completion before the next.
-- `requestDiceRoll({ expression: asked, diceTheme })` with a ruleset:
+- `requestDiceRoll({ expression: asked, diceTheme })` with dice rules:
   1. validate `asked` with the pattern and caps in 4.3;
   2. `{ expression, note } = resolve(asked, player.diceState, { host })`; validate `expression`
      with the same pattern and caps (a ruleset that returns something invalid is a refusal with
@@ -571,9 +569,8 @@ diceRules = {
   6. broadcast.
   Every ruleset call is wrapped: a ruleset that throws must not take the hub down; the roll is
   refused with `error`.
-- `diceRules` must be an object with the five functions (a class instance is fine). Anything
-  else passed as `diceRules` is a configuration mistake: `createPortalServer` throws at startup
-  rather than silently running with no rules. A ruleset is trusted code that runs inside the hub:
+- A rule set's `dice` must have the four functions. Anything else is a configuration mistake:
+  `createPortalServer` throws at startup rather than silently running with no rules. A ruleset is trusted code that runs inside the hub:
   it is guarded against throwing and bad return values, not against never returning.
 - `DiceRoll` gains, ruleset only: `asked` (what was requested), `name`, `dice` (numbers), `kept`
   (number), `picked` (boolean, from `read`), `outcome` and `description` (strings, absent or ''
@@ -589,8 +586,7 @@ diceRules = {
   it. The table must therefore be able to see why a roll was what it was: `note` says so
   whenever the roll differs from what was asked.
 
-**The Dimm City ruleset** (`dimmCityDice`, exported from the server entry next to
-`createPortalServer`, in its own file with no imports, unit-tested):
+**The Dimm City dice** (`packages/ruleset-dimm-city/dice.js`, no imports, unit-tested):
 - A check is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`. The kept die is
   read on the ladder: 20 Triumph, 11 to 19 Success, 6 to 10 Hard Choice, 2 to 5 Failure,
   1 Catastrophe, each with the field guide's one-line description (already in the repository;
@@ -611,7 +607,7 @@ diceRules = {
   otherwise (never raw `{...}` braces).
 
 The standalone servers (`server.js` and the dev plugin in `vite.config.js`) pass
-`diceRules: dimmCityDice`.
+`ruleSets: [dimmCity]`, and the standalone page asks for it (`ruleSet: 'dimm-city'`).
 
 ### 4.8 Fog of war
 
@@ -1323,7 +1319,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   removed in SvelteKit 3). There is no other deployment
   target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
 - Root `server.js`: a Node HTTP server that serves the built app (`build/handler.js`) and attaches
-  Socket.IO at `/portal-hub` with `createPortalServer(io, { diceRules: dimmCityDice })`. `npm start`
+  Socket.IO at `/portal-hub` with `createPortalServer(io, { ruleSets: [dimmCity] })`. `npm start`
   runs it. `PORT` (default 3000), `HOST` (default `0.0.0.0`), `CORS_ORIGIN` and `ALLOWED_ORIGINS`
   (comma separated, becomes `allowedOrigins`; `authenticate` only with `PORTAL_AUTH_SECRET`, below) come from the
   environment. After `npm run build && npm start` the whole app including the hub works on one
@@ -1372,7 +1368,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - `src/routes/+layout.js` sets `ssr = false`: the app is client-rendered, and without it unknown
   URLs answered 500 instead of 404.
 - `package.json`: packages imported at runtime by `src/lib` are in `dependencies`.
-  `import { createPortalServer, dimmCityDice } from 'dimm-city-portal/server'` resolves.
+  `import { createPortalServer } from 'dimm-city-portal/server'` resolves.
   `npm run package` finishes with no warning about SvelteKit-specific imports. One `override`
   pins a patched version of `ws` (under `engine.io-client`); SvelteKit 3 uses `cookie` 2, so the `cookie`
   override is gone. `engines.node` is `>=22.17` and `license` is `CC-BY-SA-4.0` (the `LICENSE` file).
@@ -1403,7 +1399,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   hot-reload WebSocket lives on the instance's own server, its file watcher is switched off
   (another instance rewriting `.svelte-kit/generated` would otherwise reload pages mid-test),
   and it has its own copy of the dependency cache. A spec file sets the hub options with
-  `test.use({ hubOptions })` (default `{ diceRules: dimmCityDice }`; an `allowedOrigins` entry `APP_ORIGIN` stands for the app's own origin, and `test.use({ publicHubUrl: true })` gives the page `hubUrl` = that origin so a page opened as `localhost` is cross-origin to its hub). Each participant is a
+  `test.use({ hubOptions })` (default `{ ruleSets: [dimmCity] }`; an `allowedOrigins` entry `APP_ORIGIN` stands for the app's own origin, and `test.use({ publicHubUrl: true })` gives the page `hubUrl` = that origin so a page opened as `localhost` is cross-origin to its hub). Each participant is a
   browser context from the `participant` fixture, which fails the test on any page error. Tests
   read the canvas through the app's live modules (`helpers/portal.js`) and drive the app with
   clicks and keys; js-draw selectors live only in `helpers/selectors.js`. A test never races a

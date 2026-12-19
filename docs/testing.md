@@ -30,7 +30,8 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `board` | the command log, permissions, compaction and snapshots, fog, the canvas kept in step | 87 tests, 9 s | 59 tests, 2.4 min |
 | `storage` | persistence, restarts, loading and unloading, ending a session | 69 tests, 8 s | 17 tests, 55 s |
 | `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
-| `dice` | rolls, rulesets, the Dimm City dice | 64 tests, 6 s | 14 tests, 60 s |
+| `dice` | rolls, dice rules of a rule set | see `npm run test:server -- dice` | 14 tests, 60 s |
+| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 21 tests, 2 s | 2 tests, 15 s |
 | `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
 | `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 53 tests, 2 s | |
@@ -50,6 +51,7 @@ A hub test file that is not in an area folder still runs with `npm test`; put it
   `npm run test:e2e:smoke`.
 - A change to storage, restarts or sittings: `npm run test:server -- storage session` and
   `npm run test:e2e -- storage/ session/`.
+- A change to a rule set, or to how the hub or the Characters panel use one: `npm run test:server -- rulesets packages dice api` and `npm run test:e2e -- rulesets/`.
 - A change to the site API, seat tickets or participations: `npm run test:server -- api session storage`.
 - A change to the build, `server.js` or the package's files: `npm run test:e2e:production` and
   `npm run test:server -- package`.
