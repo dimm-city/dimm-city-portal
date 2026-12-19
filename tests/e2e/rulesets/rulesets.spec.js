@@ -123,9 +123,11 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	expect(record.ok).toBe(true);
 });
 
-test('at 375px the panel fits the window, every control is large enough and each field has its visible label', async ({ participant, app }) => {
+test('at 375px with the text twice its size the panel fits the window, every control is large enough and each field has its visible label', async ({ participant, app }) => {
 	const links = await setUp(app);
 	const ana = await participant('ana', { viewport: { width: 375, height: 700 } });
+	// The browser's text size at twice its default, as a visitor would set it.
+	await (await ana.context().newCDPSession(ana)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
@@ -143,6 +145,7 @@ test('at 375px the panel fits the window, every control is large enough and each
 	const box = await ana.locator('.table-panels').boundingBox();
 	expect(box.x).toBeGreaterThanOrEqual(0);
 	expect(box.x + box.width).toBeLessThanOrEqual(375);
+	expect(await ana.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 	// An owner corrects a value by hand, naming the revision they see.
 	await ana.getByLabel('HP, now 9').fill('6');
 	await ana.getByRole('button', { name: 'Correct', exact: true }).click();

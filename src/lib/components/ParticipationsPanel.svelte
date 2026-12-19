@@ -4,6 +4,7 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { correctValues, isHost, ruleSet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
+	import { entriesAt, sheetHref, valueAt } from './participationView.js';
 
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
@@ -13,28 +14,17 @@
 	let busy = $state('');
 	let notice = $state('');
 
-	/** The value at a dotted path of plain data, own properties only; undefined when there is none. @param {any} from @param {string} path */
-	const at = (from, path) => path.split('.').reduce((v, k) => (v !== null && typeof v === 'object' && Object.hasOwn(v, k) ? v[k] : undefined), from);
 	/** @param {unknown} v */
 	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 	/** @param {any} item @param {string} field */
-	const textAt = (item, field) => text(at(item, field));
-	/** @param {any} sheet @param {string} path @returns {any[]} */
-	const listAt = (sheet, path) => {
-		const found = at(sheet?.data, path);
-		return Array.isArray(found) ? found : [];
-	};
+	const textAt = (item, field) => text(valueAt(item, field));
 	/** Whether the seat may try an action: the rule set says who (`owner`, `host`). @param {string} action @param {any} target */
 	const may = (action, target) => {
 		const who = $ruleSet?.who?.[action] ?? [];
 		return (who.includes('owner') && target.mine === true) || (who.includes('host') && $isHost);
 	};
-	/** The link to the site's own page for the character: only a web address or a path of the site. @param {any} target */
-	const sheetLink = (target) => {
-		const link = view?.link;
-		const href = link && target.sheet ? textAt(target.sheet.data, link.field) : '';
-		return /^(https?:\/\/|\/(?!\/))/.test(href) ? href : '';
-	};
+	/** The link to the site's own page for the character: only a web address or a path of the site (`sheetHref`). @param {any} target */
+	const sheetLink = (target) => (view?.link && target.sheet ? sheetHref(valueAt(target.sheet.data, view.link.field)) : '');
 	/** A cost the sheet carries, in words: a number or a range for each value, or "by hand" for none. @param {any} cost */
 	const costText = (cost) => {
 		if (cost === null) return 'by hand, no cost';
@@ -99,7 +89,7 @@
 						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
 						{#each view.lists ?? [] as list (list.path)}
-							{@const entries = listAt(target.sheet, list.path)}
+							{@const entries = entriesAt(target.sheet?.data, list.path)}
 							{#if entries.length}
 								<details>
 									<summary>{list.title} ({entries.length})</summary>
@@ -107,7 +97,7 @@
 										{#each entries as entry, i (i)}
 											<li>
 												<span>{textAt(entry, list.label)}</span>
-												{#each list.actions ? listAt({ data: entry }, list.actions.path) : [] as a, j (j)}
+												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
 													{@const form = `${target.id}|${textAt(entry, list.key)}|${textAt(a, list.actions.key)}`}
 													{@const ref = { abilityId: entry[list.key], revision: entry[list.revision], actionId: a[list.actions.key] }}
 													<div class="action" data-action={textAt(a, list.actions.key)}>
