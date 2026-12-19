@@ -176,7 +176,7 @@ PATCH /rooms/c12
   "state": "closed", "at": "2026-12-19T21:40:02Z", "finalSeq": 1160, "discarded": true }
 ```
 
-No operations, no export, no record to fetch. A close names no generation: it must work when the site has lost track of the room, and it always wins.
+No operations, no export, no record to fetch. A close names no generation: it must work when the site has lost track of the room, and it always wins. It works from any state, during a Pause too, and after it the Portal accepts nothing for that sitting or that room.
 
 **How the site knows a record is complete, without seeing private events.**
 
@@ -193,8 +193,8 @@ A **participation** is a target the site registers: one character taking part at
 
 | Command | Meaning |
 | --- | --- |
-| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, audience?, values? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named. `values` are its starting tracked values and are taken only when the id is new. |
-| `PATCH /rooms/{room}/targets/{target}` `{ audience }` | Who may see its tracked values. It changes no value and no revision. |
+| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation, person?, audience?, basics?, values?, sheet?, predecessor? }` | This participation is at the table, played from that incarnation of that seat, by that person where one is named. `values`, `sheet` and `basics` are taken only when the id is new (see "The frozen copy"). |
+| `PATCH /rooms/{room}/targets/{target}` `{ audience }` | Who may see its frozen copy and tracked values. It changes no value and no revision. |
 | `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
 
 A character leaving while its player goes on with another, in a sitting with two generations:
@@ -276,10 +276,60 @@ Damage takes HP from 8 to 5, the owner corrects HP alone to 6, and the next acti
 **Access is separate from values.** Who may see something and what a value is are changed by different commands, and neither touches the other:
 
 *   a participation's `audience` says who sees its tracked values at the table (for example its owner and the host, or everyone). Changing it writes a `target.audience` operation with no `rev`;
-*   protected content is withdrawn by deleting its items and files. From then on no seat receives them and no export holds them; the record keeps only that the item was put and removed, by id, never its content;
 *   neither changes a tracked value or a revision.
 
-The Portal does not need a copy of a full sheet. The Dimm City rule set shows a participation's name and tracked values and opens the full sheet as a link to the site's own page, which checks permission on every view. Turning sheet sharing off is then the site's matter alone, and nothing has to be taken back from the table.
+### The frozen copy
+
+A site may bind one **frozen copy** of a character to its participation, for the length of the sitting. For Dimm City this is the Citizen File: the portrait, the cards, gear and augs the owner may use, and the structured actions on them. The site decides what goes in (only what the owner has free or is directly covered for); the Portal lends nothing and looks nothing up.
+
+```json
+PUT /rooms/c12/targets/p-9e07…
+{ "op": "s-03…", "generation": "g-4f2a…",
+  "seat": "ana", "incarnation": 1, "person": "u-52…",
+  "basics": { "name": "Rook", "portrait": "file:rook-small" },
+  "values": { "hp": 9, "ap": 4, "dreamCredits": 1 },
+  "sheet": { "type": "dimm-city/citizen-file", "revision": 41, "files": ["rook", "rook-small"],
+    "data": { "cards": [ { "abilityId": "ab-207", "revision": 3, "name": "Ghost Step",
+        "actions": [ { "actionId": "act-1", "label": "Step through", "cost": { "ap": 2 } },
+                     { "actionId": "act-2", "label": "Carry another", "cost": null } ] } ],
+      "gear": [], "augs": [] } } }
+```
+
+*   **Registration is one command and all or nothing.** The participation, its starting values, its copy and its basics are stored together or not at all. Files it names are put first; a file no participation or item refers to is sent to nobody.
+*   **The copy is frozen.** It is taken only when the id is new. A later put that carries a `sheet`, `values` or `basics` is refused. There is no live sheet sync: an edit on the site reaches the table at the next fresh sitting. The Portal does not read `sheet.data`; the rule set draws it.
+*   **One audience covers the copy and the live totals**: the owner and the host by default (a host is a seat that may moderate). Everyone else gets `basics` only: a name and a small portrait. The site widens the audience when the owner turns sharing on, and narrows it again, with `PATCH … { audience }`.
+*   **That audience applies everywhere**: the copy, the tracked values, every event about them, the files the copy names, what a refusal says, and what a reconnect or a late join is sent. A seat outside it learns nothing but the basics, and a refusal tells it nothing it could not see.
+*   **Editing stays on the site.** The rule set's view offers "Open personal sheet", a link to the site's own permission-checked page.
+*   **Live HP, AP and credits stay on the participation**, as before.
+
+**The whole admitted copy stays readable and usable to the end of the sitting**: its text, media and costs, through Pause, Resume and a same-sitting return. A purchase lost, a card unpublished or content withdrawn on the site does not alter it. The site checks eligibility when it first registers the participation and again at the next fresh sitting; the Portal checks no purchase and has no command that removes one card from a copy.
+
+**What does take effect at once:** a change of audience (sharing turned on or off), a departure (`DELETE` of the participation) and a forced close. Each stops delivery immediately: the copy, the totals and the files are removed from every seat that loses them, and a reconnect does not bring them back. An urgent removal of content is a forced close.
+
+**A character returning in the same sitting** is a new participation with a new id and a fresh audience that takes over the old one's copy and last accepted values. The site names the one it follows and sends nothing else about the character:
+
+```json
+PUT /rooms/c12/targets/p-c410…
+{ "op": "s-09…", "generation": "g-b91e…", "seat": "ana", "incarnation": 2, "person": "u-52…",
+  "predecessor": "p-9e07…" }
+```
+
+The Portal accepts it only when the predecessor is in this room and this sitting, has left, was bound to the same person, and has not been followed already. It copies the frozen copy and basics itself and starts the new participation at revision 1 with the predecessor's final values. A put that names a predecessor and also carries `sheet` or `values` is refused, so a return can never reseed. This works across a Pause and Resume, since the sitting is the same. In the record the `target.put` carries `predecessor` and its `result`. A fresh sitting names no predecessor and takes the current personal sheet.
+
+**Structured actions.** The copy supplies each action ready to use; nothing parses a card's text.
+
+*   An action is named by three ids the site supplies and keeps stable: the ability's id, the frozen revision of that ability, and the action's id, which survives reordering and rewording for the ability's lifetime. They are recorded beside, and apart from, the operation id used for retries.
+*   Using an action names all three. One that names a revision other than the frozen copy's is refused.
+*   A `cost` is the rule set's to read, like the rest of the copy: the Portal never looks inside it. So a rule set may give a range (`{ "ap": { "min": 1, "max": 3 } }`), and the amount chosen goes in the operation's `input`.
+*   A cost the site marks as unknown or conflicting (`"cost": null`) switches automatic spending off for that action only. It can still be used by hand: the use is recorded with no debit.
+*   The owner may **adjust their own spend**, with a reason. The host sees it; nobody approves it. It is recorded once, with the real actor and the actual debit, and a retry under the same operation id answers the first result. A spend that would take a value below zero is refused. Nothing changes the frozen card. The host's adjustment is recorded the same way: one operation, the real actor, the actual debit and a note, with no approval step.
+
+```json
+{"n":13,"seq":1204,"op":"u-17…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/use","ref":{"abilityId":"ab-207","revision":3,"actionId":"act-1"},"input":{},"rolls":[],"rev":19,"before":{"hp":6,"ap":4,"dreamCredits":3},"result":{"hp":6,"ap":2,"dreamCredits":3}}}
+{"n":14,"seq":1207,"op":"u-18…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/adjust-spend","ref":{"abilityId":"ab-207","revision":3,"actionId":"act-2"},"input":{"debit":{"ap":1},"reason":"carried Ben too"},"rolls":[],"rev":20,"before":{"hp":6,"ap":2,"dreamCredits":3},"result":{"hp":6,"ap":1,"dreamCredits":3}}}
+```
+
+What a cost means, what an adjustment may touch and every other Dimm City rule live in the Dimm City rule set. The Portal's part is the same for any game: the frozen copy is opaque, an action names a `ref`, and the rule set's pure function turns `before`, `ref`, `input` and `rolls` into `result`.
 
 **What a site still sends during play.** Membership and nothing about values: a seat added or taken away, a participation registered or marked as left, who may see what, a close. These are the site's own facts and cannot be read from the table.
 
@@ -304,8 +354,14 @@ Fixtures the Portal ships for a site to test against:
 *   a participation refused after its seat's incarnation changed; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting;
 *   a fresh Start that takes the starting values it is given, and a second fresh Start that takes different ones;
 *   a participation admitted mid-sitting, seeded once; a put with `values` for an existing id, refused; a departure and the same character admitted again under a new id; a disconnect and reconnect with the old values and revision;
-*   with both players seated: a participation's audience narrowed, and a protected item withdrawn; later reads and the next export honour both, and every tracked value and revision is as it was;
+*   with both players seated: a participation's audience narrowed; later reads and the next export honour it, and every tracked value and revision is as it was;
 *   an HP-only Correct table value with full `before` and `result`;
+*   registration with values, copy, basics and files: all stored or none; a second put carrying a copy, refused;
+*   a copy and totals seen by owner and host only, basics by everyone, across events, refusals, files, a reconnect and a late join; sharing turned on and off again;
+*   one image named by a frozen copy and by a revealed item: the reveal hidden, the copy's audience still reads the image and every other seat is refused, also on a reconnect;
+*   a participation deleted, and its audience narrowed, with the copy, totals and files gone from the seats that lose them; the whole copy still readable and usable by its audience after a Pause, a Resume and a same-sitting return; no command that removes one card;
+*   a return in the same sitting after a Pause, under a new id naming its predecessor, with the original copy and last values; a predecessor already followed, of another person, or still present, refused; a return carrying values, refused;
+*   an action naming an old revision, refused, and a record replayed under its frozen revision; an action with an unknown cost used by hand with no debit; an owner's Adjust retried under the same operation id, debited once; an Adjust that would overdraw, refused;
 *   no command by which a site can change tracked values during play: an item update to the sheet leaves them and their revision alone;
 *   Correct table value between two actions, changing only the table; one refused for a stale revision; one refused from someone who is not the owner;
 *   an award and a spend with no site call; an action with rolls and an adjustment, replayed;
@@ -333,7 +389,7 @@ A signed-in person keeps their seat on any device by asking the site for a fresh
 The Portal sends each thing only to the seats allowed to see it. These rules are tested by planting a marker word in every secret and searching everything each seat received.
 
 *   **Items** go only to their audience: `"everyone"`, `"host"` or a list of seats, each by its current incarnation.
-*   **Files** follow every item that refers to them: a file is sent only to a seat that may see one of those items.
+*   **Files** follow everything that refers to them: a file is sent to a seat that may see at least one item, or one participation's frozen copy or basics, that names it, and to nobody else. Each request for a file is checked this way at that moment. So an image that is on a frozen copy and also in a host's reveal stays readable to the copy's audience when the reveal is hidden, and stops for everyone else.
 *   **The board** carries no secret. Hidden material stays in items, never in shared board commands, snapshots or replays.
 *   **The feed and the log** are filtered for each reader, so nobody reads back what they were never shown. A player who joins later sees the table as it stands now, not its history.
 *   **Hiding wins.** A Hide or deletion can never be undone by a delayed Show.
