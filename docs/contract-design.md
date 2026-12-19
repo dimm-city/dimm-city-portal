@@ -444,7 +444,20 @@ Each set on the server, and a site can set them per table when it opens one.
 *   **Seat tickets** with sitting and seat incarnation (section 6).
 *   **Secrecy** spelled out (section 7); "the audience is the whole rule" was not enough.
 *   **Settings** for auto-end, auto-delete, invite links and guests (section 8). One host seat per table.
-*   **Built-in accounts** (Google and itch.io sign-in) moved to a later version. A site brings its own people; a standalone Portal works with guests and links.
+*   **Built-in accounts** (Google and itch.io sign-in) are the last step (section 9a). A site brings its own people; a standalone Portal works with guests and links until its operator turns a provider on.
+
+## 9a\. Accounts on a standalone Portal
+
+A standalone Portal can let people sign in, so that a host finds their tables and a player their seat on any device. It is off until the operator turns a provider on, and a Portal with none on works as before, with guests and links. A site that runs tables brings its own people with seat tickets and never uses this.
+
+*   **Providers.** Google and itch.io. The operator turns each on at the operator page by entering what the provider issued: for Google a client id and a client secret, for itch.io a client id. They are kept with the operator's key in the Portal's own data folder, never in an environment variable, and a secret is never shown again once saved. The page shows the redirect address to register with the provider.
+*   **A person** is a row of the Portal's own: an id the Portal makes, the provider and the provider's id for the account, and a display name the person can change. No email address and no provider token is kept. A second provider's account signs in as a second person; nobody is matched by address.
+*   **Signing in** is the standard authorization-code flow with PKCE and a state value, ending in the same kind of session cookie the operator has: HttpOnly, SameSite=Strict, a random token whose hash the Portal stores. Sign-out ends it.
+*   **What a signed-in person gets.** A table they open is theirs: it is listed under "Your tables" wherever they sign in, and they host it without the host link. A seat they take by an invite link is bound to them, so they return to it on any device, and nobody else can take it with the same link. A guest who signs in keeps the tables and seats their browser already holds.
+*   **Who may open a table** gains one value beside the existing ones: signed-in people.
+*   **One gate.** A signed-in person is a caller like any other: the host of the tables they opened, the holder of the seats bound to them, nothing more. Every command still passes `authorize`; the operator's key and a site's key are unchanged, and a site's tables are never listed for or opened by a person.
+
+* * *
 
 ## 10\. What changes in the Portal, in order
 
@@ -455,6 +468,6 @@ Each set on the server, and a site can set them per table when it opens one.
 5.  **Built-in screens on the API**: your tables, invites, the host's panel, the log, the operator page.
 6.  **Rule set per table**, with item views, actions and targets.
 7.  **Pictures as files.**
-8.  Later: **accounts**.
+8.  **Accounts** on a standalone Portal (section 9a).
 
 A site can start integrating after step 4. The standalone Portal is complete after step 5.
