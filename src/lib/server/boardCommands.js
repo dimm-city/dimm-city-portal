@@ -8,6 +8,8 @@ import { MAX_COMMAND_DEPTH, MAX_DESCRIPTION_LENGTH, MAX_ELEMENT_ID_LENGTH, MAX_F
 import { isPlainObject } from './values.js';
 
 /** @typedef {import('./types.js').Effect} Effect */
+/** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
 
 /** @param {unknown} v */
 export const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -71,7 +73,7 @@ export function cleanFogOp(op) {
  * @param {boolean} strict
  * @returns {boolean} false when the command is not reducible
  */
-export function collectEffects(cmd, depth, out, strict) {
+function collectEffects(cmd, depth, out, strict) {
 	if (depth > MAX_COMMAND_DEPTH) return false;
 	if (!isPlainObject(cmd) || typeof cmd.commandType !== 'string') return false;
 	const data = cmd.data;
@@ -181,7 +183,7 @@ export function collectEffects(cmd, depth, out, strict) {
  * @param {Map<string, { owner: string, live: boolean }>} elements
  * @returns {{ ok: true, tokenComponentId: string|null, changes: Map<string, { owner: string, live: boolean }> } | { ok: false, error: string }}
  */
-export function checkPlayerCommand(command, effects, playerId, tokenComponentId, elements) {
+function checkPlayerCommand(command, effects, playerId, tokenComponentId, elements) {
 	if (!collectEffects(command, 0, effects, true) || effects.length === 0) {
 		return { ok: false, error: 'Players cannot post this kind of command.' };
 	}
@@ -217,4 +219,74 @@ export function checkPlayerCommand(command, effects, playerId, tokenComponentId,
 		}
 	}
 	return { ok: true, tokenComponentId: token, changes };
+}
+
+/**
+ * Update element ownership and player tokens from an accepted host command.
+ * @param {SessionRecord} session
+ * @param {Effect[]} effects
+ */
+function trackHostEffects(session, effects) {
+	for (const effect of effects) {
+		if (effect.op === 'add') {
+			for (const id of effect.ids) {
+				const prior = session.elements.get(id);
+				session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
+				const owner = prior && session.players.get(prior.owner);
+				if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
+			}
+		} else if (effect.op === 'erase') {
+			for (const id of effect.ids) {
+				const prior = session.elements.get(id);
+				session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: false });
+				for (const p of session.players.values()) {
+					if (!p.host && p.tokenComponentId === id) p.tokenComponentId = null;
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Decide what a command does to element ownership and to the seats' tokens, without changing
+ * anything. Playing and loading from storage both ask this.
+ * @param {SessionRecord} session
+ * @param {PlayerRecord} player - who posted it
+ * @param {Record<string, any>} data
+ * @returns {{ ok: true, effects: Effect[], verdict: Extract<ReturnType<typeof checkPlayerCommand>, { ok: true }>|null } | { ok: false, error: string }}
+ */
+export function interpret(session, player, data) {
+	/** @type {Effect[] & { bad?: boolean }} */
+	const effects = [];
+	if (player.host) {
+		// Host commands are never refused for their content, but are tracked when readable.
+		collectEffects(data, 0, effects, false);
+		if (effects.bad) return { ok: false, error: 'Invalid command.' };
+		return { ok: true, effects, verdict: null };
+	}
+	const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
+	return verdict.ok ? { ok: true, effects, verdict } : verdict;
+}
+
+/**
+ * Apply what `interpret` said about an accepted command. Playing and loading from storage both call this.
+ * @param {SessionRecord} session
+ * @param {PlayerRecord} player
+ * @param {Extract<ReturnType<typeof interpret>, { ok: true }>} judged
+ */
+export function applyAccepted(session, player, { effects, verdict }) {
+	if (!verdict) return trackHostEffects(session, effects);
+	for (const [id, state] of verdict.changes) {
+		const prior = session.elements.get(id);
+		session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
+	}
+	player.tokenComponentId = verdict.tokenComponentId;
+}
+
+/**
+ * Every non-host's token id, as one comparable string.
+ * @param {SessionRecord} session
+ */
+export function tokenKey(session) {
+	return JSON.stringify([...session.players.values()].map((p) => (p.host ? null : p.tokenComponentId)));
 }

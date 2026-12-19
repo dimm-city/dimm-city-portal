@@ -6,7 +6,7 @@
 export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 
-import { randomBytes, randomInt, randomUUID } from 'crypto';
+import { randomBytes, randomInt } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
@@ -23,6 +23,7 @@ import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
 import { createWriters } from './writers.js';
+import { newOpaqueId, newPlayer, newSecret, seatOf, shareOf } from './seats.js';
 import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
@@ -32,7 +33,7 @@ import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
 import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, LOAD_TIMEOUT_MS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_CLAIMS, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
-import { isFiniteNumber, isElementId, cleanFogOp, collectEffects, checkPlayerCommand } from './boardCommands.js';
+import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
 import { parseDice } from './dice.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -553,33 +554,6 @@ export function createPortalServer(io, options = {}) {
 		}
 	}
 
-	const newSecret = () => randomBytes(24).toString('base64url');
-	/** An opaque id: a sitting's, a generation's. */
-	const newOpaqueId = () => randomBytes(12).toString('base64url');
-
-	/**
-	 * @param {string} name
-	 * @param {boolean} host
-	 * @param {string|null} userId
-	 * @param {string} secret - given to the client once; only its hash is kept
-	 * @param {{ id?: string, incarnation?: number }} [seat] - an id and incarnation chosen by the API
-	 * @returns {PlayerRecord}
-	 */
-	function newPlayer(name, host, userId, secret, seat = {}) {
-		return {
-			id: seat.id ?? randomUUID(),
-			incarnation: seat.incarnation ?? 1,
-			name,
-			host,
-			secretHash: hashSecret(secret),
-			userId,
-			tokenComponentId: null,
-			diceState: '',
-			connections: 0,
-			sequences: new Map()
-		};
-	}
-
 	/**
 	 * @param {unknown} fn
 	 * @param {unknown} value
@@ -655,36 +629,6 @@ export function createPortalServer(io, options = {}) {
 		let n = 0;
 		for (const s of sessions.values()) if (s.address === address) n += 1;
 		return n;
-	}
-
-	/**
-	 * How much of the retained log a seat's commands take; counted when first needed, and again after a compaction.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 */
-	function shareOf(session, player) {
-		if (!player.share) {
-			let count = 0;
-			let cost = 0;
-			for (let i = 0; i < session.commands.length; i++) {
-				if (session.commands[i].playerId === player.id) {
-					count += 1;
-					cost += session.commandCosts[i];
-				}
-			}
-			player.share = { count, cost };
-		}
-		return player.share;
-	}
-
-	/**
-	 * The seat a site user has in a session, if any.
-	 * @param {SessionRecord} session
-	 * @param {string} userId
-	 */
-	function seatOf(session, userId) {
-		for (const p of session.players.values()) if (p.userId === userId) return p;
-		return undefined;
 	}
 
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
@@ -823,76 +767,6 @@ export function createPortalServer(io, options = {}) {
 				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This portal could not be loaded right now. Try again in a moment.' });
 			}
 		);
-	}
-
-	/**
-	 * Update element ownership and player tokens from an accepted host command.
-	 * @param {SessionRecord} session
-	 * @param {Effect[]} effects
-	 */
-	function trackHostEffects(session, effects) {
-		for (const effect of effects) {
-			if (effect.op === 'add') {
-				for (const id of effect.ids) {
-					const prior = session.elements.get(id);
-					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: true });
-					const owner = prior && session.players.get(prior.owner);
-					if (owner && !owner.host && owner.tokenComponentId === null) owner.tokenComponentId = id;
-				}
-			} else if (effect.op === 'erase') {
-				for (const id of effect.ids) {
-					const prior = session.elements.get(id);
-					session.elements.set(id, { owner: prior?.owner ?? session.host.id, live: false });
-					for (const p of session.players.values()) {
-						if (!p.host && p.tokenComponentId === id) p.tokenComponentId = null;
-					}
-				}
-			}
-		}
-	}
-
-	/**
-	 * Decide what a command does to element ownership and to the seats' tokens, without changing
-	 * anything. Playing and loading from storage both ask this.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player - who posted it
-	 * @param {Record<string, any>} data
-	 * @returns {{ ok: true, effects: Effect[], verdict: Extract<ReturnType<typeof checkPlayerCommand>, { ok: true }>|null } | { ok: false, error: string }}
-	 */
-	function interpret(session, player, data) {
-		/** @type {Effect[] & { bad?: boolean }} */
-		const effects = [];
-		if (player.host) {
-			// Host commands are never refused for their content, but are tracked when readable.
-			collectEffects(data, 0, effects, false);
-			if (effects.bad) return { ok: false, error: 'Invalid command.' };
-			return { ok: true, effects, verdict: null };
-		}
-		const verdict = checkPlayerCommand(data, effects, player.id, player.tokenComponentId, session.elements);
-		return verdict.ok ? { ok: true, effects, verdict } : verdict;
-	}
-
-	/**
-	 * Apply what `interpret` said about an accepted command. Playing and loading from storage both call this.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {Extract<ReturnType<typeof interpret>, { ok: true }>} judged
-	 */
-	function applyAccepted(session, player, { effects, verdict }) {
-		if (!verdict) return trackHostEffects(session, effects);
-		for (const [id, state] of verdict.changes) {
-			const prior = session.elements.get(id);
-			session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
-		}
-		player.tokenComponentId = verdict.tokenComponentId;
-	}
-
-	/**
-	 * Every non-host's token id, as one comparable string.
-	 * @param {SessionRecord} session
-	 */
-	function tokenKey(session) {
-		return JSON.stringify([...session.players.values()].map((p) => (p.host ? null : p.tokenComponentId)));
 	}
 
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = createWriters({ storage });
