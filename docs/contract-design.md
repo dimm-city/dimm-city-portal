@@ -193,7 +193,7 @@ A **participation** is a target the site registers: one character taking part at
 
 | Command | Meaning |
 | --- | --- |
-| `PUT /rooms/{room}/targets/{target}` `{ seat }` | This participation is at the table, played from that seat. |
+| `PUT /rooms/{room}/targets/{target}` `{ seat, incarnation }` | This participation is at the table, played from that incarnation of that seat. |
 | `DELETE /rooms/{room}/targets/{target}` | It has left. Every later operation that names it is refused. |
 
 A character leaving while its player goes on with another, in a sitting with two generations:
@@ -207,22 +207,24 @@ A character leaving while its player goes on with another, in a sitting with two
     { "id": "g-77d0…", "firstN": 1, "lastN": 4 },
     { "id": "g-4f2a…", "firstN": 5, "lastN": 6 } ],
   "targets": [
-    { "target": "p-81c…", "seat": "ana", "state": "left", "leftN": 4, "lastN": 3 },
-    { "target": "p-9e07…", "seat": "ana", "state": "present", "lastN": 6 } ] }
+    { "target": "p-81c…", "seat": "ana", "incarnation": 1, "state": "left", "leftN": 4, "lastN": 3 },
+    { "target": "p-9e07…", "seat": "ana", "incarnation": 1, "state": "present", "lastN": 6 } ] }
 ```
 
 ```json
-{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana"}}
+{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana","incarnation":1}}
 {"n":2,"seq":1043,"op":"b20…","generation":"g-77d0…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"item.give","target":"p-81c…","data":{"item":"radio-2"}}
 {"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","amount":3,"result":{"hp":4,"ap":2,"dreamCredits":1}}}
 {"n":4,"seq":1101,"op":"s-02…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.left","target":"p-81c…","data":{}}
-{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana"}}
+{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana","incarnation":1}}
 {"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","result":{"hp":9,"ap":1,"dreamCredits":0}}}
 ```
 
-*   `targets[].lastN` is the final accepted position for that participation: the last operation that named it. `leftN` is where it left. Nothing after `leftN` names it.
+*   `targets[].lastN` is the final accepted position for that participation: the last operation that named it, **not counting its `target.left`**. Its `target.put` counts, so a participation nothing happened to has the `n` of its put. `leftN` is where it left. Nothing after `leftN` names it.
+*   **A participation belongs to one incarnation of its seat.** A seat taken away and added again is a new incarnation, and whoever sits there cannot act for the old one's participations: such an operation is refused. Nothing moves by itself; the site puts the participation again, naming the new incarnation, if the new player is to play that character.
+*   **A generation in which nothing was recorded** is listed with `"firstN": null, "lastN": null`. Every generation of the sitting is listed, in order.
 *   A rule-set action carries `result`: the values the rule set arrived at for its target, after the action. The last one for a participation is its final values.
-*   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
+*   **A departure racing Pause or End.** The room takes one thing at a time. The departure either gets an `n` before the freeze and is in the record, or is refused as frozen and is not. It is never half there. Refused at a Pause, the site sends it again after Resume, in the new generation and under a new operation id (the refused one keeps its refusal). Until then the participation is still present, so the site sends it before it lets that character act. Refused at an End, the site applies the departure on its own side; the record shows the participation as present to the end.
 
 ### The record's bytes, and the room export
 
@@ -238,7 +240,7 @@ A character leaving while its player goes on with another, in a sitting with two
 *   **End straight from Pause** is allowed: the End names the paused generation, nothing new is accepted, and its record has the Pause's operations and digest with `"state": "ended"` and the End's own `op`.
 *   **A lost End acknowledgement.** The record stays readable until it is acknowledged. After that the header stays, with `"state": "acknowledged"`, until the room is deleted, and the same acknowledgement sent again gets the same answer. So a site that does not know whether its acknowledgement arrived reads the header or sends it again; either is safe.
 
-Fixtures the Portal ships for a site to test against: a two-generation sitting; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
+Fixtures the Portal ships for a site to test against: a two-generation sitting; a sitting with an empty generation; a participation refused after its seat's incarnation changed; `lastN` beside a `target.left`; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
 
 * * *
 
