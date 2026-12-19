@@ -14,6 +14,7 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'rooms.list': ['operator', 'site'],
 	'rooms.put': ['operator', 'site'],
 	'rooms.get': ['operator', 'site', 'host', 'player'],
+	'events.read': ['operator', 'site', 'host', 'player'],
 	'rooms.delete': ['operator', 'site'],
 	'rooms.close': ['operator', 'site'],
 	'rooms.export': ['operator', 'site'],

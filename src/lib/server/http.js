@@ -20,7 +20,7 @@ const MAX_LOGINS = 200;
 
 /**
  * Serve the API from a Node `http` server: `(req, res) => Promise<boolean>`, true when the request was under `base` and is answered.
- * @param {(request: Request, options: { base: string }) => Promise<Response>} handle
+ * @param {(request: Request, options: { base: string, address?: string }) => Promise<Response>} handle
  * @param {string} base - such as `/portal-api`
  */
 export function mountApi(handle, base) {
@@ -31,7 +31,8 @@ export function mountApi(handle, base) {
 			const headers = new Headers();
 			for (const [name, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(name, [value].flat().join(', '));
 			const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-			const response = await handle(new Request(`http://${req.headers.host ?? 'localhost'}${url}`, { method: req.method, headers, body: hasBody ? /** @type {any} */ (req) : undefined, duplex: 'half' }), { base });
+			const request = new Request(`http://${req.headers.host ?? 'localhost'}${url}`, { method: req.method, headers, body: hasBody ? /** @type {any} */ (req) : undefined, duplex: 'half' });
+			const response = await handle(request, { base, address: req.socket.remoteAddress });
 			res.writeHead(response.status, Object.fromEntries(response.headers));
 			res.end(Buffer.from(await response.arrayBuffer()));
 		} catch (e) {
@@ -68,10 +69,19 @@ async function bodyBytes(request, max) {
 }
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any> }} deps
- *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read
+ * The origin the browser used for a request: its host, and https when the request came so or a proxy in front says so
+ * (`X-Forwarded-Proto`). A page of another origin cannot set that header on a request it makes, so a write whose `Origin` is this
+ * one comes from this origin's own page.
+ * @param {Request} request @param {URL} url
  */
-export function createApiHandler({ api, identify, mayUpload, portal }) {
+const ownOrigin = (request, url) => `${request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol}//${url.host}`;
+
+/**
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number }} deps
+ *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read;
+ *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit
+ */
+export function createApiHandler({ api, identify, mayUpload, portal, signInWait }) {
 	/** The built-in screens' sign-ins: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on every request. @type {Map<string, { header: string, expires: number }>} */
 	const logins = new Map();
 	/** @param {Request} request */
@@ -104,6 +114,7 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 		if (a !== 'rooms') return null;
 		if (parts.length === 1) return pick([['GET', 'rooms.list']]);
 		if (parts.length === 2) return pick([['PUT', 'rooms.put'], ['GET', 'rooms.get'], ['PATCH', 'rooms.close'], ['DELETE', 'rooms.delete']], { room });
+		if (b === 'events' && parts.length === 3) return pick([['GET', 'events.read']], { room });
 		if (b === 'export' && parts.length === 3) return pick([['GET', 'rooms.export'], ['PUT', 'rooms.import']], { room });
 		if (b === 'sittings' && parts.length === 3) return pick([['POST', 'sittings.start']], { room });
 		if (b === 'sittings' && parts.length === 4) return pick([['PATCH', 'sittings.change']], { room, sitting: id });
@@ -129,12 +140,12 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 	/**
 	 * `POST /session { credential }` signs a screen in: the operator key, or a host link (`table:seat:secret`), becomes an
 	 * HttpOnly, SameSite=Strict cookie, so the page never holds it. `GET` says who the cookie is, `DELETE` signs out.
-	 * @param {Request} request @param {URL} url
+	 * @param {Request} request @param {URL} url @param {string|undefined} address
 	 */
-	async function session(request, url) {
+	async function session(request, url, address) {
 		const path = url.pathname.slice(0, url.pathname.lastIndexOf('/session')) || '/';
 		const cookie = (/** @type {string} */ value, /** @type {number} */ age) =>
-			`${COOKIE}=${value}; Path=${path}; HttpOnly; SameSite=Strict; Max-Age=${age}${url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https' ? '; Secure' : ''}`;
+			`${COOKIE}=${value}; Path=${path}; HttpOnly; SameSite=Strict; Max-Age=${age}${ownOrigin(request, url).startsWith('https:') ? '; Secure' : ''}`;
 		const who = (/** @type {any} */ caller) => ({ ok: true, role: caller.kind === 'operator' ? 'operator' : 'host', ...(caller.kind === 'seat' ? { room: caller.room } : {}) });
 		const staff = (/** @type {any} */ caller) => caller.kind === 'operator' || (caller.kind === 'seat' && caller.host);
 		if (request.method === 'GET') {
@@ -148,7 +159,9 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 			return reply(200, { ok: true }, { 'set-cookie': cookie('', 0) });
 		}
 		if (request.method !== 'POST') return reply(405, { ok: false, error: 'That method is not used here.' }, { allow: 'GET, POST, DELETE' });
-		if (request.headers.get('origin') !== url.origin) return reply(403, { ok: false, error: 'Sign in from the Portal\u2019s own page.' });
+		if (request.headers.get('origin') !== ownOrigin(request, url)) return reply(403, { ok: false, error: 'Sign in from the Portal\u2019s own page.' });
+		const wait = signInWait(request.headers, address);
+		if (wait) return reply(429, { ok: false, error: 'Too many sign-ins from here. Try again in a moment.', retryAfterMs: wait }, { 'retry-after': String(Math.ceil(wait / 1000)) });
 		if ((request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') return reply(415, { ok: false, error: 'A body is application/json.' });
 		const bytes = await bodyBytes(request, 4096);
 		/** @type {any} */
@@ -162,6 +175,9 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 		const header = credential.startsWith('dco_') ? `Bearer ${credential}` : credential.includes(':') ? `Seat ${credential}` : '';
 		const caller = header ? await identify(header) : null;
 		if (!caller || !staff(caller)) return reply(401, { ok: false, error: 'That is not the operator key or a host link.' });
+		// A sign-in ends the one this browser had: a token is never carried from one sign-in to the next.
+		const before = loginOf(request);
+		if (before) logins.delete(before.token);
 		for (const [token, login] of logins) if (login.expires <= Date.now()) logins.delete(token);
 		if (logins.size >= MAX_LOGINS) logins.delete(/** @type {string} */ (logins.keys().next().value));
 		const token = randomBytes(24).toString('base64url');
@@ -171,10 +187,11 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 
 	/**
 	 * @param {Request} request
-	 * @param {{ base?: string }} [options] - the path the API is mounted at, such as `/api/portal`
+	 * @param {{ base?: string, address?: string }} [options] - the path the API is mounted at, such as `/api/portal`, and the
+	 *   client's address (`event.getClientAddress()` in SvelteKit), for the sign-in's rate limit
 	 * @returns {Promise<Response>}
 	 */
-	return async function handle(request, { base = '' } = {}) {
+	return async function handle(request, { base = '', address } = {}) {
 		try {
 			const url = new URL(request.url);
 			let path = url.pathname;
@@ -191,7 +208,7 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 			}
 			if (request.method === 'GET' && parts.length === 1 && parts[0] === 'portal') return reply(200, { ok: true, ...portal() });
 
-			if (parts[0] === 'session' && parts.length === 1) return await session(request, url);
+			if (parts[0] === 'session' && parts.length === 1) return await session(request, url, address);
 
 			// A file or a whole room is far larger than a command: who is asking is checked before any of it is read.
 			const picture = request.method === 'PUT' && parts[0] === 'rooms' && parts[2] === 'files' && parts.length === 4;
@@ -200,7 +217,7 @@ export function createApiHandler({ api, identify, mayUpload, portal }) {
 			// authorizes a request from another origin: a write must come with an `Origin` that is this one.
 			const given = request.headers.get('authorization');
 			const login = given === null ? loginOf(request) : null;
-			if (login && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== url.origin) {
+			if (login && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}
 			const caller = await identify(given ?? login?.header ?? null);

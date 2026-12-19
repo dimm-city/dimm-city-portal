@@ -113,7 +113,7 @@ describe('who may do what', () => {
 		assert.deepEqual([mine.status, mine.body], [404, none.body && none.status === 404 ? mine.body : null]);
 		assert.deepEqual(mine.body, none.body);
 		assert.deepEqual((await api.call(b.key, 'GET', '/rooms')).body.rooms, []);
-		assert.deepEqual((await api.call(a.key, 'GET', '/rooms')).body.rooms, [{ room: 'c12', name: 'A table' }]);
+		assert.deepEqual((await api.call(a.key, 'GET', '/rooms')).body.rooms, [{ room: 'c12', name: 'A table', state: 'active' }]);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms')).body.rooms.length, 1);
 		const put = await api.call(b.key, 'PUT', '/rooms/c12', { name: 'Mine now' });
 		assert.deepEqual([put.status, put.body], [404, mine.body], 'a table cannot be taken over by putting it');

@@ -1,7 +1,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
-import { removeTmpDirs } from '../storeFixtures.js';
+import { received } from '../fixtures.js';
+import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
 /** @type {Array<{ close: () => Promise<void> }>} */
 const started = [];
@@ -19,13 +21,16 @@ async function open(options) {
 const BASE = '/api';
 const ORIGIN = 'http://portal.test';
 
-/** One request as a browser makes it: a cookie and an Origin, or neither. `answer.cookie` is the cookie a response sets. */
-async function browser(api, method, path, { body, cookie, origin = ORIGIN, authorization } = {}) {
-	const headers = { 'content-type': 'application/json' };
+/**
+ * One request as a browser makes it: a cookie and an Origin, or neither. `answer.cookie` is the cookie a response sets. `headers`
+ * adds any other (a proxy's `x-forwarded-proto`); `address` is the client's, as the Node mount passes it.
+ */
+async function browser(api, method, path, { body, cookie, origin = ORIGIN, authorization, headers: more = {}, address } = {}) {
+	const headers = { 'content-type': 'application/json', ...more };
 	if (cookie) headers.cookie = cookie;
 	if (origin) headers.origin = origin;
 	if (authorization) headers.authorization = authorization;
-	const response = await api.hub.handler(new Request(`${ORIGIN}${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { base: BASE });
+	const response = await api.hub.handler(new Request(`${ORIGIN}${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { base: BASE, address });
 	const set = response.headers.get('set-cookie');
 	return { status: response.status, body: await response.json(), set, cookie: set ? set.split(';')[0] : undefined };
 }
@@ -138,8 +143,12 @@ describe('section 8: settings of a table', () => {
 		assert.deepEqual(first.ended.sort(), ['mine', 'theirs']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).body.state, 'ended');
 		assert.equal((await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body.state, 'ended');
-		// Ending was a change: the delete counts its days from then.
+		// Ending was activity: the delete counts its days from then. And an ended sitting's record not yet acknowledged keeps the
+		// table, the operator's as a site's (section 4: kept until it is acknowledged, also when the Portal ended it itself).
 		assert.deepEqual((await api.hub.sweep(now + 20 * day)).deleted, []);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, []);
+		const mineRecord = (await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body;
+		await api.call(api.operator, 'POST', `/rooms/mine/sittings/${mine.sitting}/ack`, { op: opId(), generation: mineRecord.generation, finalSeq: mineRecord.finalSeq, digest: mineRecord.digest });
 		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, ['mine']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).status, 410);
 		// The site's ended sitting is not acknowledged: the table stays however old, until it is.
@@ -153,5 +162,155 @@ describe('section 8: settings of a table', () => {
 		const api = await open();
 		const opened = await api.call(api.operator, 'PUT', '/rooms/t1', { name: 'T', settings: { privateForGuests: false } });
 		assert.equal(opened.body.settings.privateForGuests, false);
+		const table = await openTable(api, { key: api.operator, id: null }, 't2');
+		await table.seat('ana');
+		const [host, ana] = await Promise.all(['host', 'ana'].map((seat) => sit(api, table, seat)));
+		host.emit('sendChat', { text: 'only to Ana', to: ['ana'] });
+		await until(() => received(ana, 'chatMessage').length, 'the private message');
+		await api.call(api.operator, 'PUT', '/rooms/t2', { settings: { privateForGuests: false } });
+		host.emit('sendChat', { text: 'again only to Ana', to: ['ana'] });
+		await until(() => received(host, 'error').length, 'the refusal');
+		assert.match(received(host, 'error')[0][0].message, /off for guests/);
+		assert.equal(received(ana, 'chatMessage').length, 1);
+	});
+
+	test('a table that needs a newer contract than this Portal keeps is refused before anyone joins', async () => {
+		const api = await open();
+		assert.equal((await api.call(null, 'GET', '/portal')).body.contract, 1);
+		const refused = await api.call(api.operator, 'PUT', '/rooms/future', { name: 'F', settings: { contract: 2 } });
+		assert.equal(refused.status, 409);
+		assert.match(refused.body.error, /contract version 2/);
+		assert.equal((await api.call(api.operator, 'GET', '/rooms/future')).status, 404, 'no table was opened');
+		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { name: 'F', settings: { contract: 1 } })).status, 200);
+		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { settings: { contract: 3 } })).status, 409);
+		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { settings: { contract: 0 } })).status, 400);
+		const imported = await api.call(api.operator, 'PUT', '/rooms/later/export', { settings: { contract: 2 } });
+		assert.ok([400, 409].includes(imported.status));
+		assert.equal((await api.call(api.operator, 'GET', '/rooms/later')).status, 404);
+	});
+
+	test('people playing keep a sitting going, also across a restart: messages and a seat leaving are activity', async () => {
+		const dir = await tmpDir();
+		const start = () => startApi({ storage: createFileStorage(dir) });
+		let api = await start();
+		const table = await openTable(api, { key: api.operator, id: null }, 'played');
+		await table.seat('ana');
+		const lastWrite = Date.now();
+		const ana = await sit(api, table, 'ana');
+		await new Promise((r) => setTimeout(r, 150));
+		ana.emit('sendChat', { text: 'still here' });
+		await until(() => received(ana, 'chatMessage').length, 'the message');
+		ana.disconnect();
+		await api.hub.flush();
+		await api.close();
+		api = await start();
+		const day = 24 * 60 * 60 * 1000;
+		// No write for thirty days and a little more, but people were at the table after the last one.
+		assert.deepEqual((await api.hub.sweep(lastWrite + 30 * day + 50)).ended, []);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 31 * day)).ended, ['played']);
+		await api.close();
+	});
+});
+
+/** Sit at an API table with the seat's invite link, as the Portal page does with the link's fragment. */
+async function sit(api, table, seat) {
+	const made = await table.api.call(api.operator, 'POST', `/rooms/${table.room}/seats/${seat}/invite`, { op: opId(), ...table.fence });
+	const socket = await api.connect({ sessionId: table.room, playerId: seat, secret: made.body.secret });
+	await until(() => received(socket, 'sessionJoined').length, 'the seat');
+	return socket;
+}
+
+describe('the sign-in, hardened', () => {
+	test('behind a proxy that ends TLS, the page\u2019s https origin signs in and writes, and the cookie is Secure', async () => {
+		const api = await open();
+		const proxied = { 'x-forwarded-proto': 'https' };
+		const signedIn = await browser(api, 'POST', '/session', { body: { credential: api.operator }, origin: 'https://portal.test', headers: proxied });
+		assert.equal(signedIn.status, 200);
+		assert.match(signedIn.set, /; Secure/);
+		const put = await browser(api, 'PUT', '/rooms/t1', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://portal.test', headers: proxied });
+		assert.equal(put.status, 200);
+		// Without the proxy's word the request is plain http, and an https origin is another one.
+		assert.equal((await browser(api, 'PUT', '/rooms/t2', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://portal.test' })).status, 403);
+		assert.equal((await browser(api, 'PUT', '/rooms/t2', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://evil.test', headers: proxied })).status, 403);
+	});
+
+	test('a sign-in ends the one the browser had before: an old token never carries over', async () => {
+		const api = await open();
+		const first = await browser(api, 'POST', '/session', { body: { credential: api.operator } });
+		const second = await browser(api, 'POST', '/session', { body: { credential: api.operator }, cookie: first.cookie });
+		assert.equal(second.status, 200);
+		assert.notEqual(second.cookie, first.cookie);
+		assert.equal((await browser(api, 'GET', '/rooms', { cookie: first.cookie })).status, 401);
+		assert.equal((await browser(api, 'GET', '/rooms', { cookie: second.cookie })).status, 200);
+	});
+
+	test('sign-ins are limited by address, as joins are', async () => {
+		const api = await open({ limits: { joinSession: { burst: 2, perSecond: 0.001 } } });
+		const signIn = (address) => browser(api, 'POST', '/session', { body: { credential: api.operator }, address });
+		assert.equal((await signIn('10.0.0.1')).status, 200);
+		assert.equal((await signIn('10.0.0.1')).status, 200);
+		const third = await signIn('10.0.0.1');
+		assert.equal(third.status, 429);
+		assert.equal(third.set, null);
+		assert.equal((await signIn('10.0.0.2')).status, 200);
+	});
+
+	test('the operator hands a host link before the first Start, and between sittings', async () => {
+		const api = await open();
+		await api.call(api.operator, 'PUT', '/rooms/early', { name: 'Early' });
+		const made = await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId() });
+		assert.equal(made.status, 200, JSON.stringify(made.body));
+		const login = await browser(api, 'POST', '/session', { body: { credential: `early:host:${made.body.secret}` } });
+		assert.deepEqual(login.body, { ok: true, role: 'host', room: 'early' });
+		// The host starts the first sitting from the link.
+		const started = await browser(api, 'POST', '/rooms/early/sittings', { cookie: login.cookie, body: { op: opId() } });
+		assert.equal(started.status, 200);
+		// During a sitting a link names it, as before; paused, none is made.
+		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId() })).status, 400);
+		const fence = { sitting: started.body.sitting, generation: started.body.generation };
+		await api.call(api.operator, 'PATCH', `/rooms/early/sittings/${fence.sitting}`, { op: opId(), ...fence, state: 'paused' });
+		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId(), ...fence })).status, 409);
+		await api.call(api.operator, 'PATCH', `/rooms/early/sittings/${fence.sitting}`, { op: opId(), ...fence, state: 'ended' });
+		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId() })).status, 200);
+	});
+});
+
+describe('the events feed: what was said and rolled, as each reader may see it', () => {
+	test('a seat reads the public ones and its own private ones; the operator the public ones; after=n reads on', async () => {
+		const api = await open();
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'talk');
+		await table.seat('ana');
+		await table.seat('bo');
+		const [host, ana, bo] = await Promise.all(['host', 'ana', 'bo'].map((seat) => sit(api, table, seat)));
+		host.emit('sendChat', { text: 'welcome' });
+		await until(() => received(bo, 'chatMessage').length === 1, 'the public message');
+		host.emit('sendChat', { text: 'MK_SECRET for Ana', to: ['ana'] });
+		await until(() => received(ana, 'chatMessage').length === 2, 'the private message');
+		bo.emit('requestDiceRoll', { expression: '1d6' });
+		await until(() => received(ana, 'diceRollResult').length === 1, 'the public roll');
+		host.emit('requestDiceRoll', { expression: '1d20', to: ['bo'] });
+		await until(() => received(bo, 'diceRollResult').length === 2, 'the private roll');
+		const seatKey = async (seat) => `Seat talk:${seat}:${(await table.send('POST', `/seats/${seat}/invite`)).body.secret}`;
+		const read = async (key, after) => (await api.call(key, 'GET', `/rooms/talk/events${after === undefined ? '' : `?after=${after}`}`)).body;
+
+		const asAna = await read(await seatKey('ana'));
+		assert.deepEqual(asAna.events.map((e) => [e.type, e.seat, e.data.text ?? e.data.expression]), [['chat', 'host', 'welcome'], ['chat', 'host', 'MK_SECRET for Ana'], ['roll', 'bo', '1d6']]);
+		const asBo = await read(await seatKey('bo'));
+		assert.deepEqual(asBo.events.map((e) => [e.type, e.data.text ?? e.data.expression]), [['chat', 'welcome'], ['roll', '1d6'], ['roll', '1d20']]);
+		assert.ok(!JSON.stringify(asBo).includes('MK_SECRET'), 'a private message is never served outside its audience');
+		const asSite = await read(site.key);
+		assert.ok(!JSON.stringify(asSite).includes('MK_SECRET'));
+		assert.deepEqual(asSite.events.map((e) => [e.type, e.data.text ?? e.data.expression]), [['chat', 'welcome'], ['roll', '1d6']]);
+		assert.equal((await read(await seatKey('host'))).events.length, 4);
+		// Numbers rise and are unique; after=n gives what came later.
+		const ids = asAna.events.map((e) => e.id);
+		assert.deepEqual([...ids].sort((a, b) => a - b), ids);
+		assert.equal(new Set(ids).size, ids.length);
+		assert.deepEqual((await read(site.key, asSite.events[0].id)).events.map((e) => e.type), ['roll']);
+		assert.equal((await api.call(site.key, 'GET', '/rooms/talk/events?after=soon')).status, 400);
+		const other = await newSite(api, 'Other');
+		assert.equal((await api.call(other.key, 'GET', '/rooms/talk/events')).status, 404);
+		assert.equal((await api.call(null, 'GET', '/rooms/talk/events')).status, 401);
 	});
 });
