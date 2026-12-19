@@ -94,3 +94,6 @@ export function countJsonNodes(value, maxDepth) {
 	}
 	return nodes;
 }
+
+/** @param {number} status @param {string} error @param {Record<string, any>} [more] */
+export const fail = (status, error, more = {}) => ({ ok: false, status, error, ...more });

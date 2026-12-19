@@ -16,13 +16,14 @@ import { actorOf, answerOf, append, asks, freezeHeader, hidesItem, kept, narrows
 import { FILE_ID_PATTERN, PICTURE_REFUSAL, TABLE_FILES_REFUSAL, playersFilesRefusal, MAX_FILES, MAX_PLAYER_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, boardNamesRefusal, mayReadFile, protectedFiles, retiredFiles } from './files.js';
 import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
-import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
+import { decideAction, installRuleSets, newestPin, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
 import { createWriters } from './writers.js';
+import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed, viewer } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
@@ -30,7 +31,7 @@ import { createAccounts } from './accounts/service.js';
 import { MAX_TABLES, PERSON_ID } from './accounts/people.js';
 import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, LOAD_TIMEOUT_MS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_CLAIMS, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
-import { isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
+import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, collectEffects, checkPlayerCommand } from './boardCommands.js';
 import { parseDice } from './dice.js';
 
@@ -257,114 +258,6 @@ export function createPortalServer(io, options = {}) {
 		return { maxCommandBytes: host ? bytes : Math.min(bytes, MAX_PLAYER_COMMAND_JSON) };
 	}
 
-	/** @param {PlayerRecord} p */
-	function publicPlayer(p) {
-		return {
-			id: p.id,
-			name: p.name,
-			connected: p.connections > 0,
-			tokenComponentId: p.host ? null : p.tokenComponentId
-		};
-	}
-
-	/** @param {SessionRecord} session */
-	function playersView(session) {
-		return {
-			host: publicPlayer(session.host),
-			players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer)
-		};
-	}
-
-	/** Whether a private message or roll is for this seat; one with no list is for everyone. @param {{ id: string }} seat @param {{ to?: string[] }} thing */
-	const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
-
-	/**
-	 * The time of a new message or roll: now, and later than any the table holds, so that each has a number of its own in the
-	 * events feed (`eventsFor`) that counts nothing a reader was not shown. @param {SessionRecord} session
-	 */
-	const feedTime = (session) => Math.max(Date.now(), (session.chat.at(-1)?.at ?? 0) + 1, (session.diceRolls.at(-1)?.at ?? 0) + 1);
-
-	/**
-	 * `GET /rooms/{room}/events?after=n`: what was said and rolled at the table, oldest first, as this reader may see it, by the
-	 * one rule the socket feed follows (`isForSeat`): a seat gets the public ones and the private ones it is in; the operator and a
-	 * site, who hold no seat, the public ones. An event's `id` is its time in ms, unique at the table: a reader learns nothing
-	 * from the numbers it is not sent. What the table holds is what a seat that joins is sent (the last 100 messages, 50 rolls).
-	 * @param {SessionRecord} session @param {PlayerRecord|undefined} seat @param {unknown} after
-	 */
-	function eventsFor(session, seat, after = 0) {
-		const from = typeof after === 'string' && /^\d{1,16}$/.test(after) ? Number(after) : after;
-		if (!Number.isSafeInteger(from) || /** @type {number} */ (from) < 0) return fail(400, 'after is a whole number.');
-		const shown = (/** @type {{ to?: string[], at: number }} */ e) => (seat ? isForSeat(seat, e) : !e.to) && e.at > /** @type {number} */ (from);
-		const head = (/** @type {ChatMessage|DiceRoll} */ e, /** @type {string} */ type) => ({ id: e.at, at: new Date(e.at).toISOString(), type, seat: e.playerId, name: e.playerName });
-		const events = [
-			...session.chat.filter(shown).map((m) => ({ ...head(m, 'chat'), data: { text: m.text, ...(m.to ? { to: m.to } : {}) } })),
-			...session.diceRolls.filter(shown).map((r) => {
-				const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
-				return { ...head(r, 'roll'), data };
-			})
-		].sort((a, b) => a.id - b.id);
-		return { ok: true, room: session.sessionId, events };
-	}
-
-	/**
-	 * What a feed keeps: exactly what some seat's last `max` would show it. A public entry is kept while it
-	 * is among the last `max` public ones (a seat that joins later sees those); a private one while it is
-	 * among the last `max` its sender or a recipient at the table may see. So private talk never takes the
-	 * place of what another seat would see, and nobody can count it from what they are sent.
-	 * @template {{ to?: string[] }} T
-	 * @param {T[]} feed - oldest first
-	 * @param {number} max
-	 * @param {Map<string, PlayerRecord>} seats
-	 * @returns {T[]}
-	 */
-	function trimFeed(feed, max, seats) {
-		let publicNewer = 0;
-		/** @type {Map<string, number>} */
-		const privateNewer = new Map();
-		const kept = [];
-		for (let i = feed.length - 1; i >= 0; i--) {
-			const entry = feed[i];
-			if (!entry.to) {
-				if (publicNewer < max) kept.push(entry);
-				publicNewer += 1;
-				continue;
-			}
-			if (entry.to.some((id) => seats.has(id) && publicNewer + (privateNewer.get(id) ?? 0) < max)) kept.push(entry);
-			for (const id of entry.to) privateNewer.set(id, (privateNewer.get(id) ?? 0) + 1);
-		}
-		return kept.reverse();
-	}
-
-	/**
-	 * Who reads, for `itemFor` and `targetFor`: a seat, as the person its ticket named (null without one).
-	 * @param {PlayerRecord} seat
-	 * @param {string|null} [person]
-	 */
-	const viewer = (seat, person = null) => ({ id: seat.id, host: seat.host, incarnation: seat.incarnation, person: person ?? null });
-
-	/**
-	 * What a seat is sent of the table's state: its history is what it was shown, nothing more.
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} seat
-	 * @param {string|null} [person] - the person the seat's ticket named
-	 */
-	function sessionState(session, seat, person = null) {
-		return {
-			sessionId: session.sessionId,
-			sitting: session.sittingId,
-			generation: session.generationId,
-			paused: session.paused,
-			name: session.name,
-			...playersView(session),
-			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
-			chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
-			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-			targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
-			ruleset: ruleSetFor(ruleSetOf(session)),
-			fog: session.fog.map((entry) => entry.op)
-		};
-	}
-
 	/**
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} player
@@ -374,7 +267,7 @@ export function createPortalServer(io, options = {}) {
 	 */
 	function joinPayload(session, player, rejoined, secret, person = null) {
 		return {
-			...sessionState(session, player, person),
+			...sessionState(session, player, person, ruleSetOf(session)),
 			epoch: session.epoch,
 			now: Date.now(),
 			player: {
@@ -1435,8 +1328,6 @@ export function createPortalServer(io, options = {}) {
 		return NO_CALLER;
 	}
 
-	/** @param {number} status @param {string} error @param {Record<string, any>} [more] */
-	const fail = (status, error, more = {}) => ({ ok: false, status, error, ...more });
 	/**
 	 * The code of the refusal "That sitting has ended.": `sitting_ended` when the command names the table's current sitting and
 	 * it has ended, `stale_generation` when it names another (an earlier one, or none the table has).
@@ -2181,7 +2072,7 @@ export function createPortalServer(io, options = {}) {
 				for (const f of retired) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
-					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person));
+					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person, ruleSetOf(session)));
 				}
 			}
 		};
