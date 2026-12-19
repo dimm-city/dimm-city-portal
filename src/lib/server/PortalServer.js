@@ -5,16 +5,16 @@
 
 export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
+export { CONTRACT } from './limits.js';
 
 import { randomBytes, randomInt } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
-import { decideGive, itemFor } from './items.js';
-import { targetFor } from './targets.js';
+import { decideGive } from './items.js';
 import { CODES, endedCode, frozenCode } from './codes.js';
-import { actorOf, freezeHeader, reserveMissing, sha256 } from './records.js';
+import { actorOf, sha256 } from './records.js';
 import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles, pictureRefusal } from './pictures.js';
-import { MAX_FOG_JSON, importLimit, readExport } from './roomExport.js';
+import { MAX_FOG_JSON, importLimit } from './roomExport.js';
 import { installRuleSets, newestPin, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
 import { ticketIssuer, verifySeatTicket } from './token.js';
@@ -30,15 +30,16 @@ import { createAdmin } from './admin.js';
 import { createWriteOp } from './writeOp.js';
 import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
+import { createRooms } from './rooms.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait, shareOf } from './seats.js';
-import { eventsFor, feedTime, isForSeat, playersView, sessionState, stateOf, trimFeed, viewer } from './views.js';
+import { eventsFor, feedTime, isForSeat, playersView, sessionState, trimFeed } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { PERSON_COOKIE, createAccountRoutes } from './accounts/routes.js';
 import { readCookie } from './accounts/oauth.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { SESSION_ID_PATTERN, MAX_AUTO_DAYS, SETTING_NAMES, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RESERVE_MISSING, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
+import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, MAX_USER_ID_LENGTH, MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, RECORD_FULL, MAX_DICE_ROLLS, MAX_CHAT_MESSAGES, MAX_CHAT_LENGTH, MAX_DICE_THEME_JSON, MAX_JSON_DEPTH, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, PAGE_BYTES, MAX_FOG_OPS, MAX_RULESET_TEXT, MAX_STATE_JSON, TOKEN_KIND } from './limits.js';
 import { resolveLimits, slowDown, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, costOf, entryCost, jsonBytes, fogCost, hashSecret, digestOf, secretMatches, countJsonNodes } from './values.js';
 import { isFiniteNumber, isElementId, cleanFogOp, interpret, applyAccepted, tokenKey } from './boardCommands.js';
@@ -60,11 +61,6 @@ import { parseDice } from './dice.js';
 /** @typedef {import('./types.js').DiceRules} DiceRules */
 /** @typedef {import('./types.js').Storage} Storage */
 
-/**
- * The contract version this Portal keeps (design section 8): a table opened, changed or imported with `settings.contract` above
- * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
- */
-export const CONTRACT = 1;
 
 /**
  * Create the hub and attach it to a Socket.IO server.
@@ -82,7 +78,8 @@ export function createPortalServer(io, options = {}) {
 	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
 	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
 	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
-	const { keyOf, storage, fileBytes, keepsRecords } = createRoomStorage(options.storage, { isApiRoom: (id) => admin.rooms.has(id) || apiIds.has(id) });
+	const roomStorage = createRoomStorage(options.storage, { isApiRoom: (id) => admin.rooms.has(id) || apiIds.has(id) });
+	const { keyOf, storage, fileBytes, keepsRecords } = roomStorage;
 	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	const allowedOrigins = options.allowedOrigins;
@@ -525,11 +522,13 @@ export function createPortalServer(io, options = {}) {
 		);
 	}
 
-	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = createWriters({ storage });
+	const writing = createWriters({ storage });
+	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers, sendWhere, tellHostSnapshotWanted } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
-	const { admin, apiIds, opening, saveAdmin, readAdmin, adminSettled, sitesCommand } = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
+	const adminState = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
+	const { admin, apiIds, opening, readAdmin, adminSettled, sitesCommand } = adminState;
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
 	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
@@ -546,6 +545,7 @@ export function createPortalServer(io, options = {}) {
 	};
 	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad });
 	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
+	const { openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView, roomsList } = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false }, dispatch });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	/** What a session's board may cost: `maxLogBytes`, or more for a board stored over it (`restore`). @param {SessionRecord} session */
@@ -814,303 +814,6 @@ export function createPortalServer(io, options = {}) {
 			default:
 				return fail(404, 'No such command.');
 		}
-	}
-
-	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} change */
-	const commitMeta = (session, change) =>
-		new Promise((resolve) =>
-			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
-		);
-
-	/** @param {Record<string, any>} p @returns {{ error: string, status?: number }|{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, ruleSetName?: string|null }} */
-	function roomSettings(p) {
-		const out = /** @type {{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, ruleSetName?: string|null }} */ ({});
-		if (p.name !== undefined) {
-			const name = cleanName(p.name);
-			if (!name) return { error: 'A name of 1 to 60 characters is required.' };
-			out.name = name;
-		}
-		if (p.settings !== undefined) {
-			const s = p.settings;
-			const days = (/** @type {unknown} */ v) => v === undefined || v === null || (Number.isInteger(v) && /** @type {number} */ (v) >= 1 && /** @type {number} */ (v) <= MAX_AUTO_DAYS);
-			const bool = (/** @type {unknown} */ v) => v === undefined || typeof v === 'boolean';
-			const contract = (/** @type {unknown} */ v) => v === undefined || (Number.isSafeInteger(v) && /** @type {number} */ (v) >= 1);
-			if (!isPlainObject(s) || !bool(s.invites) || !bool(s.privateForGuests) || !days(s.autoEndDays) || !days(s.autoDeleteDays) || !contract(s.contract) || Object.keys(s).some((k) => !['contract', 'ruleset', ...SETTING_NAMES].includes(k))) {
-				return { error: 'Settings are { invites, privateForGuests: true or false, autoEndDays, autoDeleteDays: whole days or null, ruleset: a rule set\u2019s name or null, contract: a whole number }.' };
-			}
-			if (s.ruleset !== undefined && s.ruleset !== null && !(typeof s.ruleset === 'string' && newestPin(ruleSets, s.ruleset))) {
-				return { error: 'This Portal does not have that rule set.', status: 409 };
-			}
-			if (s.ruleset !== undefined) out.ruleSetName = s.ruleset;
-			// The contract is a requirement checked now, not a setting kept: a table that needs more than this Portal has is refused.
-			if (s.contract > CONTRACT) return { error: `That table needs contract version ${s.contract}; this Portal keeps version ${CONTRACT}.`, status: 409 };
-			for (const k of SETTING_NAMES) if (s[k] !== undefined) /** @type {any} */ (out)[k] = s[k];
-		}
-		return out;
-	}
-
-	/** Open a table through the API. @param {Caller} caller @param {Record<string, any>} p */
-	async function openRoom(caller, p) {
-		// Another request for the id got here first while this one looked: it is that table's now.
-		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.put', caller, p);
-		const settings = roomSettings(p);
-		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
-		const hostName = p.hostName === undefined ? 'Host' : cleanName(p.hostName);
-		if (!hostName) return fail(400, 'A name of 1 to 60 characters is required.');
-		const host = newPlayer(hostName, true, null, newSecret(), { id: 'host' });
-		/** @type {SessionRecord} */
-		const session = {
-			sessionId: p.room,
-			sittingId: '',
-			generationId: '',
-			paused: false,
-			sittingEnded: true,
-			api: true,
-			owner: caller.kind === 'site' ? caller.site : null,
-			invites: settings.invites ?? true,
-			autoEndDays: settings.autoEndDays === undefined ? autoEndDays : settings.autoEndDays,
-			autoDeleteDays: settings.autoDeleteDays === undefined ? (caller.kind === 'site' ? null : autoDeleteDays) : settings.autoDeleteDays,
-			privateForGuests: settings.privateForGuests ?? options.privateForGuests !== false,
-			activeAt: Date.now(),
-			targets: new Map(),
-			epochs: new Map([['host', 1]]),
-			epoch: randomBytes(12).toString('base64url'),
-			name: settings.name ?? p.room,
-			host,
-			players: new Map([[host.id, host]]),
-			diceRolls: [],
-			chat: [],
-			chatId: 0,
-			items: new Map(),
-			itemsGone: new Set(),
-			itemOps: new Map(),
-			seq: 0,
-			records: new Map(),
-			ruleset: null,
-			ruleSetName: settings.ruleSetName ?? null,
-			files: new Map(),
-			closed: null,
-			commands: [],
-			commandSizes: [],
-			commandCosts: [],
-			lastId: 0,
-			logBytes: 0,
-			snapshot: null,
-			upload: null,
-			elements: new Map(),
-			fog: [],
-			fogBytes: 0,
-			emptyTimer: null,
-			wanted: false
-		};
-		return admit(session, caller);
-	}
-
-	/**
-	 * Make a table that has just been built exist: stored first, then listed, then found. Nobody finds it until it is
-	 * stored: a command for its id meanwhile waits for the open (`fetchSession`).
-	 * @param {SessionRecord} session @param {Caller} caller @param {() => Promise<void>} [prepare] - stored first (an import's files)
-	 */
-	async function admit(session, caller, prepare) {
-		const id = session.sessionId;
-		/** @type {() => void} */
-		let opened = () => {};
-		opening.set(id, new Promise((resolve) => (opened = resolve)));
-		apiIds.add(id);
-		trackWriter(session);
-		try {
-			await prepare?.();
-			if (await commitMeta(session, {})) {
-				admin.rooms.set(id, { owner: session.owner, name: session.name });
-				try {
-					await saveAdmin();
-					sessions.set(id, session);
-					persistSnapshot(session);
-					return roomView(session, caller);
-				} catch (e) {
-					console.error('Portal could not save its tables', e);
-					admin.rooms.delete(id);
-					await storage?.remove(id).catch(() => {});
-				}
-			}
-			writers.delete(id);
-			return fail(503, 'That could not be saved. Try again.');
-		} catch (e) {
-			console.error('Portal could not open a table', e);
-			writers.delete(id);
-			await storage?.remove(id).catch(() => {});
-			return fail(503, 'That could not be saved. Try again.');
-		} finally {
-			apiIds.delete(id);
-			opening.delete(id);
-			opened();
-		}
-	}
-
-	/**
-	 * Open a table from a room export (`PUT …/export`): the site's, as it stood at a Pause or an End, on this Portal or another.
-	 * A paused one is paused here, in the same generation, until the site resumes it; the seats get new secrets.
-	 * @param {Caller} caller @param {Record<string, any>} p
-	 */
-	async function importRoom(caller, p) {
-		if (opening.has(p.room) || sessions.has(p.room)) return dispatch('rooms.import', caller, p);
-		if (!keepsRecords || !fileBytes) return fail(501, 'This Portal\u2019s storage cannot keep a sitting\u2019s record and files.');
-		const { room, name, settings, ...document } = p;
-		const read = readExport(document);
-		if ('error' in read) return fail(400, read.error);
-		const given = roomSettings({ name, settings });
-		if ('error' in given) return fail(given.status ?? 400, given.error);
-		const { doc } = read;
-		const fog = doc.fog.map(cleanFogOp);
-		if (fog.length > MAX_FOG_OPS || fog.includes(null)) return fail(400, 'That is not a room export: its fog.');
-		const paused = doc.state === 'paused';
-		// A paused room is imported only with room in its record for every reduction it still needs (an ended one is never resumed).
-		if (paused && reserveMissing({ count: doc.record.lines.length, lines: doc.record.lines }, { targets: doc.targets, seats: doc.seats.length - 1, items: doc.items })) return fail(409, RESERVE_MISSING, { code: CODES.reserveMissing });
-		const meta = {
-			name: given.name ?? room,
-			hostId: 'host',
-			sittingId: doc.sitting,
-			sittingEnded: !paused,
-			generation: doc.generation,
-			paused,
-			api: true,
-			owner: caller.kind === 'site' ? caller.site : null,
-			invites: given.invites ?? true,
-			autoEndDays: given.autoEndDays === undefined ? autoEndDays : given.autoEndDays,
-			autoDeleteDays: given.autoDeleteDays === undefined ? (caller.kind === 'site' ? null : autoDeleteDays) : given.autoDeleteDays,
-			privateForGuests: given.privateForGuests ?? options.privateForGuests !== false,
-			activeAt: Date.now(),
-			targets: doc.targets,
-			epochs: doc.epochs,
-			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
-			diceRolls: [],
-			chat: [],
-			chatId: 0,
-			items: doc.items,
-			itemsGone: doc.itemsGone,
-			itemOps: [],
-			fog,
-			seq: doc.seq,
-			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats, ...(doc.record.reductionsOnly ? { reductionsOnly: true } : {}) }]] : [],
-			ruleset: doc.ruleset,
-			ruleSetName: given.ruleSetName ?? null,
-			files: [...read.files].map(([id, f]) => [id, { type: f.type, size: f.bytes.length, sha256: sha256(f.bytes) }]),
-			closed: null
-		};
-		let session;
-		try {
-			session = restore(room, { meta, snapshot: { ...doc.board, sequences: [] }, record: paused ? doc.record.lines : null });
-		} catch (e) {
-			console.error('Portal could not read a room export', e);
-			return fail(400, 'That is not a room export this Portal can open.');
-		}
-		return admit(session, caller, async () => {
-			for (const [id, f] of read.files) await fileBytes.put(room, id, f.bytes);
-			if (!paused) return;
-			await storage?.appendRecord?.(room, doc.sitting, doc.record.lines);
-			// The record's header is made again here, for the room as it now stands: its export digest pairs with this Portal's own export.
-			const rec = /** @type {SittingRecord} */ (session.records.get(doc.sitting));
-			const header = freezeHeader(rec, {
-				op: doc.pause.op,
-				room,
-				sitting: doc.sitting,
-				generation: doc.generation,
-				state: 'paused',
-				at: doc.pause.at,
-				finalSeq: doc.seq,
-				exportDigest: sha256(await exportDoc(session, 'paused', rec, doc.pause)),
-				ruleset: doc.ruleset,
-				targets: session.targets.values()
-			});
-			session.records.set(doc.sitting, { ...rec, header });
-		});
-	}
-
-	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
-	async function updateRoom(session, p) {
-		if (session.closed) return fail(409, 'That table is closed.', { code: CODES.roomClosed });
-		const settings = roomSettings(p);
-		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
-		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
-		const { name, ...kept } = settings;
-		if (name !== undefined) session.name = name;
-		Object.assign(session, kept);
-		if (session.api && admin.rooms.has(session.sessionId)) {
-			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
-			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
-		}
-		return roomView(session, { kind: 'operator' });
-	}
-
-	/** What a delete answers, the first time and on a repeat. @param {string} id */
-	const deleted = (id) => ({ ok: true, room: id, deleted: true });
-
-	/** Remove a table and everything in it. Its id is never used again. @param {SessionRecord} session */
-	async function deleteRoom(session) {
-		const id = session.sessionId;
-		// Until its files are removed, an API table's storage key is still its own.
-		if (session.api) apiIds.add(id);
-		admin.gone.set(id, session.owner);
-		admin.rooms.delete(id);
-		if (session.closed) admin.receipts.set(id, session.closed);
-		try {
-			await saveAdmin();
-		} catch (e) {
-			console.error('Portal could not save its tables', e);
-			admin.gone.delete(id);
-			admin.receipts.delete(id);
-			if (session.api) admin.rooms.set(id, { owner: session.owner, name: session.name });
-			apiIds.delete(id);
-			return fail(503, 'That could not be done right now. Try again in a moment.');
-		}
-		return new Promise((resolve) =>
-			destroySession(session, () => {
-				apiIds.delete(id);
-				// Storage removed the table's folder; a Portal with no storage holds the files in memory.
-				if (!storage) for (const file of session.files.keys()) fileBytes?.drop(id, file);
-				resolve(deleted(id));
-			})
-		);
-	}
-
-	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
-	function roomView(session, caller) {
-		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
-		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null);
-		const staff = seat.host;
-		// A closed table is its state and its receipt: nothing of the sitting it discarded.
-		if (session.closed) return { ok: true, room: session.sessionId, name: session.name, state: 'closed', receipt: session.closed };
-		return {
-			ok: true,
-			room: session.sessionId,
-			name: session.name,
-			state: stateOf(session),
-			// Whether a site runs this table: its sittings are started by that site alone (the screens offer no Start).
-			managed: session.owner !== null,
-			ruleset: session.ruleset,
-			sitting: session.sittingId || null,
-			generation: session.generationId || null,
-			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
-			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
-			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-			targets: [...session.targets.values()].map((target) => targetFor(who, target)).filter((target) => target !== null)
-		};
-	}
-
-	/** @param {Caller} caller */
-	async function roomsList(caller) {
-		const denied = authorize(caller, 'rooms.list');
-		if (denied) return fail(denied.status, denied.error);
-		if (caller.kind === 'person') return personRooms(caller.person);
-		const listed = [...admin.rooms].filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site));
-		// Each with where it stands, so a screen needs no read of each table; one that cannot be loaded now has no state.
-		const rooms = await Promise.all(
-			listed.map(async ([room, r]) => {
-				const session = await fetchSession(room).catch(() => null);
-				return { room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) };
-			})
-		);
-		return { ok: true, rooms };
 	}
 
 	const runAccountCommand = accountCommands({

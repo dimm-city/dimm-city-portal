@@ -59,3 +59,9 @@ export const MAX_FOG_POINTS = 2000;
 export const MAX_RULESET_TEXT = 200;
 export const MAX_STATE_JSON = 1000;
 export const TOKEN_KIND = 'image-component';
+
+/**
+ * The contract version this Portal keeps (design section 8): a table opened, changed or imported with `settings.contract` above
+ * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
+ */
+export const CONTRACT = 1;
