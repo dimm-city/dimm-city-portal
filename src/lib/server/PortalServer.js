@@ -29,6 +29,8 @@ import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
+import { createJoinPayload } from './seatPayload.js';
+import { createLeaving } from './leaving.js';
 import { openConnection, reply } from './connection.js';
 import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
@@ -37,12 +39,12 @@ import { createIdentity } from './identity.js';
 import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait } from './seats.js';
-import { eventsFor, playersView, sessionState } from './views.js';
+import { eventsFor, playersView } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, SESSION_ID_PATTERN, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL, MAX_PLAYER_COMMAND_JSON, MAX_RULESET_TEXT } from './limits.js';
+import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL } from './limits.js';
 import { resolveLimits, refusal } from './limitsOption.js';
 import { fail, isPlainObject, cleanName, secretMatches } from './values.js';
 
@@ -160,127 +162,10 @@ export function createPortalServer(io, options = {}) {
 		});
 	}
 
-	/**
-	 * The dice rules' label for a state, '' when the table has none or they misbehave.
-	 * @param {SessionRecord} session
-	 * @param {unknown} state
-	 */
-	function safeLabel(session, state) {
-		try {
-			const text = diceOf(session)?.label(structuredClone(state));
-			return typeof text === 'string' && text.length <= MAX_RULESET_TEXT ? text : '';
-		} catch {
-			return '';
-		}
-	}
-
-	/** @param {boolean} host */
-	function limits(host) {
-		const max = /** @type {any} */ (io.engine)?.opts?.maxHttpBufferSize ?? 1e6;
-		const bytes = Math.max(0, max - 16384);
-		return { maxCommandBytes: host ? bytes : Math.min(bytes, MAX_PLAYER_COMMAND_JSON) };
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {boolean} rejoined
-	 * @param {string} [secret] - only when the seat was just made
-	 * @param {string|null} [person] - the person the seat's ticket named
-	 */
-	function joinPayload(session, player, rejoined, secret, person = null) {
-		return {
-			...sessionState(session, player, person, ruleSetOf(session)),
-			epoch: session.epoch,
-			now: Date.now(),
-			player: {
-				id: player.id,
-				name: player.name,
-				host: player.host,
-				tokenComponentId: player.tokenComponentId,
-				...(diceOf(session) ? { diceNext: safeLabel(session, player.diceState) } : {})
-			},
-			...(secret ? { secret } : {}),
-			rejoined,
-			limits: limits(player.host),
-			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {})
-		};
-	}
-
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
 	const rejoining = new WeakSet();
 	/** @type {WeakSet<object>} */
 	const leftWhileLoading = new WeakSet();
-
-	/**
-	 * Leaves pressed by a page that was not in the session (the load failed, or had not ended), kept until
-	 * the session is next loaded: who left, and what they can show for the seat.
-	 * @type {Map<string, { playerId?: string, secret?: string, userId?: string }[]>}
-	 */
-	const pendingLeaves = new Map();
-
-	/**
-	 * A leave from a socket that is in no session: it is applied to the seat its handshake names when the
-	 * session is there and the credentials check out, else when it is next loaded.
-	 * @param {import('socket.io').Socket} socket
-	 */
-	function leaveLater(socket) {
-		const auth = socket.handshake?.auth;
-		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || !SESSION_ID_PATTERN.test(auth.sessionId)) return;
-		const intent = { playerId: auth.playerId, secret: auth.secret, userId: users.get(socket)?.id };
-		const live = sessions.get(auth.sessionId);
-		if (live) return applyLeave(live, intent);
-		// With no storage no load will come to apply it.
-		if (!storage || ended.has(auth.sessionId)) return;
-		const list = pendingLeaves.get(auth.sessionId) ?? [];
-		if (list.length < MAX_PLAYERS) list.push(intent);
-		pendingLeaves.set(auth.sessionId, list);
-		// Few and short-lived, but not unbounded: the oldest session's go first.
-		if (pendingLeaves.size > 500) pendingLeaves.delete(pendingLeaves.keys().next().value);
-	}
-
-	/**
-	 * @param {SessionRecord} session
-	 * @param {{ playerId?: string, secret?: string, userId?: string }} intent
-	 */
-	function applyLeave(session, intent) {
-		const mine = intent.userId ? seatOf(session, intent.userId) : undefined;
-		// With the hook a user has only their own seat; a signed-in person with none here may leave a guest seat they hold the secret of.
-		const held = !mine && !(intent.userId && authenticate) && typeof intent.playerId === 'string' ? session.players.get(intent.playerId) : undefined;
-		if (mine) leave(null, session, mine, true);
-		else if (held && !isBound(held) && secretMatches(intent.secret, held.secretHash)) leave(null, session, held, false);
-	}
-
-	/**
-	 * A seat is left: a player's goes for good (with a hook it stays), the host's ends the session.
-	 * @param {import('socket.io').Socket|null} socket - null: a leave told to the hub by a socket that is gone
-	 * @param {SessionRecord} session
-	 * @param {PlayerRecord} player
-	 * @param {boolean} [keepSeat] - with a hook the seat stays
-	 * @param {() => void} [done] - called once the end is stored, or what is pending for the session has been tried
-	 */
-	function leave(socket, session, player, keepSeat = !!socket && !!player.userId && users.get(socket)?.id === player.userId, done) {
-		// A table the API opened is the site's: its seats are the site's to add and take away, and it ends when the site deletes it.
-		if (player.host && !session.api) return destroySession(session, done);
-
-		// With a hook the seat stays, so the user finds it again; without one it is gone for good.
-		if (!keepSeat && !session.api) {
-			session.epochs.set(player.id, player.incarnation);
-			session.players.delete(player.id);
-			persistMeta(session);
-		}
-		for (const s of socketsInRoom(session.sessionId)) {
-			if (s.data.playerId !== player.id) continue;
-			// Other tabs of the leaver must not sit on a dead canvas.
-			if (s !== socket) s.emit('rejoinFailed', { sessionId: session.sessionId });
-			unbind(s);
-		}
-		player.connections = 0;
-		broadcastPlayers(session);
-		startEmptyTimerIfNeeded(session);
-		const w = writers.get(session.sessionId);
-		if (done) w ? w.tail.then(done) : done();
-	}
 
 	/** @param {import('socket.io').Socket} socket */
 	function tryRejoin(socket) {
@@ -348,7 +233,7 @@ export function createPortalServer(io, options = {}) {
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, unbind, bind, destroySession, context, broadcastPlayers } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
@@ -356,15 +241,8 @@ export function createPortalServer(io, options = {}) {
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
 
-	/** What follows a load: the leaves pressed while the table was not there, and the timer of a table nobody is at. @param {SessionRecord} session */
-	const afterLoad = (session) => {
-		const sessionId = session.sessionId;
-		for (const intent of pendingLeaves.get(sessionId) ?? []) applyLeave(session, intent);
-		pendingLeaves.delete(sessionId);
-		if (!sessions.has(sessionId)) return null; // its host left
-		startEmptyTimerIfNeeded(session);
-		return session;
-	};
+	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
+	const { leave, leaveLater, afterLoad } = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
 	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad });
 	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView, roomsList } = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false }, dispatch });
