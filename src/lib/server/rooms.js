@@ -296,8 +296,12 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		);
 	}
 
-	/** The table as one caller may see it: staff see what the host does, a seat what its audiences allow. @param {SessionRecord} session @param {Caller} caller */
-	function roomView(session, caller) {
+	/**
+	 * The table as one caller may see it: staff see what the host does, a seat what its audiences allow. `compact` leaves out what
+	 * grows with a sitting and no access decision needs: the items, and each participation's frozen copy and basics.
+	 * @param {SessionRecord} session @param {Caller} caller @param {boolean} [compact]
+	 */
+	function roomView(session, caller, compact = false) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
 		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null);
 		const staff = seat.host;
@@ -315,10 +319,16 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			generation: session.generationId || null,
 			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
-			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-			targets: [...session.targets.values()].map((target) => targetFor(who, target)).filter((target) => target !== null)
+			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
+			targets: [...session.targets.values()]
+				.map((target) => targetFor(who, target))
+				.filter((target) => target !== null)
+				.map((target) => (compact ? lean(target) : target))
 		};
 	}
+
+	/** A participation without its frozen copy and basics. @param {Record<string, any>} target */
+	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
 
 	/** @param {Caller} caller */
 	async function roomsList(caller) {

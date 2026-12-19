@@ -745,6 +745,8 @@ table's sittings are started by the site that runs it.`), because the site store
 before the next Start. Resume (`sittings.change` to `active`, the `resumeSitting` event too) is the site's alone in the same way,
 refused 403 (`This table's sittings are resumed by the site that runs it.`); Pause and End stay with the host and the operator. A
 room no site owns (the operator's, or opened in a browser) is started and resumed by its host or the operator as before.
+`GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`; any other `view` is 400.
+
 `GET /rooms/{room}` answers `managed: true` for a room a site opened, which is how the built-in screens know not to offer Start or
 Resume. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
