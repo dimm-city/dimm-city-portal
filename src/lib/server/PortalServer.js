@@ -83,8 +83,8 @@ import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
  * @property {string} name
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
- * @property {DiceRoll[]} diceRolls
- * @property {ChatMessage[]} chat - the most recent MAX_CHAT_MESSAGES
+ * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS
+ * @property {ChatMessage[]} chat - what `trimFeed` keeps: each seat's most recent MAX_CHAT_MESSAGES
  * @property {number} chatId - the id of the last public message; public ids are never reused
  * @property {Map<string, Item>} items - what the host has put on the table, by id
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
@@ -734,6 +734,35 @@ export function createPortalServer(io, options = {}) {
 	const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
 
 	/**
+	 * What a feed keeps: exactly what some seat's last `max` would show it. A public entry is kept while it
+	 * is among the last `max` public ones (a seat that joins later sees those); a private one while it is
+	 * among the last `max` its sender or a recipient at the table may see. So private talk never takes the
+	 * place of what another seat would see, and nobody can count it from what they are sent.
+	 * @template {{ to?: string[] }} T
+	 * @param {T[]} feed - oldest first
+	 * @param {number} max
+	 * @param {Map<string, PlayerRecord>} seats
+	 * @returns {T[]}
+	 */
+	function trimFeed(feed, max, seats) {
+		let publicNewer = 0;
+		/** @type {Map<string, number>} */
+		const privateNewer = new Map();
+		const kept = [];
+		for (let i = feed.length - 1; i >= 0; i--) {
+			const entry = feed[i];
+			if (!entry.to) {
+				if (publicNewer < max) kept.push(entry);
+				publicNewer += 1;
+				continue;
+			}
+			if (entry.to.some((id) => seats.has(id) && publicNewer + (privateNewer.get(id) ?? 0) < max)) kept.push(entry);
+			for (const id of entry.to) privateNewer.set(id, (privateNewer.get(id) ?? 0) + 1);
+		}
+		return kept.reverse();
+	}
+
+	/**
 	 * What a seat is sent of the table's state: its history is what it was shown, nothing more.
 	 * @param {SessionRecord} session
 	 * @param {PlayerRecord} seat
@@ -746,8 +775,8 @@ export function createPortalServer(io, options = {}) {
 			paused: session.paused,
 			name: session.name,
 			...playersView(session),
-			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)),
-			chat: session.chat.filter((m) => isForSeat(seat, m)),
+			diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
+			chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
 			items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 			fog: session.fog.map((entry) => entry.op)
 		};
@@ -839,7 +868,8 @@ export function createPortalServer(io, options = {}) {
 
 	/**
 	 * Tell each seat what an item change is to it, through `itemFor` alone: the item as it now stands
-	 * for a seat that may see it, its removal for a seat that saw it and may not now, nothing for the rest.
+	 * for a seat whose view of it changed, its removal for a seat that saw it and may not now, nothing for
+	 * the rest (a seat whose view is as it was is not told that something it cannot see changed).
 	 * @param {SessionRecord} session
 	 * @param {Item|null} before
 	 * @param {Item|null} after
@@ -849,8 +879,9 @@ export function createPortalServer(io, options = {}) {
 			const seat = session.players.get(s.data.playerId);
 			if (!seat) continue;
 			const now = itemFor(seat, after);
-			if (now) s.emit('itemChanged', now);
-			else if (itemFor(seat, before)) s.emit('itemRemoved', { id: before?.id });
+			const then = itemFor(seat, before);
+			if (now && JSON.stringify(now) !== JSON.stringify(then)) s.emit('itemChanged', now);
+			else if (!now && then) s.emit('itemRemoved', { id: then.id });
 		}
 	}
 
@@ -2452,7 +2483,7 @@ export function createPortalServer(io, options = {}) {
 					...(extra ?? {}),
 					...(to ? { to } : {})
 				};
-				const diceRolls = [...session.diceRolls, roll].slice(-MAX_DICE_ROLLS);
+				const diceRolls = trimFeed([...session.diceRolls, roll], MAX_DICE_ROLLS, session.players);
 				return store(
 					session,
 					() => storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) })),
@@ -2489,7 +2520,7 @@ export function createPortalServer(io, options = {}) {
 					at: Date.now(),
 					...(to ? { to } : {})
 				};
-				const chat = [...session.chat, message].slice(-MAX_CHAT_MESSAGES);
+				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
 				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
 				return store(
 					session,

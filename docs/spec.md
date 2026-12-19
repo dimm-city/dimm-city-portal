@@ -244,9 +244,9 @@ in one process are independent.
 PublicPlayer = { id, name, connected, tokenComponentId }
                                                   // connected = at least one socket bound;
                                                   // tokenComponentId = the player's token element, null when none (always null for the host)
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], fog: FogOp[] }
-                                                  // players excludes the host; diceRolls = most recent 50;
-                                                  // chat = most recent 100 messages, oldest first (4.9);
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
+                                                  // players excludes the host; diceRolls = the most recent 50 this seat may see;
+                                                  // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
                                                   // fog = the whole fog list in order (4.8)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
@@ -688,14 +688,17 @@ in all (deleted ones count).
 - An accepted operation is remembered (the last 500, stored with the table): the same `op` with the same content gets the same
   answer and changes nothing twice, with other content it is refused. A refused operation is not remembered.
 - **One check decides every send**: `itemFor(seat, item)` (`src/lib/server/items.js`, built on `maySee`). The host sees every
-  item. A player is sent `{ id, type, version, data }` of an item only when its audience is `'everyone'` or lists their seat,
-  never its audience; a seat outside it gets nothing about the item (not its id, type or a count). The join payload's `items`,
-  a rejoin after a drop or a restart, and every change go through it. A change sends `itemChanged(item)` to the seats that may
-  see the item now, and `itemRemoved({ id })` to a seat that saw it and may not now (narrowed, hidden or deleted). A seat that
-  joins later sees the items as they stand now, not their history.
+  item. A player is sent `{ id, type, data }` of an item only when its audience is `'everyone'` or lists their seat,
+  never its audience or its version (a version would count the changes made while the player could not see it); a seat
+  outside it gets nothing about the item (not its id, type or a count). The join payload's `items`, a rejoin after a drop or a
+  restart, and every change go through it. A change sends `itemChanged(item)` to each seat whose view of the item changed (the
+  host's always does), and `itemRemoved({ id })` to a seat that saw it and may not now (narrowed, hidden or deleted); a seat
+  whose view is as it was is told nothing. A seat that joins later sees the items as they stand now, not their history.
 - Private messages and rolls: `sendChat` and `requestDiceRoll` take an optional `to`, a list of seat ids at this table. The
   message or roll is stored with `to` (the sender added) and sent, and put in the join payload, only to those seats. A private
-  message's `id` is an opaque string, so the numeric ids of public messages run without a gap for every seat. Unknown seats get
+  message's `id` is an opaque string, so the numeric ids of public messages run without a gap for every seat. Private talk
+  takes no room from anyone else: a seat is sent the last 100 messages and 50 rolls it may see, as many as if there were no
+  private ones, and the hub keeps exactly what some seat's window holds (`trimFeed`). Unknown seats get
   `error`. The hub option `privateForGuests: false` refuses a private message or roll when the sender or a recipient is a guest
   (a seat with no site user); the default is on.
 - The board, fog and the command log stay public: nothing secret may be put there.

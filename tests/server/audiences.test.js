@@ -1,6 +1,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../src/lib/server/PortalServer.js';
+import { decideItem, MAX_ITEM_IDS } from '../../src/lib/server/items.js';
 import { startHub, createSession, joinSession, received, settle, emitAck, fenceOf } from './fixtures.js';
 import { removeTmpDirs, rejoin, tmpDir, until } from './storeFixtures.js';
 
@@ -85,8 +86,8 @@ describe('items: what the host may do', () => {
 		assert.match(stale.error, /version/);
 		assert.equal((await show(host, 'a', [annId], 1)).ok, false, 'a Show of an old version is stale too');
 		await settle();
-		const seen = received(ann, 'itemChanged').map(([i]) => [i.version, i.data.title]);
-		assert.deepEqual(seen, [[1, 'a'], [2, 'two']]);
+		assert.deepEqual(received(host, 'itemChanged').map(([i]) => [i.version, i.data.title]), [[1, 'a'], [2, 'two']]);
+		assert.deepEqual(received(ann, 'itemChanged').map(([i]) => i.data.title), ['a', 'two']);
 		await t.close();
 	});
 
@@ -159,7 +160,87 @@ describe('items: what the host may do', () => {
 		await settle();
 		assert.deepEqual(itemIds(host), ['a', 'b']);
 		assert.deepEqual(received(host, 'itemChanged')[0][0].audiences, [annId, 'everyone']);
-		assert.deepEqual(received(ann, 'itemChanged')[0][0], { id: 'a', type: 'type-a', version: 1, data: { title: 'a' } });
+		assert.deepEqual(received(ann, 'itemChanged')[0][0], { id: 'a', type: 'type-a', data: { title: 'a' } });
+		await t.close();
+	});
+});
+
+describe('items: a player learns nothing of what it is not shown', () => {
+	test('no version reaches a player, and a change that leaves its view as it was sends it nothing', async () => {
+		const { t, host, ann, bo, created, annId, boId } = await table();
+		await put(host, 'a', 'everyone');
+		await hide(host, 'a');
+		// Changed twice while hidden: a version count would tell the players so when it is shown again.
+		await update(host, 'a', 2, { title: 'x' });
+		await update(host, 'a', 3, { title: 'y' });
+		await show(host, 'a', 'everyone', 4);
+		await put(host, 'b', [annId]);
+		// Widened to Bo: Ann's view of it does not change, so Ann is told nothing (else she learns the audience changed).
+		await show(host, 'b', [annId, boId], 1);
+		await settle();
+		const late = await t.connect();
+		const joined = await joinSession(late, created.sessionId);
+		for (const i of [...received(ann, 'itemChanged'), ...received(bo, 'itemChanged')].map(([i]) => i).concat(joined.items)) {
+			assert.equal('version' in i, false, JSON.stringify(i));
+		}
+		assert.deepEqual(received(ann, 'itemChanged').map(([i]) => [i.id, i.data.title]), [['a', 'a'], ['a', 'y'], ['b', 'b']]);
+		assert.deepEqual(received(bo, 'itemChanged').map(([i]) => [i.id, i.data.title]), [['a', 'a'], ['a', 'y'], ['b', 'b']]);
+		assert.equal(received(host, 'itemChanged').length, 7, 'the host is told of every change');
+		await t.close();
+	});
+
+	test('after the remembered operations roll over, an old operation replayed brings nothing back and shows nothing', async () => {
+		const { t, host, ann, annId } = await table();
+		await put(host, 'a', [annId], {}, 'old-put-a');
+		await put(host, 'g', [annId], {}, 'old-put-g');
+		await remove(host, 'g', 'old-del-g');
+		await hide(host, 'a', 'old-hide-a');
+		await put(host, 'c', 'host');
+		for (let v = 1; v <= 500; v++) assert.equal((await update(host, 'c', v, v)).ok, true);
+		await settle();
+		const told = received(ann, 'itemChanged').length + received(ann, 'itemRemoved').length;
+		assert.equal((await put(host, 'g', [annId], {}, 'old-put-g')).ok, false, 'a deleted id stays deleted');
+		assert.equal((await put(host, 'a', [annId], {}, 'old-put-a')).ok, false, 'a live id is not put again');
+		assert.equal((await show(host, 'a', [annId], 1)).ok, false, 'an old Show is stale');
+		assert.equal((await remove(host, 'g', 'old-del-g')).ok, false);
+		await settle();
+		assert.equal(received(ann, 'itemChanged').length + received(ann, 'itemRemoved').length, told);
+		assert.deepEqual(itemIds(ann), []);
+		await t.close();
+	});
+});
+
+describe('items: the ids a table remembers', () => {
+	test('at the cap a new id is refused and every deletion is still remembered: it fails closed', () => {
+		const countNodes = () => 1;
+		const session = { items: new Map(), itemsGone: new Set(Array.from({ length: MAX_ITEM_IDS - 1 }, (_, i) => `gone-${i}`)), players: new Map() };
+		const live = { id: 'live', type: 't', audience: 'host', version: 1, data: null };
+		session.items.set('live', live);
+		const put = (id) => decideItem(session, 'put', { item: { id, type: 't', audience: 'host', data: null } }, countNodes);
+		assert.match(/** @type {any} */ (put('new')).error, /as many items/);
+		assert.match(/** @type {any} */ (put('gone-0')).error, /deleted/);
+		assert.equal('error' in decideItem(session, 'delete', { id: 'live' }, countNodes), false, 'a delete is never refused for the cap');
+	});
+});
+
+describe('the feeds: private talk takes no room from anyone else', () => {
+	test('a seat gets the last messages and rolls it may see, as many as if there were no private ones', async () => {
+		const { t, host, ann, created, annJoined, annId } = await table();
+		for (let i = 1; i <= 100; i++) host.emit('sendChat', { text: `p${i}` });
+		for (let i = 1; i <= 5; i++) host.emit('sendChat', { text: `s${i}`, to: [annId] });
+		for (let i = 1; i <= 50; i++) host.emit('requestDiceRoll', { expression: '1d6' });
+		for (let i = 1; i <= 3; i++) host.emit('requestDiceRoll', { expression: '1d8', to: [annId] });
+		await until(() => received(ann, 'chatMessage').length === 105 && received(ann, 'diceRollResult').length === 53, 'the messages and rolls');
+		const later = await t.connect();
+		const joined = await joinSession(later, created.sessionId);
+		assert.deepEqual(joined.chat.map((m) => m.id), Array.from({ length: 100 }, (_, i) => i + 1), 'the whole public window, no gap at its start');
+		assert.equal(joined.diceRolls.length, 50);
+		ann.disconnect();
+		const back = (await rejoin(t, { ...annJoined, sessionId: created.sessionId })).joined;
+		assert.equal(back.chat.length, 100);
+		assert.deepEqual(back.chat.slice(-5).map((m) => m.text), ['s1', 's2', 's3', 's4', 's5']);
+		assert.equal(back.diceRolls.length, 50);
+		assert.deepEqual(back.diceRolls.slice(-3).map((r) => r.expression), ['1d8', '1d8', '1d8']);
 		await t.close();
 	});
 });

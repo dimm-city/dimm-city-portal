@@ -31,15 +31,15 @@ export const maySee = (seat, item) =>
 	seat.host || item.audience === 'everyone' || (Array.isArray(item.audience) && item.audience.includes(seat.id));
 
 /**
- * An item as a seat is sent it, or null when the seat may not see it. A player gets no audience:
- * who else sees it is not theirs to know.
+ * An item as a seat is sent it, or null when the seat may not see it. A player gets no audience and no
+ * version: who else sees it, and how often it changed while the player could not see it, are not theirs to know.
  * @param {{ id: string, host: boolean }} seat
  * @param {Item|null|undefined} item
  */
 export function itemFor(seat, item) {
 	if (!item || !maySee(seat, item)) return null;
 	if (seat.host) return item;
-	return { id: item.id, type: item.type, version: item.version, data: item.data };
+	return { id: item.id, type: item.type, data: item.data };
 }
 
 /** Whether the host may give an item this audience. `'host'` is always allowed: hiding is never refused. @param {Item} item @param {Item['audience']} audience */
