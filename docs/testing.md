@@ -31,7 +31,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 69 tests, 8 s | 17 tests, 55 s |
 | `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
 | `dice` | rolls, dice rules of a rule set | see `npm run test:server -- dice` | 14 tests, 60 s |
-| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 21 tests, 2 s | 2 tests, 15 s |
+| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 29 tests, 1 s | 2 tests, 15 s |
 | `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
 | `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 53 tests, 2 s | |

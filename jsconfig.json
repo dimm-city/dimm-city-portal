@@ -7,7 +7,8 @@
 		"tests/**/*.js",
 		"tests/**/*.ts",
 		"tests/**/*.svelte",
-		"vite.config.js"
+		"vite.config.js",
+		"packages/**/*.js"
 	],
 	"compilerOptions": {
 		"esModuleInterop": true,

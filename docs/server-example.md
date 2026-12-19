@@ -58,7 +58,7 @@ import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
 import { createPortalServer } from './src/lib/server/PortalServer.js';
-import { dimmCity } from './packages/ruleset-dimm-city/index.js'; // in a site that installed the package: from 'dimm-city-portal/server'
+import { dimmCity } from './packages/ruleset-dimm-city/index.js'; // in a site that installed the package: from 'dimm-city-portal/ruleset-dimm-city'
 
 const webSocketServer = {
 	name: 'webSocketServer',

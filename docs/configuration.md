@@ -73,6 +73,14 @@ What happens to a roll depends on the hub. A table with no rule set (or a rule s
 
 Any other expression, including other dice with `{success}` (`3d6{success}`, `2d20{success}` without `{l}` or `{s}`, `1d20{success}{l}`), has no outcome and no carry-over, and is shown by its dice and their total. A plain `2d20{l}` or `2d20{s}` shows the higher or lower die as its kept value, and `{l}` with `{s}` together cancel and show the total. A hub without a ruleset shows only the dice and their total for every roll.
 
+**A breaking change: `diceRules` is gone.** The hub option `diceRules` and the export `dimmCityDice` were removed, with no
+shim: a site that passed `createPortalServer(io, { diceRules: dimmCityDice })` now passes
+`createPortalServer(io, { ruleSets: [dimmCity] })`, with `import { dimmCity } from 'dimm-city-portal/ruleset-dimm-city'`, and its
+page passes the client option `ruleSet: 'dimm-city'` so that a table made in the browser chooses it. The dice rules now belong to
+the table, not to the hub: a table with no rule set rolls plain dice, as a hub without `diceRules` did. A table that was saved
+before this change has no rule set, so it loses the dice rules (no outcome, no carry-over) until its host chooses one in the table
+manager and starts a new sitting (an API table) or a new table is made; a browser table cannot choose one afterwards.
+
 ### The player prop
 
 `Portal` also takes a `player` prop, an object that seeds the current user. The standalone app builds it in `src/routes/+page.js`. Fields the portal uses:

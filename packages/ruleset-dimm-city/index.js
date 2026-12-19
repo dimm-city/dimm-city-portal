@@ -4,8 +4,6 @@ import { actions } from './actions.js';
 import { dice } from './dice.js';
 import { views } from './views.js';
 
-export { LADDER } from './dice.js';
-
 /** The rule set a Portal installs: `createPortalServer(io, { ruleSets: [dimmCity] })`. */
 export const dimmCity = { name: 'dimm-city', version: '1.0.0', dice, actions, views };
 export default dimmCity;

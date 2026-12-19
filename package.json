@@ -33,12 +33,19 @@
 		"./token": {
 			"types": "./dist/server/token.d.ts",
 			"default": "./dist/server/token.js"
+		},
+		"./ruleset-dimm-city": {
+			"types": "./packages/ruleset-dimm-city/index.d.ts",
+			"default": "./packages/ruleset-dimm-city/index.js"
 		}
 	},
 	"files": [
 		"dist",
 		"!dist/**/*.test.*",
 		"!dist/**/*.spec.*",
+		"packages/ruleset-dimm-city/*.js",
+		"packages/ruleset-dimm-city/index.d.ts",
+		"!packages/**/*.test.js",
 		"static/dice",
 		"static/assets/bootstrap-icons.svg",
 		"static/assets/missing-image.png"
