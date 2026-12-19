@@ -647,7 +647,7 @@ describe('the size budget', () => {
 				const cmds = [1, 2, 3].map((i) => addElement(stroke(`s${i}`, i)));
 				for (const c of cmds) assert.equal((await host.send(c)).ok, true);
 				const after = addElement(stroke('s4', 4));
-				const entries = ['s1', 's2', 's3', 's4', 'big'].reduce((n, id) => n + id.length + 64, 0);
+				const entries = ['s1', 's2', 's3', 's4', 'big'].reduce((n, id) => n + JSON.stringify(id).length + 64, 0);
 				// s4 is posted while the upload is under way: it is retained, and it is an entry the snapshot does not add.
 				const begin = await emitAck(ctx.host, 'snapshotBegin', { uptoId: 3, clientId: 'c1', seq: 3, count: 4 });
 				assert.equal(begin.ok, true);
@@ -808,7 +808,7 @@ describe('what the hub keeps straight across refusals, ends and uploads', () => 
 				assert.equal((await upload(c1, canvas('s1', 's2'), { uptoId: 2 })).end.ok, true);
 				const end = (await upload(c2, second, { uptoId: 3 })).end;
 				const retained = costOf(4, ctx.created.player.id, 'c3', small[3], 1) + costOf(5, ctx.created.player.id, 'c3', small[4], 2);
-				const entries = ['s1', 's2', 's3', 's4', 's5', 'big'].reduce((n, id) => n + id.length + 64, 0);
+				const entries = ['s1', 's2', 's3', 's4', 's5', 'big'].reduce((n, id) => n + JSON.stringify(id).length + 64, 0);
 				return { end, expected: snapshotCost + retained + entries };
 			} finally {
 				await hub.close();

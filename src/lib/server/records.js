@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto';
 
 /** What one sitting's record may hold: a sitting past it refuses further recorded operations. */
 export const MAX_RECORD_OPS = 5000;
+/** And what its lines may be in all (UTF-8 bytes): a paused room's export carries them, and an import must take it. */
+export const MAX_RECORD_BYTES = 8_000_000;
 
 /**
  * @typedef {Object} SittingRecord
@@ -19,6 +21,7 @@ export const MAX_RECORD_OPS = 5000;
  *   the table's current sitting; another sitting's are read from storage when asked for
  * @property {{ id: string, firstN: number|null, lastN: number|null }[]} generations - every generation of the sitting, in order
  * @property {Record<string, any>|null} header - what the last Pause or the End answered; null until one
+ * @property {number} [bytes] - the UTF-8 bytes of its lines (`MAX_RECORD_BYTES`), kept with the count; made from the lines when missing
  * @property {Map<string, number>} [ops] - in memory: each recorded operation id and its `n`, built from the lines when first asked (`opsOf`), never stored: a retry of any of them is answered from its line
  * @property {{ id: string, incarnation: number, name: string, host: boolean }[]} [seats] - the seats as they were at the freeze, for its export
  */
@@ -192,8 +195,12 @@ export function append(rec, { seq, op, generation, at, actor, type, target, data
 	const n = rec.count + 1;
 	const line = JSON.stringify({ n, seq, op, generation, at, actor, type, ...(target === undefined ? {} : { target }), data });
 	const generations = rec.generations.map((g) => (g.id === generation ? { ...g, firstN: g.firstN ?? n, lastN: n } : g));
-	return { rec: { ...rec, count: n, lines: [...(rec.lines ?? []), line], ops: new Map(opsOf(rec)).set(op, n), generations }, line };
+	const bytes = bytesOf(rec) + Buffer.byteLength(line);
+	return { rec: { ...rec, count: n, bytes, lines: [...(rec.lines ?? []), line], ops: new Map(opsOf(rec)).set(op, n), generations }, line };
 }
+
+/** The UTF-8 bytes of a record's lines. @param {SittingRecord} rec */
+export const bytesOf = (rec) => rec.bytes ?? (rec.lines ?? []).reduce((n, l) => n + Buffer.byteLength(l), 0);
 
 /** A new generation (a Resume) starts empty. @param {SittingRecord} rec @param {string} generation @returns {SittingRecord} */
 export const resumed = ({ seats: _seats, ...rec }, generation) => ({ ...rec, state: 'active', generations: [...rec.generations, { id: generation, firstN: null, lastN: null }] });

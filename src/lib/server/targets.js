@@ -11,6 +11,13 @@ export const MAX_TARGETS = 200;
 /** What a sheet's JSON may be, as sent: its `data` is the rule set's, so the limit is the Portal's. */
 export const MAX_SHEET_JSON = 100000;
 export const MAX_BASICS_JSON = 2000;
+/**
+ * The frozen copies and basics of every participation a table has held in a sitting, left ones and returns included, as an
+ * export writes them (UTF-8 bytes of their JSON): a registration past it is refused, so the table always exports to
+ * something an import takes (`roomExport.js`, `importLimit`). A return holds its predecessor's copy and counts it again,
+ * since the export writes it again.
+ */
+export const MAX_TABLE_COPY_BYTES = 20_000_000;
 const MAX_VALUES = 32;
 const MAX_FILES = 64;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -86,6 +93,18 @@ export const targetFiles = (target) => [...(target.sheet?.files ?? []), ...basic
 /** The same participation with new values and the next revision. An action will change values through this too. @param {Target} target @param {Record<string, number>} values */
 export const withValues = (target, values) => ({ ...target, values, rev: target.rev + 1 });
 
+/** What a participation's copy and basics are as an export writes them, kept for each object (a copy is never changed). */
+const copySizes = new WeakMap();
+/** @param {unknown} v */
+const sizeOf = (v) => {
+	if (v === null || typeof v !== 'object') return Buffer.byteLength(JSON.stringify(v ?? null));
+	let n = copySizes.get(v);
+	if (n === undefined) copySizes.set(v, (n = Buffer.byteLength(JSON.stringify(v))));
+	return n;
+};
+/** The UTF-8 bytes of a participation's frozen copy and basics as exported (`MAX_TABLE_COPY_BYTES`). @param {{ sheet: unknown, basics: unknown }} t */
+export const copyBytes = (t) => sizeOf(t.sheet) + sizeOf(t.basics);
+
 /** @param {unknown} v */
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 /** @param {unknown} v */
@@ -157,6 +176,9 @@ export function decideTarget(session, kind, p, countNodes) {
 		}
 
 		if (targets.size >= MAX_TARGETS) return conflict('The table has as many participations as it can hold.');
+		/** Refused, 413, when the table's copies would pass their budget. @param {Target} t */
+		const overBudget = (t) => [...targets.values()].reduce((n, x) => n + copyBytes(x), copyBytes(t)) > MAX_TABLE_COPY_BYTES;
+		const full = { error: `The table's frozen copies and basics may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413 };
 		/** @type {Target} */
 		let after;
 		if (predecessor !== undefined) {
@@ -167,6 +189,7 @@ export function decideTarget(session, kind, p, countNodes) {
 			if (pred.followedBy) return conflict('The predecessor has been followed already.');
 			if (person === undefined || pred.person !== person) return conflict('The predecessor was not played by that person.');
 			after = { id, ...audienceFields, state: 'present', seat, incarnation, person, basics: pred.basics, values: { ...pred.values }, rev: 1, audienceVersion: 1, sheet: pred.sheet, predecessor };
+			if (overBudget(after)) return full;
 			return { before: null, after, also: { ...pred, followedBy: id }, answer: { ok: true, target: id, rev: 1, audienceVersion: 1, values: after.values, predecessor } };
 		}
 		if (values !== undefined && !valuesOk(values, null)) return bad('Tracked values are an object of up to 32 numbers named by letters, digits and _.');
@@ -174,6 +197,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
 		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, audienceVersion: 1, sheet: sheet ?? null };
 		if (!targetFiles(after).every((f) => session.files.has(f))) return conflict('A file the participation names is not at the table: put the files first.');
+		if (overBudget(after)) return full;
 		return { before: null, after, answer: { ok: true, target: id, rev: 1, audienceVersion: 1 } };
 	}
 

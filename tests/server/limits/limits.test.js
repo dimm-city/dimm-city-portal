@@ -566,7 +566,7 @@ describe('snapshots and the total', () => {
 		const one = costOf(1, 'p'.repeat(36), 'c1', stroke1('a'));
 		const log = 2 * one;
 		const uploadCost = elements.reduce((n, e) => n + JSON.stringify(e).length + 64 * countNodes(e), 0);
-		const entries = ids.reduce((n, id) => n + id.length + 64, 0) + 2 * (1 + 64);
+		const entries = ids.reduce((n, id) => n + JSON.stringify(id).length + 64, 0) + 2 * (1 + 64);
 		// What the parts add above the log is `uploadCost - log`; with the ownership entries, `uploadCost + entries - log`.
 		const total = log + (uploadCost - log) + Math.floor(entries / 2);
 		const t = await hubWith({ totalLogBytes: total, addressShare: Infinity }, { compactAfterCommands: 1 });

@@ -8,15 +8,60 @@
  */
 
 import { cleanAudience } from './items.js';
-import { MAX_ITEMS } from './items.js';
-import { MAX_TARGETS, valuesOk } from './targets.js';
+import { MAX_ITEMS, MAX_ITEM_IDS } from './items.js';
+import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, copyBytes, valuesOk } from './targets.js';
 import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles } from './files.js';
 import { targetFiles } from './targets.js';
-import { MAX_RECORD_OPS, sha256 } from './records.js';
+import { MAX_RECORD_BYTES, MAX_RECORD_OPS, sha256 } from './records.js';
 
 export const FORMAT = 'dimm-city-portal-room/1';
-/** What an import may be as sent: a room's files are most of it. */
-export const MAX_IMPORT_BYTES = 40_000_000;
+/** Every seat id a table has had (its `epochs`) and every generation of a sitting: the hub takes no more, an import no more. */
+export const MAX_SEAT_IDS = 1000;
+export const MAX_GENERATIONS = 1000;
+/** What the fog may cost (its JSON, a comma each): the hub refuses a fog change past it. */
+export const MAX_FOG_JSON = 1_000_000;
+
+/**
+ * The most each part of a room export can be, in UTF-8 bytes, from the limits the hub holds a table to while it is played.
+ * Each is checked by `tests/server/storage/exportLimit.test.js` against a part built at its limits:
+ *   - a file's entry beside its base64 (id, type, sha256, the keys and up to 4 bytes of padding);
+ *   - a participation without its copy and basics (ids, the person, an audience of every seat, 32 values), whose copy and
+ *     basics are `MAX_TABLE_COPY_BYTES` for the whole table;
+ *   - an item (its `data` is at most 10 000 characters of JSON, 3 bytes each, beside its ids, audiences and files) and the
+ *     id of a deleted one;
+ *   - a line of the record is JSON inside a JSON string: each byte is written at most twice, with its quotes and a comma;
+ *   - the board: its elements and commands cost their JSON's bytes against `maxLogBytes` and a charge for each node, and an
+ *     owner entry ([id, seat, live]) is at most 1.25 times what the id it names was charged, so all of it is at most
+ *     2.25 times `maxLogBytes`; the tokens, a seat id and an element id for each seat;
+ *   - everything else: seats, their incarnations, generations, the pause, the names of the parts.
+ */
+export const EXPORT_BOUNDS = {
+	fileEntry: 512,
+	targetRest: 16_384,
+	item: 96_000,
+	goneItem: 800,
+	generation: 160,
+	seat: 512,
+	seatId: 96,
+	token: 1000,
+	fixed: 16_384
+};
+
+/**
+ * What an import may be as sent: the most a room export of this Portal can be (the sum of `EXPORT_BOUNDS` at the table's
+ * limits), so a room this Portal exported is always taken back. The board's part follows `maxLogBytes`, the hub's option.
+ * @param {number} maxLogBytes
+ */
+export function importLimit(maxLogBytes) {
+	const b = EXPORT_BOUNDS;
+	const files = Math.ceil((MAX_TABLE_FILE_BYTES * 4) / 3) + MAX_FILES * b.fileEntry;
+	const targets = MAX_TABLE_COPY_BYTES + MAX_TARGETS * b.targetRest;
+	const items = MAX_ITEMS * b.item + MAX_ITEM_IDS * b.goneItem;
+	const record = 2 * MAX_RECORD_BYTES + 3 * MAX_RECORD_OPS + MAX_GENERATIONS * b.generation;
+	const board = Math.ceil(2.25 * maxLogBytes) + 65 * b.token;
+	const rest = MAX_FOG_JSON + 65 * b.seat + MAX_SEAT_IDS * b.seatId + b.fixed;
+	return files + targets + items + record + board + rest;
+}
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** @param {unknown} v */
@@ -63,7 +108,7 @@ export function readExport(doc) {
 		seats.set(s.id, s);
 	}
 	if ([...seats.values()].filter((s) => s.host).length !== 1 || !seats.get('host')?.host) return no('it needs exactly the host seat');
-	if (!list(d.epochs, 1000) || d.epochs.some((e) => !Array.isArray(e) || typeof e[0] !== 'string' || !whole(e[1], 1))) return no('its seat incarnations');
+	if (!list(d.epochs, MAX_SEAT_IDS) || d.epochs.some((e) => !Array.isArray(e) || typeof e[0] !== 'string' || !whole(e[1], 1))) return no('its seat incarnations');
 
 	if (!list(d.items, MAX_ITEMS) || !list(d.itemsGone, 1000) || d.itemsGone.some((/** @type {unknown} */ id) => typeof id !== 'string')) return no('its items');
 	for (const i of d.items) {
@@ -71,6 +116,8 @@ export function readExport(doc) {
 		if (i.files !== undefined && !(list(i.files, 16) && i.files.every((/** @type {unknown} */ f) => typeof f === 'string'))) return no('an item\u2019s files');
 	}
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
+	if (d.targets.some((/** @type {unknown} */ t) => !plain(t))) return no('a participation');
+	if (d.targets.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + copyBytes(t), 0) > MAX_TABLE_COPY_BYTES) return no(`its frozen copies and basics are more than ${MAX_TABLE_COPY_BYTES} bytes`);
 	for (const t of d.targets) {
 		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || !seats.has(t.seat) || !whole(t.incarnation, 1) || !['present', 'left'].includes(t.state)) return no('a participation');
 		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !cleanAudience(t.audience, seats) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
@@ -98,8 +145,9 @@ export function readExport(doc) {
 	if (d.state === 'paused') {
 		const r = d.record;
 		if (!plain(d.pause) || typeof d.pause.op !== 'string' || typeof d.pause.at !== 'string') return no('a paused room names the operation that paused it');
-		if (!plain(r) || !list(r.lines, MAX_RECORD_OPS) || !list(r.generations, 1000)) return no('a paused room carries its record');
+		if (!plain(r) || !list(r.lines, MAX_RECORD_OPS) || !list(r.generations, MAX_GENERATIONS)) return no('a paused room carries its record');
 		if (r.lines.some((/** @type {unknown} */ l, /** @type {number} */ i) => typeof l !== 'string' || /[\n\r]/.test(l) || numberOf(l) !== i + 1)) return no('its record\u2019s operations are not one line each, numbered from 1');
+		if (r.lines.reduce((/** @type {number} */ n, /** @type {string} */ l) => n + Buffer.byteLength(l), 0) > MAX_RECORD_BYTES) return no('its record is more than the bytes a sitting may hold');
 		if (r.generations.some((/** @type {any} */ g) => !plain(g) || typeof g.id !== 'string')) return no('its record\u2019s generations');
 	}
 	return { doc: d, files };

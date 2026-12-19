@@ -157,8 +157,8 @@ Notes:
   - `compactAfterCommands`: the number of retained commands above which the hub asks the host's
     browser for a snapshot of its canvas, so the log does not grow without end and a joiner
     downloads the canvas instead of its history. Defaults to 2000. A snapshot is also asked for when a command is refused because something is full (the session, a seat's share, an address's share of the total, or the total) and the retained commands cost at least as much as that command.
-  - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON
-    length plus 64 for every node of its data, so this is a cost and not a raw byte count. New
+  - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON's UTF-8
+    bytes plus 64 for every node of its data, so this is a cost and not a raw byte count. New
     commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
   - `ruleSets`: an optional array of rule sets ([rulesets.md](rulesets.md)); a table chooses one by name and a Start pins its version. Without one, or at a table with none, the hub rolls exactly the expression it is
     asked for. A rule set's optional `dice` is an object with the functions `resolve`, `read`, `after` and `label`; anything else makes `createPortalServer` throw at startup.

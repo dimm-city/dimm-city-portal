@@ -10,9 +10,9 @@ import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
 import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
-import { MAX_RECORD_OPS, actorOf, answerOf, append, asks, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
+import { MAX_RECORD_BYTES, MAX_RECORD_OPS, actorOf, answerOf, append, asks, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
 import { FILE_ID_PATTERN, MAX_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
-import { exportText, readExport } from './roomExport.js';
+import { MAX_FOG_JSON, MAX_GENERATIONS, MAX_SEAT_IDS, exportText, importLimit, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, newestPin, pinKey, ruleSetFor } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
 import { ticketIssuer, ticketSecret, verifySeatTicket } from './token.js';
@@ -200,7 +200,6 @@ export const DEFAULT_LIMITS = {
 	fog: { burst: 2002, perSecond: 100 }
 };
 const MAX_FOG_OPS = 1000;
-const MAX_FOG_JSON = 1000000;
 const MAX_FOG_POINTS = 2000;
 const MAX_RULESET_TEXT = 200;
 const MAX_STATE_JSON = 1000;
@@ -228,13 +227,15 @@ function cleanName(value) {
 }
 
 /**
- * What a command or a snapshot element costs against `maxLogBytes`: its JSON length and a charge per node.
+ * What a command or a snapshot element costs against `maxLogBytes`: its JSON's UTF-8 bytes and a charge per node.
  * @param {number} size
  * @param {number} nodes
  */
 const costOf = (size, nodes) => size + NODE_COST * nodes;
 /** What an ownership entry costs against `maxLogBytes`. @param {string} id */
-const entryCost = (id) => id.length + ENTRY_COST;
+const entryCost = (id) => jsonBytes(id) + ENTRY_COST;
+/** The UTF-8 bytes of a value's JSON: what the board costs is what its export writes (`roomExport.js`, `importLimit`). @param {unknown} v */
+const jsonBytes = (v) => Buffer.byteLength(JSON.stringify(v));
 /** What a fog operation of JSON length `size` adds to `fogBytes`: its length and a comma. @param {number} size */
 const fogCost = (size) => size + 1;
 
@@ -1871,7 +1872,7 @@ export function createPortalServer(io, options = {}) {
 		const base = snap?.uptoId ?? 0;
 		const ownersUptoId = snap?.ownersUptoId ?? 0;
 		if (snap) {
-			const sizes = snap.elements.map((/** @type {Record<string, any>} */ e) => JSON.stringify(e).length);
+			const sizes = snap.elements.map((/** @type {Record<string, any>} */ e) => jsonBytes(e));
 			session.snapshot = { uptoId: base, elements: snap.elements, sizes };
 			let cost = 0;
 			snap.elements.forEach((/** @type {Record<string, any>} */ e, /** @type {number} */ i) => {
@@ -1911,7 +1912,7 @@ export function createPortalServer(io, options = {}) {
 			if (command.id > next) throw new Error('The stored log has a gap');
 			next += 1;
 			const author = seatFor(command.playerId);
-			const size = JSON.stringify(command).length;
+			const size = jsonBytes(command);
 			const cost = costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
 			session.commands.push(command);
 			session.commandSizes.push(size);
@@ -2427,6 +2428,7 @@ export function createPortalServer(io, options = {}) {
 		const rec = records.get(session.sittingId) ?? newRecord(session.generationId);
 		if (rec.count >= MAX_RECORD_OPS) return null;
 		const appended = append(rec, { ...entry, generation: session.generationId, at: isoNow() });
+		if (/** @type {number} */ (appended.rec.bytes) > MAX_RECORD_BYTES) return null;
 		return { line: appended.line, records: new Map(records).set(session.sittingId, appended.rec) };
 	}
 
@@ -2819,6 +2821,10 @@ export function createPortalServer(io, options = {}) {
 		if (!['paused', 'active', 'ended'].includes(state)) return { error: 'A sitting is changed to paused, active or ended.', status: 400 };
 		if (state === 'paused' && session.paused) return { error: 'The sitting is already paused.', status: 409 };
 		if (state === 'active' && !session.paused) return { error: 'The sitting is not paused.', status: 409 };
+		// Every generation is in the record and in a paused export: past MAX_GENERATIONS the sitting is ended, not resumed.
+		if (state === 'active' && (session.records.get(session.sittingId)?.generations.length ?? 0) >= MAX_GENERATIONS) {
+			return { error: `A sitting has at most ${MAX_GENERATIONS} generations: end it, and start another.`, status: 409 };
+		}
 		if (state === 'active' && session.ruleset && !ruleSets.has(pinKey(session.ruleset))) {
 			return { error: `This Portal does not have the rule set ${pinKey(session.ruleset)}: the sitting cannot be resumed here.`, status: 409 };
 		}
@@ -3112,6 +3118,8 @@ export function createPortalServer(io, options = {}) {
 			let others = 0;
 			for (const q of session.players.values()) if (!q.host) others += 1;
 			if (others >= MAX_PLAYERS) return { error: 'This session is full.', status: 409 };
+			// Every seat id the table has had is kept, and an export carries them all: past MAX_SEAT_IDS no new one is taken.
+			if (!session.epochs.has(id) && session.epochs.size >= MAX_SEAT_IDS) return { error: `A table has at most ${MAX_SEAT_IDS} seat ids over its life.`, status: 409 };
 			const incarnation = (session.epochs.get(id) ?? 0) + 1;
 			const player = newPlayer(name, false, null, newSecret(), { id, incarnation });
 			const epochs = new Map(session.epochs).set(id, incarnation);
@@ -3530,7 +3538,7 @@ export function createPortalServer(io, options = {}) {
 
 				/** @type {Command} */
 				const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
-				const size = JSON.stringify(command).length;
+				const size = jsonBytes(command);
 				// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
 				const cost = costOf(size, nodes);
 				if (session.commands.length >= maxCommands) {
@@ -3768,7 +3776,7 @@ export function createPortalServer(io, options = {}) {
 				if (upload.ids.has(elem.id)) return fail('Two snapshot elements share an id.');
 				const nodes = countJsonNodes(elem, MAX_JSON_DEPTH);
 				if (nodes < 0) return fail('Invalid snapshot element.');
-				const size = JSON.stringify(elem).length;
+				const size = jsonBytes(elem);
 				upload.cost += costOf(size, nodes);
 				if (upload.cost > maxLogBytes) return fail('This session has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
@@ -4086,7 +4094,7 @@ export function createPortalServer(io, options = {}) {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',

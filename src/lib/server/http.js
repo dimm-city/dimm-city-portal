@@ -6,7 +6,6 @@
 
 import { randomBytes } from 'node:crypto';
 import { MAX_FILE_BYTES } from './files.js';
-import { MAX_IMPORT_BYTES } from './roomExport.js';
 
 const MAX_BODY_BYTES = 1_100_000;
 /** A copy without the properties that are undefined: a request's JSON never has them. @param {Record<string, any>} o */
@@ -77,11 +76,12 @@ async function bodyBytes(request, max) {
 const ownOrigin = (request, url) => `${request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol}//${url.host}`;
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number }} deps
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, importBytes: number }} deps
  *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read;
- *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit
+ *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit;
+ *   `importBytes`: the most a room export of this Portal can be (`importLimit`, roomExport.js), what `PUT …/export` reads
  */
-export function createApiHandler({ api, identify, mayUpload, portal, signInWait }) {
+export function createApiHandler({ api, identify, mayUpload, portal, signInWait, importBytes }) {
 	/** The built-in screens' sign-ins: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on every request. @type {Map<string, { header: string, expires: number }>} */
 	const logins = new Map();
 	/** @param {Request} request */
@@ -224,7 +224,7 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait 
 			const caller = await identify(given ?? login?.header ?? null);
 			const denied = picture || whole ? await mayUpload(picture ? 'files.put' : 'rooms.import', caller, parts[1]) : null;
 			if (denied) return reply(denied.status, { ok: false, error: denied.error }, denied.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
-			const max = picture ? MAX_FILE_BYTES : whole ? MAX_IMPORT_BYTES : MAX_BODY_BYTES;
+			const max = picture ? MAX_FILE_BYTES : whole ? importBytes : MAX_BODY_BYTES;
 
 			/** @type {Record<string, any>} */
 			let body = {};

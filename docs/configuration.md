@@ -109,7 +109,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned
   export const fallback = ({ request }) => portal.handler(request, { base: '/portal-api' });
   ```
-  The handler answers JSON (a file, a record's operations and an export are sent as bytes), sends no CORS headers (same origin), reads at most about 1 MB of a body (a file's picture 1 MB, a room import about 40 MB), and wants
+  The handler answers JSON (a file, a record's operations and an export are sent as bytes), sends no CORS headers (same origin), reads at most about 1 MB of a body (a file's picture 1 MB, a room import up to what an export of this Portal can be: 681 760 107 bytes with the default `maxLogBytes`, 77 780 331 of them for everything but the board; docs/spec.md, "What an export can be"), and wants
   `content-type: application/json` on a JSON body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
   with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
 - **Settings** (design, section 8). Each is set on the server and, for a table, with `PUT /rooms/{room}` `{ name, settings }` (the operator or

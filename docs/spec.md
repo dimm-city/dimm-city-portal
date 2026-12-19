@@ -80,7 +80,7 @@ in one process are independent.
   auth values are logged. See 4.1 for seats under a hook.
 - `maxLogBytes` (default 256 MB): total cost of a session's log (the snapshot, the retained
   commands and the ownership entries, see 4.3) beyond which new commands are refused.
-  A command's cost is its JSON length plus 64 for every node (every array,
+  A command's cost is its JSON's UTF-8 bytes plus 64 for every node (every array,
   object, string, number, boolean and null) in its `data`, because many tiny nodes take far more
   memory than their JSON length. The JSON-safety walk already visits every node; count them
   there. The 64 is measured: JSON.parse output kept alive costs 15 to 37 bytes more than its JSON for
@@ -866,8 +866,8 @@ with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/reco
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
-drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting; ended
-sittings not acknowledged are not counted.
+drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting, and 8 000 000
+bytes of their lines (409 "the record is full: end the sitting" past either); ended sittings not acknowledged are not counted.
 
 **Close.** `PATCH /rooms/{room} { op, state: "closed" }` (any other state is 400) names no generation and works in any state, a Pause
 included. It discards the unfinished sitting and its record, ends every socket's seat (a ticket gets nothing afterwards) and answers the
@@ -880,12 +880,24 @@ secrets, as they were frozen, participations, items, files as base64, the board,
 no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
 `commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
 record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.put` answers it, and an import refuses one that is missing or is not its bytes'. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
-(operator or site, checked before the body is read; body up to about 40 MB) opens a room from it, all or nothing (400 names the first
+(operator or site, checked before the body is read) opens a room from it, all or nothing (400 names the first
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
 that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
 must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501.
+
+**What an export can be, and what an import takes.** Every room this Portal accepted exports to a document its import takes: the
+import reads up to `importLimit(maxLogBytes)` bytes (`roomExport.js`), the sum of what each part of an export can be at the limits the
+hub holds a table to while it is played, and nothing is refused at Pause, End or a close for size. The limits it sums, each checked
+when the table is written: files 20 MB (26.7 MB as base64); the frozen copies and basics of every participation of the table, left
+ones and returns included, 20 000 000 bytes as exported (`MAX_TABLE_COPY_BYTES`: a registration or a return past it is 413 and
+changes nothing; a return writes its predecessor's copy again, so it counts again), and the rest of each of 200 participations; 100
+items and 1000 item ids; a sitting's record, 5000 lines and 8 000 000 bytes (written twice over at worst inside the export's JSON);
+1000 seat ids over the table's life (a new one past it is 409) and 1000 generations of a sitting (a Resume past it is 409: end it);
+the fog, 1 MB; and the board, whose elements and commands cost their JSON's UTF-8 bytes against `maxLogBytes`, at most 2.25 times
+`maxLogBytes` with its owner entries. With the default `maxLogBytes` (256 MB) the limit is 681 760 107 bytes, 77 780 331 of them
+for everything but the board.
 
 **Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
 table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel

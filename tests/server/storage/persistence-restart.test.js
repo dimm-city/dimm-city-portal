@@ -318,7 +318,7 @@ describe('derived numbers are the ones play computes', () => {
 		// Lengths only matter here: a seat id is a UUID, 36 characters.
 		const someone = 'x'.repeat(36);
 		const snapshotCost = strokes.reduce((n, e) => n + JSON.stringify(e).length + 64 * countNodes(e), 0);
-		const entries = strokes.reduce((n, e) => n + e.id.length + 64, 0);
+		const entries = strokes.reduce((n, e) => n + JSON.stringify(e.id).length + 64, 0);
 		// After the snapshot: its cost, a charge per ownership entry as of then, and the commands since.
 		const logBytes = snapshotCost + entries + costOf(4, someone, 'c1', next(4), 4);
 		const limit = logBytes + costOf(5, someone, 'z', next(5), 1);
