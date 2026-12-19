@@ -7,13 +7,12 @@ export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 export { CONTRACT } from './limits.js';
 
-import { randomBytes } from 'crypto';
 import { addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { decideGive } from './items.js';
 import { sha256 } from './records.js';
 import { importLimit } from './roomExport.js';
-import { installRuleSets, newestPin, pinKey } from './rulesets.js';
+import { installRuleSets, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
@@ -31,22 +30,24 @@ import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
 import { createJoinPayload } from './seatPayload.js';
 import { createLeaving } from './leaving.js';
-import { openConnection, reply } from './connection.js';
+import { createRejoin } from './socketRejoin.js';
+import { createJoinHandlers } from './socketJoin.js';
+import { openConnection } from './connection.js';
 import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
 import { createIdentity } from './identity.js';
 import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
-import { newOpaqueId, newPlayer, newSecret, seatOf, seatWait } from './seats.js';
-import { eventsFor, playersView } from './views.js';
+import { newOpaqueId, seatWait } from './seats.js';
+import { eventsFor } from './views.js';
 import { accountCommands } from './accounts/commands.js';
 import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES, MAX_PLAYERS, LIST_FULL } from './limits.js';
+import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
 import { resolveLimits, refusal } from './limitsOption.js';
-import { fail, isPlainObject, cleanName, secretMatches } from './values.js';
+import { fail, isPlainObject } from './values.js';
 
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
@@ -125,11 +126,6 @@ export function createPortalServer(io, options = {}) {
 
 	const tables = createTables({ totalLogBytes: lim.totalLogBytes, addressShare: lim.addressShare, maxLogBytes });
 	const { sessions } = tables;
-	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
-	/** @type {Map<string, Bucket>} */
-	const createBuckets = new Map();
-	/** @type {Map<string, Bucket>} */
-	const joinBuckets = new Map();
 
 	// What the hook, or a person's cookie, said about each socket (middlewares.js). Kept here, not on `socket.data`, which a site's own
 	// middleware may write to.
@@ -162,78 +158,10 @@ export function createPortalServer(io, options = {}) {
 		});
 	}
 
-	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
-	const rejoining = new WeakSet();
-	/** @type {WeakSet<object>} */
-	const leftWhileLoading = new WeakSet();
-
-	/** @param {import('socket.io').Socket} socket */
-	function tryRejoin(socket) {
-		const auth = socket.handshake?.auth;
-		if (isPlainObject(auth) && typeof auth.ticket === 'string') return tryTicket(socket, auth.ticket);
-		if (!isPlainObject(auth) || typeof auth.sessionId !== 'string' || auth.sessionId === '') return;
-		rejoining.add(socket);
-		whenLoaded(socket, auth.sessionId, (session) => {
-			rejoining.delete(socket);
-			// A Leave pressed meanwhile was kept (`leaveLater`) and is applied with the load: nothing is sent.
-			if (leftWhileLoading.delete(socket)) return;
-			if (socket.data.sessionId) return;
-			const user = users.get(socket);
-			// With a hook the seat belongs to the user; playerId and secret are not looked at. A signed-in person comes back to the seat bound
-			// to them, or, with none here, to a guest seat by its secret as a guest does: coming back binds nothing (only `account.claim` does).
-			const mine = session && user ? seatOf(session, user.id) : undefined;
-			const player = mine ?? (session && (!user || user.person) && typeof auth.playerId === 'string' ? session.players.get(auth.playerId) : undefined);
-			if (!session || !player || (!mine && (isBound(player) || (session.api && !session.invites) || !secretMatches(auth.secret, player.secretHash)))) {
-				socket.emit('rejoinFailed', session ? { sessionId: auth.sessionId } : { sessionId: auth.sessionId, gone: true });
-				return;
-			}
-			bind(socket, session, player);
-			socket.emit('sessionJoined', joinPayload(session, player, true));
-			socket.to(session.sessionId).emit('playersUpdated', {
-				sessionId: session.sessionId,
-				...playersView(session)
-			});
-		}, true);
-	}
-
-	/**
-	 * A seat ticket takes its seat: checked as `ticketSeat` says, and the seat then follows the name on the ticket.
-	 * @param {import('socket.io').Socket} socket
-	 * @param {string} token
-	 */
-	function tryTicket(socket, token) {
-		const sessionId = socket.handshake?.auth?.sessionId;
-		const refuse = () => socket.emit('rejoinFailed', { sessionId: typeof sessionId === 'string' ? sessionId : null });
-		rejoining.add(socket);
-		ticketSeat(token).then(
-			(found) => {
-				rejoining.delete(socket);
-				if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
-				// Checked again now: the seat or the sitting may have changed while the ticket was looked at.
-				if (!found || !ticketHolds(found.session, found.player, found.claims)) return refuse();
-				const { session, player, claims } = found;
-				bind(socket, session, player);
-				socket.data.person = claims.person;
-				socket.data.ticket = claims.site;
-				if (player.name !== claims.name) {
-					player.name = claims.name;
-					persistMeta(session);
-				}
-				socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
-				socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
-			},
-			(e) => {
-				console.error('Portal could not check a ticket', e);
-				rejoining.delete(socket);
-				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This portal could not be loaded right now. Try again in a moment.' });
-			}
-		);
-	}
-
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, unbind, bind, destroySession, context, broadcastPlayers } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, destroySession, context, broadcastPlayers } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
@@ -242,47 +170,14 @@ export function createPortalServer(io, options = {}) {
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
-	const { leave, leaveLater, afterLoad } = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad });
+	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
+	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
 	const { personSeat, roomAbout, seatCaller, listFull, personRooms, claimSeats } = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView, roomsList } = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false }, dispatch });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
 	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
-
-	/**
-	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
-	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
-	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
-	 * page answers by trying again) or as a request (`error`).
-	 * @param {import('socket.io').Socket} socket
-	 * @param {string} sessionId
-	 * @param {(session: SessionRecord|undefined) => void} then
-	 * @param {boolean} [rejoin]
-	 */
-	function whenLoaded(socket, sessionId, then, rejoin = false) {
-		const live = sessions.get(sessionId);
-		if (live || !storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return then(live);
-		loadingOf(sessionId)
-			.then(
-				(session) => {
-					if (socket.connected) then(session ?? undefined);
-				},
-				(e) => {
-					console.error('Portal could not load a session', e);
-					const message = 'This portal could not be loaded right now. Try again in a moment.';
-					if (rejoin) rejoining.delete(socket);
-					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
-					if (rejoin && leftWhileLoading.delete(socket)) return;
-					if (socket.connected) {
-						if (rejoin) socket.emit('rejoinUnavailable', { sessionId, message });
-						else socket.emit('error', { message });
-					}
-				}
-			)
-			.catch((e) => console.error('Portal handler failed', e));
-	}
 
 	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
 	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
@@ -299,7 +194,7 @@ export function createPortalServer(io, options = {}) {
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
-	const { ticketSeat, ticketHolds, identify } = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
+	const identity = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
 
 	/**
 	 * Run a command. The one entry: a socket's handler, a function call and an HTTP request all come here.
@@ -456,175 +351,17 @@ export function createPortalServer(io, options = {}) {
 
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
+	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving });
+	const registerJoin = createJoinHandlers({ tables, users, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 
 	io.on('connection', (socket) => {
 		const connection = openConnection(socket, { addressOf, seatCaller });
-		const { on, sendError, address, tooFast } = connection;
 
-		try {
-			tryRejoin(socket);
-		} catch (e) {
-			console.error('Portal rejoin failed', e);
-		}
-
-		on('createSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
-			const user = users.get(socket);
-			if (user ? !user.canCreate : options.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
-			if (options.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
-			if (options.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
-			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
-			if (sessions.size >= lim.sessions || (lim.sessions !== Infinity && tables.openedBy(address()) >= lim.sessions * lim.addressShare)) {
-				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
-			}
-			const wait = addressWait(createBuckets, lim.createSession, address());
-			if (wait) return tooFast('createSession', wait);
-			const playerName = user ? user.name : cleanName(data?.player?.name);
-			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
-			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
-			// A browser's table starts its sitting here, so it pins the rule set it asks for (by name: the newest installed version).
-			const ruleset = data?.ruleset === undefined ? null : typeof data.ruleset === 'string' ? newestPin(ruleSets, data.ruleset) : null;
-			if (data?.ruleset !== undefined && !ruleset) return sendError('This server does not have that rule set.');
-
-			const secret = newSecret();
-			const host = newPlayer(playerName, true, user?.id ?? null, secret);
-			/** @type {SessionRecord} */
-			const session = {
-				sessionId: tables.newId(),
-				sittingId: newOpaqueId(),
-				generationId: newOpaqueId(),
-				paused: false,
-				sittingEnded: false,
-				api: false,
-				owner: null,
-				invites: true,
-				autoEndDays: null,
-				autoDeleteDays: null,
-				privateForGuests: options.privateForGuests !== false,
-				activeAt: Date.now(),
-				targets: new Map(),
-				epochs: new Map(),
-				epoch: randomBytes(12).toString('base64url'),
-				name: sessionName,
-				host,
-				players: new Map([[host.id, host]]),
-				diceRolls: [],
-				chat: [],
-				chatId: 0,
-				items: new Map(),
-				itemsGone: new Set(),
-				itemOps: new Map(),
-				seq: 0,
-				records: new Map(),
-				ruleset,
-				ruleSetName: null,
-				files: new Map(),
-				closed: null,
-				commands: [],
-				commandSizes: [],
-				commandCosts: [],
-				lastId: 0,
-				logBytes: 0,
-				snapshot: null,
-				upload: null,
-				elements: new Map(),
-				fog: [],
-				fogBytes: 0,
-				emptyTimer: null,
-				wanted: false,
-				address: address()
-			};
-			sessions.set(session.sessionId, session);
-			trackWriter(session);
-			bind(socket, session, host);
-			// The table exists once it is stored; what the host sends meanwhile waits behind this write.
-			inOrder(session, () =>
-				store(
-					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session)),
-					() => {
-						socket.emit('sessionCreated', joinPayload(session, host, false, secret));
-						if (user?.person) accounts?.people?.addTable(user.id, session.sessionId);
-					},
-					() => {
-						sessions.delete(session.sessionId);
-						writers.delete(session.sessionId);
-						unbind(socket);
-						sendError('The portal could not be saved. Try again in a moment.');
-					}
-				)
-			);
-		});
-
-		on('joinSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
-			const wait = addressWait(joinBuckets, lim.joinSession, address());
-			if (wait) return tooFast('joinSession', wait);
-			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
-			whenLoaded(socket, sessionId, (session) => {
-				if (socket.data.sessionId) return sendError('Already in a session.');
-				// The seats of a table the API opened are the site's to make.
-				if (!session || session.api) return sendError('Invalid portal ID');
-				const user = users.get(socket);
-				const seat = user ? seatOf(session, user.id) : undefined;
-				if (!seat) {
-					let others = 0;
-					for (const p of session.players.values()) if (!p.host) others += 1;
-					if (others >= MAX_PLAYERS) return sendError('This session is full.');
-				}
-				const playerName = user ? user.name : cleanName(data?.player?.name);
-				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
-				if (!seat && user?.person && listFull(user.id)) return sendError(LIST_FULL);
-
-				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
-					bind(socket, session, player);
-					if (user?.person) accounts?.people?.addTable(user.id, session.sessionId);
-					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret));
-					socket.to(session.sessionId).emit('playersUpdated', {
-						sessionId: session.sessionId,
-						...playersView(session)
-					});
-				};
-				if (seat) return announce(seat, undefined);
-				// A new seat is stored before the player is told they have it.
-				const secret = newSecret();
-				const player = newPlayer(playerName, false, user?.id ?? null, secret);
-				inOrder(session, () => {
-					if (session.sittingEnded) return sendError('Invalid portal ID');
-					// The user's other tab may have been given a seat meanwhile: it is theirs too.
-					const given = user ? seatOf(session, user.id) : undefined;
-					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
-					let others = 0;
-					for (const p of session.players.values()) if (!p.host) others += 1;
-					if (others >= MAX_PLAYERS) return sendError('This session is full.');
-					return store(
-						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] })),
-						() => {
-							session.players.set(player.id, player);
-							if (socket.connected && !socket.data.sessionId) announce(player, secret);
-						},
-						() => sendError('You could not be seated. Try again in a moment.')
-					);
-				});
-			});
-		});
-
-		on('leaveSession', (ack) => {
-			const ctx = context(socket);
-			if (!ctx) {
-				if (rejoining.has(socket)) leftWhileLoading.add(socket);
-				leaveLater(socket);
-			} else return leave(socket, ctx.session, ctx.player, undefined, () => reply(ack, undefined));
-			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
-		});
-
-
-
-
+		registerRejoin(connection);
+		registerJoin(connection);
 		registerCommands(connection);
 		registerBoard(connection);
 		registerSnapshots(connection);
@@ -722,6 +459,7 @@ export function createPortalServer(io, options = {}) {
 		accountRoutesOf ??= createAccountRoutes({ accounts: /** @type {any} */ (accounts), signInWait });
 		return accountRoutesOf(request, parts, where);
 	};
+	const { identify } = identity;
 	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
