@@ -79,6 +79,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 					const info = await stat(path.join(directory, name, file)).catch(() => null);
 					if (info) newest = Math.max(newest, info.mtimeMs);
 				}
+				// A table a site opened through the API is the site's to delete.
+				if (Date.now() - newest > retentionMs && (await readJson(path.join(directory, name, 'meta.json')).catch(() => null))?.api === true) continue;
 				if (Date.now() - newest > retentionMs && !isHeld(name)) await rm(path.join(directory, name), { recursive: true, force: true });
 			} catch (e) {
 				console.error('Portal storage sweep failed', e);
@@ -127,6 +129,14 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		/** @param {string} id */
 		async remove(id) {
 			await rm(dirOf(id), { recursive: true, force: true });
+		},
+		/** What is not about one table: the operator key, the sites' keys (hashed), the ids that are gone for good. */
+		loadAdmin: () => readJson(path.join(directory, 'admin.json')),
+		/** @param {Record<string, any>} admin */
+		async saveAdmin(admin) {
+			// The operator key is in this file: only its owner may read it.
+			await writeFile(path.join(directory, 'admin.json.tmp'), JSON.stringify(admin), { mode: 0o600 });
+			await rename(path.join(directory, 'admin.json.tmp'), path.join(directory, 'admin.json'));
 		},
 		sweep,
 		/** @param {(id: string) => boolean} held */

@@ -18,6 +18,7 @@ const MAX_TYPE_LENGTH = 64;
  * @property {string} type
  * @property {'everyone'|'host'|string[]} audience - `'everyone'`, `'host'`, or seat ids
  * @property {string[]} [audiences] - the audiences the host may give it (a site sets this)
+ * @property {Record<string, number>} [inc] - for a list audience: the incarnation each named seat had when it was named. A seat taken away and added again is a new incarnation and is not in the audience
  * @property {number} version - up by one with every accepted change
  * @property {unknown} data
  */
@@ -28,7 +29,13 @@ const MAX_TYPE_LENGTH = 64;
  * @param {Item} item
  */
 export const maySee = (seat, item) =>
-	seat.host || item.audience === 'everyone' || (Array.isArray(item.audience) && item.audience.includes(seat.id));
+	seat.host ||
+	item.audience === 'everyone' ||
+	(Array.isArray(item.audience) && item.audience.includes(seat.id) && (item.inc?.[seat.id] ?? seat.incarnation ?? 1) === (seat.incarnation ?? 1));
+
+/** The incarnation of each seat a list audience names, to keep with it. @param {Item['audience']} audience @param {Map<string, any>} seats */
+export const incarnationsOf = (audience, seats) =>
+	Array.isArray(audience) ? Object.fromEntries(audience.map((id) => [id, seats.get(id)?.incarnation ?? 1])) : undefined;
 
 /**
  * An item as a seat is sent it, or null when the seat may not see it. A player gets no audience and no
@@ -38,7 +45,11 @@ export const maySee = (seat, item) =>
  */
 export function itemFor(seat, item) {
 	if (!item || !maySee(seat, item)) return null;
-	if (seat.host) return item;
+	if (seat.host) {
+		// eslint-disable-next-line no-unused-vars
+		const { inc: _inc, ...whole } = item;
+		return whole;
+	}
 	return { id: item.id, type: item.type, data: item.data };
 }
 
@@ -53,7 +64,7 @@ const allowed = (item, audience) =>
  * @param {Map<string, any>} seats - the table's seats by id
  * @returns {Item['audience']|null} the audience, cleaned, or null when it is not one
  */
-function cleanAudience(value, seats) {
+export function cleanAudience(value, seats) {
 	if (value === 'everyone' || value === 'host') return value;
 	if (!Array.isArray(value) || value.length < 1 || value.length > seats.size) return null;
 	for (const id of value) if (typeof id !== 'string' || !seats.get(id) || seats.get(id).host) return null;
@@ -72,47 +83,51 @@ const dataOk = (data, countNodes) => countNodes(data ?? null, 64) >= 0 && JSON.s
  * @param {'put'|'audience'|'update'|'delete'} kind
  * @param {Record<string, any>} p - the operation
  * @param {(value: unknown, depth: number) => number} countNodes
- * @returns {{ error: string } | { before: Item|null, after: Item|null, answer: Record<string, any> }}
+ * @returns {{ error: string, status: number } | { before: Item|null, after: Item|null, answer: Record<string, any> }}
  */
 export function decideItem(session, kind, p, countNodes) {
 	const { items, itemsGone } = session;
 	const id = kind === 'put' ? p.item?.id : p.id;
-	if (typeof id !== 'string' || id.length < 1 || id.length > MAX_ID_LENGTH) return { error: 'An item needs an id of 1 to 128 characters.' };
+	if (typeof id !== 'string' || id.length < 1 || id.length > MAX_ID_LENGTH) return { error: 'An item needs an id of 1 to 128 characters.', status: 400 };
 	const before = items.get(id) ?? null;
 
 	if (kind === 'put') {
 		const { type, audience, audiences, data } = p.item;
-		if (typeof type !== 'string' || type.length < 1 || type.length > MAX_TYPE_LENGTH) return { error: 'An item needs a type of 1 to 64 characters.' };
-		if (itemsGone.has(id)) return { error: 'That item was deleted; its id cannot be used again.' };
-		if (before) return { error: 'That item already exists.' };
-		if (items.size >= MAX_ITEMS || items.size + itemsGone.size >= MAX_ITEM_IDS) return { error: 'The table has as many items as it can hold.' };
+		if (typeof type !== 'string' || type.length < 1 || type.length > MAX_TYPE_LENGTH) return { error: 'An item needs a type of 1 to 64 characters.', status: 400 };
+		if (itemsGone.has(id)) return { error: 'That item was deleted; its id cannot be used again.', status: 409 };
+		if (before) return { error: 'That item already exists.', status: 409 };
+		if (items.size >= MAX_ITEMS || items.size + itemsGone.size >= MAX_ITEM_IDS) return { error: 'The table has as many items as it can hold.', status: 409 };
 		const clean = cleanAudience(audience, session.players);
-		if (!clean) return { error: 'That is not an audience.' };
+		if (!clean) return { error: 'That is not an audience.', status: 400 };
 		if (audiences !== undefined && !(Array.isArray(audiences) && audiences.length <= session.players.size + 2 && audiences.every((a) => typeof a === 'string' && a.length >= 1 && a.length <= MAX_ID_LENGTH))) {
-			return { error: 'Invalid list of allowed audiences.' };
+			return { error: 'Invalid list of allowed audiences.', status: 400 };
 		}
-		if (!dataOk(data, countNodes)) return { error: 'That item is too large or not plain data.' };
+		if (!dataOk(data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
+		const inc = incarnationsOf(clean, session.players);
 		/** @type {Item} */
-		const after = { id, type, audience: clean, ...(audiences ? { audiences: [...audiences] } : {}), version: 1, data: data ?? null };
-		if (!allowed(after, clean)) return { error: 'The host may not give this item that audience.' };
+		const after = { id, type, audience: clean, ...(inc ? { inc } : {}), ...(audiences ? { audiences: [...audiences] } : {}), version: 1, data: data ?? null };
+		if (!allowed(after, clean)) return { error: 'The host may not give this item that audience.', status: 403 };
 		return { before: null, after, answer: { ok: true, id, version: 1 } };
 	}
 
-	if (!before) return { error: itemsGone.has(id) ? 'That item was deleted.' : 'No such item.' };
+	if (!before) return { error: itemsGone.has(id) ? 'That item was deleted.' : 'No such item.', status: itemsGone.has(id) ? 409 : 404 };
 	if (kind === 'delete') return { before, after: null, answer: { ok: true, id } };
 
 	// Hiding wins: a Hide applies whatever version it names, so a Show that arrives late (it names a
 	// version from before the Hide) is stale. Everything else must name the version it was made against.
 	const hide = kind === 'audience' && p.audience === 'host';
-	if (!hide && p.version !== before.version) return { error: 'That item has changed since: its version is not the one you named.' };
+	if (!hide && p.version !== before.version) return { error: 'That item has changed since: its version is not the one you named.', status: 409 };
 	if (kind === 'update') {
-		if (!dataOk(p.data, countNodes)) return { error: 'That item is too large or not plain data.' };
+		if (!dataOk(p.data, countNodes)) return { error: 'That item is too large or not plain data.', status: 400 };
 		const after = { ...before, data: p.data ?? null, version: before.version + 1 };
 		return { before, after, answer: { ok: true, id, version: after.version } };
 	}
 	const audience = cleanAudience(p.audience, session.players);
-	if (!audience) return { error: 'That is not an audience.' };
-	if (!allowed(before, audience)) return { error: 'The host may not give this item that audience.' };
-	const after = { ...before, audience, version: before.version + 1 };
+	if (!audience) return { error: 'That is not an audience.', status: 400 };
+	if (!allowed(before, audience)) return { error: 'The host may not give this item that audience.', status: 403 };
+	// eslint-disable-next-line no-unused-vars
+	const { inc: _old, ...rest } = before;
+	const inc = incarnationsOf(audience, session.players);
+	const after = { ...rest, audience, ...(inc ? { inc } : {}), version: before.version + 1 };
 	return { before, after, answer: { ok: true, id, version: after.version } };
 }

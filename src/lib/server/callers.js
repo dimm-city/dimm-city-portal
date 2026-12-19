@@ -1,0 +1,70 @@
+/**
+ * Who is calling, and what each caller may do. `authorize` is the one place that decides: every command, from a
+ * socket, a function call or an HTTP request, asks it before anything else.
+ */
+
+/** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null, moderate: boolean }} Caller */
+
+export const NO_CALLER = /** @type {Caller} */ ({ kind: 'none' });
+/** What a room, a seat and an id of one's own may look like: they are in addresses, file names and tickets. */
+export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Which roles may run each command. A seat is `host` or `player`. `values.correct` is decided by ownership, below. */
+const WHO = /** @type {Record<string, string[]>} */ ({
+	'rooms.list': ['operator', 'site'],
+	'rooms.put': ['operator', 'site'],
+	'rooms.get': ['operator', 'site', 'host', 'player'],
+	'rooms.delete': ['operator', 'site'],
+	'sittings.start': ['operator', 'site', 'host'],
+	'sittings.change': ['operator', 'site', 'host'],
+	'seats.put': ['operator', 'site', 'host'],
+	'seats.delete': ['operator', 'site', 'host'],
+	'seats.invite': ['operator', 'site', 'host'],
+	'items.put': ['operator', 'site', 'host'],
+	'items.audience': ['operator', 'site', 'host'],
+	'items.update': ['operator', 'site', 'host'],
+	'items.delete': ['operator', 'site', 'host'],
+	'targets.put': ['operator', 'site'],
+	'targets.delete': ['operator', 'site'],
+	'targets.audience': ['operator', 'site'],
+	'sites.create': ['operator'],
+	'sites.list': ['operator'],
+	'sites.revoke': ['operator']
+});
+
+/** What a refusal says where the browser's screens show it. */
+const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the sitting.' });
+
+/**
+ * @param {Caller} caller
+ * @param {string} command
+ * @param {{ room?: { id: string, owner: string|null }|null, target?: { owner: boolean, canSee: boolean }|null }} [about]
+ *   `room`: for a command about one room, the room (null: there is none). `target`: for `values.correct`, the
+ *   participation (null: there is none), whether the caller owns it and whether it may see it.
+ * @returns {{ status: number, error: string }|null} null when allowed, else the refusal: 401 no credential,
+ *   403 not allowed, 404 unknown or not visible (the same answer for both)
+ */
+export function authorize(caller, command, about = {}) {
+	if (caller.kind === 'none') return { status: 401, error: 'A credential is required.' };
+	const role = caller.kind === 'seat' ? (caller.host ? 'host' : 'player') : caller.kind;
+	const { room, target } = about;
+	if (room !== undefined) {
+		const visible = room !== null && (caller.kind === 'operator' || (caller.kind === 'site' && room.owner === caller.site) || (caller.kind === 'seat' && caller.room === room.id));
+		if (!visible) return { status: 404, error: 'No such table.' };
+	}
+	if (command === 'values.correct') {
+		if (caller.kind !== 'seat') return { status: 403, error: 'Only the participation\u2019s owner at the table may correct its values.' };
+		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
+		return target.owner ? null : { status: 403, error: 'Only the participation\u2019s owner may correct its values.' };
+	}
+	return WHO[command]?.includes(role) ? null : { status: 403, error: WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
+}
+
+/**
+ * Whether a caller holds a participation: its seat and that seat's incarnation, and where the site named a person,
+ * that person (the ticket must name them).
+ * @param {Caller} caller
+ * @param {{ seat: string, incarnation: number, person: string|null }} target
+ */
+export const owns = (caller, target) =>
+	caller.kind === 'seat' && caller.seat === target.seat && caller.incarnation === target.incarnation && (target.person === null || caller.person === target.person);

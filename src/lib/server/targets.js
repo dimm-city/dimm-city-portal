@@ -1,0 +1,166 @@
+/**
+ * Participations (targets): one character taking part at the table, played from one incarnation of one seat.
+ * A participation carries its tracked values (numbers, with a revision), `basics` every seat sees and a frozen
+ * `sheet` copy. One audience covers the sheet and the values. Who may see what is decided here and nowhere else:
+ * `targetFor` is the one way a participation leaves the hub. The hub never reads `sheet.data`.
+ */
+
+import { cleanAudience, incarnationsOf, maySee } from './items.js';
+
+export const MAX_TARGETS = 200;
+/** What a sheet's JSON may be, as sent: its `data` is the rule set's, so the limit is the Portal's. */
+export const MAX_SHEET_JSON = 100000;
+export const MAX_BASICS_JSON = 2000;
+const MAX_VALUES = 32;
+const MAX_FILES = 64;
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const VALUE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const MAX_PERSON_LENGTH = 128;
+
+/**
+ * @typedef {Object} Target
+ * @property {string} id
+ * @property {string} seat - the seat it is played from
+ * @property {number} incarnation - that seat's incarnation: a replacement holder cannot act for it
+ * @property {string|null} person - the site's opaque id of the person; when set, only a ticket naming them acts for it
+ * @property {'present'|'left'} state
+ * @property {'everyone'|'host'|string[]} audience - who sees the sheet and the tracked values; the host always does
+ * @property {Record<string, number>} [inc] - the incarnation of each seat a list audience names
+ * @property {Record<string, any>} basics - what every seat sees
+ * @property {Record<string, number>} values - the tracked values
+ * @property {number} rev - up by one with every accepted change to `values`; 1 at registration
+ * @property {{ type: string, revision: number|string, files: string[], data: unknown }|null} sheet - the frozen copy
+ * @property {string} [predecessor] - the left participation this one took its copy and values from
+ * @property {string} [followedBy] - set on a left participation once another has followed it
+ */
+
+/**
+ * A participation as a seat is sent it. The host sees all of it. A seat in the audience sees the copy and the
+ * totals; every other seat sees `basics` only, and nothing at all of a participation that has left but its id,
+ * its state and its basics.
+ * @param {{ id: string, host: boolean, incarnation?: number }} seat
+ * @param {Target|null|undefined} target
+ */
+export function targetFor(seat, target) {
+	if (!target) return null;
+	const basics = { id: target.id, basics: target.basics };
+	if (seat.host) {
+		// eslint-disable-next-line no-unused-vars
+		const { inc: _inc, followedBy: _followed, person: _person, ...whole } = target;
+		return whole;
+	}
+	if (target.state === 'left') return { ...basics, state: 'left' };
+	if (!maySee(seat, target)) return basics;
+	return { ...basics, state: target.state, values: target.values, rev: target.rev, sheet: target.sheet };
+}
+
+/** The same participation with new values and the next revision. An action will change values through this too. @param {Target} target @param {Record<string, number>} values */
+export const withValues = (target, values) => ({ ...target, values, rev: target.rev + 1 });
+
+/** @param {unknown} v */
+const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
+/** @param {unknown} v */
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+/** @param {unknown} v @param {number} max */
+const jsonOk = (v, max, countNodes) => countNodes(v, 64) >= 0 && JSON.stringify(v).length <= max;
+
+/** @param {unknown} values @param {Set<string>|null} known - the names allowed; null: any valid name */
+function valuesOk(values, known) {
+	if (!plain(values)) return false;
+	const names = Object.keys(/** @type {object} */ (values));
+	return names.length <= MAX_VALUES && names.every((n) => (known ? known.has(n) : VALUE_NAME.test(n)) && finite(/** @type {any} */ (values)[n]));
+}
+
+/** @param {any} sheet */
+function sheetOk(sheet, countNodes) {
+	return (
+		plain(sheet) &&
+		typeof sheet.type === 'string' && sheet.type.length >= 1 && sheet.type.length <= 64 &&
+		(finite(sheet.revision) || (typeof sheet.revision === 'string' && sheet.revision.length <= 64)) &&
+		Array.isArray(sheet.files) && sheet.files.length <= MAX_FILES && sheet.files.every((f) => typeof f === 'string' && f.length >= 1 && f.length <= 128) &&
+		jsonOk(sheet, MAX_SHEET_JSON, countNodes)
+	);
+}
+
+const bad = (error) => ({ error, status: 400 });
+const conflict = (error, more = {}) => ({ error, status: 409, ...more });
+
+/**
+ * Decide a participation operation against the table as it stands. Changes nothing.
+ * @param {{ targets: Map<string, Target>, players: Map<string, any> }} session
+ * @param {'put'|'delete'|'audience'|'correct'} kind
+ * @param {Record<string, any>} p - the operation: `target` is the id
+ * @param {(value: unknown, depth: number) => number} countNodes
+ * @returns {{ error: string, status: number, [k: string]: any } | { before: Target|null, after: Target, also?: Target, answer: Record<string, any> }}
+ */
+export function decideTarget(session, kind, p, countNodes) {
+	const { targets, players } = session;
+	const id = p.target;
+	if (typeof id !== 'string' || !ID_PATTERN.test(id)) return bad('A participation needs an id of 1 to 128 letters, digits, - or _.');
+	const before = targets.get(id) ?? null;
+
+	if (kind === 'put') {
+		const { seat, incarnation, person, audience, basics, values, sheet, predecessor } = p;
+		if (typeof seat !== 'string' || !Number.isSafeInteger(incarnation)) return bad('A participation names its seat and the seat\u2019s incarnation.');
+		if (person !== undefined && (typeof person !== 'string' || person.length < 1 || person.length > MAX_PERSON_LENGTH)) return bad('A person is an id of 1 to 128 characters.');
+		const holder = players.get(seat);
+		if (!holder || holder.incarnation !== incarnation) return conflict('That seat is not at the table at that incarnation.');
+		if (holder.host) return bad('A participation is played from a player seat, not the host\u2019s.');
+		const taken = values !== undefined || sheet !== undefined || basics !== undefined;
+		const clean = audience === undefined ? [seat] : cleanAudience(audience, players);
+		if (!clean) return bad('That is not an audience.');
+		const inc = incarnationsOf(clean, players);
+		const audienceFields = { audience: clean, ...(inc ? { inc } : {}) };
+
+		if (before) {
+			if (before.state === 'left') return conflict('That participation has left; its id cannot be used again.');
+			if (taken) return conflict('That participation is registered: its starting values, copy and basics are taken only when the id is new.');
+			if (predecessor !== undefined) return bad('Only a new participation may name a predecessor.');
+			const moved = before.seat !== seat || before.incarnation !== incarnation;
+			// eslint-disable-next-line no-unused-vars
+			const { audience: _a, inc: _i, ...rest } = before;
+			const after = { ...rest, ...(audience === undefined && !moved ? { audience: before.audience, ...(before.inc ? { inc: before.inc } : {}) } : audienceFields), seat, incarnation, person: person ?? before.person };
+			return { before, after: /** @type {Target} */ (after), answer: { ok: true, target: id, rev: after.rev } };
+		}
+
+		if (targets.size >= MAX_TARGETS) return conflict('The table has as many participations as it can hold.');
+		/** @type {Target} */
+		let after;
+		if (predecessor !== undefined) {
+			if (taken) return bad('A participation that names a predecessor takes its copy and values from it: it carries no sheet, values or basics.');
+			const pred = typeof predecessor === 'string' ? targets.get(predecessor) : undefined;
+			if (!pred) return conflict('No such predecessor at this table in this sitting.');
+			if (pred.state !== 'left') return conflict('The predecessor has not left.');
+			if (pred.followedBy) return conflict('The predecessor has been followed already.');
+			if (person === undefined || pred.person !== person) return conflict('The predecessor was not played by that person.');
+			after = { id, ...audienceFields, state: 'present', seat, incarnation, person, basics: pred.basics, values: { ...pred.values }, rev: 1, sheet: pred.sheet, predecessor };
+			return { before: null, after, also: { ...pred, followedBy: id }, answer: { ok: true, target: id, rev: 1, values: after.values, predecessor } };
+		}
+		if (values !== undefined && !valuesOk(values, null)) return bad('Tracked values are an object of up to 32 numbers named by letters, digits and _.');
+		if (basics !== undefined && !(plain(basics) && jsonOk(basics, MAX_BASICS_JSON, countNodes))) return bad('Basics are a small plain object.');
+		if (sheet !== undefined && !sheetOk(sheet, countNodes)) return bad(`A sheet is { type, revision, files, data }, at most ${MAX_SHEET_JSON} bytes of JSON.`);
+		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, sheet: sheet ?? null };
+		return { before: null, after, answer: { ok: true, target: id, rev: 1 } };
+	}
+
+	if (!before) return { error: 'No such participation.', status: 404 };
+	if (before.state === 'left') return conflict('That participation has left.');
+
+	if (kind === 'delete') return { before, after: { ...before, state: 'left' }, answer: { ok: true, target: id, state: 'left' } };
+
+	if (kind === 'audience') {
+		const clean = cleanAudience(p.audience, players);
+		if (!clean) return bad('That is not an audience.');
+		// eslint-disable-next-line no-unused-vars
+		const { inc: _i, ...rest } = before;
+		const inc = incarnationsOf(clean, players);
+		return { before, after: { ...rest, audience: clean, ...(inc ? { inc } : {}) }, answer: { ok: true, target: id } };
+	}
+
+	// correct: the owner sets a tracked value by hand, naming the revision they are looking at
+	if (!Number.isSafeInteger(p.expect)) return bad('A correction names the revision it expects.');
+	if (!plain(p.set) || Object.keys(p.set).length < 1 || !valuesOk(p.set, new Set(Object.keys(before.values)))) return bad('A correction sets one or more of the values the participation has, to numbers.');
+	if (p.expect !== before.rev) return conflict('That participation has changed since: its revision is not the one you named.', { rev: before.rev, values: before.values });
+	const after = withValues(before, { ...before.values, ...p.set });
+	return { before, after, answer: { ok: true, target: id, rev: after.rev, values: after.values } };
+}
