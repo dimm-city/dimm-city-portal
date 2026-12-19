@@ -14,13 +14,11 @@ import { randomBytes } from 'crypto';
 /** @typedef {import('./callers.js').Caller} Caller */
 
 /**
- * @param {{
- *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
- *   sessions: Map<string, SessionRecord>,
- *   dropTicketSockets: (session: SessionRecord, site?: string) => void
- * }} deps
+ * The admin state, made before the tables' storage: which ids are API tables decides the key a table is stored under.
+ * @param {{ loadAdmin?: () => Promise<any>, saveAdmin?: (state: Record<string, any>) => Promise<void> }|undefined} storage - the
+ *   `storage` option as given: only its optional `loadAdmin` and `saveAdmin`, which name no table
  */
-export function createAdmin({ storage, sessions, dropTicketSockets }) {
+export function createAdmin(storage) {
 	/** What belongs to no table: this Portal's id, the operator key, the sites, the room ids that are gone for good. */
 	const admin = {
 		portalId: newOpaqueId(),
@@ -61,8 +59,44 @@ export function createAdmin({ storage, sessions, dropTicketSockets }) {
 		return run;
 	}
 
-	/** The operator's commands on sites. A site key is shown once; only a hash of it is kept. @param {string} command @param {Caller} caller @param {Record<string, any>} p */
-	async function sitesCommand(command, caller, p) {
+	/** Whether a table is one the API opened (or is opening, or deleting): stored under the hashed key. @param {string} id */
+	const isApiRoom = (id) => admin.rooms.has(id) || apiIds.has(id);
+
+	/** Read the admin state, or make it on first start: the operator key is kept in the storage's folder, never in a setting. */
+	async function readAdmin() {
+		const stored = await storage?.loadAdmin?.();
+		if (stored && typeof stored.operatorKey === 'string') {
+			admin.portalId = stored.portalId;
+			admin.operatorKey = stored.operatorKey;
+			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
+			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
+			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
+			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
+			return;
+		}
+		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
+		await saveAdmin();
+	}
+
+	/** Resolves when the admin writes asked for so far are done or have failed. */
+	const adminSettled = () => adminTail;
+
+	return { admin, apiIds, opening, isApiRoom, saveAdmin, readAdmin, adminSettled };
+}
+
+/**
+ * The operator's commands on sites. A site key is shown once; only a hash of it is kept. Revoking a site drops the sockets its
+ * tickets let in.
+ * @param {{
+ *   admin: ReturnType<typeof createAdmin>['admin'],
+ *   saveAdmin: ReturnType<typeof createAdmin>['saveAdmin'],
+ *   sessions: Map<string, SessionRecord>,
+ *   dropTicketSockets: (session: SessionRecord, site?: string) => void
+ * }} deps
+ */
+export function createSiteCommands({ admin, saveAdmin, sessions, dropTicketSockets }) {
+	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
+	return async function sitesCommand(command, caller, p) {
 		const denied = authorize(caller, command);
 		if (denied) return fail(denied.status, denied.error);
 		if (command === 'sites.list') {
@@ -99,25 +133,4 @@ export function createAdmin({ storage, sessions, dropTicketSockets }) {
 		}
 		return { ok: true, site: site.id, revoked: true };
 	}
-
-	/** Read the admin state, or make it on first start: the operator key is kept in the storage's folder, never in a setting. */
-	async function readAdmin() {
-		const stored = await storage?.loadAdmin?.();
-		if (stored && typeof stored.operatorKey === 'string') {
-			admin.portalId = stored.portalId;
-			admin.operatorKey = stored.operatorKey;
-			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
-			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
-			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
-			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
-			return;
-		}
-		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
-		await saveAdmin();
-	}
-
-	/** Resolves when the admin writes asked for so far are done or have failed. */
-	const adminSettled = () => adminTail;
-
-	return { admin, apiIds, opening, saveAdmin, readAdmin, adminSettled, sitesCommand };
 }

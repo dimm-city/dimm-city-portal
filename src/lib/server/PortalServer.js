@@ -26,7 +26,7 @@ import { createRoomSockets } from './roomSockets.js';
 import { createSittings } from './sittings.js';
 import { createTableFiles } from './tableFiles.js';
 import { createDecisions } from './decisions.js';
-import { createAdmin } from './admin.js';
+import { createAdmin, createSiteCommands } from './admin.js';
 import { createWriteOp } from './writeOp.js';
 import { createLoader } from './loader.js';
 import { createTablePeople } from './tablePeople.js';
@@ -79,7 +79,10 @@ export function createPortalServer(io, options = {}) {
 	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
 	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
 	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
-	const roomStorage = createRoomStorage(options.storage, { isApiRoom: (id) => admin.rooms.has(id) || apiIds.has(id) });
+	/** What belongs to no table (admin.js): made first, since which ids are API tables decides where a table is stored. */
+	const adminState = createAdmin(options.storage);
+	const { admin, opening, readAdmin, adminSettled } = adminState;
+	const roomStorage = createRoomStorage(options.storage, { isApiRoom: adminState.isApiRoom });
 	const { keyOf, storage, fileBytes, keepsRecords } = roomStorage;
 	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
@@ -471,8 +474,7 @@ export function createPortalServer(io, options = {}) {
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, context, broadcastPlayers, tellHostSnapshotWanted } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
-	const adminState = createAdmin({ storage, sessions, dropTicketSockets: sockets.dropTicketSockets });
-	const { admin, apiIds, opening, readAdmin, adminSettled, sitesCommand } = adminState;
+	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = createDecisions({ ruleSetOf, sockets, boardFiles });
 	const { isoNow, decideStart, decideSitting, decideClose, decideAck, readRecord, exportDoc, exportRoom } = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
