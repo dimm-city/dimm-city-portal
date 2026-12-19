@@ -3,6 +3,7 @@ import { toast } from './toast.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { createOutbox } from './commandOutbox.js';
+import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -588,6 +589,7 @@ function onSessionStarted(data) {
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	ruleSet.set(data.ruleset ?? null);
+	accessChanged();
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -667,6 +669,7 @@ function onChatMessage(message) {
 /** @param {{ id: string }} item */
 function onItemChanged(item) {
 	if (!get(sessionId) || typeof item?.id !== 'string') return;
+	accessChanged();
 	items.update((all) => (all.some((i) => i.id === item.id) ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
 }
 
@@ -678,6 +681,7 @@ function onItemRemoved(gone) {
 /** @param {{ id: string }} target */
 function onTargetChanged(target) {
 	if (!get(sessionId) || typeof target?.id !== 'string') return;
+	accessChanged();
 	targets.update((all) => (all.some((t) => t.id === target.id) ? all.map((t) => (t.id === target.id ? target : t)) : [...all, target]));
 }
 
@@ -706,15 +710,18 @@ async function changeItem(event, fields) {
 
 /**
  * Put a picture at the table as a file (`files.put`, the one way a picture gets there) and say its id. The board, an item or a
- * participation then names the file by that id. Never rejects.
- * @param {Blob} blob - a PNG, JPEG, WebP or GIF of at most 1 000 000 bytes
+ * participation then names the file by that id. A picture larger than a file may be, or than the connection carries, is made
+ * smaller first (`fitPicture`); one that cannot be is refused with the limit. Never rejects.
+ * @param {Blob} blob - a picture
  * @returns {Promise<{ ok: true, file: string } | { ok: false, error: string }>}
  */
 export async function putPicture(blob) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
+	const fitted = await fitPicture(blob, Math.min(MAX_PICTURE_BYTES, maxCommandBytes), canvasEncoder(blob));
+	if (!fitted.ok) return fitted;
 	const file = crypto.randomUUID();
 	try {
-		const result = await socket.emitWithAck('filePut', { op: crypto.randomUUID(), file, type: blob.type, bytes: await blob.arrayBuffer() });
+		const result = await socket.emitWithAck('filePut', { op: crypto.randomUUID(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
 		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
 	} catch {
 		return { ok: false, error: 'The connection dropped; the picture may or may not have reached the hub.' };
@@ -723,6 +730,20 @@ export async function putPicture(blob) {
 
 /** The address a file's picture is shown from, by file id: made once for each file and kept until the session is left. @type {Map<string, Promise<string>>} */
 const pictureUrls = new Map();
+
+/**
+ * Changes when what this seat may read may have changed: it joined or came back, or an item or a participation changed. A picture
+ * that could not be read is asked for again then, and at no other time.
+ */
+export const pictureAccess = writable(0);
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let accessTimer;
+function accessChanged() {
+	accessTimer ??= setTimeout(() => {
+		accessTimer = undefined;
+		pictureAccess.update((n) => n + 1);
+	}, 100);
+}
 
 /**
  * Read a file the hub lets this seat read (`files.get`, asked again for each file) and give its address for an `<img>`. Rejects
@@ -740,13 +761,13 @@ export function pictureUrl(file) {
 	return found;
 }
 
-/** @param {string} file @param {boolean} [again] */
-async function readPicture(file, again = false) {
+/** @param {string} file @param {number} [tries] - asked again after the wait the hub names, while it is over the seat's read rate */
+async function readPicture(file, tries = 5) {
 	if (!socket?.connected) throw new Error('Offline');
 	const answer = await socket.emitWithAck('fileGet', { file });
-	if (!answer?.ok && !again && typeof answer?.retryAfterMs === 'number') {
+	if (!answer?.ok && tries > 1 && typeof answer?.retryAfterMs === 'number') {
 		await new Promise((resolve) => setTimeout(resolve, answer.retryAfterMs));
-		return readPicture(file, true);
+		return readPicture(file, tries - 1);
 	}
 	if (!answer?.ok || !answer.raw) throw new Error(answer?.error ?? 'No such file.');
 	return URL.createObjectURL(new Blob([answer.raw.body], { type: answer.raw.type }));

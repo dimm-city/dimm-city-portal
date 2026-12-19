@@ -50,7 +50,7 @@
 					{#if parts.picture}<Picture id={parts.picture.file} alt={parts.picture.alt} />{/if}
 					{#if parts.fields.length}
 						<dl class="fields">
-							{#each parts.fields as f (f.label)}<div><dt>{f.label}</dt><dd>{f.value}</dd></div>{/each}
+							{#each parts.fields as f, i (i)}<div><dt>{f.label}</dt><dd>{f.value}</dd></div>{/each}
 						</dl>
 					{/if}
 					{#if parts.text}<p>{parts.text}</p>{/if}

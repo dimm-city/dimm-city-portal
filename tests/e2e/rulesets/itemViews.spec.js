@@ -5,7 +5,19 @@ import { testRuleSet } from '../../server/testRuleSet.js';
 // An item of a type the rule set gives a view for is drawn through it (docs/rulesets.md, "Views"): its fields by path, its picture as a
 // file of the table read as the seat. A seat outside the item's audience gets neither the item nor its file.
 
-test.use({ hubOptions: { ruleSets: [testRuleSet] } });
+// The test rule set, with a view whose two fields share a label (a rule set's "Note" for two notes): fields are told apart by path.
+const views = {
+	items: {
+		...testRuleSet.views.items,
+		note: {
+			fields: [
+				{ field: 'a', label: 'Note' },
+				{ field: 'b', label: 'Note' }
+			]
+		}
+	}
+};
+test.use({ hubOptions: { ruleSets: [{ ...testRuleSet, views }] } });
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -72,4 +84,37 @@ test('an item with a view shows its fields and its picture to a seat in its audi
 		return m.pictureUrl('key-pic').then(() => 'read', (e) => String(e.message));
 	});
 	expect(refused).not.toBe('read');
+});
+
+test.describe('a view whose fields share a label', () => {
+	test('draws both fields, and the panel goes on', async ({ participant, app }) => {
+		await app.hub.ready;
+		const { api, callers } = app.hub;
+		const as = callers.operator;
+		const room = 'v2';
+		expect(
+			(await api.rooms.put(as, { room, name: 'Views', settings: { ruleset: 'test' } })).ok
+		).toBe(true);
+		const started = await api.sittings.start(as, { room, op: 's1' });
+		const fence = { room, sitting: started.sitting, generation: started.generation };
+		expect((await api.seats.put(as, { ...fence, op: 'p1', seat: 'ana', name: 'Ana' })).ok).toBe(
+			true
+		);
+		const item = {
+			id: 'n1',
+			type: 'note',
+			audience: ['ana'],
+			data: { title: 'Two notes', a: 'First', b: 'Second' }
+		};
+		expect((await api.items.put(as, { ...fence, op: 'p2', item })).ok).toBe(true);
+		const invite = await api.seats.invite(as, { ...fence, op: 'p3', seat: 'ana' });
+		const ana = await participant('ana');
+		await ana.goto(
+			`${app.url}/?mode=join&session=${room}#seat=ana&secret=${encodeURIComponent(invite.secret)}`
+		);
+		await expect.poll(async () => (await state(ana)).inSession).toBe(true);
+		await ana.getByText('Shown to you').click();
+		const shown = ana.locator('[data-item="n1"]');
+		await expect(shown.locator('dd')).toHaveText(['First', 'Second']);
+	});
 });

@@ -1,17 +1,22 @@
 <script>
 	// A picture of the table: a file of the table's files, read through the hub's per-request audience check. While it loads, or when
-	// the hub refuses it, nothing is drawn (the alt text is not shown for a file that is not there).
-	import { pictureUrl } from './PortalStore.js';
+	// the hub refuses it, nothing is drawn (the alt text is not shown for a file that is not there); a refused one is asked for again
+	// when what this seat may read may have changed (`pictureAccess`: it came back, an item or a participation changed).
+	import { pictureAccess, pictureUrl } from './PortalStore.js';
 
 	/** @type {{ id: string, alt?: string }} */
 	let { id, alt = '' } = $props();
 	let url = $state('');
+	let shown = '';
 	$effect(() => {
 		const wanted = id;
+		void $pictureAccess;
+		if (shown === wanted && url) return;
 		url = '';
+		shown = wanted;
 		pictureUrl(wanted).then(
 			(u) => {
-				if (wanted === id) url = u;
+				if (shown === wanted) url = u;
 			},
 			() => {}
 		);

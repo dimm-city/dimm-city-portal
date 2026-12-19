@@ -2,6 +2,7 @@ import { AbstractComponent, uniteCommands } from 'js-draw';
 import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from './tokens.js';
+import { inlinePictures } from '../pictureFit.js';
 import { get } from 'svelte/store';
 
 /**
@@ -44,25 +45,15 @@ function sceneComponents(editor, chrome) {
 export async function saveScene(editor, chrome) {
 	const components = sceneComponents(editor, chrome);
 	// A scene file is the whole scene: a picture that is a file of this table is written into it, to be put again where it is loaded.
-	const elements = await Promise.all(
-		components.map(async (comp) => {
-			const elem = comp.serialize();
-			const file = elem.name === 'image-component' && typeof elem.data?.src === 'string' ? /^file:(.+)$/.exec(elem.data.src)?.[1] : undefined;
-			if (file) {
-				try {
-					elem.data.src = await asDataUrl(await (await fetch(await pictureUrl(file))).blob());
-				} catch {
-					return null;
-				}
-			}
-			return elem;
-		})
+	const { elements, missing } = await inlinePictures(
+		components.map((comp) => comp.serialize()),
+		async (file) => asDataUrl(await (await fetch(await pictureUrl(file))).blob())
 	);
 	const scene = {
 		format: SCENE_FORMAT,
 		version: SCENE_VERSION,
 		name: get(sessionName) ?? '',
-		elements: elements.filter((elem) => elem),
+		elements,
 		fog: get(fog)
 	};
 	const blob = new Blob([JSON.stringify(scene)], { type: 'application/json' });
@@ -75,7 +66,9 @@ export async function saveScene(editor, chrome) {
 	link.click();
 	link.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
-	showAlert(`Saved ${components.length} item${components.length === 1 ? '' : 's'}.`);
+	const saved = `Saved ${elements.length} item${elements.length === 1 ? '' : 's'}.`;
+	if (missing) showWarning(`${saved} ${missing} picture${missing === 1 ? '' : 's'} could not be read from the hub and ${missing === 1 ? 'is' : 'are'} not in the file.`);
+	else showAlert(saved);
 }
 
 /** @param {Blob} blob @returns {Promise<string>} */
