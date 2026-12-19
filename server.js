@@ -2,23 +2,17 @@ import http from 'node:http';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js';
+import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
-// The Portal's HTTP API (rooms, sittings, seats, items, participations), at /portal-api. Set once the hub exists.
+// The Portal's HTTP API (rooms, sittings, seats, items, participations) and the built-in screens' sign-in, at /portal-api.
+// Set once the hub exists.
 const API_BASE = '/portal-api';
-/** @type {((request: Request, options: { base: string }) => Promise<Response>) | undefined} */
-let apiHandler;
-
-/** Node's request as a fetch `Request`. */
-function toRequest(req) {
-	const headers = new Headers();
-	for (const [name, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(name, [value].flat().join(', '));
-	const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-	return new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, { method: req.method, headers, body: hasBody ? req : undefined, duplex: 'half' });
-}
+/** @type {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<boolean>) | undefined} */
+let serveApi;
 
 // /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK.
 const server = http.createServer(async (req, res) => {
@@ -26,17 +20,7 @@ const server = http.createServer(async (req, res) => {
 		res.writeHead(200, { 'content-type': 'text/plain' });
 		return res.end('ok');
 	}
-	if (apiHandler && (req.url === API_BASE || req.url?.startsWith(`${API_BASE}/`) || req.url?.startsWith(`${API_BASE}?`))) {
-		try {
-			const response = await apiHandler(toRequest(req), { base: API_BASE });
-			res.writeHead(response.status, Object.fromEntries(response.headers));
-			return res.end(Buffer.from(await response.arrayBuffer()));
-		} catch (e) {
-			console.error('Portal API request failed', e);
-			res.writeHead(500, { 'content-type': 'application/json' });
-			return res.end('{"ok":false,"error":"Something went wrong."}');
-		}
-	}
+	if (serveApi && (await serveApi(req, res))) return;
 	handler(req, res);
 });
 
@@ -87,7 +71,7 @@ const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefine
 const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
 
 const portalServer = createPortalServer(io, { diceRules: dimmCityDice, allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
-apiHandler = portalServer.handler;
+serveApi = mountApi(portalServer.handler, API_BASE);
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
 let stopping = false;
