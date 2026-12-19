@@ -1,11 +1,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { world, digest, opId, getRaw, putFile, png } from './recordFixtures.js';
+import { world, digest, opId, getRaw, putFile, png, SHEET } from './recordFixtures.js';
 import { startApi } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { received } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 const give = (t, id, body = {}, key = t.site.key) => t.table.send('POST', `/items/${id}/give`, { target: 'hero', ...body }, key);
@@ -55,6 +57,41 @@ describe('item.give', () => {
 	});
 });
 
+describe('item.give: when it is refused, and where it is', () => {
+	test('a gift on a paused or an ended sitting is refused, and its retry after the giver’s participation left answers as before', async () => {
+		const t = await world();
+		await t.register('hero');
+		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		const gift = { op: opId() };
+		const first = await give(t, 'radio-2', gift);
+		await t.table.send('DELETE', '/targets/hero');
+		assert.deepEqual(await give(t, 'radio-2', gift), first, 'a retry after the participation left');
+		await t.register('two', { person: 'p-ana' });
+		await t.pause();
+		assert.equal((await give(t, 'radio-2', { target: 'two' })).status, 409, 'paused');
+		await t.resume();
+		await t.end();
+		assert.equal((await give(t, 'radio-2', { target: 'two' })).status, 409, 'ended');
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 1);
+		await t.close();
+	});
+
+	test('a gift is not a socket event: the host’s screens give nothing, and an itemGive is not answered or recorded', async () => {
+		const t = await world();
+		await t.register('hero');
+		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		const host = await t.sit('host', 1, 'p-host');
+		await until(() => received(host, 'sessionJoined').length, 'the host to join');
+		let answered = null;
+		host.emit('itemGive', { op: opId(), ...t.table.fence, id: 'radio-2', target: 'hero' }, (a) => (answered = a));
+		await new Promise((r) => setTimeout(r, 200));
+		assert.equal(answered, null);
+		await t.pause();
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 0);
+		await t.close();
+	});
+});
+
 describe('an operation id is remembered for the whole sitting', () => {
 	test('a retry of a recorded action, correction or gift after more than 500 later operations is answered as before and applied once', async () => {
 		const t = await world();
@@ -77,24 +114,69 @@ describe('an operation id is remembered for the whole sitting', () => {
 		await t.close();
 	});
 
-	test('a recorded operation of an imported sitting is not applied again: its answer is not kept, so the retry is refused', async () => {
+	test('a recorded operation of an imported sitting is answered from its line, as on the Portal that took it, and applied once', async () => {
 		const t = await world();
 		await t.register('hero');
 		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
-		const gift = { op: opId() };
-		assert.equal((await give(t, 'radio-2', gift)).status, 200);
+		const gift = { op: opId(), ...t.table.fence, target: 'hero' };
+		const acted = { op: opId(), ...t.table.fence, action: 'test/use', ref: REF };
+		const giftAnswer = await t.api.call(t.site.key, 'POST', `/rooms/${t.room}/items/radio-2/give`, gift);
+		const actAnswer = await t.api.call(t.asAna(), 'POST', `/rooms/${t.room}/targets/hero/actions`, acted);
+		assert.deepEqual([giftAnswer.status, actAnswer.status], [200, 200]);
 		await t.pause();
 		const other = await startApi({ ruleSets: [testRuleSet] });
 		const doc = JSON.parse((await t.exported()).text);
 		assert.equal((await other.call(other.operator, 'PUT', `/rooms/${t.room}/export`, doc)).status, 200);
 		const resumed = await other.call(other.operator, 'PATCH', `/rooms/${t.room}/sittings/${t.table.sitting}`, { op: opId(), generation: doc.generation, state: 'active' });
-		const retry = await other.call(other.operator, 'POST', `/rooms/${t.room}/items/radio-2/give`, { ...gift, sitting: t.table.sitting, generation: resumed.body.generation, target: 'hero' });
-		assert.equal(retry.status, 409, JSON.stringify(retry));
+		assert.equal(resumed.status, 200);
+		const retry = (body) => other.call(other.operator, 'POST', `/rooms/${t.room}/items/radio-2/give`, body);
+		assert.deepEqual(await retry(gift), giftAnswer, 'the same command: the first answer');
+		assert.equal((await retry({ ...gift, target: 'someone' })).status, 409, 'other content under its id');
+		assert.equal((await retry({ ...gift, generation: resumed.body.generation })).status, 409, 'another generation is other content');
 		await other.call(other.operator, 'PATCH', `/rooms/${t.room}/sittings/${t.table.sitting}`, { op: opId(), generation: resumed.body.generation, state: 'ended' });
 		const raw = await getRaw(other, other.operator, `/rooms/${t.room}/sittings/${t.table.sitting}/record/operations`);
-		assert.equal(raw.text.split('\n').filter((l) => l.includes('item.give')).length, 1);
+		assert.deepEqual(['item.give', '"action"'].map((x) => raw.text.split('\n').filter((l) => l.includes(x)).length), [1, 1], 'applied once');
 		await other.close();
 		await t.close();
+	});
+
+	test('no answer of a recorded operation is kept in the table’s metadata, and every kind is answered the same from its line after a restart and 500 later operations', async () => {
+		const dir = await tmpDir();
+		const t = await world({ dir });
+		const asked = [];
+		const send = async (method, path, body = {}, key) => {
+			const full = { op: opId(), ...t.table.fence, ...body };
+			const answer = await t.api.call(key ?? t.site.key, method, `/rooms/${t.room}${path}`, full);
+			assert.equal(answer.status, 200, `${method} ${path} ${JSON.stringify(answer.body)}`);
+			asked.push({ method, path, full, key, answer });
+		};
+		await send('PUT', '/seats/cy', { name: 'Cy' });
+		await send('PUT', '/targets/hero', { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', audience: ['ana'], values: { hp: 9, ap: 4, credits: 1 }, sheet: SHEET });
+		await send('POST', '/targets/hero/values', { expect: 1, set: { hp: 6 } }, t.asAna());
+		await send('POST', '/targets/hero/actions', { action: 'test/use', ref: REF }, t.asAna());
+		await send('PUT', '/targets/hero', { seat: 'ana', incarnation: t.ana.incarnation });
+		await send('PATCH', '/targets/hero', { audience: 'everyone' });
+		await send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} });
+		await send('PATCH', '/items/note', { audience: 'everyone', version: 1 });
+		await send('PATCH', '/items/note', { data: { x: 1 }, version: 2 });
+		await send('POST', '/items/note/give', { target: 'hero' });
+		await send('DELETE', '/items/note');
+		await send('DELETE', '/targets/hero');
+		await send('PUT', '/targets/back', { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', predecessor: 'hero' });
+		await send('DELETE', '/seats/cy');
+		for (let i = 0; i < 510; i++) assert.equal((await t.table.send('PUT', '/seats/bo', { name: `Bo ${i}` })).status, 200);
+		await t.restart();
+		const meta = JSON.parse(await readFile(path.join(dir, (await readdir(dir)).find((d) => d !== 'admin.json'), 'meta.json'), 'utf8'));
+		assert.ok(meta.itemOps.length <= 500, `${meta.itemOps.length} operations remembered`);
+		assert.ok(meta.itemOps.every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
+		for (const { method, path: where, full, key, answer } of asked) {
+			assert.deepEqual(await t.api.call(key ?? t.site.key, method, `/rooms/${t.room}${where}`, full), answer, `${method} ${where}`);
+		}
+		await t.pause();
+		const { ops } = await t.read();
+		assert.equal(ops.length, 2 + asked.length + 510, 'nothing applied twice');
+		await t.close();
+		await removeTmpDirs();
 	});
 
 	test('sharing turned on and off: a retry of the earlier "on" under its own id answers as before and does not widen the audience again', async () => {
@@ -129,6 +211,17 @@ describe('an ended sitting on a closed table', () => {
 		assert.equal(digest(after.bytes), header.export.digest);
 		assert.equal((await t.read()).header.state, 'ended', 'its record is still readable until acknowledged');
 		await t.close();
+
+		const dir = await tmpDir();
+		const r = await world({ dir });
+		await r.register('hero');
+		await r.end();
+		const exported = await r.exported();
+		await r.api.call(r.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' });
+		await r.restart();
+		assert.deepEqual((await r.exported()).bytes, exported.bytes, 'the same bytes after a restart');
+		await r.close();
+		await removeTmpDirs();
 
 		const u = await world();
 		await u.register('hero');
@@ -220,6 +313,19 @@ describe('files in an export and at a table', () => {
 		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', missing)).status, 400, 'no sha256');
 		assert.equal((await other.call(other.operator, 'PUT', '/rooms/x1/export', doc)).status, 200);
 		await other.close();
+		await t.close();
+	});
+
+	test('20 MB is the limit, not one byte past it, and the 101st file is refused whatever its size', async () => {
+		const t = await world();
+		const held = png().length + png(1).length;
+		for (let i = 0; i < 19; i++) assert.equal((await putFile(t.api, t.table, `m${i}`, big(i, 1_000_000))).status, 200);
+		assert.equal((await putFile(t.api, t.table, 'one-byte-over', big(50, 1_000_000 - held + 1))).status, 413);
+		assert.equal((await putFile(t.api, t.table, 'exactly', big(51, 1_000_000 - held))).status, 200, 'exactly 20 000 000 bytes');
+		for (const id of ['exactly', ...Array.from({ length: 19 }, (_, i) => `m${i}`)]) assert.equal((await t.table.send('DELETE', `/files/${id}`)).status, 200);
+		for (let i = 0; i < 97; i++) assert.equal((await putFile(t.api, t.table, `s${i}`, png(i))).status, 200);
+		const racing = await Promise.all([0, 1, 2].map((i) => putFile(t.api, t.table, `race${i}`, png(200 + i))));
+		assert.deepEqual(racing.map((r) => r.status).sort(), [200, 413, 413], 'of three parallel puts for the last place one is taken');
 		await t.close();
 	});
 

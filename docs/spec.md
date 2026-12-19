@@ -292,7 +292,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
-| `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete`, `itemGive` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
+| `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
 | `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -678,7 +678,7 @@ The hub never reads `data`: it must be plain JSON of at most 10 000 characters. 
 in all (deleted ones count).
 
 - `itemPut { op, sitting, generation, item: { id, type, audience, audiences?, data } }`, `itemAudience { ..., id, audience, version }`,
-  `itemUpdate { ..., id, version, data }`, `itemDelete { ..., id }`, `itemGive { ..., id, target }` (4.10, below). Host only, each with an ack `{ ok: true, id, version }`
+  `itemUpdate { ..., id, version, data }`, `itemDelete { ..., id }`. Host only, each with an ack `{ ok: true, id, version }`
   (`{ ok: true, id }` for a delete) or `{ ok: false, error }`. They are stored with the operation id, sitting and generation
   before anyone, the host included, is told, in the session's write order, and refused when the sitting has ended or is
   paused or the generation is not the room's. `itemAudience` and `itemUpdate` must name the item's current `version`; every
@@ -686,14 +686,20 @@ in all (deleted ones count).
   against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
   put) brings it back.
 - **A gift** is `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` (the design names no route; this is the
-  Portal's), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
+  Portal's, and there is no socket event for it), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
   record, `target` the receiving participation and `data: { item }`, its actor whoever gave it. An unknown item or participation is
-  404, a deleted item or a participation that has left 409. Put, audience, update and removal of an item are in the record too, with
-  the item's id and what changed and never its `data`.
-- An accepted operation is remembered (the last 500, stored with the table; every operation the sitting's record holds, up to its 5000,
-  for the whole sitting): the same `op` with the same content gets the same answer and changes nothing twice, with other content it
-  is refused. A refused operation is not remembered. A record imported from an export has lost its answers: a retry of one of its
-  operations is 409, not applied again.
+  404, a deleted item or a participation that has left 409, and a gift on a paused or ended sitting 409. Put (`{ item, type,
+  audience }`), audience (`{ item, audience, version }`), update (`{ item, version }`) and removal (`item.removed { item }`) of an
+  item are in the record too, never its `data`.
+- An accepted operation is remembered: the same `op` with the same content gets the same answer and changes nothing twice, with
+  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of the last 500
+  operations, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
+  line (`answerOf`, `records.js`: the same function makes its first answer, so it is the same before and after a restart or an
+  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is among the 500, else, for as
+  long as its sitting is the room's and its lines are held (until the acknowledgement), by what the line holds of the command
+  (`asks`: its type, sitting, generation and the fields the line keeps). What a line never holds (an item's `data`, `audiences` or
+  `files`, a participation's copy, basics and audience, the version a Hide named) cannot be compared there. A remembered
+  operation of a sitting whose lines are gone is refused (409).
 - **One check decides every send**: `itemFor(seat, item)` (`src/lib/server/items.js`, built on `maySee`). The host sees every
   item. A player is sent `{ id, type, data }` of an item only when its audience is `'everyone'` or lists their seat,
   never its audience or its version (a version would count the changes made while the player could not see it); a seat
@@ -816,7 +822,8 @@ must be installed at that exact version, else 409 before anyone joins. A storage
 answers Start and import with 501.
 
 **Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
-table and 20 MB in all (413 past either); the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
+table and 20 MB in all (413 past either; puts take turns in the table's write order, on a hub without storage too, so parallel
+puts never pass a limit); the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
 of the body is read, and the body is cut at the limit whether a length was sent or not (413). A file is put once: a put of a held id
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before

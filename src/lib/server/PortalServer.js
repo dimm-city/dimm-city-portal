@@ -9,9 +9,9 @@ export { createFileStorage } from './fileStorage.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
-import { decideGive, decideItem, forgetOps, itemFor, MAX_ITEM_JSON } from './items.js';
+import { decideGive, decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
-import { MAX_RECORD_OPS, actorOf, append, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
+import { MAX_RECORD_OPS, actorOf, answerOf, append, asks, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
 import { FILE_ID_PATTERN, MAX_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
 import { exportText, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, pinKey } from './rulesets.js';
@@ -100,7 +100,7 @@ import { createApiHandler } from './http.js';
  * @property {number} chatId - the id of the last public message; public ids are never reused
  * @property {Map<string, Item>} items - what the host has put on the table, by id
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
- * @property {Map<string, { digest: string, answer: Record<string, any> }>} itemOps - accepted operations (items, seats, participations, sittings) by operation id, oldest first: a repeat gets its answer, stored with the change
+ * @property {Map<string, { digest: string, answer?: Record<string, any> }>} itemOps - the last accepted operations (items, seats, participations, sittings) by operation id, oldest first, stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
  * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
@@ -1516,6 +1516,8 @@ export function createPortalServer(io, options = {}) {
 	 */
 	/** @type {Map<string, Writer>} */
 	const writers = new Map();
+	/** @type {Map<string, Promise<void>>} For a hub without storage: the task each session still waits on (`inOrder`). */
+	const unstored = new Map();
 	/** Ended sessions whose removal from storage is not done yet: no such session meanwhile. @type {Set<string>} */
 	const ended = new Set();
 
@@ -1578,7 +1580,7 @@ export function createPortalServer(io, options = {}) {
 	}
 
 	/**
-	 * Run `task` after everything the session has queued to write, one task at a time. With no storage, at once.
+	 * Run `task` after everything the session has queued to write, one task at a time. With no storage, at once unless a task before it still waits.
 	 * A task that returns a promise is waited for.
 	 * @param {SessionRecord} session
 	 * @param {() => unknown} task
@@ -1586,7 +1588,21 @@ export function createPortalServer(io, options = {}) {
 	 */
 	function inOrder(session, task, seat) {
 		const w = writers.get(session.sessionId);
-		if (!w) return void task();
+		if (!w) {
+			// No storage: a task runs at once, but not while an earlier one still waits (a decision that awaits, a file's
+			// bytes being kept), so two writes never decide against the same table.
+			const id = session.sessionId;
+			const earlier = unstored.get(id);
+			const out = earlier ? earlier.then(task) : task();
+			if (!earlier && !(out instanceof Promise)) return;
+			const settled = Promise.resolve(out)
+				.catch((e) => console.error('Portal handler failed', e))
+				.finally(() => {
+					if (unstored.get(id) === settled) unstored.delete(id);
+				});
+			unstored.set(id, settled);
+			return;
+		}
 		w.busy += 1;
 		if (seat) seat.waiting = (seat.waiting ?? 0) + 1;
 		w.tail = w.tail
@@ -2274,9 +2290,17 @@ export function createPortalServer(io, options = {}) {
 			/** @param {(answer: Record<string, any>) => void} done */
 			const run = async (done) => {
 				const seen = session.itemOps.get(op);
-				if (seen) return done(seen.digest === digest ? seen.answer : fail(409, 'That operation id was already used for a different change.'));
-				// The sitting's record remembers its operations to the end of the sitting; an imported one has lost their answers.
-				if (opsOf(session.records.get(session.sittingId)).has(op)) return done(fail(409, 'That operation was recorded already.'));
+				const other = () => done(fail(409, 'That operation id was already used for a different change.'));
+				if (seen && seen.digest !== digest) return other();
+				// A recorded operation is answered from its line, for as long as its sitting's lines are held: checked by its
+				// digest while that is remembered, else by what the line holds of it (an imported or a long-past one).
+				const current = session.records.get(session.sittingId);
+				const n = opsOf(current).get(op);
+				if (n !== undefined) {
+					const lines = /** @type {string[]} */ (current?.lines);
+					return seen || (p.sitting === session.sittingId && asks(lines[n - 1], kind, p)) ? done(answerOf(lines, n)) : other();
+				}
+				if (seen) return done(seen.answer ?? fail(409, 'That operation was recorded in a sitting that is over.'));
 				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
 				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.'));
 				if (fence !== 'none') {
@@ -2289,18 +2313,22 @@ export function createPortalServer(io, options = {}) {
 					const { error, status, ...more } = decided;
 					return done(fail(status ?? 400, error, more));
 				}
-				const itemOps = new Map(session.itemOps).set(op, { digest, answer: decided.kept ?? decided.answer });
 				// A write inside a sitting takes the room's next number; one the record holds also takes the sitting's next `n`.
 				const seq = fence === 'active' ? session.seq + 1 : session.seq;
 				let records = decided.change?.records ?? session.records;
 				/** @type {string|null} */
 				let line = null;
+				let answer = decided.answer;
 				if (decided.record && session.api) {
 					const added = recordLine(session, records, { seq, op, actor: actorOf(caller), ...decided.record });
 					if (!added) return done(fail(409, 'This sitting\u2019s record is full: end the sitting.'));
 					({ line, records } = added);
+					const rec = /** @type {SittingRecord} */ (records.get(session.sittingId));
+					answer = answerOf(/** @type {string[]} */ (rec.lines), rec.count);
 				}
-				forgetOps(itemOps, opsOf(records.get(session.sittingId)));
+				// The last operations' digests; the answer only of one the record does not hold, whose line answers it.
+				const itemOps = new Map(session.itemOps).set(op, line ? { digest } : { digest, answer: decided.kept ?? answer });
+				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
 				await decided.prepare?.();
 				return store(
 					session,
@@ -2312,7 +2340,7 @@ export function createPortalServer(io, options = {}) {
 					() => {
 						decided.apply();
 						Object.assign(session, { itemOps, seq, records });
-						done(decided.answer);
+						done(answer);
 					},
 					() => done(fail(503, 'That change could not be saved. Try again.'))
 				);
@@ -3057,7 +3085,7 @@ export function createPortalServer(io, options = {}) {
 		}
 		/** What the record holds of it: the item's id and what changed, never its data. */
 		const record = after
-			? { type: `item.${kind}`, data: { item: after.id, ...(kind === 'put' ? { type: after.type, audience: after.audience } : kind === 'audience' ? { audience: after.audience } : { version: after.version }) } }
+			? { type: `item.${kind}`, data: { item: after.id, ...(kind === 'put' ? { type: after.type, audience: after.audience } : kind === 'audience' ? { audience: after.audience, version: after.version } : { version: after.version }) } }
 			: { type: 'item.removed', data: { item: /** @type {Item} */ (before).id } };
 		return {
 			change: { items, itemsGone },
@@ -3520,7 +3548,6 @@ export function createPortalServer(io, options = {}) {
 		through('itemAudience', 'items.audience');
 		through('itemUpdate', 'items.update');
 		through('itemDelete', 'items.delete');
-		through('itemGive', 'items.give');
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');
 

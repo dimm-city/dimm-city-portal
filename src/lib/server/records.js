@@ -19,7 +19,7 @@ export const MAX_RECORD_OPS = 5000;
  *   the table's current sitting; another sitting's are read from storage when asked for
  * @property {{ id: string, firstN: number|null, lastN: number|null }[]} generations - every generation of the sitting, in order
  * @property {Record<string, any>|null} header - what the last Pause or the End answered; null until one
- * @property {Map<string, number>} [ops] - in memory: each recorded operation id and its `n`, built from the lines when first asked (`opsOf`); a retry of any of them, at any distance, is known
+ * @property {Map<string, number>} [ops] - in memory: each recorded operation id and its `n`, built from the lines when first asked (`opsOf`), never stored: a retry of any of them is answered from its line
  * @property {{ id: string, incarnation: number, name: string, host: boolean }[]} [seats] - the seats as they were at the freeze, for its export
  */
 
@@ -33,6 +33,121 @@ export const kept = ({ lines: _lines, ops: _ops, ...rest }) => rest;
 export function opsOf(rec) {
 	if (!rec) return new Map();
 	return (rec.ops ??= new Map((rec.lines ?? []).map((line) => JSON.parse(line)).map(({ op, n }) => [op, n])));
+}
+
+/**
+ * The answer to a recorded operation, made from its line (and, for a move, the lines before it) and nothing else: the
+ * answer when it is accepted and on every retry, before and after a restart or an import, so no answer is kept elsewhere.
+ * @param {string[]} lines - the sitting's lines, `lines[n - 1]` the operation's @param {number} n @returns {Record<string, any>}
+ */
+export function answerOf(lines, n) {
+	const { type, target, data: d } = JSON.parse(lines[n - 1]);
+	switch (type) {
+		case 'seat.put':
+			return { ok: true, seat: d.seat, incarnation: d.incarnation };
+		case 'seat.delete':
+			return { ok: true, seat: d.seat };
+		case 'item.put':
+			return { ok: true, id: d.item, version: 1 };
+		case 'item.audience':
+		case 'item.update':
+			return { ok: true, id: d.item, version: d.version };
+		case 'item.removed':
+			return { ok: true, id: d.item };
+		case 'item.give':
+			return { ok: true, id: d.item, target };
+		case 'target.put':
+			return { ok: true, target, rev: 1, ...(d.predecessor === undefined ? {} : { values: d.result, predecessor: d.predecessor }) };
+		case 'target.move': {
+			// A move changes no value and its line carries no `rev`: the participation's is that of the last line that set one.
+			let rev = 1;
+			for (let i = n - 2; i >= 0; i--) {
+				const before = JSON.parse(lines[i]);
+				if (before.target === target && before.data?.rev !== undefined) {
+					rev = before.data.rev;
+					break;
+				}
+			}
+			return { ok: true, target, rev };
+		}
+		case 'target.audience':
+			return { ok: true, target };
+		case 'target.left':
+			return { ok: true, target, state: 'left' };
+		case 'values.correct':
+			return { ok: true, target, rev: d.rev, values: d.result };
+		case 'action':
+			return { ok: true, target, rev: d.rev, values: d.result, rolls: d.rolls };
+		default:
+			throw new Error(`No answer is made from a ${type} line`);
+	}
+}
+
+/** JSON with each object's keys in order, so two values that hold the same are the same text. @param {unknown} v */
+const canonical = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+/** @param {unknown} a @param {unknown} b */
+const same = (a, b) => canonical(a) === canonical(b);
+/** An audience as asked against one as recorded (a list is recorded without repeats). @param {unknown} asked @param {unknown} held */
+const sameAudience = (asked, held) => same(Array.isArray(asked) ? [...new Set(asked)] : asked, held);
+
+/** The line types each command's operation is recorded as. */
+const RECORDED_AS = /** @type {Record<string, string[]>} */ ({
+	'seat.put': ['seat.put'],
+	'seat.delete': ['seat.delete'],
+	put: ['item.put'],
+	audience: ['item.audience'],
+	update: ['item.update'],
+	delete: ['item.removed'],
+	'item.give': ['item.give'],
+	'target.put': ['target.put', 'target.move'],
+	'target.delete': ['target.left'],
+	'target.audience': ['target.audience'],
+	'target.correct': ['values.correct'],
+	'target.action': ['action']
+});
+
+/**
+ * Whether a command asks for what a recorded operation's line holds: the retry of an operation whose own digest is no longer
+ * remembered (`writeOp`) is answered from its line only when this holds, and refused otherwise. It compares what the line
+ * keeps of the command; what a line never holds (an item's `data`, a participation's copy and basics) cannot be compared.
+ * @param {string} line @param {string} kind - the kind `writeOp` was given @param {Record<string, any>} p - the command
+ */
+export function asks(line, kind, p) {
+	const { type, generation, target, data: d } = JSON.parse(line);
+	if (generation !== p.generation || !RECORDED_AS[kind]?.includes(type)) return false;
+	switch (type) {
+		case 'seat.put':
+			return d.seat === p.seat && (p.name === undefined || (typeof p.name === 'string' && p.name.trim() === d.name));
+		case 'seat.delete':
+			return d.seat === p.seat;
+		case 'item.put':
+			return d.item === p.item?.id && d.type === p.item?.type && sameAudience(p.item?.audience, d.audience);
+		case 'item.audience':
+			// A Hide applies whatever version it names: only a Show's version is the one before the line's.
+			return d.item === p.id && sameAudience(p.audience, d.audience) && (p.audience === 'host' || p.version + 1 === d.version);
+		case 'item.update':
+			return d.item === p.id && p.version + 1 === d.version;
+		case 'item.removed':
+			return d.item === p.id;
+		case 'item.give':
+			return d.item === p.id && target === p.target;
+		case 'target.put':
+		case 'target.move': {
+			const held = target === p.target && d.seat === p.seat && d.incarnation === p.incarnation && (p.person === undefined || d.person === p.person);
+			if (type === 'target.move') return held && p.values === undefined && p.sheet === undefined && p.basics === undefined && p.predecessor === undefined;
+			return held && (p.predecessor === undefined ? d.predecessor === undefined && same(p.values ?? {}, d.result) : d.predecessor === p.predecessor);
+		}
+		case 'target.left':
+			return target === p.target;
+		case 'target.audience':
+			return target === p.target && sameAudience(p.audience, d.audience);
+		case 'values.correct':
+			return target === p.target && d.expect === p.expect && same(p.set, d.set);
+		case 'action':
+			return target === p.target && d.action === p.action && same(p.ref, d.ref) && same(p.input ?? {}, d.input);
+		default:
+			return false;
+	}
 }
 
 /**
