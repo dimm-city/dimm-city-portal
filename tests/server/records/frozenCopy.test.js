@@ -99,7 +99,7 @@ describe('files follow what refers to them', () => {
 		await t.close();
 	});
 
-	test('files are pictures of at most a megabyte and at most twenty, put by the site, the operator or the host, and taken away by the same', async () => {
+	test('files are pictures of at most a megabyte and at most a hundred, put by the site, the operator or the host, and taken away by the same', async () => {
 		const t = await world();
 		const put = (id, bytes, type, key) => putFile(t.api, t.table, id, bytes, key, type);
 		assert.equal((await put('text', Buffer.from('<script>alert(1)</script>'), 'image/png')).status, 400, 'bytes that are not the picture they say');
@@ -108,8 +108,8 @@ describe('files follow what refers to them', () => {
 		assert.equal((await put('p1', png(3), 'image/png', t.asHost())).status, 200, 'the host may');
 		assert.equal((await put('p2', png(3), 'image/png', t.asBo())).status, 403, 'a player may not');
 		assert.equal((await putFile(t.api, t.table, 'x', png(), null)).status, 401);
-		for (let i = 0; i < 17; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
-		assert.equal((await put('one-too-many', png(), 'image/png')).status, 409);
+		for (let i = 0; i < 97; i++) assert.equal((await put(`f${i}`, png(i), 'image/png')).status, 200, `file ${i}`);
+		assert.equal((await put('one-too-many', png(), 'image/png')).status, 413);
 		const type = await file(t, t.site.key, 'p1');
 		assert.deepEqual([type.type, type.bytes], ['image/png', png(3)]);
 		assert.equal((await t.table.send('DELETE', '/files/p1', {}, t.asHost())).status, 200);

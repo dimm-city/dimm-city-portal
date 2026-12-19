@@ -339,7 +339,7 @@ describe('End from Pause, acknowledgement and a forced close', () => {
 		]) assert.equal((await t.table.send(method, path, body)).status, 409, `${method} ${path}`);
 		assert.equal((await t.api.call(t.site.key, 'POST', '/rooms/c12/sittings', { op: opId() })).status, 409, 'no new sitting');
 		assert.equal((await t.api.call(t.site.key, 'PUT', '/rooms/c12', { name: 'again' })).status, 409);
-		assert.deepEqual((await t.view()).targets, [], 'the sitting’s participations are gone');
+		assert.equal((await t.view()).targets, undefined, 'the sitting’s participations are not shown');
 		await t.close();
 	});
 

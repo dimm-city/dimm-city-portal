@@ -7,8 +7,29 @@ export const MAX_ITEMS = 100;
 /** Every id ever used at the table, deleted ones included: a deleted id is never used again. */
 export const MAX_ITEM_IDS = 1000;
 export const MAX_ITEM_JSON = 10000;
-/** How many item operations are remembered for a repeat. */
+/** How many operations are remembered for a repeat, besides those the sitting's record holds, which are remembered for the whole sitting. */
 export const MAX_ITEM_OPS = 500;
+
+/** Forget the oldest operations past the limit, never one the record holds. @param {Map<string, unknown>} ops @param {Map<string, number>} held */
+export function forgetOps(ops, held) {
+	for (const op of ops.keys()) {
+		if (ops.size <= MAX_ITEM_OPS) break;
+		if (!held.has(op)) ops.delete(op);
+	}
+}
+
+/**
+ * Give an item to a participation: only the record holds it, the Portal does not move anything. Changes nothing.
+ * @param {{ items: Map<string, Item>, itemsGone: Set<string>, targets: Map<string, { state: string }> }} session
+ * @param {Record<string, any>} p - `{ id, target }`
+ */
+export function decideGive({ items, itemsGone, targets }, p) {
+	if (typeof p.id !== 'string' || !items.has(p.id)) return itemsGone.has(p.id) ? { error: 'That item was deleted.', status: 409 } : { error: 'No such item.', status: 404 };
+	const target = typeof p.target === 'string' ? targets.get(p.target) : undefined;
+	if (!target) return { error: 'No such participation.', status: 404 };
+	if (target.state === 'left') return { error: 'That participation has left.', status: 409 };
+	return { answer: { ok: true, id: p.id, target: p.target }, record: { type: 'item.give', target: p.target, data: { item: p.id } }, apply() {} };
+}
 const MAX_ID_LENGTH = 128;
 const MAX_TYPE_LENGTH = 64;
 const MAX_ITEM_FILES = 16;

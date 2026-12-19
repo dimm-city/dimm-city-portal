@@ -33,6 +33,7 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'items.audience': ['operator', 'site', 'host'],
 	'items.update': ['operator', 'site', 'host'],
 	'items.delete': ['operator', 'site', 'host'],
+	'items.give': ['operator', 'site', 'host'],
 	'targets.put': ['operator', 'site'],
 	'targets.delete': ['operator', 'site'],
 	'targets.audience': ['operator', 'site'],

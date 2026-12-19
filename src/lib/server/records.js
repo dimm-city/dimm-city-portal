@@ -19,6 +19,7 @@ export const MAX_RECORD_OPS = 5000;
  *   the table's current sitting; another sitting's are read from storage when asked for
  * @property {{ id: string, firstN: number|null, lastN: number|null }[]} generations - every generation of the sitting, in order
  * @property {Record<string, any>|null} header - what the last Pause or the End answered; null until one
+ * @property {Map<string, number>} [ops] - in memory: each recorded operation id and its `n`, built from the lines when first asked (`opsOf`); a retry of any of them, at any distance, is known
  * @property {{ id: string, incarnation: number, name: string, host: boolean }[]} [seats] - the seats as they were at the freeze, for its export
  */
 
@@ -26,7 +27,13 @@ export const MAX_RECORD_OPS = 5000;
 export const newRecord = (generation) => ({ state: 'active', count: 0, lines: [], generations: [{ id: generation, firstN: null, lastN: null }], header: null });
 
 /** What the table's metadata keeps of a record: everything but its lines. @param {SittingRecord} rec */
-export const kept = ({ lines: _lines, ...rest }) => rest;
+export const kept = ({ lines: _lines, ops: _ops, ...rest }) => rest;
+
+/** The operation ids a record holds, each with its `n`: built from the lines once, then kept up by `append`. @param {SittingRecord|undefined} rec @returns {Map<string, number>} */
+export function opsOf(rec) {
+	if (!rec) return new Map();
+	return (rec.ops ??= new Map((rec.lines ?? []).map((line) => JSON.parse(line)).map(({ op, n }) => [op, n])));
+}
 
 /**
  * The lines of a record as storage holds them: each line was appended after a line feed, and a line whose write was not
@@ -70,7 +77,7 @@ export function append(rec, { seq, op, generation, at, actor, type, target, data
 	const n = rec.count + 1;
 	const line = JSON.stringify({ n, seq, op, generation, at, actor, type, ...(target === undefined ? {} : { target }), data });
 	const generations = rec.generations.map((g) => (g.id === generation ? { ...g, firstN: g.firstN ?? n, lastN: n } : g));
-	return { rec: { ...rec, count: n, lines: [...(rec.lines ?? []), line], generations }, line };
+	return { rec: { ...rec, count: n, lines: [...(rec.lines ?? []), line], ops: new Map(opsOf(rec)).set(op, n), generations }, line };
 }
 
 /** A new generation (a Resume) starts empty. @param {SittingRecord} rec @param {string} generation @returns {SittingRecord} */

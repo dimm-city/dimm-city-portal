@@ -8,7 +8,8 @@ import { maySee } from './items.js';
 import { basicsFiles, mayRead } from './targets.js';
 
 export const MAX_FILE_BYTES = 1_000_000;
-export const MAX_FILES = 20;
+export const MAX_FILES = 100;
+export const MAX_TABLE_FILE_BYTES = 20_000_000;
 export const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** What each type begins with, so a file is the picture it says it is. */

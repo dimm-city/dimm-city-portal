@@ -10,9 +10,9 @@
 import { cleanAudience } from './items.js';
 import { MAX_ITEMS } from './items.js';
 import { MAX_TARGETS, valuesOk } from './targets.js';
-import { MAX_FILES, MAX_FILE_BYTES, isPicture, itemFiles } from './files.js';
+import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles } from './files.js';
 import { targetFiles } from './targets.js';
-import { MAX_RECORD_OPS } from './records.js';
+import { MAX_RECORD_OPS, sha256 } from './records.js';
 
 export const FORMAT = 'dimm-city-portal-room/1';
 /** What an import may be as sent: a room's files are most of it. */
@@ -82,9 +82,10 @@ export function readExport(doc) {
 	if (!list(d.files, MAX_FILES)) return no('its files');
 	for (const f of d.files) {
 		const bytes = plain(f) && typeof f.data === 'string' ? Buffer.from(f.data, 'base64') : null;
-		if (!bytes || typeof f.id !== 'string' || !ID.test(f.id) || files.has(f.id) || bytes.length > MAX_FILE_BYTES || !isPicture(f.type, bytes)) return no('a file');
+		if (!bytes || typeof f.id !== 'string' || !ID.test(f.id) || files.has(f.id) || bytes.length > MAX_FILE_BYTES || !isPicture(f.type, bytes) || f.sha256 !== sha256(bytes)) return no('a file, or its sha256');
 		files.set(f.id, { type: f.type, bytes });
 	}
+	if ([...files.values()].reduce((n, f) => n + f.bytes.length, 0) > MAX_TABLE_FILE_BYTES) return no('its files are more than 20 MB');
 	if ([...d.items.map(itemFiles), ...d.targets.map(targetFiles)].flat().some((f) => !files.has(f))) return no('it names a file it does not hold');
 	const b = d.board;
 	if (!plain(b) || !whole(b.uptoId, 0) || !whole(b.ownersUptoId, 0) || !Array.isArray(b.elements) || !plain(b.tokens) || !Array.isArray(b.owners) || !Array.isArray(b.commands)) return no('its board');

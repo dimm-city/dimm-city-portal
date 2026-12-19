@@ -9,10 +9,10 @@ export { createFileStorage } from './fileStorage.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { takeToken, forgetFull } from './rateLimit.js';
 import { boundUnread } from './unreadBound.js';
-import { decideItem, itemFor, MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
+import { decideGive, decideItem, forgetOps, itemFor, MAX_ITEM_JSON } from './items.js';
 import { decideTarget, mayRead, targetFiles, targetFor, MAX_SHEET_JSON } from './targets.js';
-import { MAX_RECORD_OPS, actorOf, append, freezeHeader, kept, newRecord, operationsText, receiptOf, resumed, sha256, storedLines } from './records.js';
-import { FILE_ID_PATTERN, MAX_FILES, isPicture, itemFiles, mayReadFile } from './files.js';
+import { MAX_RECORD_OPS, actorOf, append, freezeHeader, kept, newRecord, operationsText, opsOf, receiptOf, resumed, sha256, storedLines } from './records.js';
+import { FILE_ID_PATTERN, MAX_FILES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, mayReadFile } from './files.js';
 import { exportText, readExport } from './roomExport.js';
 import { decideAction, installRuleSets, pinKey } from './rulesets.js';
 import { authorize, ID_PATTERN, NO_CALLER, owns } from './callers.js';
@@ -2226,6 +2226,8 @@ export function createPortalServer(io, options = {}) {
 				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
 				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
 			}
+			case 'items.give':
+				return writeOp(session, caller, command, 'item.give', p, 'active', () => decideGive(session, p));
 			case 'targets.put':
 			case 'targets.delete':
 			case 'targets.audience':
@@ -2273,6 +2275,8 @@ export function createPortalServer(io, options = {}) {
 			const run = async (done) => {
 				const seen = session.itemOps.get(op);
 				if (seen) return done(seen.digest === digest ? seen.answer : fail(409, 'That operation id was already used for a different change.'));
+				// The sitting's record remembers its operations to the end of the sitting; an imported one has lost their answers.
+				if (opsOf(session.records.get(session.sittingId)).has(op)) return done(fail(409, 'That operation was recorded already.'));
 				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
 				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.'));
 				if (fence !== 'none') {
@@ -2286,20 +2290,17 @@ export function createPortalServer(io, options = {}) {
 					return done(fail(status ?? 400, error, more));
 				}
 				const itemOps = new Map(session.itemOps).set(op, { digest, answer: decided.kept ?? decided.answer });
-				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
 				// A write inside a sitting takes the room's next number; one the record holds also takes the sitting's next `n`.
 				const seq = fence === 'active' ? session.seq + 1 : session.seq;
 				let records = decided.change?.records ?? session.records;
 				/** @type {string|null} */
 				let line = null;
 				if (decided.record && session.api) {
-					const rec = records.get(session.sittingId) ?? newRecord(session.generationId);
-					if (rec.count >= MAX_RECORD_OPS) return done(fail(409, 'This sitting\u2019s record is full: end the sitting.'));
-					const entry = { seq, op, generation: session.generationId, at: isoNow(), actor: actorOf(caller), ...decided.record };
-					const appended = append(rec, entry);
-					line = appended.line;
-					records = new Map(records).set(session.sittingId, appended.rec);
+					const added = recordLine(session, records, { seq, op, actor: actorOf(caller), ...decided.record });
+					if (!added) return done(fail(409, 'This sitting\u2019s record is full: end the sitting.'));
+					({ line, records } = added);
 				}
+				forgetOps(itemOps, opsOf(records.get(session.sittingId)));
 				await decided.prepare?.();
 				return store(
 					session,
@@ -2328,6 +2329,17 @@ export function createPortalServer(io, options = {}) {
 				player
 			);
 		});
+	}
+
+	/**
+	 * The sitting's records with one more operation, and the line storage appends; null when the sitting's record is full.
+	 * @param {SessionRecord} session @param {SessionRecord['records']} records @param {{ seq: number, op: string, actor: Record<string, any>, type: string, target?: string, data: Record<string, any> }} entry
+	 */
+	function recordLine(session, records, entry) {
+		const rec = records.get(session.sittingId) ?? newRecord(session.generationId);
+		if (rec.count >= MAX_RECORD_OPS) return null;
+		const appended = append(rec, { ...entry, generation: session.generationId, at: isoNow() });
+		return { line: appended.line, records: new Map(records).set(session.sittingId, appended.rec) };
 	}
 
 	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} change */
@@ -2567,6 +2579,8 @@ export function createPortalServer(io, options = {}) {
 		const seat = (caller.kind === 'seat' && session.players.get(caller.seat)) || session.host;
 		const who = viewer(seat, caller.kind === 'seat' ? caller.person : null);
 		const staff = seat.host;
+		// A closed table is its state and its receipt: nothing of the sitting it discarded.
+		if (session.closed) return { ok: true, room: session.sessionId, name: session.name, state: 'closed', receipt: session.closed };
 		return {
 			ok: true,
 			room: session.sessionId,
@@ -2735,7 +2749,8 @@ export function createPortalServer(io, options = {}) {
 		const receipt = { op: p.op, room: session.sessionId, sitting: session.sittingId || null, generation: session.generationId || null, state: 'closed', at: isoNow(), finalSeq: session.seq, discarded: unfinished };
 		const records = new Map(session.records);
 		if (unfinished) records.delete(session.sittingId);
-		const targets = new Map();
+		// An ended sitting is kept whole, its participations too: its export is still the bytes its header names.
+		const targets = unfinished ? new Map() : session.targets;
 		return {
 			change: { closed: receipt, sittingEnded: true, paused: false, targets, records },
 			answer: receipt,
@@ -2814,7 +2829,7 @@ export function createPortalServer(io, options = {}) {
 	 */
 	async function exportDoc(session, state, rec, pause) {
 		const files = [];
-		for (const [id, f] of session.files) files.push({ id, type: f.type, data: ((await fileBytes?.get(session.sessionId, id)) ?? Buffer.alloc(0)).toString('base64') });
+		for (const [id, f] of session.files) files.push({ id, type: f.type, sha256: f.sha256, data: ((await fileBytes?.get(session.sessionId, id)) ?? Buffer.alloc(0)).toString('base64') });
 		/** @type {Record<string, string>} */
 		const tokens = {};
 		for (const q of session.players.values()) if (q.tokenComponentId !== null) tokens[q.id] = q.tokenComponentId;
@@ -2847,13 +2862,13 @@ export function createPortalServer(io, options = {}) {
 
 	/**
 	 * `GET …/export`: the frozen sitting's room, as the bytes whose digest the record's header carries. Only the room's own
-	 * paused or ended sitting can be exported; a closed table exports nothing.
+	 * paused or ended sitting can be exported, also on a table closed after it ended; the sitting a close discarded is not kept.
 	 * @param {SessionRecord} session @param {Record<string, any>} p
 	 */
 	function exportRoom(session, p) {
 		return inTurn(session, async () => {
 			const rec = session.records.get(session.sittingId);
-			if (session.closed || !rec?.header || rec.state === 'active' || (p.sitting !== undefined && p.sitting !== session.sittingId)) {
+			if (!rec?.header || rec.state === 'active' || (p.sitting !== undefined && p.sitting !== session.sittingId)) {
 				return fail(409, 'Only the room\u2019s paused or ended sitting can be exported.');
 			}
 			const pause = rec.header.state === 'paused' ? { op: rec.header.op, at: rec.header.at } : null;
@@ -2903,7 +2918,8 @@ export function createPortalServer(io, options = {}) {
 		}
 		if (files.has(id)) return { error: 'That file is at the table already; a file id is put once.', status: 409 };
 		if (!isPicture(p.type, p.bytes)) return { error: 'A file is a PNG, JPEG, WebP or GIF picture of at most 1 000 000 bytes.', status: 400 };
-		if (files.size >= MAX_FILES) return { error: 'The table has as many files as it can hold.', status: 409 };
+		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413 };
+		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: 'The table\u2019s files may be 20 MB in all.', status: 413 };
 		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes) });
 		return {
 			change: { files },
@@ -3504,6 +3520,7 @@ export function createPortalServer(io, options = {}) {
 		through('itemAudience', 'items.audience');
 		through('itemUpdate', 'items.update');
 		through('itemDelete', 'items.delete');
+		through('itemGive', 'items.give');
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');
 
@@ -3688,6 +3705,7 @@ export function createPortalServer(io, options = {}) {
 			if (wait) return tooFast('requestDiceRoll', wait);
 			inOrder(session, () => {
 				if (session.paused) return sendError('The sitting is paused.');
+				if (session.api && session.sittingEnded) return sendError('The sitting has ended.');
 				const asked = parseDice(data?.expression);
 				if ('error' in asked) return sendError(asked.error);
 
@@ -3789,11 +3807,25 @@ export function createPortalServer(io, options = {}) {
 					...(to ? { to } : {})
 				};
 				const diceRolls = trimFeed([...session.diceRolls, roll], MAX_DICE_ROLLS, session.players);
+				// A public roll is in the sitting's record; a private one never is.
+				const seq = session.seq + 1;
+				let records = session.records;
+				/** @type {string|null} */
+				let line = null;
+				if (session.api && !to) {
+					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
+					if (!added) return sendError('This sitting\u2019s record is full: end the sitting.');
+					({ line, records } = added);
+				}
 				return store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) })),
+					async () => {
+						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
+						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }));
+					},
 					() => {
 						player.diceState = nextState;
+						if (line) Object.assign(session, { seq, records });
 						session.diceRolls = diceRolls;
 						sendWhere(session, 'diceRollResult', roll, (seat) => isForSeat(seat, roll));
 					},
@@ -3912,7 +3944,7 @@ export function createPortalServer(io, options = {}) {
 			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), delete: call('rooms.delete') },
 			sittings: { start: call('sittings.start'), pause: sittingTo('paused'), resume: sittingTo('active'), end: sittingTo('ended') },
 			seats: { put: call('seats.put'), delete: call('seats.delete'), invite: call('seats.invite') },
-			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete') },
+			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete'), give: call('items.give') },
 			targets: { put: call('targets.put'), delete: call('targets.delete'), audience: call('targets.audience') },
 			values: { correct: call('values.correct') },
 			sites: { create: call('sites.create'), list: call('sites.list'), revoke: call('sites.revoke') }

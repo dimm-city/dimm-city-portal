@@ -292,7 +292,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
-| `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
+| `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete`, `itemGive` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
 | `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -678,15 +678,22 @@ The hub never reads `data`: it must be plain JSON of at most 10 000 characters. 
 in all (deleted ones count).
 
 - `itemPut { op, sitting, generation, item: { id, type, audience, audiences?, data } }`, `itemAudience { ..., id, audience, version }`,
-  `itemUpdate { ..., id, version, data }`, `itemDelete { ..., id }`. Host only, each with an ack `{ ok: true, id, version }`
+  `itemUpdate { ..., id, version, data }`, `itemDelete { ..., id }`, `itemGive { ..., id, target }` (4.10, below). Host only, each with an ack `{ ok: true, id, version }`
   (`{ ok: true, id }` for a delete) or `{ ok: false, error }`. They are stored with the operation id, sitting and generation
   before anyone, the host included, is told, in the session's write order, and refused when the sitting has ended or is
   paused or the generation is not the room's. `itemAudience` and `itemUpdate` must name the item's current `version`; every
   accepted change adds 1. **Hiding wins**: a change of audience to `'host'` applies whatever version it names, so a Show made
   against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
   put) brings it back.
-- An accepted operation is remembered (the last 500, stored with the table): the same `op` with the same content gets the same
-  answer and changes nothing twice, with other content it is refused. A refused operation is not remembered.
+- **A gift** is `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` (the design names no route; this is the
+  Portal's), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
+  record, `target` the receiving participation and `data: { item }`, its actor whoever gave it. An unknown item or participation is
+  404, a deleted item or a participation that has left 409. Put, audience, update and removal of an item are in the record too, with
+  the item's id and what changed and never its `data`.
+- An accepted operation is remembered (the last 500, stored with the table; every operation the sitting's record holds, up to its 5000,
+  for the whole sitting): the same `op` with the same content gets the same answer and changes nothing twice, with other content it
+  is refused. A refused operation is not remembered. A record imported from an export has lost its answers: a retry of one of its
+  operations is 409, not applied again.
 - **One check decides every send**: `itemFor(seat, item)` (`src/lib/server/items.js`, built on `maySee`). The host sees every
   item. A player is sent `{ id, type, data }` of an item only when its audience is `'everyone'` or lists their seat,
   never its audience or its version (a version would count the changes made while the player could not see it); a seat
@@ -728,7 +735,7 @@ API as the site; whoever reads the folder has the operator key anyway, so the fo
 `{ name, settings: { invites } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
-or with `data`), `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
+or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience`) and `POST .../targets/{target}/values`
 (`values.correct`; the design names no route for it, this one is the Portal's). Closing with receipts, export, records,
 acknowledgement, files and the events feed are not built.
 
@@ -787,19 +794,20 @@ with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/reco
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
-drops the lines; the same ack sent again answers the same, also after a close. A table keeps at most 5000 operations in a sitting; ended
+drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting; ended
 sittings not acknowledged are not counted.
 
 **Close.** `PATCH /rooms/{room} { op, state: "closed" }` (any other state is 400) names no generation and works in any state, a Pause
 included. It discards the unfinished sitting and its record, ends every socket's seat (a ticket gets nothing afterwards) and answers the
 receipt `{ op, room, sitting, generation, state, at, finalSeq, discarded }`; a repeat of the close, under any op id, answers that receipt
 again, also after the room was deleted. The room accepts nothing but `ack` and `delete` afterwards, and its id is never opened again.
+`GET /rooms/{room}` of a closed room is `{ ok, room, name, state: "closed", receipt }`: no items, participations or seats. A sitting that had ended before the close is kept and is still exported, byte for byte as its header's `export.digest` names it; the discarded one is not.
 
 **Export and import.** `GET /rooms/{room}/export?sitting=` is the frozen sitting's room (`dimm-city-portal-room/1`: seats without
 secrets, as they were frozen, participations, items, files as base64, the board, and for a Pause the record so far). The Portal draws
 no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
 `commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
-record's header. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
+record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.put` answers it, and an import refuses one that is missing or is not its bytes'. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
 (operator or site, checked before the body is read; body up to about 40 MB) opens a room from it, all or nothing (400 names the first
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
 that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
@@ -807,8 +815,8 @@ that does not hold together); imported seats get new secrets, so tickets of the 
 must be installed at that exact version, else 409 before anyone joins. A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501.
 
-**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 20 a
-table; the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
+**Files.** `PUT|GET|DELETE /rooms/{room}/files/{id}` (`files.js`): PNG, JPEG, GIF or WebP checked by its first bytes, up to 1 MB, 100 a
+table and 20 MB in all (413 past either); the raw bytes are the body and `op`, `sitting`, `generation` are in the query. The caller is identified and allowed before a byte
 of the body is read, and the body is cut at the limit whether a length was sent or not (413). A file is put once: a put of a held id
 under another op is 409, and a delete is 409 while an item or a target names it, so what a record names stays the same picture. An item
 may name `files` (ids); a participation's copy names them in `sheet.files` and its basics as `file:<id>` values; they must exist before
