@@ -209,17 +209,19 @@ A character leaving while its player goes on with another, in a sitting with two
     { "id": "g-77d0…", "firstN": 1, "lastN": 4 },
     { "id": "g-4f2a…", "firstN": 5, "lastN": 6 } ],
   "targets": [
-    { "target": "p-81c…", "seat": "ana", "incarnation": 1, "state": "left", "leftN": 4, "lastN": 3 },
-    { "target": "p-9e07…", "seat": "ana", "incarnation": 1, "state": "present", "lastN": 6 } ] }
+    { "target": "p-81c…", "seat": "ana", "incarnation": 1, "person": "u-52…", "state": "left", "leftN": 4, "lastN": 3,
+      "rev": 2, "values": { "hp": 4, "ap": 2, "dreamCredits": 1 } },
+    { "target": "p-9e07…", "seat": "ana", "incarnation": 1, "person": "u-52…", "state": "present", "lastN": 6,
+      "rev": 2, "values": { "hp": 9, "ap": 1, "dreamCredits": 0 } } ] }
 ```
 
 ```json
-{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana","incarnation":1}}
+{"n":1,"seq":1040,"op":"s-01…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-81c…","data":{"seat":"ana","incarnation":1,"person":"u-52…","rev":1,"result":{"hp":7,"ap":2,"dreamCredits":1}}}
 {"n":2,"seq":1043,"op":"b20…","generation":"g-77d0…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"item.give","target":"p-81c…","data":{"item":"radio-2"}}
-{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","input":{"amount":3},"before":{"hp":7,"ap":2,"dreamCredits":1},"result":{"hp":4,"ap":2,"dreamCredits":1}}}
+{"n":3,"seq":1090,"op":"c9d…","generation":"g-77d0…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-81c…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":2,"before":{"hp":7,"ap":2,"dreamCredits":1},"result":{"hp":4,"ap":2,"dreamCredits":1}}}
 {"n":4,"seq":1101,"op":"s-02…","generation":"g-77d0…","at":"…","actor":{"caller":"site"},"type":"target.left","target":"p-81c…","data":{}}
-{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana","incarnation":1}}
-{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"ap":3,"dreamCredits":1},"before":{"hp":9,"ap":4,"dreamCredits":1},"result":{"hp":9,"ap":1,"dreamCredits":0}}}
+{"n":5,"seq":1130,"op":"s-03…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"target.put","target":"p-9e07…","data":{"seat":"ana","incarnation":1,"person":"u-52…","rev":1,"result":{"hp":9,"ap":4,"dreamCredits":1}}}
+{"n":6,"seq":1171,"op":"d55…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"ap":3,"dreamCredits":1},"rolls":[],"rev":2,"before":{"hp":9,"ap":4,"dreamCredits":1},"result":{"hp":9,"ap":1,"dreamCredits":0}}}
 ```
 
 *   `targets[].lastN` is the final accepted position for that participation: the last operation that named it, **not counting its `target.left`**. Its `target.put` counts, so a participation nothing happened to has the `n` of its put. `leftN` is where it left. Nothing after `leftN` names it.
@@ -251,7 +253,7 @@ PATCH /rooms/c12/targets/p-9e07…
 
 If the participation is no longer at revision 13 the Portal refuses it and says the current revision and values; the site looks again and decides. Only the named values change.
 
-Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action starts at 6:
+Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action starts at 6 (lines from a longer record, later in a sitting):
 
 ```json
 {"n":7,"seq":1180,"op":"d60…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/damage","input":{"amount":3},"rolls":[],"rev":13,"before":{"hp":8,"ap":1,"dreamCredits":0},"result":{"hp":5,"ap":1,"dreamCredits":0}}}
@@ -259,7 +261,24 @@ Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action sta
 {"n":9,"seq":1186,"op":"d61…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/attack","input":{"ap":1,"adjust":{"damage":1,"note":"house rule: high ground"}},"rolls":[{"dice":"1d20","values":[14]}],"rev":15,"before":{"hp":6,"ap":1,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":0}}}
 ```
 
-**The chain, restated.** For one participation, every operation that changes tracked values (`target.put` with its starting values at revision 1, `action`, `values.set`) has a `rev` one higher than the last, and its `before` equals the last one's `result`. A break in either is a value nothing explains.
+**The chain, restated.** A participation's `target.put` sets its starting values and is revision 1; it has a `result` and no `before`. From the next change on, every operation that changes its tracked values (`action`, `values.set`) has a `rev` one higher than the last and a `before` equal to the last one's `result`. A break in either is a value nothing explains. Operations that change no tracked value (a gift of an item) carry no `rev`.
+
+**Values and revision are kept.** A reconnect changes nothing. A Pause's export holds each participation's values and revision, and a Resume, here or on another Portal, starts from exactly those; the site does not send starting values again.
+
+**An award at the table, then a spend.** The rule set says who may take each action; an award is the host's. The Portal checks that and computes the result itself. Nothing calls the site.
+
+```json
+{"n":10,"seq":1190,"op":"h-31…","generation":"g-4f2a…","at":"…","actor":{"seat":"host","incarnation":1,"person":"u-19…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/award","input":{"dreamCredits":2,"note":"a clever plan"},"rolls":[],"rev":16,"before":{"hp":6,"ap":0,"dreamCredits":0},"result":{"hp":6,"ap":0,"dreamCredits":2}}}
+{"n":11,"seq":1194,"op":"d62…","generation":"g-4f2a…","at":"…","actor":{"seat":"ana","incarnation":1,"person":"u-52…"},"type":"action","target":"p-9e07…","data":{"action":"dimm-city/spend","input":{"dreamCredits":1},"rolls":[],"rev":17,"before":{"hp":6,"ap":0,"dreamCredits":2},"result":{"hp":6,"ap":0,"dreamCredits":1}}}
+```
+
+**A grant from the site** mirrors an award the site already recorded outside play. Its `origin` is that award's id, and **an origin is applied to a participation once**: the same origin again, under any operation id, in any generation, changes nothing and answers what the first one did. The origins applied travel in the export, so this holds across a Resume and on another Portal. A forced close discards the mirror with the rest of the sitting; the award itself is the site's and is untouched.
+
+```json
+{"n":12,"seq":1199,"op":"k-90…","generation":"g-4f2a…","at":"…","actor":{"caller":"site"},"type":"values.set","target":"p-9e07…","data":{"kind":"grant","origin":"console-award-5521","expect":17,"rev":18,"before":{"hp":6,"ap":0,"dreamCredits":1},"result":{"hp":6,"ap":0,"dreamCredits":3}}}
+```
+
+A grant says what to add (`"add": { "dreamCredits": 2 }`), a correction what a value becomes (`"set"`).
 
 **The rule set is pinned for the sitting.** Its name and version are fixed at Start, written in the export and the record's header, and a Resume, on this Portal or another, is refused before anyone joins if that exact version is not installed.
 
@@ -279,7 +298,7 @@ Damage takes HP from 8 to 5, the owner corrects it to 6, and the next action sta
 *   **End straight from Pause** is allowed: the End names the paused generation, nothing new is accepted, and its record has the Pause's operations and digest with `"state": "ended"` and the End's own `op`.
 *   **A lost End acknowledgement.** The record stays readable until it is acknowledged. After that the header stays, with `"state": "acknowledged"`, until the room is deleted, and the same acknowledgement sent again gets the same answer. So a site that does not know whether its acknowledgement arrived reads the header or sends it again; either is safe.
 
-Fixtures the Portal ships for a site to test against: a two-generation sitting; a sitting with an empty generation; a participation refused after its seat's incarnation changed; `lastN` beside a `target.left`; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting; a correction between two actions; a correction refused for a stale revision; a sheet edit that leaves tracked values alone; a grant; a Resume refused for a missing rule-set version; an action with rolls and an adjustment, replayed; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
+Fixtures the Portal ships for a site to test against: a two-generation sitting; a sitting with an empty generation; a participation refused after its seat's incarnation changed; `lastN` beside a `target.left`; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting; a correction between two actions; a correction refused for a stale revision; a sheet edit that leaves tracked values alone; a grant, the same grant sent again under a new operation id and after a Resume, and a close after a grant; an award and a spend with no site call; values and revision kept across a reconnect and a Resume; a Resume refused for a missing rule-set version; an action with rolls and an adjustment, replayed; a departure before, and refused at, a Pause and an End; End from Pause; an acknowledgement lost and retried; a close retried, and a close during a Pause.
 
 * * *
 
