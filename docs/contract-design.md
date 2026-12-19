@@ -276,7 +276,6 @@ Damage takes HP from 8 to 5, the owner corrects HP alone to 6, and the next acti
 **Access is separate from values.** Who may see something and what a value is are changed by different commands, and neither touches the other:
 
 *   a participation's `audience` says who sees its tracked values at the table (for example its owner and the host, or everyone). Changing it writes a `target.audience` operation with no `rev`;
-*   protected content is withdrawn by deleting its items and files. From then on no seat receives them and no export holds them; the record keeps only that the item was put and removed, by id, never its content;
 *   neither changes a tracked value or a revision.
 
 ### The frozen copy
@@ -303,7 +302,9 @@ PUT /rooms/c12/targets/p-9e07…
 *   **Editing stays on the site.** The rule set's view offers "Open personal sheet", a link to the site's own permission-checked page.
 *   **Live HP, AP and credits stay on the participation**, as before.
 
-**Revoking.** `DELETE` of the participation, or narrowing its audience, stops delivery at once: the copy, the totals and the files are removed from every seat that loses them, and a reconnect does not bring them back.
+**The whole admitted copy stays readable and usable to the end of the sitting**: its text, media and costs, through Pause, Resume and a same-sitting return. A purchase lost, a card unpublished or content withdrawn on the site does not alter it. The site checks eligibility when it first registers the participation and again at the next fresh sitting; the Portal checks no purchase and has no command that removes one card from a copy.
+
+**What does take effect at once:** a change of audience (sharing turned on or off), a departure (`DELETE` of the participation) and a forced close. Each stops delivery immediately: the copy, the totals and the files are removed from every seat that loses them, and a reconnect does not bring them back. An urgent removal of content is a forced close.
 
 **A character returning in the same sitting** is a new participation with a new id and a fresh audience that takes over the old one's copy and last accepted values. The site names the one it follows and sends nothing else about the character:
 
@@ -352,11 +353,11 @@ Fixtures the Portal ships for a site to test against:
 *   a participation refused after its seat's incarnation changed; a person-bound participation refused for a replacement holder and accepted for the same person reconnecting;
 *   a fresh Start that takes the starting values it is given, and a second fresh Start that takes different ones;
 *   a participation admitted mid-sitting, seeded once; a put with `values` for an existing id, refused; a departure and the same character admitted again under a new id; a disconnect and reconnect with the old values and revision;
-*   with both players seated: a participation's audience narrowed, and a protected item withdrawn; later reads and the next export honour both, and every tracked value and revision is as it was;
+*   with both players seated: a participation's audience narrowed; later reads and the next export honour it, and every tracked value and revision is as it was;
 *   an HP-only Correct table value with full `before` and `result`;
 *   registration with values, copy, basics and files: all stored or none; a second put carrying a copy, refused;
 *   a copy and totals seen by owner and host only, basics by everyone, across events, refusals, files, a reconnect and a late join; sharing turned on and off again;
-*   revocation: a participation deleted, and its audience narrowed, with the copy, totals and files gone from the seats that lose them;
+*   a participation deleted, and its audience narrowed, with the copy, totals and files gone from the seats that lose them; the whole copy still readable and usable by its audience after a Pause, a Resume and a same-sitting return; no command that removes one card;
 *   a return in the same sitting after a Pause, under a new id naming its predecessor, with the original copy and last values; a predecessor already followed, of another person, or still present, refused; a return carrying values, refused;
 *   an action naming an old revision, refused, and a record replayed under its frozen revision; an action with an unknown cost used by hand with no debit; an owner's Adjust retried under the same operation id, debited once; an Adjust that would overdraw, refused;
 *   no command by which a site can change tracked values during play: an item update to the sheet leaves them and their revision alone;
