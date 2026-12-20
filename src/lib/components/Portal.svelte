@@ -163,7 +163,8 @@
 	.invite-link {
 		word-break: break-all;
 	}
-	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. */
+	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. They scroll inside
+	   the window, with their scrollbar showing; on a phone they take less of it, so the board stays usable. */
 	.table-panels {
 		position: absolute;
 		left: 0;
@@ -174,6 +175,19 @@
 		max-width: min(24rem, 100%);
 		max-height: 60%;
 		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-gutter: stable;
+		scrollbar-width: thin;
+		scrollbar-color: var(--dc-accent) transparent;
+	}
+	@media (max-width: 40em) {
+		.table-panels {
+			max-height: 40%;
+		}
+		/* A tool's menu (the dice tray) stands where the panels do: they give way while it is open */
+		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels {
+			visibility: hidden;
+		}
 	}
 	.portal-container.in-session {
 		width: 100%;
