@@ -16,6 +16,8 @@ The portal configuration defines various settings that control its behavior and 
 
 - **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
+- **onSitting**: A function the Portal calls with `{ sitting, generation, paused, ended }`, where the table's sitting stands as the hub says it: when the page joins or rejoins, at a Start and at each Pause, Resume and End. A lost connection does not call it, so a page that embeds the Portal can show a Pause as a Pause and a dropped connection as one. It is the same for any game; the Portal keeps no state for it.
+
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
 - **assetsBase**: Where the files the portal needs are served (the icon sprite, the token placeholder image and the dice textures and sounds), as a path or URL without a trailing slash. It is put in front of every asset path the portal uses: `/assets/...` and `/dice/...`. The default, an empty string, is the root of the site, which is where the standalone app serves them. The icon sprite is loaded with an SVG `<use>`, which browsers only allow from the page's own origin, so `assetsBase` should point at your own site. See [Embedding the client in another site](#embedding-the-client-in-another-site).

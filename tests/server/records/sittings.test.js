@@ -18,6 +18,25 @@ function assertWholeRecord({ header, text, ops, type }) {
 }
 
 describe('the record of a sitting', () => {
+	test('a seat is told where the sitting stands when it joins and at each Pause, Resume and End (the embedding page\u2019s onSitting)', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const phase = (e) => ({ paused: e.paused, ended: e.ended ?? false });
+		assert.deepEqual(phase(received(ana, 'sessionJoined')[0][0]), { paused: false, ended: false });
+		await t.pause();
+		await until(() => received(ana, 'sittingChanged').length === 1, 'the Pause to reach the seat');
+		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
+		assert.deepEqual(phase(received(bo, 'sessionJoined')[0][0]), { paused: true, ended: false }, 'a seat joining during a Pause is told so');
+		await t.resume();
+		await until(() => received(ana, 'sittingChanged').length === 2, 'the Resume to reach the seat');
+		assert.deepEqual(received(ana, 'sittingChanged').map(([e]) => phase(e)), [{ paused: true, ended: false }, { paused: false, ended: false }]);
+		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		await t.end();
+		await until(() => received(again, 'sittingChanged').length === 1, 'the End to reach the seat');
+		assert.deepEqual(phase(received(again, 'sittingChanged')[0][0]), { paused: false, ended: true });
+	});
+
 	test('a two-generation sitting: each generation lists its first and last n, and the digest is over the bytes served', async () => {
 		const t = await world();
 		const first = t.table.generation;

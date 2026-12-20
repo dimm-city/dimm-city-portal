@@ -114,6 +114,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		sitting: session.sittingId,
 		generation: session.generationId,
 		paused: session.paused,
+		ended: session.sittingEnded,
 		name: session.name,
 		...playersView(session),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),

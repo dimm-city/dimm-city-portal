@@ -356,8 +356,9 @@ export function connectPortal(config = {}) {
 	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('sittingStarted', onSittingStarted);
-	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string }} */ data) => {
+	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string, paused?: boolean, ended?: boolean }} */ data) => {
 		fence = { sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
+		tellSitting(data);
 	});
 	s.on('error', onPortalError);
 }
@@ -488,6 +489,7 @@ function onDisconnect(reason) {
 function onSittingStarted(data) {
 	if (!data || data.sessionId !== get(sessionId)) return;
 	fence = { sitting: data.sitting ?? '', generation: data.generation ?? '' };
+	tellSitting(data);
 	newSittingPictures();
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
@@ -598,6 +600,7 @@ function onSessionStarted(data) {
 		sitting: typeof data.sitting === 'string' ? data.sitting : '',
 		generation: typeof data.generation === 'string' ? data.generation : ''
 	};
+	tellSitting(data);
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;
@@ -1076,6 +1079,15 @@ const RESTARTED = 'The portal was loaded again on the server and the canvas was 
 let fence = { sitting: '', generation: '' };
 /** The sitting and generation a command made now names. */
 export const commandFence = () => fence;
+
+/**
+ * Tell the embedding page where the table's sitting stands, as the hub said it (`config.onSitting`): on joining, at a Start and
+ * at each Pause, Resume and End. A page tells a Pause from a lost connection by it.
+ * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
+ */
+function tellSitting(data) {
+	portalConfig.onSitting?.({ sitting: data?.sitting ?? null, generation: data?.generation ?? null, paused: !!data?.paused, ended: !!data?.ended });
+}
 
 /** The hub's `epoch` for the session this page is in; another one on a rejoin means the hub restarted. */
 let epoch = '';

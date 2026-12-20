@@ -54,6 +54,7 @@
  * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Defaults to a single plain `1d20`.
  * @property {string} [ruleSet] - The name of the rule set a table opened from this page plays by (the hub must have it installed: `createPortalServer(io, { ruleSets })`). Missing: a table with no rule set, which rolls what it is asked.
  * @property {Array<DiceThemeConfig>} [diceThemes] - An array containing configuration objects for available dice themes.
+ * @property {(sitting: { sitting: string|null, generation: string|null, paused: boolean, ended: boolean }) => void} [onSitting] - Called with where the table's sitting stands, as the hub says it: on joining, at a Start and at each Pause, Resume and End. It is not called for a lost connection, so a page tells the two apart.
  */
 
 /**
