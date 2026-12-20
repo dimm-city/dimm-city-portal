@@ -769,7 +769,7 @@ API as the site; whoever reads the folder has the operator key anyway, so the fo
 or with `data`), `PUT .../sittings/{sitting}/gifts`, `POST .../sittings/{sitting}/gifts/{gift}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience` and `expect`) and `POST .../targets/{target}/values`
 (`values.correct`; the design names no route for it, this one is the Portal's). The close, export, import, records, acknowledgement and
 files routes are in the paragraphs below. `GET /rooms` answers each table's `state` (`none`, `active`, `paused`, `ended`, `closed`,
-as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table.
+as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table. The operator's list also has every table a browser opened, live or kept in storage, with `owner: null`; a site's has its own tables only.
 
 **Refusal codes.** A refusal a site must tell apart carries `code` beside `error` (the text and the HTTP status are as they were); the
 names are the constants of `src/lib/server/codes.js`. The same refusal carries the same code over HTTP, from the function API, in a

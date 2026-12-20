@@ -346,6 +346,12 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 				return { room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) };
 			})
 		);
+		if (caller.kind !== 'operator') return { ok: true, rooms };
+		// The operator sees every table: the ones a browser opened too, live or stored, with no owner.
+		const browser = new Set([...sessions.values()].filter((s) => !s.api).map((s) => s.sessionId));
+		for (const id of (await storage?.browserTables?.()) ?? []) browser.add(id);
+		const opened = await Promise.all([...browser].map((id) => fetchSession(id).catch(() => null)));
+		for (const session of opened) if (session && !session.api) rooms.push({ room: session.sessionId, name: session.name, state: stateOf(session), owner: null });
 		return { ok: true, rooms };
 	}
 

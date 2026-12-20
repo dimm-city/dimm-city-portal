@@ -67,6 +67,13 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return commands;
 	}
 
+	/** The ids of the stored tables a browser opened (a table opened through the API is listed by the hub's own list of them). */
+	async function browserTables() {
+		const names = (await readdir(directory).catch(() => /** @type {string[]} */ ([]))).filter((name) => SESSION_ID_PATTERN.test(name));
+		const metas = await Promise.all(names.map((name) => readJson(path.join(directory, name, 'meta.json')).catch(() => null)));
+		return names.filter((_, i) => metas[i] && metas[i].api !== true);
+	}
+
 	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */
 	let isHeld = () => false;
 
@@ -187,6 +194,7 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
 		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
 		sweep,
+		browserTables,
 		/** @param {(id: string) => boolean} held */
 		setHeld(held) {
 			isHeld = held;

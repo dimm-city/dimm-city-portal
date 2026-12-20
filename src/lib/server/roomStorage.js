@@ -47,6 +47,8 @@ export function createRoomStorage(given, { isApiRoom }) {
 		// Optional: the screens' sign-ins; without them a restart signs them out.
 		loadSignIns: given.loadSignIns?.bind(given),
 		saveSignIns: given.saveSignIns?.bind(given),
+		// Optional: the stored tables a browser opened, for the operator's list; they are stored under their own ids.
+		browserTables: given.browserTables?.bind(given),
 		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
 	};
 	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
