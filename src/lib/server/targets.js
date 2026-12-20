@@ -111,10 +111,10 @@ const sizeOf = (v) => {
 };
 /** The UTF-8 bytes of a participation's sheet and basics as exported (`MAX_TABLE_COPY_BYTES`). @param {{ sheet: unknown, basics: unknown }} t */
 export const copyBytes = (t) => sizeOf(t.sheet) + sizeOf(t.basics);
-/** What a table's participations and gift list count against `MAX_TABLE_COPY_BYTES`. @param {Iterable<{ sheet: unknown, basics: unknown }>} targets @param {unknown[]|null|undefined} gifts */
 /** The refusal of a change that would take the table's sheets, basics and gift list past their budget. */
 export const full = { error: `The table's sheets, basics and gift list may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
 
+/** What a table's participations and gift list count against `MAX_TABLE_COPY_BYTES`. @param {Iterable<{ sheet: unknown, basics: unknown }>} targets @param {unknown[]|null|undefined} gifts */
 export const tableCopyBytes = (targets, gifts) => [...targets].reduce((n, t) => n + copyBytes(t), gifts ? sizeOf(gifts) : 0);
 
 /** @param {unknown} v */
