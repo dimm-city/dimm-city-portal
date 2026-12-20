@@ -67,11 +67,17 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return commands;
 	}
 
-	/** The ids of the stored tables a browser opened (a table opened through the API is listed by the hub's own list of them). */
+	/**
+	 * The stored tables a browser opened, as their metadata says, for the operator's list: read from the files, never loaded, so a
+	 * listing holds no table and keeps none from the sweep (a table opened through the API is listed by the hub's own list of them).
+	 */
 	async function browserTables() {
 		const names = (await readdir(directory).catch(() => /** @type {string[]} */ ([]))).filter((name) => SESSION_ID_PATTERN.test(name));
 		const metas = await Promise.all(names.map((name) => readJson(path.join(directory, name, 'meta.json')).catch(() => null)));
-		return names.filter((_, i) => metas[i] && metas[i].api !== true);
+		return names.flatMap((id, i) => {
+			const m = metas[i];
+			return m && m.api !== true ? [{ id, name: m.name, closed: m.closed ?? null, sittingId: m.sittingId, sittingEnded: m.sittingEnded === true, paused: m.paused === true }] : [];
+		});
 	}
 
 	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */

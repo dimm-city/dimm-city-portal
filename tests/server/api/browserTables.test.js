@@ -1,6 +1,8 @@
 // The operator sees every table (docs/contract-design.md, "An operator can see and manage every table"): the ones opened in a browser
 // too, with where each stands, and reads, closes and deletes them by the same commands as any other.
 import { test, after } from 'node:test';
+import { readdir, utimes } from 'node:fs/promises';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
@@ -27,14 +29,22 @@ test('GET /rooms lists browser tables for the operator, not for a site; the oper
 	assert.ok(!(await api.call(api.operator, 'GET', '/rooms')).body.rooms.some((r) => r.room === created.sessionId), 'gone from the list');
 });
 
-test('a browser table kept in storage is listed after a restart, before anyone opens it again', async (ctx) => {
+test('a browser table kept in storage is listed after a restart, before anyone opens it again, without loading it, and the sweep still removes it when it expires', async (ctx) => {
 	const dir = await tmpDir();
 	const first = await startApi({ storage: createFileStorage(dir) });
 	const created = await createSession(await first.connect(), 'Kept Game');
 	await first.hub.flush();
 	await first.close();
-	const again = await startApi({ storage: createFileStorage(dir) });
+	const storage = createFileStorage(dir, { retentionMs: 60_000 });
+	const again = await startApi({ storage });
 	ctx.after(() => again.close());
 	const listed = (await again.call(again.operator, 'GET', '/rooms')).body.rooms;
 	assert.deepEqual(listed.map((r) => [r.room, r.name]), [[created.sessionId, 'Kept Game']]);
+
+	// The list read the files: the table is not loaded, so it is not held, and the sweep still removes it once it has expired.
+	const old = new Date(Date.now() - 2 * 60_000);
+	const folder = path.join(dir, created.sessionId);
+	for (const name of [created.sessionId, ...(await readdir(folder)).map((f) => path.join(created.sessionId, f))]) await utimes(path.join(dir, name), old, old);
+	await storage.sweep();
+	assert.deepEqual((await again.call(again.operator, 'GET', '/rooms')).body.rooms, [], 'swept: no table was held by the list');
 });
