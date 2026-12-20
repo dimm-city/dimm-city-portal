@@ -202,4 +202,15 @@ describe('Show', () => {
 		const { ops } = await t.read();
 		assert.deepEqual(ops.map((o) => o.type).filter((x) => x !== 'seat.put'), ['target.put'], 'Show is no operation');
 	});
+
+	test('a second Show inside the seat\u2019s command limit is refused with when to try again', async (ctx) => {
+		const t = await world({ limits: { playerCommands: { burst: 1, perSecond: 0.000001 } } });
+		ctx.after(() => t.close());
+		await t.register('hero');
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		const again = await emitAck(ana, 'targetShow', { target: 'hero' });
+		assert.equal(again.ok, false);
+		assert.ok(again.retryAfterMs > 0, JSON.stringify(again));
+	});
 });
