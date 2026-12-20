@@ -2,6 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from '../helpers/fixtures.js';
 import { layoutProblems, toasts } from '../helpers/portal.js';
@@ -187,6 +189,19 @@ test('/healthz answers 200 before the app, and the front page still comes from t
 	const front = await fetch(built);
 	expect(front.status).toBe(200);
 	expect(await front.text()).toContain('<html');
+});
+
+test('/healthz answers 503 when the data folder cannot be written: the keys are not ready and the API is off', async ({ extraServers }) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-readonly-'));
+	await fs.chmod(dir, 0o500);
+	try {
+		const url = await extraServers(await freePort(), { DATA_DIR: dir });
+		await expect.poll(() => fetch(`${url}/healthz`).then((r) => r.status)).toBe(503);
+		expect((await fetch(`${url}/portal-api/rooms`)).status).not.toBe(200);
+	} finally {
+		await fs.chmod(dir, 0o700);
+		await fs.rm(dir, { recursive: true, force: true });
+	}
 });
 
 test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session lives there', async ({

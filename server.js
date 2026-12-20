@@ -14,12 +14,14 @@ const host = process.env.HOST || '0.0.0.0';
 const API_BASE = '/portal-api';
 /** @type {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<boolean>) | undefined} */
 let serveApi;
+/** False once the hub's storage and keys failed to become ready (an unwritable DATA_DIR, say): the API is off. */
+let healthy = true;
 
-// /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK.
+// /healthz answers before the SvelteKit handler, for the image's HEALTHCHECK: 503 when the hub's storage or keys failed.
 const server = http.createServer(async (req, res) => {
 	if (req.url === '/healthz') {
-		res.writeHead(200, { 'content-type': 'text/plain' });
-		return res.end('ok');
+		res.writeHead(healthy ? 200 : 503, { 'content-type': 'text/plain' });
+		return res.end(healthy ? 'ok' : 'storage failed');
 	}
 	if (serveApi && (await serveApi(req, res))) return;
 	handler(req, res);
@@ -74,6 +76,7 @@ const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
 
 const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
 serveApi = mountApi(portalServer.handler, API_BASE);
+portalServer.ready.catch(() => (healthy = false));
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
 let stopping = false;

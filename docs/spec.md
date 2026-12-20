@@ -1567,7 +1567,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
   directory are not supported.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
-  handler (no hub involved). The image's `HEALTHCHECK` calls it with Node.
+  handler; `503` once the hub's storage or keys failed to become ready (`ready` rejected: a `DATA_DIR` it cannot write). The image's `HEALTHCHECK` calls it with Node.
 - `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci` and `npm run build`; the run stage holds
   `build/`, `server.js`, `src/lib/server/`, `package.json`, `package-lock.json` and `npm ci --omit=dev`
   (adapter-node leaves `dependencies` external), runs as `node`, with `DATA_DIR=/data` (created and owned by `node` before

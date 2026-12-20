@@ -100,7 +100,7 @@ docker run -d -p 3000:3000 -v portal-data:/data dimm-city-portal
 ```
 
 - The container runs as the non-root user `node`. A new named volume takes the owner of `/data` from the image and is writable. A bind mount (`-v /srv/portal:/data`) keeps the owner of the host directory: make it writable by uid 1000 (`chown 1000 /srv/portal`).
-- The image has a `HEALTHCHECK` that calls `/healthz`, which answers `200` with `ok` from the server itself. `docker ps` shows the state.
+- The image has a `HEALTHCHECK` that calls `/healthz`, which answers `200` with `ok` from the server itself, or `503` when the hub's storage or keys failed to become ready (a `DATA_DIR` it cannot write, say). `docker ps` shows the state.
 - Behind a reverse proxy, pass WebSocket upgrades on `/portal-hub` through (for nginx: `proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection "upgrade"`), and set `ADDRESS_HEADER` to the header your proxy sets to the client's address (for example `X-Forwarded-For`); otherwise every client shares the proxy's address and one set of per-address limits. Terminating TLS is the proxy's job.
 - `docker stop` sends `SIGTERM`; the server finishes writing sessions and exits within seconds.
 
