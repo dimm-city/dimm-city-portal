@@ -43,3 +43,17 @@ test('at 375 px the host picks Eraser and erases a stroke, picks Text and adds t
 	await expectSameCanvas([host, ari], 1);
 	expect(await elementsOfKind(ari, 'Text')).toHaveLength(1);
 });
+
+test('at 375 px the table panels give way while the dice tray is open and come back when it is closed', async ({ participant, app }) => {
+	const host = await participant('host', { viewport: { width: 375, height: 812 } });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const panels = host.locator('.table-panels');
+	await expect(panels).toBeVisible();
+	const roll = host.getByRole('button', { name: 'Roll Dice', exact: true });
+	await roll.click();
+	await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
+	await expect(panels).toBeHidden();
+	await host.keyboard.press('Escape');
+	await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeHidden();
+	await expect(panels).toBeVisible();
+});
