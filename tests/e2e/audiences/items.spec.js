@@ -12,7 +12,7 @@ test('an item shown to one player is on that player\'s page and not on the other
 	await joinSession(bo, app.url, id, 'Bo');
 
 	// The host adds a note: it starts for the host alone.
-	await host.getByText('Items', { exact: true }).click();
+	await host.getByText('Items (0)', { exact: true }).click();
 	await host.getByLabel('Item title').fill('Vault');
 	await host.getByLabel('Item text').fill(SECRET);
 	await host.getByRole('button', { name: 'Add item' }).click();

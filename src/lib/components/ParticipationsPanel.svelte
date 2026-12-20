@@ -217,6 +217,7 @@
 	}
 	.values div {
 		display: grid;
+		justify-items: center;
 	}
 	.values dd {
 		font-weight: bold;

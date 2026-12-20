@@ -41,7 +41,7 @@
 </script>
 
 {#if $isHost || $items.length}
-	<Fold title={$isHost ? 'Items' : 'Shown to you'} data-panel="">
+	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" data-panel="">
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}

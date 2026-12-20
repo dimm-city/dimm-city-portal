@@ -33,7 +33,7 @@
 </script>
 
 {#if $isHost && $gifts.length}
-	<Fold title="Gifts" data-panel="">
+	<Fold title="Gifts ({$gifts.length})" data-panel="">
 		<ul>
 			{#each $gifts as gift (gift.id)}
 				<li data-gift={gift.id}>

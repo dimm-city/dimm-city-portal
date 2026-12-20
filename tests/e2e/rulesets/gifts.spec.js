@@ -42,7 +42,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	const gear = (page) => inApp(page, ({ m, g }) => (g(m.targets).find((t) => t.id === 'rook')?.sheet?.data?.gear ?? null)?.map((x) => x.name) ?? null);
 
 	// The host gives the Lantern from the Gifts panel: it is on Ana's sheet; Bo sees the basics only.
-	await host.getByText('Gifts', { exact: true }).click();
+	await host.getByText('Gifts (2)', { exact: true }).click();
 	const give = async (name) => {
 		await host.getByLabel(`Give ${name} to`).selectOption({ label: 'Rook' });
 		await host.locator(`[data-gift="${name.toLowerCase()}"]`).getByRole('button', { name: 'Give' }).click();
