@@ -322,10 +322,7 @@ export function connectPortal(config = {}) {
 
 	invitedPortalId.set(wantedId);
 	sessionMode.set(wantedId || portalConfig.mode === 'join' ? 'join' : 'create');
-	const options = (portalConfig.diceOptions ?? []).filter(
-		(o) => o && typeof o.value === 'string' && o.value
-	);
-	diceOptions.set(options.length ? options : DEFAULT_DICE_OPTIONS);
+	diceOptions.set(diceOptionsFor(null));
 	if (wantedId && loadCredentials(wantedId)) waitForRejoin();
 
 	const socketOptions = {
@@ -495,6 +492,7 @@ function onSittingStarted(data) {
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
 	ruleSet.set(data.ruleset ?? null);
+	diceOptions.set(diceOptionsFor(data.ruleset));
 }
 
 /** @param {{ message: string; } | undefined} [error] */
@@ -524,6 +522,7 @@ function resetSession() {
 	targets.set([]);
 	gifts.set([]);
 	ruleSet.set(null);
+	diceOptions.set(diceOptionsFor(null));
 	chatOpen.set(false);
 	chatUnread.set(0);
 	chatAnnouncement.set('');
@@ -620,6 +619,7 @@ function onSessionStarted(data) {
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
 	ruleSet.set(data.ruleset ?? null);
+	diceOptions.set(diceOptionsFor(data.ruleset));
 	accessChanged();
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
@@ -1077,6 +1077,15 @@ let rebuildEditor = null;
 const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
 /** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
 let fence = { sitting: '', generation: '' };
+/**
+ * The dice buttons: the embedding page's (`config.diceOptions`) when it names any, else the table's rule set's (`views.dice`), else a
+ * plain d20. @param {any} ruleset - the table's rule set as the hub sent it, or null
+ */
+function diceOptionsFor(ruleset) {
+	const options = (portalConfig.diceOptions ?? []).filter((o) => o && typeof o.value === 'string' && o.value);
+	return options.length ? options : (ruleset?.views?.dice ?? DEFAULT_DICE_OPTIONS);
+}
+
 /** The sitting and generation a command made now names. */
 export const commandFence = () => fence;
 

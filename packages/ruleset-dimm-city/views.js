@@ -11,6 +11,13 @@ const VALUES = [
 const amounts = (prefix = '', suffix = '') => VALUES.map((v) => ({ name: `${prefix}${v.field}`, label: `${v.label}${suffix}`, kind: 'number' }));
 
 export const views = {
+	/** The dice buttons a table playing Dimm City offers: a check, two d20, and the Lucid and Surreal checks (dice.js). */
+	dice: [
+		{ label: '1d20', value: '1d20{success}' },
+		{ label: '2d20', value: '2d20' },
+		{ label: 'Lucid', value: '2d20{success}{l}' },
+		{ label: 'Surreal', value: '2d20{success}{s}' }
+	],
 	participation: {
 		/** What every seat sees of a character. */
 		basics: [{ field: 'name', label: 'Name' }],

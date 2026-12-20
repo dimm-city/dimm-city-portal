@@ -106,9 +106,9 @@ async function editorReady(page) {
  * @param {string} portal
  * @returns {Promise<string>} the session id
  */
-export async function createSession(page, url, name, portal) {
+export async function createSession(page, url, name, portal, ruleSet = undefined) {
 	await page.goto(url);
-	await createIn(page, name, portal);
+	await createIn(page, name, portal, ruleSet);
 	return (await state(page)).sessionId;
 }
 
@@ -117,9 +117,10 @@ async function dialogsClosed(page) {
 	await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
-/** Create a session from the form already on the page. @param {import('@playwright/test').Page} page */
-export async function createIn(page, name, portal) {
+/** Create a session from the form already on the page, playing by `ruleSet` when named (the front page's pick). @param {import('@playwright/test').Page} page */
+export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
+	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByLabel('Portal Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();

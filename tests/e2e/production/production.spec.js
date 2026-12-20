@@ -161,6 +161,7 @@ for (const colorScheme of ['light', 'dark']) {
 	}) => {
 		const host = await participant('host', { colorScheme });
 		await host.goto(built);
+		await host.getByLabel('Rule set for a new table').selectOption('dimm-city');
 		await host.getByLabel('Your Name').fill('Dana');
 		await host.getByLabel('Portal Name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create', exact: true }).click();

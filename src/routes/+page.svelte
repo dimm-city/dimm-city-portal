@@ -2,6 +2,7 @@
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import { acceptInvite, signedIn } from '../lib/components/PortalStore.js';
 	import { providersOn, whoAmI } from './manage/account.js';
+	import { call } from './manage/api.js';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
@@ -20,11 +21,16 @@
 		}
 	});
 	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
+	// The rule sets the hub has installed (GET /portal), by name: a table opened here plays by the one picked, or by none.
+	/** @type {string[]} */
+	let ruleSetNames = $state([]);
+	let ruleSet = $state('');
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
 		// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
+		call('GET', '/portal').then((portal) => (ruleSetNames = [...new Set((portal.ruleSets ?? []).map((/** @type {{ name: string }} */ r) => r.name))]));
 		providersOn().then(async (on) => {
 			if (on.length > 0 && (await whoAmI())) signedIn.set(true);
 		});
@@ -57,8 +63,21 @@
 	{#if !inSession}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
 		<p class="tables"><a href="/tables">Your tables</a></p>
+		{#if ruleSetNames.length}
+			<p class="tables">
+				<label>Rule set for a new table
+					<select bind:value={ruleSet}>
+						<option value="">None (plain dice)</option>
+						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
+					</select>
+				</label>
+			</p>
+		{/if}
 	{/if}
-	<Portal config={data.portalConfig} player={data.player} />
+	<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
+	{#key ruleSet}
+		<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
+	{/key}
 </section>
 
 <style>

@@ -75,11 +75,12 @@ function viewsOk(views) {
 			return value;
 		});
 		return (
-			isObject(views, [], ['participation', 'items']) &&
+			isObject(views, [], ['participation', 'items', 'dice']) &&
 			text.length <= MAX_VIEWS_JSON &&
 			JSON.stringify(JSON.parse(text)) === text &&
 			(views.participation === undefined || participationOk(views.participation)) &&
-			(views.items === undefined || itemsOk(views.items))
+			(views.items === undefined || itemsOk(views.items)) &&
+			(views.dice === undefined || (views.dice.length >= 1 && listOf(views.dice, diceOptionOk, 'value')))
 		);
 	} catch {
 		return false;
@@ -97,6 +98,8 @@ const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map(
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
 const inputOk = (/** @type {any} */ f) => isObject(f, ['name', 'label', 'kind']) && word(f.name) && word(f.label) && ['number', 'text'].includes(f.kind);
+/** A dice button of the toolbar: its label and the dice expression it rolls. */
+const diceOptionOk = (/** @type {any} */ o) => isObject(o, ['label', 'value']) && word(o.label) && word(o.value);
 const actionOk = (/** @type {any} */ a) => isObject(a, ['action', 'label', 'fields']) && word(a.action) && word(a.label) && listOf(a.fields, inputOk, 'name');
 const entryActionsOk = (/** @type {any} */ a) =>
 	isObject(a, ['path', 'key', 'label', 'cost', 'use'], ['adjust']) && [a.path, a.key, a.label, a.cost, a.use].every(word) && (a.adjust === undefined || actionOk(a.adjust));

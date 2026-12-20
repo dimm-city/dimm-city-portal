@@ -28,6 +28,13 @@ describe('item views', () => {
 		}
 	});
 
+	test('dice buttons are a list of { label, value }, each value once; any other shape is refused at startup', () => {
+		for (const dice of [[], [{ label: 'A' }], [{ label: 'A', value: '1d6', x: 1 }], [{ label: 'A', value: '1d6' }, { label: 'B', value: '1d6' }], 'x']) {
+			assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: { dice } }] }), TypeError, JSON.stringify(dice));
+		}
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: { dice: [{ label: 'd6', value: '1d6' }, { label: '2d6', value: '2d6' }] } }] }));
+	});
+
 	test('an item is drawn through its view: fields by path, a picture by file id, a safe link; text, never markup', () => {
 		const item = { type: 'handout', data: { name: 'The key', what: { kind: 'tool', note: '<b>x</b>' }, image: 'pic_1', imageAlt: 'A key', url: 'https://dimm.city/k', text: 'Old.' } };
 		assert.deepEqual(itemParts(handout, item), {

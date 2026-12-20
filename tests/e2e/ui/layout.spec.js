@@ -50,7 +50,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 }) => {
 	const name = 'Abcdefghij'.repeat(6);
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, name);
 

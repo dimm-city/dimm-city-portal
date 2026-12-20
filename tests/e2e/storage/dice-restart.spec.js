@@ -31,7 +31,7 @@ async function forcedRoll(socket, value, emit) {
 
 test('a hub restarted with a clock that is behind: the control follows the roll the hub made last', async ({ participant, app }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);

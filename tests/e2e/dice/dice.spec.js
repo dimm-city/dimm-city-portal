@@ -29,12 +29,27 @@ function hubClockFrom(at) {
 	return () => (Date.now = realNow);
 }
 
+test('the front page opens a table with no rule set and plain dice; picking an installed rule set gives its dice', async ({ participant, app }) => {
+	const plain = await participant('plain');
+	const plainId = await createSession(plain, app.url, 'Dana', 'Plain Game');
+	expect(await inApp(plain, ({ m, g }) => [g(m.ruleSet), g(m.diceOptions)])).toEqual([null, [{ label: '1d20', value: '1d20' }]]);
+	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: plainId })).ruleset).toBeNull();
+
+	const dc = await participant('dc');
+	await dc.goto(app.url);
+	await expect(dc.getByLabel('Rule set for a new table')).toHaveValue('');
+	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['None (plain dice)', 'dimm-city']);
+	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
+	expect(await inApp(dc, ({ m, g }) => g(m.diceOptions).map((o) => o.label))).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
+	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: dcId })).ruleset.name).toBe('dimm-city');
+});
+
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', { tag: '@smoke' }, async ({
 	participant,
 	app
 }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
 	await joinSession(ari, app.url, id, 'Ari');
@@ -76,7 +91,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
@@ -126,7 +141,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 test('a roll shows the roller\'s name as text: a name with markup runs nothing', async ({ participant, app }) => {
 	const name = 'A&amp;<img src=x onerror="window.__ran=1">';
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const mark = await participant('mark');
 	const bo = await participant('bo');
 	await joinSession(mark, app.url, id, name);
@@ -150,7 +165,7 @@ test('a roll shows the roller\'s name as text: a name with markup runs nothing',
 
 test('a tab that reloads while dice are rolling lists the roll only when the others see it', async ({ participant, app }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await inApp(host, ({ m }) => {
@@ -196,7 +211,7 @@ test('a tab that reloads while dice are rolling lists the roll only when the oth
 
 test('a reconnect while a roll is rolling keeps the recent-rolls list newest first', async ({ participant, app }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await inApp(ari, ({ m }) => {
@@ -226,7 +241,7 @@ test('a reconnect while a roll is rolling keeps the recent-rolls list newest fir
 
 test('a roll this page already lists stays listed across a rejoin inside the reveal time', async ({ participant, app }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	// Without the 3D roller a roll is shown at once, so the rejoin below comes long before the reveal time is up.
@@ -265,7 +280,7 @@ for (const how of ['reload', 'reconnect']) {
 		app
 	}) => {
 		const host = await participant('host');
-		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+		const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 		const ari = await participant('ari');
 		await joinSession(ari, app.url, id, 'Ari');
 
@@ -337,7 +352,7 @@ test('a roll of mine that was rolling when the connection dropped sets what come
 	app
 }) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await inApp(host, ({ m }) => {
@@ -392,7 +407,7 @@ for (const [label, anim] of [
 ]) {
 	test(`two of my rolls rolling when the connection drops: ${label}`, async ({ participant, app }) => {
 		const host = await participant('host');
-		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+		const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 		const ari = await participant('ari');
 		await joinSession(ari, app.url, id, 'Ari');
 		const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);
@@ -463,7 +478,7 @@ for (const [label, anim] of [
 // The control follows the order the hub made the rolls in, not the hub's clock: the cases below break a clock-based order.
 const seatOfAri = async (participant, app) => {
 	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	const creds = await ari.evaluate((id) => JSON.parse(localStorage.getItem('dc-portal:' + id)), id);
