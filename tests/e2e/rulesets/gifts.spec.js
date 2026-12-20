@@ -46,7 +46,8 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	const give = async (name) => {
 		await host.getByLabel(`Give ${name} to`).selectOption({ label: 'Rook' });
 		await host.locator(`[data-gift="${name.toLowerCase()}"]`).getByRole('button', { name: 'Give' }).click();
-		await expect(host.getByText(`${name} given to Rook.`)).toBeVisible();
+		await expect(host.getByRole('status').filter({ hasText: `${name} given to Rook.` })).toBeVisible();
+		expect((await toasts(host)).some((t) => t.includes('given to'))).toBe(false);
 	};
 	await give('Lantern');
 	await expect.poll(() => gear(anaPage)).toEqual(['Lantern']);

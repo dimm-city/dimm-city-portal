@@ -2,7 +2,7 @@
 	// The sitting's prepared gifts, for the host alone: Give puts one on a present character's sheet. The hub checks the caller and
 	// the character; the rule set decides how the gift goes on the sheet.
 	import { Button, Field } from '@dimm-city/ui';
-	import { Fold } from '@dimm-city/ui/game';
+	import { Fold, Notice } from '@dimm-city/ui/game';
 	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
 	import { nameOf as visibleName } from './participationView.js';
 	import { toast } from './toast.js';
@@ -10,6 +10,7 @@
 	/** The character each gift's Give picks, by gift id. @type {Record<string, string>} */
 	let picked = $state({});
 	let busy = $state('');
+	let notice = $state('');
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
 	/** @param {any} t */
@@ -21,16 +22,18 @@
 		const recipient = present.find((t) => t.id === picked[gift.id]);
 		if (busy || !recipient) return;
 		busy = gift.id;
+		notice = '';
 		const answer = await giveGift(gift.id, recipient.id);
 		busy = '';
 		if (!answer.ok) return toast.push(answer.error ?? '', { classes: ['warning'] });
-		toast.push(`${gift.name} given to ${nameOf(recipient)}.`, {});
+		notice = `${gift.name} given to ${nameOf(recipient)}.`;
 		picked[gift.id] = '';
 	}
 </script>
 
 {#if $isHost && $gifts.length}
 	<Fold title="Gifts ({$gifts.length})" data-panel="">
+		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<ul>
 			{#each $gifts as gift (gift.id)}
 				<li data-gift={gift.id}>
