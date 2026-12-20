@@ -88,6 +88,7 @@
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
  * @property {Map<string, { digest: string, answer?: Record<string, any> }>} itemOps - the last accepted operations (items, seats, participations, sittings) by operation id, oldest first, stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
+ * @property {import('./gifts.js').Gift[]|null} gifts - the sitting's prepared gifts, private to the host (`gifts.js`); null until the site puts them
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
  * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone

@@ -6,6 +6,7 @@
  *     dice?: { resolve, read, after, label },
  *     actions: { 'game/spend': { who: ['owner'], roll?: (input) => ['1d20'], act: ({ before, sheet, ref, input, rolls }) =>
  *       ({ result }) | ({ error, status? }) } },
+ *     give?: ({ data, gift, entryId }) => ({ data }) | ({ error, status? }),
  *     views?: { participation: { ... } } }
  *
  * `act` must be pure: the same `before`, `sheet`, `ref`, `input` and `rolls` give the same `result`, which is how a
@@ -13,8 +14,10 @@
  * The input is recorded as it was asked: a rule set accepts it or refuses it, and never rewrites it, so a retry is
  * recognised by its record line and a replay gives the result again. The Portal checks what comes back (the participation's
  * values, every one of them, as numbers) before anything is stored, and a rule set that throws or answers anything else is
- * a 500 that changes nothing. The Portal never reads the frozen copy or a cost; `views` is data its components draw, of the
- * shape `viewsOk` holds them to.
+ * a 500 that changes nothing. The Portal never reads a sheet or a cost; `views` is data its components draw, of the
+ * shape `viewsOk` holds them to. `give`, also pure, puts one of the sitting's prepared gifts on a sheet: it is given the sheet's
+ * `data`, the gift and `entryId` (the Give's operation id) and answers the sheet's new `data`; a table whose rule set has none
+ * takes no gift.
  */
 
 import { valuesOk, withValues } from './targets.js';
@@ -31,7 +34,7 @@ const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -52,6 +55,7 @@ export function installRuleSets(list) {
 		if (set.dice !== undefined && (!set.dice || typeof set.dice !== 'object' || DICE_FUNCTIONS.some((k) => typeof set.dice[k] !== 'function'))) {
 			throw bad(`${pinKey(set)}: dice are an object with resolve, read, after and label functions`);
 		}
+		if (set.give !== undefined && typeof set.give !== 'function') throw bad(`${pinKey(set)}: give is a function`);
 		if (set.views !== undefined && !viewsOk(set.views)) throw bad(`${pinKey(set)}: views are plain data (JSON) of at most ${MAX_VIEWS_JSON} bytes`);
 		sets.set(pinKey(set), set);
 	}

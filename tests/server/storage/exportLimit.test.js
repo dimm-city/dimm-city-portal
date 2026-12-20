@@ -93,7 +93,7 @@ describe('a table at its limits goes round', () => {
 			else assert.equal(r.status, 200, JSON.stringify(r.body));
 			n += 1;
 		}
-		assert.match(refused.body.error, /frozen copies/);
+		assert.match(refused.body.error, /sheets, basics and gift list/);
 		const view = (await api.call(site.key, 'GET', '/rooms/c12')).body;
 		assert.equal(view.targets.length, 4 + n - 1, 'the refused one is not there');
 		assert.equal((await table.send('PUT', '/targets/chain-4', { seat: 'ana', incarnation: 1, person: 'p-ana', predecessor: 'chain-3' })).status, 409, 'chain-3 is still present');

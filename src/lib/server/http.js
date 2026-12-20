@@ -163,6 +163,8 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		if (b === 'sittings' && parts.length === 3) return pick([['POST', 'sittings.start']], { room });
 		if (b === 'sittings' && parts.length === 4) return pick([['PATCH', 'sittings.change']], { room, sitting: id });
 		if (b === 'sittings' && c === 'ack' && parts.length === 5) return pick([['POST', 'sittings.ack']], { room, sitting: id });
+		if (b === 'sittings' && c === 'gifts' && parts.length === 5) return pick([['PUT', 'gifts.put']], { room, sitting: id });
+		if (b === 'sittings' && c === 'gifts' && parts[6] === 'give' && parts.length === 7) return pick([['POST', 'gifts.give']], { room, sitting: id, gift: d });
 		if (b === 'sittings' && c === 'record' && parts.length === 5) return pick([['GET', 'records.header']], { room, sitting: id });
 		if (b === 'sittings' && c === 'record' && d === 'operations' && parts.length === 6) return pick([['GET', 'records.operations']], { room, sitting: id });
 		if (b === 'files' && parts.length === 4) return pick([['PUT', 'files.put'], ['GET', 'files.get'], ['DELETE', 'files.delete']], { room, file: id });
@@ -175,7 +177,6 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			const { type, audience, audiences, files, data, ...fence } = body;
 			return { command: 'items.put', params: { ...fence, room, item: defined({ id, type, audience, audiences, files, data }) } };
 		}
-		if (b === 'items' && c === 'give' && parts.length === 5) return pick([['POST', 'items.give']], { room, id });
 		if (b === 'targets' && parts.length === 4) return pick([['PUT', 'targets.put'], ['PATCH', 'targets.audience'], ['DELETE', 'targets.delete']], { room, target: id });
 		if (b === 'targets' && c === 'actions' && parts.length === 5) return pick([['POST', 'actions.use']], { room, target: id });
 		if (b === 'targets' && c === 'values' && parts.length === 5) return pick([['POST', 'values.correct']], { room, target: id });

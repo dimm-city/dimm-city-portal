@@ -2,10 +2,11 @@
 	// The characters at the table, drawn from the table's rule set: DATA it gives (labels, fields, the buttons of actions), never
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try.
 	import { Button, Field } from '@dimm-city/ui';
-	import { correctValues, isHost, ruleSet, takeAction, targets } from './PortalStore.js';
+	import { correctValues, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { entriesAt, fileIdOf, sheetHref, valueAt } from './participationView.js';
 	import Picture from './Picture.svelte';
+	import { click } from './attach.js';
 
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
@@ -164,6 +165,10 @@
 							{/if}
 						{/each}
 
+						{#if target.shown}<small>Shown to you once by its player.</small>{/if}
+						{#if target.mine}
+							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => run(`${target.id}|show`, 'Shown to the table', () => showSheet(target.id)))}>Show my sheet to the table</Button>
+						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}
 							<details>

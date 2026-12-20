@@ -4,7 +4,7 @@
  */
 
 import { reply } from './connection.js';
-import { newOpaqueId } from './seats.js';
+import { newOpaqueId, seatWait } from './seats.js';
 import { isPlainObject } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -17,10 +17,13 @@ const wire = ({ status: _status, ...answer }) => answer;
 /**
  * @param {{
  *   api: (command: string, caller: Caller, params: Record<string, any>) => Promise<Record<string, any>>,
- *   context: (socket: import('socket.io').Socket) => { session: SessionRecord, player: PlayerRecord }|null
- * }} deps - `api`: the hub's one entry; `context`: the seat a socket is bound to (roomSockets.js)
+ *   context: (socket: import('socket.io').Socket) => { session: SessionRecord, player: PlayerRecord }|null,
+ *   show: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
+ *   showRule: import('./rateLimit.js').Rule|null
+ * }} deps - `api`: the hub's one entry; `context`: the seat a socket is bound to (roomSockets.js); `show`: a player's one-time
+ *   Show of their own sheet (`showTarget`, roomSockets.js), held to `showRule`
  */
-export function createCommandHandlers({ api, context }) {
+export function createCommandHandlers({ api, context, show, showRule }) {
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerCommands({ socket, on, callerOf }) {
 		/**
@@ -68,6 +71,16 @@ export function createCommandHandlers({ api, context }) {
 		through('itemAudience', 'items.audience');
 		through('itemUpdate', 'items.update');
 		through('itemDelete', 'items.delete');
+		// The host gives one of the sitting's prepared gifts to a present participation.
+		through('giftGive', 'gifts.give');
+		// A player shows their own sheet, once, to the seats connected now: not a command of the API, nothing is stored.
+		on('targetShow', (payload, ack) => {
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			const wait = seatWait(ctx.player, 'show', showRule);
+			if (wait) return reply(ack, { ok: false, error: 'Wait a moment before showing it again.', retryAfterMs: wait });
+			reply(ack, show(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
+		});
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');
 		// A seat takes an action of the table's rule set on a participation; the rule set says who may and computes the result.

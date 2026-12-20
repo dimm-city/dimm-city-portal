@@ -97,6 +97,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			privateForGuests: settings.privateForGuests ?? privateForGuests,
 			activeAt: Date.now(),
 			targets: new Map(),
+			gifts: null,
 			epochs: new Map([['host', 1]]),
 			epoch: randomBytes(12).toString('base64url'),
 			name: settings.name ?? p.room,
@@ -204,6 +205,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			privateForGuests: given.privateForGuests ?? privateForGuests,
 			activeAt: Date.now(),
 			targets: doc.targets,
+			gifts: doc.gifts ?? null,
 			epochs: doc.epochs,
 			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
 			diceRolls: [],
@@ -320,6 +322,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
+			...(compact || !staff ? {} : { gifts: session.gifts ?? [] }),
 			targets: [...session.targets.values()]
 				.map((target) => targetFor(who, target))
 				.filter((target) => target !== null)

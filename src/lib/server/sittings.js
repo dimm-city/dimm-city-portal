@@ -63,10 +63,10 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		if (last && storage) records.set(session.sittingId, kept(last));
 		records.set(sitting, newRecord(generation));
 		return {
-			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, files, ruleset, records },
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, files, ruleset, records },
 			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow(), ...(ruleset ? { ruleset } : {}) },
 			apply() {
-				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, files, ruleset });
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, files, ruleset });
 				// The new table is stored by now: the bytes go last, and a failure here leaves harmless orphans (no metadata names them).
 				for (const f of retired) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 				for (const s of socketsInRoom(session.sessionId)) {
@@ -153,12 +153,13 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		if (unfinished) records.delete(session.sittingId);
 		// An ended sitting is kept whole, its participations too: its export is still the bytes its header names.
 		const targets = unfinished ? new Map() : session.targets;
+		const gifts = unfinished ? null : session.gifts;
 		return {
-			change: { closed: receipt, sittingEnded: true, paused: false, targets, records },
+			change: { closed: receipt, sittingEnded: true, paused: false, targets, gifts, records },
 			answer: receipt,
 			apply() {
 				const sitting = session.sittingId;
-				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets });
+				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets, gifts });
 				if (unfinished) storage?.removeRecord?.(session.sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 				io.to(session.sessionId).emit('sittingChanged', { sitting, generation: session.generationId, paused: false, ended: true });
 				for (const s of socketsInRoom(session.sessionId)) dropSocket(session, s, 'ticketEnded');
@@ -247,6 +248,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 			items: [...session.items.values()],
 			itemsGone: [...session.itemsGone],
 			targets: [...session.targets.values()],
+			gifts: session.gifts,
 			files,
 			board: {
 				uptoId: session.snapshot?.uptoId ?? 0,

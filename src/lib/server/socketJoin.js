@@ -81,6 +81,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 				privateForGuests: policy.privateForGuests,
 				activeAt: Date.now(),
 				targets: new Map(),
+				gifts: null,
 				epochs: new Map(),
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,

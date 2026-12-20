@@ -1,14 +1,15 @@
 /**
  * The room export (design section 4 and 5a): a frozen sitting's room as one JSON document, to keep or to resume on
- * another Portal. It holds the seats, participations, items, files, the board and its fog and, for a pause, the sitting's
- * record so far. The Portal does not draw the board, so its picture is the host's last snapshot with the commands after
+ * another Portal. It holds the seats, participations, the sitting's gift list, items, files, the board and its fog and, for a
+ * pause, the sitting's record so far. The Portal does not draw the board, so its picture is the host's last snapshot with the commands after
  * it, and who owns which element; nothing before that snapshot. It holds no chat, private message or private roll, and
  * no secret: an imported seat gets a new one. `readExport` is the one place an imported document is checked: anything it
  * passes the hub can hold.
  */
 
 import { MAX_ITEMS, MAX_ITEM_IDS } from './items.js';
-import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, copyBytes, valuesOk } from './targets.js';
+import { MAX_TABLE_COPY_BYTES, MAX_TARGETS, tableCopyBytes, valuesOk } from './targets.js';
+import { readGifts } from './gifts.js';
 import { megabytes } from '../fileLimits.js';
 import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, protectedFiles } from './files.js';
 import { namedFiles } from './pictures.js';
@@ -137,11 +138,12 @@ export function readExport(doc) {
 	}
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
 	if (d.targets.some((/** @type {unknown} */ t) => !plain(t))) return no('a participation');
-	if (d.targets.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + copyBytes(t), 0) > MAX_TABLE_COPY_BYTES) return no(`its frozen copies and basics are more than ${MAX_TABLE_COPY_BYTES} bytes`);
+	if (d.gifts !== undefined && d.gifts !== null && !readGifts(d.gifts)) return no('its gift list');
+	if (tableCopyBytes(d.targets, d.gifts ?? null) > MAX_TABLE_COPY_BYTES) return no(`its sheets, basics and gift list are more than ${MAX_TABLE_COPY_BYTES} bytes`);
 	for (const t of d.targets) {
 		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || typeof t.seat !== 'string' || seats.get(t.seat)?.host || !whole(t.incarnation, 1) || t.incarnation > (reached(t.seat, seats, epochs) ?? 0) || !['present', 'left'].includes(t.state)) return no('a participation');
 		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !audienceOk(t.audience, t.inc, seats, epochs) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');
-		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s copy');
+		if (t.sheet !== null && !(plain(t.sheet) && Array.isArray(t.sheet.files))) return no('a participation\u2019s sheet');
 	}
 
 	/** @type {Map<string, { type: string, bytes: Buffer }>} */

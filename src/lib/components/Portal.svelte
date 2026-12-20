@@ -6,6 +6,7 @@
 	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
 	import ItemsPanel from './ItemsPanel.svelte';
+	import GiftsPanel from './GiftsPanel.svelte';
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
 
 	import {
@@ -121,6 +122,7 @@
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
 				<ItemsPanel />
+				<GiftsPanel />
 				<ParticipationsPanel />
 			</div>
 		{:else}

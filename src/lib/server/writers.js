@@ -50,7 +50,7 @@ export function createWriters({ storage }) {
 	/**
 	 * What is stored apart from the canvas.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change = {}) {
 		return {
@@ -69,6 +69,7 @@ export function createWriters({ storage }) {
 			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it).
 			activeAt: (session.activeAt = Date.now()),
 			targets: [...(change.targets ?? session.targets).values()],
+			gifts: change.gifts === undefined ? session.gifts : change.gifts,
 			epochs: [...(change.epochs ?? session.epochs)],
 			players: (change.players ?? [...session.players.values()]).map((p) => ({
 				id: p.id,

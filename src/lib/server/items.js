@@ -12,18 +12,6 @@ export const MAX_ITEM_JSON = 10000;
 /** How many operations are remembered for a repeat by their digest (a recorded one's answer is its line, `records.js`). */
 export const MAX_ITEM_OPS = 500;
 
-/**
- * Give an item to a participation: only the record holds it, the Portal does not move anything. Changes nothing.
- * @param {{ items: Map<string, Item>, itemsGone: Set<string>, targets: Map<string, { state: string }> }} session
- * @param {Record<string, any>} p - `{ id, target }`
- */
-export function decideGive({ items, itemsGone, targets }, p) {
-	if (typeof p.id !== 'string' || !items.has(p.id)) return itemsGone.has(p.id) ? { error: 'That item was deleted.', status: 409 } : { error: 'No such item.', status: 404 };
-	const target = typeof p.target === 'string' ? targets.get(p.target) : undefined;
-	if (!target) return { error: 'No such participation.', status: 404 };
-	if (target.state === 'left') return { error: 'That participation has left.', status: 409 };
-	return { answer: { ok: true, id: p.id, target: p.target }, record: { type: 'item.give', target: p.target, data: { item: p.id } }, apply() {} };
-}
 const MAX_ID_LENGTH = 128;
 const MAX_TYPE_LENGTH = 64;
 const MAX_ITEM_FILES = 16;

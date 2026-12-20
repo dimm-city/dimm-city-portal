@@ -90,9 +90,15 @@ export const items = writable([]);
 /**
  * The participations this seat may see, as the hub sends them: the join payload fills it, `targetChanged` and `targetRemoved`
  * change it. A seat outside a participation's audience has its id and basics only; its owner's has `mine`.
- * @type {import('svelte/store').Writable<{ id: string, basics: Record<string, any>, state?: string, values?: Record<string, number>, rev?: number, sheet?: any, mine?: boolean }[]>}
+ * @type {import('svelte/store').Writable<{ id: string, basics: Record<string, any>, state?: string, values?: Record<string, number>, rev?: number, sheet?: any, mine?: boolean, shown?: boolean }[]>}
  */
 export const targets = writable([]);
+
+/**
+ * The sitting's prepared gifts, for the host alone: the join payload fills it, `giftsChanged` sets it.
+ * @type {import('svelte/store').Writable<{ id: string, name: string, data: any }[]>}
+ */
+export const gifts = writable([]);
 
 /**
  * The table's rule set as the hub sends it (null: the table has none): its name and version, the `views` the panels draw
@@ -338,6 +344,8 @@ export function connectPortal(config = {}) {
 	s.on('itemRemoved', onItemRemoved);
 	s.on('targetChanged', onTargetChanged);
 	s.on('targetRemoved', onTargetRemoved);
+	s.on('targetShown', onTargetShown);
+	s.on('giftsChanged', (/** @type {{ gifts?: any[] }} */ data) => gifts.set(Array.isArray(data?.gifts) ? [...data.gifts] : []));
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -483,6 +491,7 @@ function onSittingStarted(data) {
 	newSittingPictures();
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
 	ruleSet.set(data.ruleset ?? null);
 }
 
@@ -511,6 +520,7 @@ function resetSession() {
 	chatMessages.set([]);
 	items.set([]);
 	targets.set([]);
+	gifts.set([]);
 	ruleSet.set(null);
 	chatOpen.set(false);
 	chatUnread.set(0);
@@ -605,6 +615,7 @@ function onSessionStarted(data) {
 	chatMessages.set(chat);
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
 	ruleSet.set(data.ruleset ?? null);
 	accessChanged();
 	sessionId.set(data.sessionId);
@@ -705,6 +716,42 @@ function onTargetChanged(target) {
 /** @param {{ id: string }} gone */
 function onTargetRemoved(gone) {
 	targets.update((all) => all.filter((t) => t.id !== gone?.id));
+}
+
+/**
+ * A player showed their own sheet to the seats here now: it is drawn as it was then, until the page joins again.
+ * @param {{ id: string, basics?: Record<string, any>, values?: Record<string, number>, rev?: number, sheet?: any }} shown
+ */
+function onTargetShown(shown) {
+	if (!get(sessionId) || typeof shown?.id !== 'string') return;
+	const { id, values, rev, sheet } = shown;
+	targets.update((all) => all.map((t) => (t.id !== id || t.values ? t : { ...t, values, rev, sheet, shown: true })));
+	toast.push('A player showed their sheet: it is under Characters.', {});
+}
+
+/**
+ * Give one of the sitting's prepared gifts to a present participation, in the host's own name. A definite answer ends the
+ * operation; a lost one keeps its id, so the caller retries with the same `op`. Null when offline.
+ * @param {{ gift: string, target: string, op: string }} give
+ */
+export function giveGift(give) {
+	if (!socket?.connected || dropped) return null;
+	return socket.timeout(10000).emitWithAck('giftGive', { ...fence, ...give });
+}
+
+/**
+ * Show this seat's own participation's sheet, once, to the seats here now. Never rejects.
+ * @param {string} target
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+export async function showSheet(target) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was shown.' };
+	try {
+		const result = await socket.timeout(10000).emitWithAck('targetShow', { target });
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not show it.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; it may or may not have been shown.' };
+	}
 }
 
 /**

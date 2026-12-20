@@ -68,6 +68,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		privateForGuests: meta.privateForGuests === undefined ? privateForGuests : meta.privateForGuests,
 		activeAt: Number.isFinite(meta.activeAt) ? meta.activeAt : Date.now(),
 		targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, { ...t, audienceVersion: t.audienceVersion ?? 1 }])),
+		gifts: Array.isArray(meta.gifts) ? meta.gifts : null,
 		epochs: new Map(meta.epochs ?? []),
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,

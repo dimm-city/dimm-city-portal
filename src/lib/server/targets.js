@@ -1,8 +1,9 @@
 /**
  * Participations (targets): one character taking part at the table, played from one incarnation of one seat.
- * A participation carries its tracked values (numbers, with a revision), `basics` every seat sees and a frozen
- * `sheet` copy. One audience covers the sheet and the values. Who may see what is decided here and nowhere else:
- * `targetFor` is the one way a participation leaves the hub. The hub never reads `sheet.data`.
+ * A participation carries its tracked values (numbers, with a revision), `basics` every seat sees and its `sheet`, the one
+ * sheet play changes (values by actions and corrections, `sheet.data` by a gift, `gifts.js`). One audience covers the sheet and
+ * the values. Who may see what is decided here and nowhere else: `targetFor` is the one way a participation leaves the hub.
+ * The hub never reads `sheet.data`.
  */
 
 import { CODES } from './codes.js';
@@ -14,10 +15,10 @@ export const MAX_TARGETS = 200;
 export const MAX_SHEET_JSON = 100000;
 export const MAX_BASICS_JSON = 2000;
 /**
- * The frozen copies and basics of every participation a table has held in a sitting, left ones and returns included, as an
- * export writes them (UTF-8 bytes of their JSON): a registration past it is refused, so the table always exports to
- * something an import takes (`roomExport.js`, `importLimit`). A return holds its predecessor's copy and counts it again,
- * since the export writes it again.
+ * The sheets and basics of every participation a table has held in a sitting, left ones and returns included, and the sitting's
+ * gift list, as an export writes them (UTF-8 bytes of their JSON): a registration, a gift list or a Give past it is refused, so
+ * the table always exports to something an import takes (`roomExport.js`, `importLimit`). A return holds its predecessor's
+ * sheet and counts it again, since the export writes it again.
  */
 export const MAX_TABLE_COPY_BYTES = 20_000_000;
 const MAX_VALUES = 32;
@@ -40,8 +41,8 @@ const MAX_PERSON_LENGTH = 128;
  * @property {number} rev - up by one with every accepted change to `values`; 1 at registration
  * @property {number} audienceVersion - up by one with every accepted change of `audience`; 1 at registration. A change of
  *   audience must name it (`expect`), so a delayed Show can never undo a later Hide; `rev` and this never move each other
- * @property {{ type: string, revision: number|string, files: string[], data: unknown }|null} sheet - the frozen copy
- * @property {string} [predecessor] - the left participation this one took its copy and values from
+ * @property {{ type: string, revision: number|string, files: string[], data: unknown }|null} sheet - the one sheet: its `data` changes only by a gift
+ * @property {string} [predecessor] - the left participation this one took its sheet and values from
  * @property {string} [followedBy] - set on a left participation once another has followed it
  */
 
@@ -51,7 +52,7 @@ const MAX_PERSON_LENGTH = 128;
  */
 
 /**
- * Whether a viewer may read a participation's copy and tracked values: the host, and the seats of its audience. The
+ * Whether a viewer may read a participation's sheet and tracked values: the host, and the seats of its audience. The
  * owner's seat counts as the owner only when it is held by the participation's person (where one is named): another
  * person handed the same seat reads the basics, unless the audience is everyone.
  * @param {Viewer} viewer
@@ -65,9 +66,9 @@ export function mayRead(viewer, target) {
 }
 
 /**
- * A participation as a viewer is sent it. The host seat sees all of it. A viewer who may read it (`mayRead`) sees the copy
+ * A participation as a viewer is sent it. The host seat sees all of it. A viewer who may read it (`mayRead`) sees the sheet
  * and the totals, and whether it is its owner (`mine`); every other seat sees `basics` only. A participation that has left is
- * nothing to any seat, the host's included (null: the hub keeps its frozen copy for a return, the record and the export); only a
+ * nothing to any seat, the host's included (null: the hub keeps its sheet for a return, the record and the export); only a
  * site or an operator over the API (`staff`) is sent it, as the host seat is.
  * @param {Viewer} viewer
  * @param {Target|null|undefined} target
@@ -93,13 +94,13 @@ export const basicsFiles = (basics) =>
 		.filter((v) => typeof v === 'string' && v.startsWith('file:'))
 		.map((v) => v.slice(5));
 
-/** Every file a participation names: its copy's and its basics'. @param {Target} target */
+/** Every file a participation names: its sheet's and its basics'. @param {Target} target */
 export const targetFiles = (target) => [...(target.sheet?.files ?? []), ...basicsFiles(target.basics)];
 
 /** The same participation with new values and the next revision. An action will change values through this too. @param {Target} target @param {Record<string, number>} values */
 export const withValues = (target, values) => ({ ...target, values, rev: target.rev + 1 });
 
-/** What a participation's copy and basics are as an export writes them, kept for each object (a copy is never changed). */
+/** What a participation's sheet and basics, and a gift list, are as an export writes them, kept for each object (a changed sheet is a new object). */
 const copySizes = new WeakMap();
 /** @param {unknown} v */
 const sizeOf = (v) => {
@@ -108,8 +109,10 @@ const sizeOf = (v) => {
 	if (n === undefined) copySizes.set(v, (n = Buffer.byteLength(JSON.stringify(v))));
 	return n;
 };
-/** The UTF-8 bytes of a participation's frozen copy and basics as exported (`MAX_TABLE_COPY_BYTES`). @param {{ sheet: unknown, basics: unknown }} t */
+/** The UTF-8 bytes of a participation's sheet and basics as exported (`MAX_TABLE_COPY_BYTES`). @param {{ sheet: unknown, basics: unknown }} t */
 export const copyBytes = (t) => sizeOf(t.sheet) + sizeOf(t.basics);
+/** What a table's participations and gift list count against `MAX_TABLE_COPY_BYTES`. @param {Iterable<{ sheet: unknown, basics: unknown }>} targets @param {unknown[]|null|undefined} gifts */
+export const tableCopyBytes = (targets, gifts) => [...targets].reduce((n, t) => n + copyBytes(t), gifts ? sizeOf(gifts) : 0);
 
 /** @param {unknown} v */
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
@@ -141,7 +144,7 @@ const conflict = (error, more = {}) => ({ error, status: 409, ...more });
 
 /**
  * Decide a participation operation against the table as it stands. Changes nothing.
- * @param {{ targets: Map<string, Target>, players: Map<string, any>, files: Map<string, unknown> }} session
+ * @param {{ targets: Map<string, Target>, players: Map<string, any>, files: Map<string, unknown>, gifts?: unknown[]|null }} session
  * @param {'put'|'delete'|'audience'|'correct'} kind
  * @param {Record<string, any>} p - the operation: `target` is the id
  * @param {(value: unknown, depth: number) => number} countNodes
@@ -169,7 +172,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (before) {
 			if (before.state === 'left') return conflict('That participation has left; its id cannot be used again.');
 			// Its audience is changed by the PATCH alone, which names the audience version it was made against.
-			if (taken || audience !== undefined) return conflict('That participation is registered: its starting values, copy, basics and audience are taken only when the id is new; its audience is changed with PATCH.');
+			if (taken || audience !== undefined) return conflict('That participation is registered: its starting values, sheet, basics and audience are taken only when the id is new; its audience is changed with PATCH.');
 			if (predecessor !== undefined) return bad('Only a new participation may name a predecessor.');
 			// A list audience that names the seat it is played from follows it to the new seat or incarnation, nothing else of
 			// it changes; that is a change of audience, so its version moves and a change made against the old one is refused.
@@ -182,13 +185,13 @@ export function decideTarget(session, kind, p, countNodes) {
 		}
 
 		if (targets.size >= MAX_TARGETS) return conflict('The table has as many participations as it can hold.');
-		/** Refused, 413, when the table's copies would pass their budget. @param {Target} t */
-		const overBudget = (t) => [...targets.values()].reduce((n, x) => n + copyBytes(x), copyBytes(t)) > MAX_TABLE_COPY_BYTES;
-		const full = { error: `The table's frozen copies and basics may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
+		/** Refused, 413, when the table's sheets would pass their budget. @param {Target} t */
+		const overBudget = (t) => tableCopyBytes([...targets.values(), t], session.gifts) > MAX_TABLE_COPY_BYTES;
+		const full = { error: `The table's sheets, basics and gift list may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
 		/** @type {Target} */
 		let after;
 		if (predecessor !== undefined) {
-			if (taken) return bad('A participation that names a predecessor takes its copy and values from it: it carries no sheet, values or basics.');
+			if (taken) return bad('A participation that names a predecessor takes its sheet and values from it: it carries no sheet, values or basics.');
 			const pred = typeof predecessor === 'string' ? targets.get(predecessor) : undefined;
 			if (!pred) return conflict('No such predecessor at this table in this sitting.');
 			if (pred.state !== 'left') return conflict('The predecessor has not left.');
@@ -204,7 +207,7 @@ export function decideTarget(session, kind, p, countNodes) {
 		if (embeddedPicture(basics) || embeddedPicture(sheet)) return bad(EMBEDDED);
 		after = { id, ...audienceFields, state: 'present', seat, incarnation, person: person ?? null, basics: basics ?? {}, values: { ...(values ?? {}) }, rev: 1, audienceVersion: 1, sheet: sheet ?? null };
 		const missing = targetFiles(after).find((f) => !session.files.has(f));
-		// A file of an earlier sitting's copy left with it (a fresh Start retires them): a returning character's pictures are put again.
+		// A file of an earlier sitting's sheet left with it (a fresh Start retires them): a returning character's pictures are put again.
 		if (missing !== undefined) return conflict(`The file "${missing}" the participation names is not at the table: put the files first (each sitting puts its own).`);
 		if (overBudget(after)) return full;
 		return { before: null, after, answer: { ok: true, target: id, rev: 1, audienceVersion: 1 } };

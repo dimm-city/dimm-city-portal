@@ -11,60 +11,57 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
-const give = (t, id, body = {}, key = t.site.key) => t.table.send('POST', `/items/${id}/give`, { target: 'hero', ...body }, key);
+const GIFTS = [{ id: 'radio-2', name: 'Radio', data: { name: 'Radio', note: 'MK_RADIO' } }];
+const prepare = (t, gifts = GIFTS) => t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, { gifts });
+const give = (t, id, body = {}, key = t.site.key) => t.table.send('POST', `/sittings/${t.table.sitting}/gifts/${id}/give`, { target: 'hero', ...body }, key);
 /** A picture of exactly `size` bytes. */
 /** The pictures of full size that leave room for the two small ones the world holds. */
 const FULL = MAX_TABLE_FILE_BYTES / MAX_FILE_BYTES - 1;
 const big = (mark, size) => Buffer.concat([png(mark), Buffer.alloc(size - png(mark).length)]);
 
-describe('item.give', () => {
-	test('a gift is an operation of the sitting: the receiving participation is its target, the item its data, whoever gave it its actor', async () => {
+describe('gift.give', () => {
+	test('a gift is an operation of the sitting: the receiving participation is its target, the gift its data, whoever gave it its actor', async () => {
 		const t = await world();
 		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: ['ana'], data: { title: 'MK_RADIO' } });
-		await t.table.send('PATCH', '/items/radio-2', { audience: 'everyone', version: 1 });
+		assert.equal((await prepare(t)).status, 200);
 		const op = opId();
 		const first = await give(t, 'radio-2', { op }, t.asHost());
-		assert.deepEqual(first, { status: 200, body: { ok: true, id: 'radio-2', target: 'hero' } });
+		assert.deepEqual(first, { status: 200, body: { ok: true, gift: 'radio-2', target: 'hero' } });
 		assert.deepEqual(await give(t, 'radio-2', { op }, t.asHost()), first, 'a retry answers the first');
 		assert.equal((await give(t, 'radio-2')).status, 200, 'the site may; a second gift under a new id is a second gift');
-		await t.table.send('DELETE', '/items/radio-2');
 		await t.pause();
-		const { ops } = await t.read();
-		assert.deepEqual(ops.map((o) => o.type).filter((x) => x !== 'seat.put'), ['target.put', 'item.put', 'item.audience', 'item.give', 'item.give', 'item.removed'], 'item changes and gifts are in the record');
-		const [gift, again] = ops.filter((o) => o.type === 'item.give');
+		const { ops, text } = await t.read();
+		assert.deepEqual(ops.map((o) => o.type).filter((x) => x !== 'seat.put'), ['target.put', 'gift.give', 'gift.give'], 'gifts are in the record, the list is not');
+		const [gift, again] = ops.filter((o) => o.type === 'gift.give');
 		assert.deepEqual(Object.keys(gift), ['n', 'seq', 'op', 'generation', 'at', 'actor', 'type', 'target', 'data']);
-		assert.deepEqual([gift.op, gift.actor, gift.target, gift.data], [op, { seat: 'host', incarnation: 1, person: 'p-host' }, 'hero', { item: 'radio-2' }]);
+		assert.deepEqual([gift.op, gift.actor, gift.target, gift.data], [op, { seat: 'host', incarnation: 1, person: 'p-host' }, 'hero', { gift: 'radio-2' }]);
 		assert.deepEqual(again.actor, { caller: 'site' });
-		assert.ok(!(await t.read()).text.includes('MK_RADIO'), 'no item data in the record');
+		assert.ok(!text.includes('MK_RADIO'), 'no gift data in the record');
 		await t.close();
 	});
 
-	test('an unknown or deleted item, an unknown or departed participation and a player are refused, and nothing is recorded', async () => {
+	test('an unknown gift, an unknown or departed participation and a player are refused, and nothing is recorded', async () => {
 		const t = await world();
 		await t.register('hero');
 		await t.register('gone', { person: undefined });
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
-		await t.table.send('PUT', '/items/old', { type: 'handout', audience: 'host', data: {} });
-		await t.table.send('DELETE', '/items/old');
+		await prepare(t);
 		await t.table.send('DELETE', '/targets/gone');
 		assert.equal((await give(t, 'nope')).status, 404);
-		assert.equal((await give(t, 'old')).status, 409, 'a deleted item');
 		assert.equal((await give(t, 'radio-2', { target: 'nobody' })).status, 404);
 		assert.equal((await give(t, 'radio-2', { target: 'gone' })).status, 409, 'a participation that has left');
 		assert.equal((await give(t, 'radio-2', {}, t.asAna())).status, 403, 'a player may not give');
 		assert.equal((await give(t, 'radio-2', { generation: 'g-old' })).status, 409, 'an older generation');
 		await t.pause();
-		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 0);
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'gift.give').length, 0);
 		await t.close();
 	});
 });
 
-describe('item.give: when it is refused, and where it is', () => {
-	test('a gift on a paused or an ended sitting is refused, and its retry after the giver’s participation left answers as before', async () => {
+describe('gift.give: when it is refused, and where it is', () => {
+	test('a gift on a paused or an ended sitting is refused, and its retry after the receiver’s participation left answers as before', async () => {
 		const t = await world();
 		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		await prepare(t);
 		const gift = { op: opId() };
 		const first = await give(t, 'radio-2', gift);
 		await t.table.send('DELETE', '/targets/hero');
@@ -75,14 +72,15 @@ describe('item.give: when it is refused, and where it is', () => {
 		await t.resume();
 		await t.end();
 		assert.equal((await give(t, 'radio-2', { target: 'two' })).status, 409, 'ended');
-		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 1);
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'gift.give').length, 1);
 		await t.close();
 	});
 
-	test('a gift is not a socket event: the host’s screens give nothing, and an itemGive is not answered or recorded', async () => {
+	test('a room item cannot be given: the item route is gone and an itemGive is not answered or recorded', async () => {
 		const t = await world();
 		await t.register('hero');
 		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		assert.equal((await t.table.send('POST', '/items/radio-2/give', { target: 'hero' })).status, 404);
 		const host = await t.sit('host', 1, 'p-host');
 		await until(() => received(host, 'sessionJoined').length, 'the host to join');
 		let answered = null;
@@ -90,7 +88,7 @@ describe('item.give: when it is refused, and where it is', () => {
 		await new Promise((r) => setTimeout(r, 200));
 		assert.equal(answered, null);
 		await t.pause();
-		assert.equal((await t.read()).ops.filter((o) => o.type === 'item.give').length, 0);
+		assert.equal((await t.read()).ops.filter((o) => o.type.endsWith('.give')).length, 0);
 		await t.close();
 	});
 });
@@ -99,7 +97,7 @@ describe('an operation id is remembered for the whole sitting', () => {
 	test('a retry of a recorded action, correction or gift after more than 500 later operations is answered as before and applied once', async () => {
 		const t = await world();
 		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		await prepare(t);
 		const gift = { op: opId() };
 		const acted = { op: opId() };
 		const giftAnswer = await give(t, 'radio-2', gift);
@@ -113,17 +111,17 @@ describe('an operation id is remembered for the whole sitting', () => {
 		assert.deepEqual([view.rev, view.values.ap], [2, 2], 'debited once');
 		await t.pause();
 		const { ops } = await t.read();
-		assert.deepEqual([ops.filter((o) => o.type === 'item.give').length, ops.filter((o) => o.type === 'action').length, ops.length], [1, 1, 606]);
+		assert.deepEqual([ops.filter((o) => o.type === 'gift.give').length, ops.filter((o) => o.type === 'action').length, ops.length], [1, 1, 605]);
 		await t.close();
 	});
 
 	test('a recorded operation of an imported sitting is answered from its line, as on the Portal that took it, and applied once', async () => {
 		const t = await world();
 		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
+		await prepare(t);
 		const gift = { op: opId(), ...t.table.fence, target: 'hero' };
 		const acted = { op: opId(), ...t.table.fence, action: 'test/use', ref: REF };
-		const giftAnswer = await t.api.call(t.site.key, 'POST', `/rooms/${t.room}/items/radio-2/give`, gift);
+		const giftAnswer = await t.api.call(t.site.key, 'POST', `/rooms/${t.room}/sittings/${t.table.sitting}/gifts/radio-2/give`, gift);
 		const actAnswer = await t.api.call(t.asAna(), 'POST', `/rooms/${t.room}/targets/hero/actions`, acted);
 		assert.deepEqual([giftAnswer.status, actAnswer.status], [200, 200]);
 		await t.pause();
@@ -132,13 +130,13 @@ describe('an operation id is remembered for the whole sitting', () => {
 		assert.equal((await other.call(other.operator, 'PUT', `/rooms/${t.room}/export`, doc)).status, 200);
 		const resumed = await other.call(other.operator, 'PATCH', `/rooms/${t.room}/sittings/${t.table.sitting}`, { op: opId(), generation: doc.generation, state: 'active' });
 		assert.equal(resumed.status, 200);
-		const retry = (body) => other.call(other.operator, 'POST', `/rooms/${t.room}/items/radio-2/give`, body);
+		const retry = (body) => other.call(other.operator, 'POST', `/rooms/${t.room}/sittings/${t.table.sitting}/gifts/radio-2/give`, body);
 		assert.deepEqual(await retry(gift), giftAnswer, 'the same command: the first answer');
 		assert.equal((await retry({ ...gift, target: 'someone' })).status, 409, 'other content under its id');
 		assert.equal((await retry({ ...gift, generation: resumed.body.generation })).status, 409, 'another generation is other content');
 		await other.call(other.operator, 'PATCH', `/rooms/${t.room}/sittings/${t.table.sitting}`, { op: opId(), generation: resumed.body.generation, state: 'ended' });
 		const raw = await getRaw(other, other.operator, `/rooms/${t.room}/sittings/${t.table.sitting}/record/operations`);
-		assert.deepEqual(['item.give', '"action"'].map((x) => raw.text.split('\n').filter((l) => l.includes(x)).length), [1, 1], 'applied once');
+		assert.deepEqual(['gift.give', '"action"'].map((x) => raw.text.split('\n').filter((l) => l.includes(x)).length), [1, 1], 'applied once');
 		await other.close();
 		await t.close();
 	});
@@ -153,6 +151,7 @@ describe('an operation id is remembered for the whole sitting', () => {
 			assert.equal(answer.status, 200, `${method} ${path} ${JSON.stringify(answer.body)}`);
 			asked.push({ method, path, full, key, answer });
 		};
+		assert.equal((await prepare(t)).status, 200);
 		await send('PUT', '/seats/cy', { name: 'Cy' });
 		await send('PUT', '/targets/hero', { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', audience: ['ana'], values: { hp: 9, ap: 4, credits: 1 }, sheet: SHEET });
 		await send('POST', '/targets/hero/values', { expect: 1, set: { hp: 6 } }, t.asAna());
@@ -162,7 +161,7 @@ describe('an operation id is remembered for the whole sitting', () => {
 		await send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} });
 		await send('PATCH', '/items/note', { audience: 'everyone', version: 1 });
 		await send('PATCH', '/items/note', { data: { x: 1 }, version: 2 });
-		await send('POST', '/items/note/give', { target: 'hero' });
+		await send('POST', `/sittings/${t.table.sitting}/gifts/radio-2/give`, { target: 'hero' });
 		await send('DELETE', '/items/note');
 		await send('DELETE', '/targets/hero');
 		await send('PUT', '/targets/back', { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', predecessor: 'hero' });

@@ -27,6 +27,8 @@ function actionOf(sheet, ref) {
 export const testRuleSet = {
 	name: 'test',
 	version: '1.0.0',
+	/** A prepared gift goes at the end of the sheet's `gear`, under the Give's operation id. */
+	give: ({ data, gift, entryId }) => ({ data: { ...data, gear: [...(data?.gear ?? []), { ...gift.data, entryId, gift: gift.id }] } }),
 	/** How a `handout` item is drawn: its fields and its picture are read from the item's data by path. */
 	views: {
 		items: {

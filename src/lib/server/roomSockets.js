@@ -4,6 +4,7 @@
  */
 
 import { itemFor } from './items.js';
+import { owns } from './callers.js';
 import { targetFor } from './targets.js';
 import { socketPerson } from './seats.js';
 import { viewer, playersView } from './views.js';
@@ -81,6 +82,22 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 */
 	function tellTarget(session, before, after) {
 		tellView(session, targetFor, 'targetChanged', 'targetRemoved', before, after);
+	}
+
+	/**
+	 * A player shows their own participation's sheet, once, to every other seat connected now (`targetShown`). Nothing is stored or
+	 * recorded and no audience changes: a later join, a reconnect or a replacement is sent nothing of it, and no file is granted.
+	 * @param {SessionRecord} session @param {import('./callers.js').Caller} caller @param {unknown} id
+	 */
+	function showTarget(session, caller, id) {
+		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
+		if (!target || target.state !== 'present' || session.closed || session.sittingEnded || !owns(caller, target)) return { ok: false, error: 'You can show only a character you play here.' };
+		const shown = { id: target.id, basics: target.basics, values: target.values, rev: target.rev, sheet: target.sheet };
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat && seat.id !== target.seat) s.emit('targetShown', shown);
+		}
+		return { ok: true };
 	}
 
 	/**
@@ -310,5 +327,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, showTarget, tellHostSnapshotWanted };
 }

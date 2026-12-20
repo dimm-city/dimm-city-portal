@@ -7,6 +7,7 @@
 import { ID_PATTERN, authorize, owns } from './callers.js';
 import { parseDice } from './dice.js';
 import { boardNamesRefusal, itemFiles } from './files.js';
+import { decideGift, decideGiftList } from './gifts.js';
 import { decideItem } from './items.js';
 import { MAX_PLAYERS } from './limits.js';
 import { hidesItem, narrowsTarget, restrictsNothing } from './records.js';
@@ -229,5 +230,42 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		};
 	}
 
-	return { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp };
+	/**
+	 * The sitting's prepared gifts, put once by the site: private to the host, who is sent them (`giftsChanged`). No record line.
+	 * @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	function decideGifts(session, p) {
+		const decided = decideGiftList(session, p);
+		if ('error' in decided) return decided;
+		const { gifts } = decided;
+		return {
+			change: { gifts },
+			answer: { ok: true, sitting: session.sittingId, count: gifts.length },
+			apply() {
+				session.gifts = gifts;
+				for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
+			}
+		};
+	}
+
+	/**
+	 * Give one prepared gift: the participation's sheet as the rule set's `give` leaves it, recorded as `gift.give`. Its values and
+	 * revision do not change. @param {SessionRecord} session @param {Record<string, any>} p
+	 */
+	function decideGive(session, p) {
+		const decided = decideGift(session, p, ruleSetOf(session));
+		if ('error' in decided) return decided;
+		const { before, after, targets, gift } = decided;
+		return {
+			change: { targets },
+			answer: { ok: true, gift: gift.id, target: after.id },
+			record: { type: 'gift.give', target: after.id, data: { gift: gift.id } },
+			apply() {
+				session.targets = targets;
+				tellTarget(session, before, after);
+			}
+		};
+	}
+
+	return { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };
 }

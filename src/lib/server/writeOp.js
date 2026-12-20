@@ -4,6 +4,7 @@
  */
 
 import { CODES, endedCode } from './codes.js';
+import { MAX_GIFTS_JSON } from './gifts.js';
 import { MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_JSON_DEPTH, RECORD_FULL } from './limits.js';
 import { refusal } from './limitsOption.js';
@@ -52,7 +53,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 		if (fence !== 'none' && (typeof p.sitting !== 'string' || typeof p.generation !== 'string')) {
 			return Promise.resolve(fail(400, items ? 'An item change names its sitting and generation.' : 'A change names its sitting and generation.'));
 		}
-		const limit = command.startsWith('targets.') ? MAX_SHEET_JSON + 3 * MAX_ITEM_JSON : 2 * MAX_ITEM_JSON;
+		const limit = command === 'gifts.put' ? MAX_GIFTS_JSON + MAX_ITEM_JSON : command.startsWith('targets.') ? MAX_SHEET_JSON + 3 * MAX_ITEM_JSON : 2 * MAX_ITEM_JSON;
 		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || JSON.stringify(rest).length > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
 		const player = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 		if (player) {

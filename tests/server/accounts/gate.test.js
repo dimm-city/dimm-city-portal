@@ -90,7 +90,7 @@ describe('the gate for a signed-in person', () => {
 	});
 
 	test('a person who is only a player may not do the host\u2019s work', () => {
-		for (const command of ['sittings.start', 'sittings.change', 'seats.put', 'seats.delete', 'seats.invite', 'items.put', 'items.delete', 'items.give', 'files.delete']) {
+		for (const command of ['sittings.start', 'sittings.change', 'seats.put', 'seats.delete', 'seats.invite', 'items.put', 'items.delete', 'gifts.give', 'files.delete']) {
 			assert.equal(authorize(person, command, { room: playerRoom })?.status, 403, command);
 			assert.equal(authorize(person, command, { room: hostRoom }), null, command);
 		}

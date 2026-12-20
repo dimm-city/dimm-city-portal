@@ -129,3 +129,14 @@ describe('views', () => {
 		for (const f of fields) assert.ok(['note', 'reason', 'amount'].includes(f.name) || tracked.has(f.name.replace(/^debit\./, '')), f.name);
 	});
 });
+
+test('give puts a prepared gift at the end of the sheet’s gear, under the Give’s operation id, and changes nothing else', () => {
+	const gift = { id: 'lantern', name: 'Lantern', data: { name: 'Lantern', codex: 'item/lantern' } };
+	const once = dimmCity.give({ data: SHEET.data, gift, entryId: 'op-1' });
+	assert.deepEqual(once.data.gear, [{ name: 'Lantern', codex: 'item/lantern', entryId: 'op-1', gift: 'lantern' }]);
+	assert.deepEqual(once.data.cards, SHEET.data.cards);
+	const twice = dimmCity.give({ data: once.data, gift, entryId: 'op-2' });
+	assert.deepEqual(twice.data.gear.map((g) => g.entryId), ['op-1', 'op-2']);
+	assert.equal(SHEET.data.gear, undefined, 'pure: the sheet it was given is unchanged');
+	assert.equal(dimmCity.give({ data: { gear: 'x' }, gift, entryId: 'op-3' }).status, 409);
+});

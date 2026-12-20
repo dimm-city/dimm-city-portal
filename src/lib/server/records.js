@@ -179,8 +179,8 @@ export function answerOf(lines, n) {
 			return { ok: true, id: d.item, version: d.version };
 		case 'item.removed':
 			return { ok: true, id: d.item };
-		case 'item.give':
-			return { ok: true, id: d.item, target };
+		case 'gift.give':
+			return { ok: true, gift: d.gift, target };
 		case 'target.put':
 			return { ok: true, target, rev: 1, audienceVersion: 1, ...(d.predecessor === undefined ? {} : { values: d.result, predecessor: d.predecessor }) };
 		case 'target.move':
@@ -223,7 +223,7 @@ const RECORDED_AS = /** @type {Record<string, string[]>} */ ({
 	audience: ['item.audience'],
 	update: ['item.update'],
 	delete: ['item.removed'],
-	'item.give': ['item.give'],
+	'gift.give': ['gift.give'],
 	'target.put': ['target.put', 'target.move'],
 	'target.delete': ['target.left'],
 	'target.audience': ['target.audience'],
@@ -254,8 +254,8 @@ export function asks(line, kind, p) {
 			return d.item === p.id && p.version + 1 === d.version;
 		case 'item.removed':
 			return d.item === p.id;
-		case 'item.give':
-			return d.item === p.id && target === p.target;
+		case 'gift.give':
+			return d.gift === p.gift && target === p.target;
 		case 'target.put':
 		case 'target.move': {
 			const held = target === p.target && d.seat === p.seat && d.incarnation === p.incarnation && (p.person === undefined || d.person === p.person);

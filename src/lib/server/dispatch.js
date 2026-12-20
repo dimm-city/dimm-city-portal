@@ -6,7 +6,6 @@
  */
 
 import { authorize, ID_PATTERN, NO_CALLER } from './callers.js';
-import { decideGive } from './items.js';
 import { sha256 } from './records.js';
 import { seatWait } from './seats.js';
 import { refusal } from './limitsOption.js';
@@ -41,7 +40,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 	const { sessions } = tables;
 	const { roomsList, openRoom, importRoom, updateRoom, deleteRoom, deleted, roomView } = rooms;
 	const { personSeat, roomAbout } = people;
-	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp } = decisions;
+	const { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive } = decisions;
 	const { decideStart, decideSitting, decideClose, decideAck, readRecord, exportRoom } = sittings;
 	const { readFile, decideFile, fileBytes } = files;
 
@@ -155,8 +154,10 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
 				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
 			}
-			case 'items.give':
-				return writeOp(session, caller, command, 'item.give', p, 'active', () => decideGive(session, p));
+			case 'gifts.put':
+				return writeOp(session, caller, command, 'gifts.put', p, 'active', () => decideGifts(session, p));
+			case 'gifts.give':
+				return writeOp(session, caller, command, 'gift.give', p, 'active', () => decideGive(session, p));
 			case 'targets.put':
 			case 'targets.delete':
 			case 'targets.audience':
