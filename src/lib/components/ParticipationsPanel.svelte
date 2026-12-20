@@ -2,7 +2,7 @@
 	// The characters at the table, drawn from the table's rule set: DATA it gives (labels, fields, the buttons of actions), never
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try.
 	import { Button, Field } from '@dimm-city/ui';
-	import { Fold } from '@dimm-city/ui/game';
+	import { Fold, Notice } from '@dimm-city/ui/game';
 	import { correctValues, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { entriesAt, fileIdOf, sheetHref, valueAt } from './participationView.js';
@@ -77,7 +77,7 @@
 
 {#if view && $targets.length}
 	<Fold title="Characters" data-panel="">
-		{#if notice}<p role="status" class="notice">{notice}</p>{/if}
+		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
 				{@const reads = !!target.values}
@@ -233,9 +233,6 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-sm);
 		margin-top: var(--dc-space-xs);
-	}
-	.notice {
-		color: var(--dc-accent);
 	}
 	a {
 		display: inline-flex;
