@@ -9,7 +9,7 @@ export { testRuleSet };
 /** The digest the design names: SHA-256 over bytes, `sha256:` and lowercase hex. Made here, not by the Portal's own code. */
 export const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
-/** A frozen copy: one card, two actions (one with a cost, one whose cost is unknown). `rook-small` is the basics' portrait. */
+/** A sheet: one card, two actions (one with a cost, one whose cost is unknown). `rook-small` is the basics' portrait. */
 export const SHEET = {
 	type: 'test/sheet',
 	revision: 41,

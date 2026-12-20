@@ -7,7 +7,7 @@ export const CODES = Object.freeze({
 	recordFull: 'record_full',
 	/** A paused room has no room left in its record for the reductions it still needs: its import, or its Resume, is refused (End and a close are not). */
 	reserveMissing: 'reserve_missing',
-	/** The table's frozen copies and basics are at their 20 MB budget. */
+	/** The table's sheets and basics are at their 20 MB budget. */
 	copyBudgetFull: 'copy_budget_full',
 	/** The table holds as many files, or as many bytes of them, as it may. */
 	filesFull: 'files_full',

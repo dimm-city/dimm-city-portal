@@ -68,7 +68,7 @@ describe('each part of an export is at most its bound', () => {
 
 describe('a table at its limits goes round', () => {
 	const big = (mark, size) => Buffer.concat([png(mark), Buffer.alloc(size - png(mark).length)]);
-	// A frozen copy of just under 100 000 characters of JSON, three bytes each: about 300 000 bytes as exported.
+	// A sheet of just under 100 000 characters of JSON, three bytes each: about 300 000 bytes as exported.
 	const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, '\u20ac') } });
 
 	test('files at 50 MB, copies at their budget with a chain of returns: it exports, imports on another Portal and resumes with the same digest; one more copy is refused and changes nothing', { timeout: 120_000 }, async () => {

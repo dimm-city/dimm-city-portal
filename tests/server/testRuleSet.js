@@ -14,12 +14,12 @@ const spend = (before, debit) => {
 	return { result };
 };
 
-/** The card's action the ref names, or the refusal: a ref to another revision than the frozen copy's is refused. */
+/** The card's action the ref names, or the refusal: a ref to another revision than the sheet's is refused. */
 function actionOf(sheet, ref) {
 	if (!ref) return { error: 'This action names the card and action it uses.' };
 	const card = sheet?.data?.cards?.find((c) => c.abilityId === ref.abilityId);
-	if (!card) return { error: 'That card is not in the frozen copy.', status: 404 };
-	if (card.revision !== ref.revision) return { error: `The frozen copy has revision ${card.revision} of that card, not ${ref.revision}.`, status: 409 };
+	if (!card) return { error: 'That card is not in the sheet.', status: 404 };
+	if (card.revision !== ref.revision) return { error: `The sheet has revision ${card.revision} of that card, not ${ref.revision}.`, status: 409 };
 	const action = card.actions.find((a) => a.actionId === ref.actionId);
 	return action ? { action } : { error: 'That action is not on the card.', status: 404 };
 }

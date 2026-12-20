@@ -23,7 +23,7 @@ export const MAX_BASICS_JSON = 2000;
 export const MAX_TABLE_COPY_BYTES = 20_000_000;
 const MAX_VALUES = 32;
 const MAX_FILES = 64;
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+export const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const VALUE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const MAX_PERSON_LENGTH = 128;
 

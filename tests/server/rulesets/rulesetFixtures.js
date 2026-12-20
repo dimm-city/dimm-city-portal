@@ -5,7 +5,7 @@ import { testRuleSet } from '../testRuleSet.js';
 
 export { opId, dimmCity, testRuleSet };
 
-/** What a rule set is exercised with: a frozen copy with a card (one fixed cost, one unknown, one range), the starting values, and one refusal of each kind. */
+/** What a rule set is exercised with: a sheet with a card (one fixed cost, one unknown, one range), the starting values, and one refusal of each kind. */
 export const SAMPLES = {
 	'dimm-city': {
 		set: dimmCity,

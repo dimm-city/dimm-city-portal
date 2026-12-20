@@ -1,5 +1,5 @@
 /**
- * Files: the pictures an item, a participation's frozen copy or its basics refer to (design section 7). A file follows
+ * Files: the pictures an item, a participation's sheet or its basics refer to (design section 7). A file follows
  * everything that refers to it: a seat may read it when it may see at least one thing that names it, and nobody else may.
  * `mayReadFile` is asked for each request, so a hidden item, a narrowed audience or a departure stops it at once.
  */

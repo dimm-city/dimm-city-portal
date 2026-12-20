@@ -94,7 +94,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 				const wait = seat ? seatWait(seat, 'read', readRule) : 0;
 				if (wait) return { ...refusal(wait), status: 429 };
-				// `?view=access`: the same read without items, frozen copies and basics, for a caller deciding access.
+				// `?view=access`: the same read without items, sheets and basics, for a caller deciding access.
 				if (p.view !== undefined && p.view !== 'access') return fail(400, 'A room is read whole, or with view=access.');
 				return roomView(session, caller, p.view === 'access');
 			}

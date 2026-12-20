@@ -2,13 +2,13 @@
 	// The sitting's prepared gifts, for the host alone: Give puts one on a present character's sheet. The hub checks the caller and
 	// the character; the rule set decides how the gift goes on the sheet.
 	import { Button } from '@dimm-city/ui';
-	import { commandFence, giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
+	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
 	import { valueAt } from './participationView.js';
+	import { toast } from './toast.js';
 
 	/** The character each gift's Give picks, by gift id. @type {Record<string, string>} */
 	let picked = $state({});
 	let busy = $state('');
-	let notice = $state('');
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
 	/** @param {any} t */
@@ -20,40 +20,20 @@
 	/** @param {SubmitEvent} event @param {{ id: string, name: string }} gift */
 	async function give(event, gift) {
 		event.preventDefault();
-		const target = picked[gift.id];
-		const recipient = present.find((t) => t.id === target);
+		const recipient = present.find((t) => t.id === picked[gift.id]);
 		if (busy || !recipient) return;
-		notice = '';
-		const { sitting, generation } = commandFence();
-		// The operation id is kept until a definite answer, also across a reload, so a retry never gives twice.
-		const key = JSON.stringify(['give', sitting, generation, gift.id, target]);
-		let op;
-		try {
-			op = sessionStorage.getItem(key) ?? crypto.randomUUID();
-			sessionStorage.setItem(key, op);
-		} catch {
-			notice = 'Allow session storage to give gifts and retry safely.';
-			return;
-		}
 		busy = gift.id;
-		try {
-			const answer = await giveGift({ gift: gift.id, target, op });
-			if (!answer) throw new Error('Offline');
-			sessionStorage.removeItem(key);
-			notice = answer.ok ? `${gift.name} given to ${nameOf(recipient)}.` : (answer.error ?? 'The Portal did not accept this gift.');
-			if (answer.ok) picked[gift.id] = '';
-		} catch {
-			notice = 'Gift unconfirmed. Give it again in this tab: it will not be given twice.';
-		} finally {
-			busy = '';
-		}
+		const answer = await giveGift(gift.id, recipient.id);
+		busy = '';
+		if (!answer.ok) return toast.push(answer.error ?? '', { classes: ['warning'] });
+		toast.push(`${gift.name} given to ${nameOf(recipient)}.`, {});
+		picked[gift.id] = '';
 	}
 </script>
 
 {#if $isHost && $gifts.length}
 	<details class="gifts-panel">
 		<summary>Gifts</summary>
-		{#if notice}<p role="status">{notice}</p>{/if}
 		<ul>
 			{#each $gifts as gift (gift.id)}
 				<li data-gift={gift.id}>

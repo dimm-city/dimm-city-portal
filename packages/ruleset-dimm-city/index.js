@@ -10,10 +10,7 @@ import { views } from './views.js';
  * @param {{ data: any, gift: { id: string, data: any }, entryId: string }} args
  */
 export function give({ data, gift, entryId }) {
-	if (data === null || typeof data !== 'object' || Array.isArray(data)) return { error: 'This sheet has no place for gear.', status: 409 };
-	if (data.gear !== undefined && !Array.isArray(data.gear)) return { error: 'This sheet has no place for gear.', status: 409 };
-	const entry = gift.data !== null && typeof gift.data === 'object' && !Array.isArray(gift.data) ? gift.data : {};
-	return { data: { ...data, gear: [...(data.gear ?? []), { ...entry, entryId, gift: gift.id }] } };
+	return { data: { ...data, gear: [...(data.gear ?? []), { ...gift.data, entryId, gift: gift.id }] } };
 }
 
 /** The rule set a Portal installs: `createPortalServer(io, { ruleSets: [dimmCity] })`. */

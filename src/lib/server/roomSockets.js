@@ -91,7 +91,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 */
 	function showTarget(session, caller, id) {
 		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
-		if (!target || target.state !== 'present' || session.closed || session.sittingEnded || !owns(caller, target)) return { ok: false, error: 'You can show only a character you play here.' };
+		if (!target || target.state !== 'present' || !owns(caller, target)) return { ok: false, error: 'You can show only a character you play here.' };
 		const shown = { id: target.id, basics: target.basics, values: target.values, rev: target.rev, sheet: target.sheet };
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);

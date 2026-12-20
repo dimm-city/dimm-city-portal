@@ -229,7 +229,7 @@ export function createPortalServer(io, options = {}) {
 
 	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
-	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, showRule: lim.chat });
+	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 
@@ -334,7 +334,8 @@ export function createPortalServer(io, options = {}) {
 			rooms: { list: call('rooms.list'), put: call('rooms.put'), get: call('rooms.get'), events: call('events.read'), delete: call('rooms.delete') },
 			sittings: { start: call('sittings.start'), pause: sittingTo('paused'), resume: sittingTo('active'), end: sittingTo('ended') },
 			seats: { put: call('seats.put'), delete: call('seats.delete'), invite: call('seats.invite') },
-			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete'), give: call('items.give') },
+			items: { put: call('items.put'), audience: call('items.audience'), update: call('items.update'), delete: call('items.delete') },
+			gifts: { put: call('gifts.put'), give: call('gifts.give') },
 			targets: { put: call('targets.put'), delete: call('targets.delete'), audience: call('targets.audience') },
 			values: { correct: call('values.correct') },
 			actions: { use: call('actions.use') },

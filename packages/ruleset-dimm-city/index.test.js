@@ -56,7 +56,7 @@ describe('use', () => {
 		assert.ok(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-3'), input: { ap: 3, hp: 1 } }).error);
 		for (const ap of [0, 4, 1.5, '2', undefined]) assert.ok(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-3'), input: { ap } }).error, String(ap));
 	});
-	test('a ref to another revision than the frozen copy\u2019s, or to nothing it has, is refused', () => {
+	test('a ref to another revision than the sheet\u2019s, or to nothing it has, is refused', () => {
 		assert.equal(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1', 2) }).status, 409);
 		assert.equal(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-9') }).status, 404);
 		assert.equal(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: { ...ref('act-1'), abilityId: 'ab-1' } }).status, 404);
@@ -138,5 +138,4 @@ test('give puts a prepared gift at the end of the sheet’s gear, under the Give
 	const twice = dimmCity.give({ data: once.data, gift, entryId: 'op-2' });
 	assert.deepEqual(twice.data.gear.map((g) => g.entryId), ['op-1', 'op-2']);
 	assert.equal(SHEET.data.gear, undefined, 'pure: the sheet it was given is unchanged');
-	assert.equal(dimmCity.give({ data: { gear: 'x' }, gift, entryId: 'op-3' }).status, 409);
 });

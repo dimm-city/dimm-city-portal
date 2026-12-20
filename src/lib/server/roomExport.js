@@ -138,8 +138,8 @@ export function readExport(doc) {
 	}
 	if (!list(d.targets, MAX_TARGETS)) return no('its participations');
 	if (d.targets.some((/** @type {unknown} */ t) => !plain(t))) return no('a participation');
-	if (d.gifts !== undefined && d.gifts !== null && !readGifts(d.gifts)) return no('its gift list');
-	if (tableCopyBytes(d.targets, d.gifts ?? null) > MAX_TABLE_COPY_BYTES) return no(`its sheets, basics and gift list are more than ${MAX_TABLE_COPY_BYTES} bytes`);
+	if (d.gifts !== null && !readGifts(d.gifts)) return no('its gift list');
+	if (tableCopyBytes(d.targets, d.gifts) > MAX_TABLE_COPY_BYTES) return no(`its sheets, basics and gift list are more than ${MAX_TABLE_COPY_BYTES} bytes`);
 	for (const t of d.targets) {
 		if (!plain(t) || typeof t.id !== 'string' || !ID.test(t.id) || typeof t.seat !== 'string' || seats.get(t.seat)?.host || !whole(t.incarnation, 1) || t.incarnation > (reached(t.seat, seats, epochs) ?? 0) || !['present', 'left'].includes(t.state)) return no('a participation');
 		if (!whole(t.rev, 1) || !whole(t.audienceVersion, 1) || !valuesOk(t.values, null) || !plain(t.basics) || !audienceOk(t.audience, t.inc, seats, epochs) || (t.person !== null && typeof t.person !== 'string')) return no('a participation');

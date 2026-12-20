@@ -737,7 +737,7 @@ in all (deleted ones count).
 ### 4.11 The API for sites: rooms, sittings, seats, tickets, participations
 
 A site (a website that runs tables, such as Dimm City's Console) drives the hub with commands, not sockets. Every command is a
-function on the object `createPortalServer` returns (`api.rooms`, `api.sittings`, `api.seats`, `api.items`, `api.targets`,
+function on the object `createPortalServer` returns (`api.rooms`, `api.sittings`, `api.seats`, `api.items`, `api.gifts`, `api.targets`,
 `api.values`, `api.sites`) and a route of `hub.handler(request, { base })`, a plain `(Request) => Promise<Response>` for a SvelteKit
 `+server` or Node's http (`server.js` mounts it at `/portal-api`). The socket events for Pause, Resume, End, items and
 `valuesCorrect` call the same functions: one code path, `api(command, caller, params)`, and one decision, `authorize` (`callers.js`).
@@ -780,7 +780,7 @@ paused). No other refusal has one: a site goes by the status and the text.
 | --- | --- | --- |
 | `record_full` | 409 | The sitting's record does not take this operation: an ordinary one past the ordinary budget, or a reduction past the caps (below). End the sitting. |
 | `reserve_missing` | 409 | A paused room's record has no room left, under its caps, for the reductions the table still needs: its import (before any room is made), or the Resume of a table stored before the reserve existed. End and a close are not refused (below). |
-| `copy_budget_full` | 413 | The table's frozen copies and basics would pass 20 MB (a registration or a return). |
+| `copy_budget_full` | 413 | The table's sheets and basics would pass 20 MB (a registration or a return). |
 | `files_full` | 413 | The table already holds the most files, or the most bytes of them, it may (a file put). |
 | `stale_audience_version` | 409 | A change of a participation's audience named a version that is not the current one; the answer carries `audienceVersion`. |
 | `stale_generation` | 409 | The command names a sitting that is not the table's current one (an earlier one, or one it never had; the text says "That sitting has ended."), or a generation of it that is over. |
@@ -941,7 +941,7 @@ one, also when the audience asked is the one it has, and answers `{ ok, target, 
 move's carry it, the operator's, the site's and the host's reads of a participation show it (a player's do not), it is stored with the
 participation and in the export (an import without it is 400), and the record's `target.audience` line is `{ audience, audienceVersion }`
 (a move's `target.move` carries it too). The record header's `targets` are the design's and do not carry it. Every other seat gets `basics` only, in events, joins,
-reconnects, `GET` and refusals; narrowing removes the copy and totals from seats that lose them. **A participation that has left is nothing to any seat, the host's seat included, on every table:** it is not in the join payload, a seat's `GET /rooms/{room}` or a reconnect, and every seat that saw it (the host's too) is sent `targetRemoved` when it is deleted. The hub keeps its frozen copy (a `predecessor` return, the record, `…/record`, the export and the import are as before), and the site and the operator over the API still read it in `GET /rooms/{room}` (with and without `?view=access`) with its state `left`, audience, version and final values; a host using a seat credential is a seat. Where the participation
+reconnects, `GET` and refusals; narrowing removes the copy and totals from seats that lose them. **A participation that has left is nothing to any seat, the host's seat included, on every table:** it is not in the join payload, a seat's `GET /rooms/{room}` or a reconnect, and every seat that saw it (the host's too) is sent `targetRemoved` when it is deleted. The hub keeps its sheet (a `predecessor` return, the record, `…/record`, the export and the import are as before), and the site and the operator over the API still read it in `GET /rooms/{room}` (with and without `?view=access`) with its state `left`, audience, version and final values; a host using a seat credential is a seat. Where the participation
 names a person, its seat reads it as the owner only when held by that person (a ticket naming them): another person handed the seat
 reads the basics, unless the audience is `everyone`. `predecessor` names a left participation of the same sitting and person (not yet followed): the new one takes
 its frozen sheet and basics and starts at revision 1 with its final values; it carries no `sheet`, `values` or `basics` of its own.
@@ -998,7 +998,7 @@ the id in: each is 400.
 **What an export can be, and what an import takes.** Every room this Portal accepted exports to a document its import takes: the
 import reads up to `importLimit(maxLogBytes)` bytes (`roomExport.js`), the sum of what each part of an export can be at the limits the
 hub holds a table to while it is played, and nothing is refused at Pause, End or a close for size. The limits it sums, each checked
-when the table is written: files 50 MB (66.7 MB as base64); the frozen copies and basics of every participation of the table, left
+when the table is written: files 50 MB (66.7 MB as base64); the sheets and basics of every participation of the table, left
 ones and returns included, 20 000 000 bytes as exported (`MAX_TABLE_COPY_BYTES`: a registration or a return past it is 413 and
 changes nothing; a return writes its predecessor's copy again, so it counts again), and the rest of each of 200 participations; 100
 items and 1000 item ids; a sitting's record, 5000 lines and 8 000 000 bytes (written twice over at worst inside the export's JSON);

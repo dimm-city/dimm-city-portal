@@ -67,7 +67,7 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
-	 * participation's copy or basics, the board) is not taken away: a frozen copy keeps its pictures to the end of the sitting.
+	 * participation's copy or basics, the board) is not taken away: a sheet keeps its pictures to the end of the sitting.
 	 * A player puts the picture of their own token: their earlier pictures nothing names are freed by the put (`MAX_PLAYER_FILES`).
 	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
 	 */

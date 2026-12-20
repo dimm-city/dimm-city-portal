@@ -19,7 +19,7 @@ async function seated(options = {}) {
 	return t;
 }
 
-describe('who sees a frozen copy', () => {
+describe('who sees a sheet', () => {
 	test('a copy and totals are seen by the owner and the host only, basics by everyone: events, refusals, files, a reconnect and a late join', async () => {
 		const t = await seated();
 		await t.table.send('POST', '/targets/hero/values', { expect: 1, set: { hp: 2468025 } }, t.asAna());
@@ -62,7 +62,7 @@ describe('who sees a frozen copy', () => {
 });
 
 describe('files follow what refers to them', () => {
-	test('one image named by a frozen copy and by a revealed item: the reveal hidden, the copy’s audience still reads it and every other seat is refused, also on a reconnect', async () => {
+	test('one image named by a sheet and by a revealed item: the reveal hidden, the copy’s audience still reads it and every other seat is refused, also on a reconnect', async () => {
 		const t = await seated();
 		assert.equal((await t.table.send('PUT', '/items/reveal', { type: 'handout', audience: 'everyone', files: ['rook'], data: { title: 'The picture' } })).status, 200);
 		assert.deepEqual([(await file(t, t.asBo(), 'rook')).status, (await file(t, t.asCy(), 'rook')).status], [200, 200], 'shown to everyone, every seat reads it');
@@ -139,7 +139,7 @@ describe('a file stays what it was while anything refers to it', () => {
 		const t = await seated();
 		const again = await putFile(t.api, t.table, 'rook', png(99));
 		assert.equal(again.status, 409);
-		assert.deepEqual((await file(t, t.asAna(), 'rook')).bytes, ROOK, 'the frozen copy’s picture is the one it was admitted with');
+		assert.deepEqual((await file(t, t.asAna(), 'rook')).bytes, ROOK, 'the sheet’s picture is the one it was admitted with');
 		await t.close();
 	});
 

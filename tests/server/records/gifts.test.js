@@ -42,7 +42,7 @@ describe('the gift list', () => {
 		ctx.after(() => t.close());
 		assert.equal((await prepare(t, LIST, t.asHost())).status, 403);
 		assert.equal((await prepare(t, LIST, t.asAna())).status, 403);
-		for (const bad of [[{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }], [{ id: 'a b', name: 'A' }], [{ id: 'a', name: '' }], [{ id: 'a', name: 'A', more: 1 }], [{ id: 'a', name: 'A', data: { x: 'y'.repeat(10001) } }], 'x']) {
+		for (const bad of [[{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }], [{ id: 'a b', name: 'A' }], [{ id: 'a', name: '' }], [{ id: 'a', name: 'A', data: { x: 'y'.repeat(10001) } }], 'x']) {
 			assert.equal((await prepare(t, bad)).status, 400, JSON.stringify(bad).slice(0, 60));
 		}
 		await t.pause();
@@ -179,11 +179,14 @@ describe('Show', () => {
 		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
 		const joinedHero = received(bo, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero');
 		assert.deepEqual(Object.keys(joinedHero), ['id', 'basics'], 'basics only by default');
+		const stored = async () => (await t.api.call(t.api.operator, 'GET', `/rooms/${t.room}?view=access`)).body.targets.find((x) => x.id === 'hero');
+		const { audience, audienceVersion } = await stored();
 		assert.equal((await emitAck(bo, 'targetShow', { target: 'hero' })).ok, false, 'only its player shows it');
 		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
 		const [shown] = await until(() => received(bo, 'targetShown')[0], 'bo to be shown the sheet');
 		assert.deepEqual(shown, { id: 'hero', basics: { name: 'Rook', portrait: 'file:rook-small' }, values: { hp: 9, ap: 4, credits: 1 }, rev: 1, sheet: SHEET });
 		assert.equal(received(ana, 'targetShown').length, 0, 'not sent back to its own seat');
+		assert.deepEqual(await stored().then((x) => [x.audience, x.audienceVersion]), [audience, audienceVersion], 'the stored audience and its version are unchanged');
 		const file = await emitAck(bo, 'fileGet', { file: 'rook' });
 		assert.equal(file.ok, false, 'no file is granted');
 

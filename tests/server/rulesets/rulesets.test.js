@@ -169,7 +169,7 @@ describe('the contract every installed rule set meets', () => {
 				}
 			});
 
-			test('a ref naming a revision other than the frozen copy\u2019s is refused, changes nothing and is recorded nowhere', async () => {
+			test('a ref naming a revision other than the sheet\u2019s is refused, changes nothing and is recorded nowhere', async () => {
 				const t = await table(sample);
 				await t.register();
 				const before = (await t.view()).targets[0];
@@ -203,7 +203,7 @@ describe('the contract every installed rule set meets', () => {
 });
 
 describe('the Dimm City rule set at a table', () => {
-	test('a recorded action is replayed from the record and the frozen copy alone, and the chain holds', async () => {
+	test('a recorded action is replayed from the record and the sheet alone, and the chain holds', async () => {
 		const t = await table(dc);
 		await t.register();
 		assert.equal((await t.act('hero', 'dimm-city/use', { ref: REF })).status, 200);

@@ -43,10 +43,10 @@ export default {
 **The module is pure**: no I/O, no hub state, no clock, no randomness of its own. The Portal rolls the dice
 `roll(input)` names (for example `['1d20']`), records them and passes them as `rolls` (`{ dice, values }` each);
 the same `before`, `sheet`, `ref`, `input` and `rolls` give the same `result`. That is how a recorded action is
-checked: replay it from the record alone (`before`, the frozen copy named by `ref`, the recorded `input` and
+checked: replay it from the record alone (`before`, the sheet named by `ref`, the recorded `input` and
 `rolls`) and the result is the recorded one.
 
-`act` gets `before` (the participation's tracked values now), `sheet` (the participation's frozen copy), `ref`
+`act` gets `before` (the participation's tracked values now), `sheet` (the participation's sheet), `ref`
 (`{ abilityId, revision, actionId }` or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
 same names, each a finite number, and nothing else. Or it returns `{ error, status? }`, a refusal that changes and
@@ -58,7 +58,7 @@ nothing; the table goes on.
 Two refusals are the rule set's duty, and the Portal's contract tests (`tests/server/rulesets/`) check them for
 every installed rule set:
 
-1. a `ref` whose `revision` is not the frozen copy's is refused (409), never acted on;
+1. a `ref` whose `revision` is not the sheet's is refused (409), never acted on;
 2. a result that would take a value below zero is refused (409): no overdraft.
 
 `give`, also pure, is how a sitting's prepared gift goes on a participation's sheet (docs/contract-design.md, "Gifts"). It gets the
@@ -75,7 +75,7 @@ text is 1 to 200 characters:
 - `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label }]` — the tracked values, for
   those who may read them; `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
   or a path of this site, with no white space or backslash, and opened with `rel="noopener noreferrer"`).
-- `lists`: `[{ title, path, label, key?, revision?, actions? }]` — lists in the frozen copy (`path`), each entry
+- `lists`: `[{ title, path, label, key?, revision?, actions? }]` — lists in the sheet (`path`), each entry
   named by `label`; `actions` is `{ path, key, label, cost, use, adjust? }` (it needs the list's `key` and
   `revision`): `use` is the action to run on an entry, `cost` where its cost is in the entry (a number, a
   `{ min, max }` range, or none for "by hand, no cost"), `adjust` `{ action, label, fields }` the owner's adjust-spend.
@@ -112,7 +112,7 @@ The owner's "Correct a value" is the existing `values.correct`.
 It tracks `hp`, `ap` and `dreamCredits` and has these actions; each refuses an input key it does not take and a
 result below zero (409):
 
-- `dimm-city/use` (owner): `ref` names a card's action in the frozen copy, `input` `{}`, or `{ ap }` for a cost
+- `dimm-city/use` (owner): `ref` names a card's action in the sheet, `input` `{}`, or `{ ap }` for a cost
   that is a range; a card with no cost (`cost: null`) is played by hand and debits nothing.
 - `dimm-city/adjust-spend` (owner): `{ debit: { ap?, dreamCredits? }, reason }`, debited once, with no approval.
 - `dimm-city/spend` (owner): the values spent by name, `{ ap: 3, dreamCredits: 1 }`.
@@ -120,10 +120,9 @@ result below zero (409):
 - `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 
-Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none; a `gear` that is
-not a list is refused, 409). No action changes abilities, augs or effects: the sheet a sitting returns is the one admitted plus the
+Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). No action changes abilities, augs or effects: the sheet a sitting returns is the one admitted plus the
 gear given.
 
 Where the design gives no number or rule the package leaves it to the sheet's data: a card's cost is read from
-the card in the frozen copy; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes
+the card in the sheet; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes
 (`packages/ruleset-dimm-city/index.test.js`).

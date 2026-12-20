@@ -5,34 +5,23 @@
  */
 
 import { CODES } from './codes.js';
-import { MAX_ITEM_JSON } from './items.js';
+import { MAX_ITEM_JSON, dataOk } from './items.js';
 import { MAX_NAME_LENGTH } from './limits.js';
-import { MAX_SHEET_JSON, MAX_TABLE_COPY_BYTES, tableCopyBytes } from './targets.js';
-import { countJsonNodes, isPlainObject } from './values.js';
+import { refusalOf } from './rulesets.js';
+import { ID_PATTERN, MAX_SHEET_JSON, MAX_TABLE_COPY_BYTES, tableCopyBytes } from './targets.js';
+import { cleanName, countJsonNodes } from './values.js';
 
 /** What a sitting's gift list may be as JSON: it is one command's body. */
 export const MAX_GIFTS_JSON = 1_000_000;
-const ID = /^[A-Za-z0-9_-]{1,128}$/;
-const MAX_ERROR_LENGTH = 300;
 
 /** @typedef {{ id: string, name: string, data: unknown }} Gift */
 
-/** A gift list as sent, cleaned, or null when it is not one. @param {unknown} list @returns {Gift[]|null} */
+/** A gift list as sent, its names trimmed, or null when it is not one: each gift's data is held to an item's. @param {unknown} list @returns {Gift[]|null} */
 export function readGifts(list) {
 	if (!Array.isArray(list) || JSON.stringify(list).length > MAX_GIFTS_JSON) return null;
-	const ids = new Set();
-	/** @type {Gift[]} */
-	const gifts = [];
-	for (const g of list) {
-		if (!isPlainObject(g) || Object.keys(g).some((k) => !['id', 'name', 'data'].includes(k))) return null;
-		const name = typeof g.name === 'string' ? g.name.trim() : '';
-		if (typeof g.id !== 'string' || !ID.test(g.id) || ids.has(g.id) || name.length < 1 || name.length > MAX_NAME_LENGTH) return null;
-		const data = g.data ?? null;
-		if (countJsonNodes(data, 64) < 0 || JSON.stringify(data).length > MAX_ITEM_JSON) return null;
-		ids.add(g.id);
-		gifts.push({ id: g.id, name, data });
-	}
-	return gifts;
+	const gifts = list.map((g) => ({ id: g?.id, name: cleanName(g?.name), data: g?.data ?? null }));
+	const ok = gifts.every((g) => typeof g.id === 'string' && ID_PATTERN.test(g.id) && g.name && dataOk(g.data, countJsonNodes));
+	return ok && new Set(gifts.map((g) => g.id)).size === gifts.length ? /** @type {Gift[]} */ (gifts) : null;
 }
 
 const full = { error: `The table's sheets, basics and gift list may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
@@ -61,7 +50,7 @@ export function decideGift(session, p, rules) {
 	if (!target) return { error: 'No such participation.', status: 404 };
 	if (target.state === 'left') return { error: 'That participation has left.', status: 409 };
 	if (!target.sheet) return { error: 'That participation has no sheet.', status: 409 };
-	if (typeof rules?.give !== 'function') return { error: 'This table’s rule set takes no gifts.', status: 409 };
+	if (!rules?.give) return { error: 'This table’s rule set takes no gifts.', status: 409 };
 	let done;
 	try {
 		done = rules.give({ data: structuredClone(target.sheet.data), gift: structuredClone(gift), entryId: p.op });
@@ -69,11 +58,9 @@ export function decideGift(session, p, rules) {
 		console.error('Portal rule set failed', e);
 		return { error: 'The rule set could not do that.', status: 500 };
 	}
-	if (isPlainObject(done) && typeof done.error === 'string') {
-		const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
-		return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
-	}
-	if (!isPlainObject(done) || !('data' in done) || countJsonNodes(done.data, 64) < 0) return { error: 'The rule set gave no sheet.', status: 500 };
+	const refused = refusalOf(done);
+	if (refused) return refused;
+	if (countJsonNodes(done?.data, 64) < 0) return { error: 'The rule set gave no sheet.', status: 500 };
 	const sheet = { ...target.sheet, data: done.data };
 	if (JSON.stringify(sheet).length > MAX_SHEET_JSON) return { error: `A sheet is at most ${MAX_SHEET_JSON} bytes of JSON.`, status: 413, code: CODES.copyBudgetFull };
 	const after = { ...target, sheet };

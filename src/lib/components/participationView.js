@@ -1,4 +1,4 @@
-// What the characters panel reads out of a site's frozen copy, which is data from outside: pure, so it is tested alone
+// What the characters panel reads out of a site's sheet, which is data from outside: pure, so it is tested alone
 // (tests/server/rulesets/participationView.test.js).
 
 /**
@@ -14,7 +14,7 @@ export function sheetHref(value) {
 }
 
 /**
- * The entries of a list in a frozen copy that can be drawn: plain objects, own properties only, at a dotted path.
+ * The entries of a list in a sheet that can be drawn: plain objects, own properties only, at a dotted path.
  * @param {unknown} data @param {string} path @returns {Record<string, any>[]}
  */
 export function entriesAt(data, path) {

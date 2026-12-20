@@ -49,7 +49,7 @@ describe('the room export', () => {
 		assert.equal(hero.rev, 2, 'the action’s revision');
 		assert.equal(hero.values.ap, START.ap - 2, 'the action’s debit');
 		assert.deepEqual(doc.seats.map((x) => x.id).sort(), ['ana', 'bo', 'host']);
-		assert.ok(text.includes('MK_COPY_TEXT'), 'the frozen copy travels');
+		assert.ok(text.includes('MK_COPY_TEXT'), 'the sheet travels');
 		assert.deepEqual(doc.files.map((x) => x.id).sort(), ['rook', 'rook-small'], 'the files travel');
 		assert.ok(!/secretHash|"secret"|diceRolls|"chat"/.test(text), 'no secret, chat or dice history');
 		await t.close();

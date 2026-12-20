@@ -1,4 +1,4 @@
-// `GET /rooms/{room}?view=access`: the room without what grows through a sitting (items, frozen copies, basics).
+// `GET /rooms/{room}?view=access`: the room without what grows through a sitting (items, the gift list, sheets, basics).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable } from '../apiFixtures.js';
@@ -6,7 +6,7 @@ import { removeTmpDirs } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 
-test('view=access is the whole read without items, sheets and basics; any other view is refused', async () => {
+test('view=access is the whole read without items, gifts, sheets and basics; any other view is refused', async () => {
 	const api = await startApi();
 	const site = await newSite(api, 'Site A');
 	const table = await openTable(api, site, 'c12');
@@ -22,7 +22,7 @@ test('view=access is the whole read without items, sheets and basics; any other 
 	assert.ok(!text.includes('MK_SHEET_DATA') && !text.includes('MK_BASICS'));
 	assert.ok(!('items' in compact.body));
 
-	const { items: _items, targets, ...rest } = whole;
+	const { items: _items, gifts: _gifts, targets, ...rest } = whole;
 	const { targets: lean, ...compactRest } = compact.body;
 	assert.deepEqual(compactRest, rest, 'everything else is the same read');
 	assert.deepEqual(

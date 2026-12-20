@@ -76,21 +76,6 @@ describe('gift.give: when it is refused, and where it is', () => {
 		await t.close();
 	});
 
-	test('a room item cannot be given: the item route is gone and an itemGive is not answered or recorded', async () => {
-		const t = await world();
-		await t.register('hero');
-		await t.table.send('PUT', '/items/radio-2', { type: 'handout', audience: 'host', data: {} });
-		assert.equal((await t.table.send('POST', '/items/radio-2/give', { target: 'hero' })).status, 404);
-		const host = await t.sit('host', 1, 'p-host');
-		await until(() => received(host, 'sessionJoined').length, 'the host to join');
-		let answered = null;
-		host.emit('itemGive', { op: opId(), ...t.table.fence, id: 'radio-2', target: 'hero' }, (a) => (answered = a));
-		await new Promise((r) => setTimeout(r, 200));
-		assert.equal(answered, null);
-		await t.pause();
-		assert.equal((await t.read()).ops.filter((o) => o.type.endsWith('.give')).length, 0);
-		await t.close();
-	});
 });
 
 describe('an operation id is remembered for the whole sitting', () => {

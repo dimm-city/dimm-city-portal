@@ -141,6 +141,17 @@ const isRef = (/** @type {any} */ r) =>
 	r && typeof r === 'object' && !Array.isArray(r) && typeof r.abilityId === 'string' && typeof r.actionId === 'string' && (typeof r.revision === 'string' || Number.isFinite(r.revision)) && Object.keys(r).length === 3;
 
 /**
+ * A rule set's refusal (`{ error, status? }` from `act` or `give`) as the Portal answers it: the rule set's own words, briefly,
+ * with a 4xx, never a status that would read as success or as the Portal's fault. Null when the answer is no refusal.
+ * @param {any} done
+ */
+export function refusalOf(done) {
+	if (done === null || typeof done !== 'object' || typeof done.error !== 'string') return null;
+	const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
+	return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
+}
+
+/**
  * Decide an action by the table's rule set. Changes nothing.
  * @param {{ rules: RuleSet|null, target: import('./targets.js').Target, p: Record<string, any>, roll: (expression: string) => number[]|null }} args
  */
@@ -162,11 +173,8 @@ export function decideAction({ rules, target, p, roll }) {
 			rolls.push({ dice, values });
 		}
 		const done = spec.act({ before: structuredClone(target.values), sheet: structuredClone(target.sheet), ref: structuredClone(p.ref), input: structuredClone(input), rolls: structuredClone(rolls) });
-		if (done !== null && typeof done === 'object' && typeof done.error === 'string') {
-			// A refusal says the rule set's own words, briefly, with a 4xx: never a status that would read as success or as the Portal's fault.
-			const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
-			return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
-		}
+		const refused = refusalOf(done);
+		if (refused) return refused;
 		if (!resultOk(done?.result, target.values)) return { error: 'The rule set gave values that are not the participation\u2019s.', status: 500 };
 		const after = withValues(target, { ...done.result });
 		return {

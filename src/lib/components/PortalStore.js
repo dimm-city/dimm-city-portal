@@ -729,15 +729,8 @@ function onTargetShown(shown) {
 	toast.push('A player showed their sheet: it is under Characters.', {});
 }
 
-/**
- * Give one of the sitting's prepared gifts to a present participation, in the host's own name. A definite answer ends the
- * operation; a lost one keeps its id, so the caller retries with the same `op`. Null when offline.
- * @param {{ gift: string, target: string, op: string }} give
- */
-export function giveGift(give) {
-	if (!socket?.connected || dropped) return null;
-	return socket.timeout(10000).emitWithAck('giftGive', { ...fence, ...give });
-}
+/** Give one of the sitting's prepared gifts to a present participation, in the host's own name. Never rejects. @param {string} gift @param {string} target */
+export const giveGift = (gift, target) => changeItem('giftGive', { gift, target });
 
 /**
  * Show this seat's own participation's sheet, once, to the seats here now. Never rejects.
@@ -755,15 +748,15 @@ export async function showSheet(target) {
 }
 
 /**
- * Send a change the hub decides: an item (the host), an action or a correction (a seat's). Each call is one operation with an
+ * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'actionUse'|'valuesCorrect'} event
+ * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 async function changeItem(event, fields) {
-	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the item was not changed.' };
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
 	try {
 		const result = await socket.emitWithAck(event, { op: crypto.randomUUID(), ...fence, ...fields });
 		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };

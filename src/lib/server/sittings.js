@@ -153,13 +153,12 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		if (unfinished) records.delete(session.sittingId);
 		// An ended sitting is kept whole, its participations too: its export is still the bytes its header names.
 		const targets = unfinished ? new Map() : session.targets;
-		const gifts = unfinished ? null : session.gifts;
 		return {
-			change: { closed: receipt, sittingEnded: true, paused: false, targets, gifts, records },
+			change: { closed: receipt, sittingEnded: true, paused: false, targets, records },
 			answer: receipt,
 			apply() {
 				const sitting = session.sittingId;
-				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets, gifts });
+				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets });
 				if (unfinished) storage?.removeRecord?.(session.sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 				io.to(session.sessionId).emit('sittingChanged', { sitting, generation: session.generationId, paused: false, ended: true });
 				for (const s of socketsInRoom(session.sessionId)) dropSocket(session, s, 'ticketEnded');

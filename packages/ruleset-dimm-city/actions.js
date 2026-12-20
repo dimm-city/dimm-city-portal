@@ -1,4 +1,4 @@
-// The Dimm City actions. Each `act` is pure: `before` (the tracked values), the frozen copy, the `ref` of the card's
+// The Dimm City actions. Each `act` is pure: `before` (the tracked values), the sheet, the `ref` of the card's
 // action, the input and the rolls give the new values or a refusal. The Portal records the input as it was asked, so an
 // action accepts it as it is or refuses it: an input with anything an action does not take is refused. No action here
 // rolls (the design gives none a roll).
@@ -6,7 +6,7 @@
 // Only what the design states (docs/contract-design.md, 5a): a card's action costs what its card says (a number, a range
 // the user picks from, or null for use by hand with no debit); the owner may adjust their own spend with a reason, and the
 // host adjusts with a note, each debited once with no approval; the host awards; damage takes HP; nothing takes a value
-// below zero; a `ref` naming a revision other than the frozen copy's is refused. Which values a spend, an award or an
+// below zero; a `ref` naming a revision other than the sheet's is refused. Which values a spend, an award or an
 // adjustment may name is whatever values the participation has.
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
@@ -35,15 +35,15 @@ function debited(before, debit) {
 }
 
 /**
- * The card's action a `ref` names, from the frozen copy. A ref naming another revision of the card than the copy holds is
+ * The card's action a `ref` names, from the sheet. A ref naming another revision of the card than the copy holds is
  * refused (409), and so is one that names a card or an action the copy does not have (404).
  * @param {any} sheet @param {any} ref
  */
 function cardAction(sheet, ref) {
 	if (!ref) return refuse('This action names the card and the action it is about: { abilityId, revision, actionId }.');
 	const card = Array.isArray(sheet?.data?.cards) ? sheet.data.cards.find((/** @type {any} */ c) => c?.abilityId === ref.abilityId) : undefined;
-	if (!card) return refuse('That card is not in the frozen copy.', 404);
-	if (card.revision !== ref.revision) return refuse(`The frozen copy has revision ${card.revision} of that card, not ${ref.revision}.`, 409);
+	if (!card) return refuse('That card is not in the sheet.', 404);
+	if (card.revision !== ref.revision) return refuse(`The sheet has revision ${card.revision} of that card, not ${ref.revision}.`, 409);
 	const action = Array.isArray(card.actions) ? card.actions.find((/** @type {any} */ a) => a?.actionId === ref.actionId) : undefined;
 	return action ? { action } : refuse('That action is not on the card.', 404);
 }

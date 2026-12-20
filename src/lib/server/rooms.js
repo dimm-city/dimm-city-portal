@@ -205,7 +205,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			privateForGuests: given.privateForGuests ?? privateForGuests,
 			activeAt: Date.now(),
 			targets: doc.targets,
-			gifts: doc.gifts ?? null,
+			gifts: doc.gifts,
 			epochs: doc.epochs,
 			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
 			diceRolls: [],
@@ -300,7 +300,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 
 	/**
 	 * The table as one caller may see it: staff (a site or an operator, who are no seat) see what the host does and the participations that have left, a seat what its audiences allow. `compact` leaves out what
-	 * grows with a sitting and no access decision needs: the items, and each participation's frozen copy and basics.
+	 * grows with a sitting and no access decision needs: the items, and each participation's sheet and basics.
 	 * @param {SessionRecord} session @param {Caller} caller @param {boolean} [compact]
 	 */
 	function roomView(session, caller, compact = false) {
@@ -330,7 +330,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		};
 	}
 
-	/** A participation without its frozen copy and basics. @param {Record<string, any>} target */
+	/** A participation without its sheet and basics. @param {Record<string, any>} target */
 	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
 
 	/** @param {Caller} caller */
