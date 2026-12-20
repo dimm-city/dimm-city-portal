@@ -25,7 +25,7 @@ test('an item shown to one player is on that player\'s page and not on the other
 	await ann.getByText('Shown to you').click();
 	await expect(ann.getByText('Vault', { exact: true })).toBeVisible();
 	await expect(ann.getByText(SECRET)).toBeVisible();
-	await expect(ann.locator('.items-panel b')).toHaveCount(0);
+	await expect(ann.locator('[data-panel] b')).toHaveCount(0);
 	await expect(bo.getByText('Shown to you')).toHaveCount(0);
 	expect(await inApp(bo, ({ m, g }) => g(m.items))).toEqual([]);
 	expect(await bo.content()).not.toContain('Vault');

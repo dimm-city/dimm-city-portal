@@ -2,6 +2,7 @@
 	// The sitting's prepared gifts, for the host alone: Give puts one on a present character's sheet. The hub checks the caller and
 	// the character; the rule set decides how the gift goes on the sheet.
 	import { Button, Field } from '@dimm-city/ui';
+	import { Fold } from '@dimm-city/ui/game';
 	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
 	import { valueAt } from './participationView.js';
 	import { toast } from './toast.js';
@@ -32,8 +33,7 @@
 </script>
 
 {#if $isHost && $gifts.length}
-	<details class="gifts-panel">
-		<summary>Gifts</summary>
+	<Fold title="Gifts" data-panel="">
 		<ul>
 			{#each $gifts as gift (gift.id)}
 				<li data-gift={gift.id}>
@@ -50,7 +50,7 @@
 				</li>
 			{/each}
 		</ul>
-	</details>
+	</Fold>
 {/if}
 
 <style>

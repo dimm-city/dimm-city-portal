@@ -172,7 +172,8 @@
 		z-index: 1;
 		display: grid;
 		gap: var(--dc-space-xs);
-		max-width: min(24rem, 100%);
+		/* A fixed width: the kit's Fold sizes by its container, which a shrink-to-fit column would collapse */
+		width: min(24rem, 100%);
 		max-height: 60%;
 		overflow-y: auto;
 		overscroll-behavior: contain;

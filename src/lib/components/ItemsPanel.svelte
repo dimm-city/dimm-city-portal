@@ -1,5 +1,6 @@
 <script>
 	import { Button, Field } from '@dimm-city/ui';
+	import { Fold } from '@dimm-city/ui/game';
 	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
 	import Picture from './Picture.svelte';
 	import { itemParts } from './participationView.js';
@@ -40,8 +41,7 @@
 </script>
 
 {#if $isHost || $items.length}
-	<details class="items-panel">
-		<summary>{$isHost ? 'Items' : 'Shown to you'}</summary>
+	<Fold title={$isHost ? 'Items' : 'Shown to you'} data-panel="">
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}
@@ -80,7 +80,7 @@
 				<Button type="submit" variant="secondary">Add item</Button>
 			</form>
 		{/if}
-	</details>
+	</Fold>
 {/if}
 
 <style>

@@ -85,7 +85,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(ana.getByRole('link', { name: 'Open personal sheet' })).toHaveAttribute('href', 'https://example.test/characters/rook');
 
 	// The keyboard alone: type, Enter.
-	await ana.locator('summary', { hasText: /^Spend$/ }).click();
+	await ana.locator('summary', { hasText: /^\s*Spend\s*$/ }).click();
 	await ana.getByLabel('AP', { exact: true }).first().fill('1');
 	await ana.getByLabel('AP', { exact: true }).first().press('Enter');
 	await expect(value(ana, 'ap')).toHaveText('3');
@@ -105,8 +105,8 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 
 	// The host awards; the owner's page shows it at once. The owner has no Award, the host no Spend.
 	await expect(ana.getByText('Award', { exact: true })).toHaveCount(0);
-	await expect(host.locator('summary', { hasText: /^Spend$/ })).toHaveCount(0);
-	await host.locator('summary', { hasText: /^Award$/ }).click();
+	await expect(host.locator('summary', { hasText: /^\s*Spend\s*$/ })).toHaveCount(0);
+	await host.locator('summary', { hasText: /^\s*Award\s*$/ }).click();
 	await host.getByLabel('Dream Credits to give').fill('2');
 	await host.getByLabel('Note').first().fill('a clever plan');
 	await host.getByRole('button', { name: 'Award', exact: true }).click();
@@ -131,12 +131,12 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
-	await ana.locator('summary', { hasText: /^Spend$/ }).click();
+	await ana.locator('summary', { hasText: /^\s*Spend\s*$/ }).click();
 	await ana.getByText('Abilities (1)').click();
 	await ana.getByText('Correct a value').click();
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 	const small = await ana.evaluate(() =>
-		[...document.querySelectorAll('.characters button, .characters summary, .characters input, .characters a')]
+		[...document.querySelectorAll('[data-panel] button, [data-panel] summary, [data-panel] input, [data-panel] a')]
 			.filter((e) => e.getBoundingClientRect().width > 0)
 			.map((e) => [e.textContent?.trim().slice(0, 30) || e.getAttribute('aria-label') || e.tagName, Math.round(e.getBoundingClientRect().height)])
 			.filter(([, h]) => h < 40)

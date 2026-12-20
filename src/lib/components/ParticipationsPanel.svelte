@@ -2,6 +2,7 @@
 	// The characters at the table, drawn from the table's rule set: DATA it gives (labels, fields, the buttons of actions), never
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try.
 	import { Button, Field } from '@dimm-city/ui';
+	import { Fold } from '@dimm-city/ui/game';
 	import { correctValues, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { entriesAt, fileIdOf, sheetHref, valueAt } from './participationView.js';
@@ -70,8 +71,7 @@
 </script>
 
 {#if view && $targets.length}
-	<details class="characters">
-		<summary>Characters</summary>
+	<Fold title="Characters" data-panel="">
 		{#if notice}<p role="status" class="notice">{notice}</p>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
@@ -92,8 +92,7 @@
 						{#each view.lists ?? [] as list (list.path)}
 							{@const entries = entriesAt(target.sheet?.data, list.path)}
 							{#if entries.length}
-								<details>
-									<summary>{list.title} ({entries.length})</summary>
+								<Fold title="{list.title} ({entries.length})">
 									<ul class="entries">
 										{#each entries as entry, i (i)}
 											<li>
@@ -121,8 +120,7 @@
 														{/if}
 														{#if list.actions.adjust && may(list.actions.adjust.action, target)}
 															{@const adjustForm = `${form}|adjust`}
-															<details>
-																<summary>{list.actions.adjust.label}: {textAt(a, list.actions.label)}</summary>
+															<Fold title="{list.actions.adjust.label}: {textAt(a, list.actions.label)}">
 																<form
 																	onsubmit={(event) => {
 																		event.preventDefault();
@@ -134,22 +132,21 @@
 																	{/each}
 																	<Button type="submit" variant="secondary" busy={busy === adjustForm}>{list.actions.adjust.label}</Button>
 																</form>
-															</details>
+															</Fold>
 														{/if}
 													</div>
 												{/each}
 											</li>
 										{/each}
 									</ul>
-								</details>
+								</Fold>
 							{/if}
 						{/each}
 
 						{#each view.actions ?? [] as act (act.action)}
 							{#if may(act.action, target)}
 								{@const form = `${target.id}|${act.action}`}
-								<details>
-									<summary>{act.label}</summary>
+								<Fold title={act.label}>
 									<form
 										onsubmit={(event) => {
 											event.preventDefault();
@@ -161,7 +158,7 @@
 										{/each}
 										<Button type="submit" variant="secondary" busy={busy === form}>{act.label}</Button>
 									</form>
-								</details>
+								</Fold>
 							{/if}
 						{/each}
 
@@ -171,8 +168,7 @@
 						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}
-							<details>
-								<summary>Correct a value</summary>
+							<Fold title="Correct a value">
 								<form
 									onsubmit={(event) => {
 										event.preventDefault();
@@ -186,13 +182,13 @@
 									{/each}
 									<Button type="submit" variant="secondary" busy={busy === form}>Correct</Button>
 								</form>
-							</details>
+							</Fold>
 						{/if}
 					{/if}
 				</li>
 			{/each}
 		</ul>
-	</details>
+	</Fold>
 {/if}
 
 <style>
