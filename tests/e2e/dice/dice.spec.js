@@ -594,3 +594,13 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 	expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
 	other.disconnect();
 });
+
+test('the open dice tray has a heading, a solid surface and no loose button name', async ({ participant, app }) => {
+	const page = await participant('tray');
+	await createSession(page, app.url, 'Dana', 'Tray');
+	await page.getByRole('button', { name: 'Roll Dice' }).click();
+	const tray = page.locator('.toolbar-edgemenu', { has: page.locator('.dice-menu') });
+	await expect(tray.getByRole('heading', { name: 'Roll dice' })).toBeVisible();
+	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
+});

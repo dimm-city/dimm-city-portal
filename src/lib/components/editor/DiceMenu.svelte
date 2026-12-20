@@ -12,6 +12,7 @@
 </script>
 
 <div class="dice-menu" data-dc-focus-room>
+	<h4>Roll dice</h4>
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
@@ -52,6 +53,9 @@
 		touch-action: pan-y;
 		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */
 		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
+	}
+	h4 {
+		margin: 0 0 var(--dc-space-sm);
 	}
 	ul,
 	ol {
