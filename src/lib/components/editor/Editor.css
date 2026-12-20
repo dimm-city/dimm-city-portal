@@ -56,6 +56,11 @@
         margin-inline: auto;
         justify-content: flex-end;
     }
+
+    /* Seven buttons would leave Undo alone on a second line (six and one): five and two instead */
+    .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row:has(> :nth-child(7):last-child) {
+        max-width: 240px;
+    }
 }
 
 /* The tool row wraps (below), so it never needs to scroll: nothing in it clips the focus marks.
@@ -320,4 +325,10 @@
     .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
         background-color: Canvas;
     }
+}
+
+/* js-draw paints a pen's icon in the pen's colour (an inline style): a light pen (yellow) all but disappears on the
+   light board, so every pen icon gets a thin outline in the toolbar's own text colour */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-internalWidgetId--pen>.toolbar-button>svg.toolbar-icon {
+    filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
 }
