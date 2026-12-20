@@ -90,6 +90,9 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await ana.getByLabel('AP', { exact: true }).first().press('Enter');
 	await expect(value(ana, 'ap')).toHaveText('3');
 	await expect(value(host, 'ap')).toHaveText('3');
+	// The status line says what the command did, and stays until the character changes again.
+	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toBeVisible();
+	await expect(ana.getByRole('status').filter({ hasText: 'Spend: done.' })).toBeVisible();
 
 	// A card's action, at the cost the copy gives it.
 	await ana.getByText('Abilities (1)').click();
@@ -112,6 +115,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await host.getByRole('button', { name: 'Award', exact: true }).click();
 	await expect(value(ana, 'dreamCredits')).toHaveText('3');
 	await expect(value(host, 'dreamCredits')).toHaveText('3');
+	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toHaveCount(0);
 
 	// Another seat sees the name and nothing else of the character.
 	await expect(bo.locator('[data-target="rook"] strong').first()).toHaveText('Rook');
