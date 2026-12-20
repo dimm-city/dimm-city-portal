@@ -47,6 +47,9 @@ export const invitedPortalId = writable('');
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
+/** Why the hub refused the portal ID typed on the form, shown at that field; '' when it did not. */
+export const joinRefusal = writable('');
+
 /** True while stored credentials are being tried after a page load. */
 export const rejoining = writable(false);
 
@@ -498,7 +501,9 @@ function onSittingStarted(data) {
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
+	// A refused join on the form is told at the Portal ID field; anything else is a toast.
+	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
+	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
 	if (inFlight.length) releaseRequest(inFlight[0]);
 }
@@ -993,6 +998,7 @@ export function handleCreateSession(sessionData) {
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
 export function handleJoinSession(sessionData) {
 	notice.set('');
+	joinRefusal.set('');
 	if (leaving) {
 		afterLeave = () => handleJoinSession(sessionData);
 		connectAgain();

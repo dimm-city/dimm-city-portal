@@ -45,14 +45,27 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 	const host = await participant('host');
 	await host.goto(app.url);
 	await host.getByLabel('Your Name').fill('Dana');
-	// A portal toast: the hub refuses an id that does not exist.
-	await host.getByRole('button', { name: 'connect mode' }).click();
-	await host.getByLabel('Portal ID').fill('no-such-session');
-	await host.getByRole('button', { name: 'Connect', exact: true }).click();
+	// A portal toast: a portal named with spaces only is refused by the form.
+	await host.getByLabel('Portal Name').fill('  ');
+	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
 	// The page has no region of its own: the portal's is the only one.
 	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
+});
+
+test('a refused join is told at the Portal ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
+	const guest = await participant('guest');
+	await guest.goto(`${app.url}/?mode=join`);
+	await guest.getByLabel('Your Name').fill('Dana');
+	await guest.getByLabel('Portal ID').fill('no-such-session');
+	await guest.getByRole('button', { name: 'Connect', exact: true }).click();
+	const field = guest.getByLabel('Portal ID');
+	await expect(field).toHaveAttribute('aria-invalid', 'true');
+	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toBeVisible();
+	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
+	await field.fill('no-such-session-2');
+	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toHaveCount(0);
 });
 
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
@@ -119,9 +132,8 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
 	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByRole('button', { name: 'connect mode' }).click();
-	await host.getByLabel('Portal ID').fill('no-such-session');
-	await host.getByRole('button', { name: 'Connect', exact: true }).click();
+	await host.getByLabel('Portal Name').fill('  ');
+	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
 		const header = document.createElement('div');
