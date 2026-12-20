@@ -33,6 +33,9 @@ export default {
       }
     }
   },
+  give({ data, gift, entryId }) { // optional: a prepared gift put on a sheet
+    return { data: { ...data, gear: [...(data.gear ?? []), { ...gift.data, entryId, gift: gift.id }] } }; // or { error, status }
+  },
   views: { participation: { … } } // optional: data, see below
 };
 ```
@@ -57,6 +60,11 @@ every installed rule set:
 
 1. a `ref` whose `revision` is not the frozen copy's is refused (409), never acted on;
 2. a result that would take a value below zero is refused (409): no overdraft.
+
+`give`, also pure, is how a sitting's prepared gift goes on a participation's sheet (docs/contract-design.md, "Gifts"). It gets the
+sheet's `data`, the gift (`{ id, name, data }`, as the site prepared it) and `entryId`, the Give's operation id, each a copy, and
+returns `{ data }`, the sheet's new data, or `{ error, status? }` as `act` does. The Portal stores the sheet with that data, checks
+only its size, and records `gift.give`; values and revision do not change. A table whose rule set has no `give` takes no gift.
 
 ## Views
 
@@ -111,6 +119,10 @@ result below zero (409):
 - `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`.
 - `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
+
+Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none; a `gear` that is
+not a list is refused, 409). No action changes abilities, augs or effects: the sheet a sitting returns is the one admitted plus the
+gear given.
 
 Where the design gives no number or rule the package leaves it to the sheet's data: a card's cost is read from
 the card in the frozen copy; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes

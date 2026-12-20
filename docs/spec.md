@@ -696,12 +696,17 @@ in all (deleted ones count).
   accepted change adds 1. **Hiding wins**: a change of audience to `'host'` applies whatever version it names, so a Show made
   against an older version, arriving late, is stale. A deleted id is remembered for good: nothing later (a Show, an update, a
   put) brings it back.
-- **A gift** is `POST /rooms/{room}/items/{item}/give { op, sitting, generation, target }` (the design names no route; this is the
-  Portal's, and there is no socket event for it), for the operator, a site and the host. It changes nothing at the table: it is the operation `item.give` in the sitting's
-  record, `target` the receiving participation and `data: { item }`, its actor whoever gave it. An unknown item or participation is
-  404, a deleted item or a participation that has left 409, and a gift on a paused or ended sitting 409. Put (`{ item, type,
-  audience }`), audience (`{ item, audience, version }`), update (`{ item, version }`) and removal (`item.removed { item }`) of an
-  item are in the record too, never its `data`.
+- **Gifts** are not items (docs/contract-design.md, "Gifts"). The site or the operator puts a sitting's prepared gifts once,
+  `PUT /rooms/{room}/sittings/{sitting}/gifts { op, generation, gifts: [{ id, name, data }] }`, private to the host (its session
+  state's `gifts`, the event `giftsChanged`). **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
+  target }` or the host's socket command `giftGive { op, sitting, generation, gift, target }`, for the operator, a site and the host:
+  the table's rule set's `give` puts the gift on the participation's sheet, recorded as `gift.give`, `target` the receiving
+  participation and `data: { gift }`, its actor whoever gave it. An unknown gift or participation is 404, a participation that has
+  left or has no sheet 409, and a gift on a paused or ended sitting 409. There is no item gift. Put (`{ item, type, audience }`),
+  audience (`{ item, audience, version }`), update (`{ item, version }`) and removal (`item.removed { item }`) of an item are in the
+  record, never its `data`.
+- **Show**: `targetShow { target }`, from the seat that holds the participation, sends `targetShown { id, basics, values, rev, sheet }`
+  once to every other seat connected then; nothing is stored or recorded.
 - An accepted operation is remembered: the same `op` with the same content gets the same answer and changes nothing twice, with
   other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of the last 500
   operations, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
@@ -761,7 +766,7 @@ API as the site; whoever reads the folder has the operator key anyway, so the fo
 `{ name, settings: { invites, privateForGuests, autoEndDays, autoDeleteDays, contract } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
-or with `data`), `POST .../items/{item}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience` and `expect`) and `POST .../targets/{target}/values`
+or with `data`), `PUT .../sittings/{sitting}/gifts`, `POST .../sittings/{sitting}/gifts/{gift}/give`, `PUT|PATCH|DELETE .../targets/{target}` (PATCH takes `audience` and `expect`) and `POST .../targets/{target}/values`
 (`values.correct`; the design names no route for it, this one is the Portal's). The close, export, import, records, acknowledgement and
 files routes are in the paragraphs below. `GET /rooms` answers each table's `state` (`none`, `active`, `paused`, `ended`, `closed`,
 as `GET /rooms/{room}` does; none for a table that cannot be loaded at that moment), so a list needs no read of each table.
