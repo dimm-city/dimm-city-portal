@@ -4,7 +4,8 @@
  */
 
 import { reply } from './connection.js';
-import { newOpaqueId } from './seats.js';
+import { refusal } from './limitsOption.js';
+import { newOpaqueId, seatWait } from './seats.js';
 import { isPlainObject } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -18,11 +19,12 @@ const wire = ({ status: _status, ...answer }) => answer;
  * @param {{
  *   api: (command: string, caller: Caller, params: Record<string, any>) => Promise<Record<string, any>>,
  *   context: (socket: import('socket.io').Socket) => { session: SessionRecord, player: PlayerRecord }|null,
- *   show: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>
+ *   show: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
+ *   rules: { hostCommands: import('./rateLimit.js').Rule|null, playerCommands: import('./rateLimit.js').Rule|null }
  * }} deps - `api`: the hub's one entry; `context`: the seat a socket is bound to (roomSockets.js); `show`: a player's one-time
- *   Show of their own sheet (`showTarget`, roomSockets.js)
+ *   Show of their own sheet (`showTarget`, roomSockets.js), held to the seat's command limit as every API command is (`writeOp`)
  */
-export function createCommandHandlers({ api, context, show }) {
+export function createCommandHandlers({ api, context, show, rules }) {
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerCommands({ socket, on, callerOf }) {
 		/**
@@ -76,6 +78,8 @@ export function createCommandHandlers({ api, context, show }) {
 		on('targetShow', (payload, ack) => {
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
+			if (wait) return reply(ack, refusal(wait));
 			reply(ack, show(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
 		});
 		// A seat's owner corrects a tracked value of a participation of its own.

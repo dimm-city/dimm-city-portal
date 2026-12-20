@@ -108,7 +108,7 @@ The owner's "Correct a value" is the existing `values.correct`.
 
 ## The Dimm City rule set
 
-`packages/ruleset-dimm-city` (`dimm-city@1.0.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
+`packages/ruleset-dimm-city` (`dimm-city@1.1.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
 It tracks `hp`, `ap` and `dreamCredits` and has these actions; each refuses an input key it does not take and a
 result below zero (409):
 

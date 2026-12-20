@@ -728,7 +728,7 @@ function onTargetRemoved(gone) {
 function onTargetShown(shown) {
 	if (!get(sessionId) || typeof shown?.id !== 'string') return;
 	const { id, values, rev, sheet } = shown;
-	targets.update((all) => all.map((t) => (t.id !== id || t.values ? t : { ...t, values, rev, sheet, shown: true })));
+	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
 	toast.push('A player showed their sheet: it is under Characters.', {});
 }
 

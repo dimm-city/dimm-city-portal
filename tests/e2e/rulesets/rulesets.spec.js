@@ -35,7 +35,7 @@ async function setUp(app) {
 	const opened = await api.rooms.put(as, { room, name: 'Rule table', settings: { ruleset: 'dimm-city' } });
 	expect(opened.ok, JSON.stringify(opened)).toBe(true);
 	const started = await api.sittings.start(as, { room, op: 'start-1' });
-	expect(started.ruleset).toEqual({ name: 'dimm-city', version: '1.0.0' });
+	expect(started.ruleset).toEqual({ name: 'dimm-city', version: '1.1.0' });
 	const fence = { room, sitting: started.sitting, generation: started.generation };
 	let n = 0;
 	const send = async (command, params) => {

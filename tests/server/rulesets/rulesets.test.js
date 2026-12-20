@@ -27,8 +27,8 @@ describe('a table with no rule set', () => {
 	});
 
 	test('a Start may still name an installed rule set for a table that chose none', async () => {
-		const t = await table(dc, { settings: {}, start: { ruleset: { name: 'dimm-city', version: '1.0.0' } } });
-		assert.deepEqual((await t.view()).ruleset, { name: 'dimm-city', version: '1.0.0' });
+		const t = await table(dc, { settings: {}, start: { ruleset: { name: 'dimm-city', version: '1.1.0' } } });
+		assert.deepEqual((await t.view()).ruleset, { name: 'dimm-city', version: '1.1.0' });
 		await t.close();
 	});
 });
@@ -38,7 +38,7 @@ describe('the rule set is chosen for the table and pinned at Start', () => {
 		const t = await table(dc);
 		const view = await t.view();
 		assert.equal(view.settings.ruleset, 'dimm-city');
-		assert.deepEqual(view.ruleset, { name: 'dimm-city', version: '1.0.0' });
+		assert.deepEqual(view.ruleset, { name: 'dimm-city', version: '1.1.0' });
 		await t.close();
 	});
 
@@ -56,15 +56,15 @@ describe('the rule set is chosen for the table and pinned at Start', () => {
 	});
 
 	test('with two versions installed the Start pins the newest, or the version it names; another rule set than the table\u2019s, or a version this Portal lacks, is refused', async () => {
-		const newer = { ...dimmCity, version: '1.1.0' };
+		const newer = { ...dimmCity, version: '1.2.0' };
 		const api = await startApi({ ruleSets: [dimmCity, newer, testRuleSet] });
 		const site = await newSite(api);
 		const start = async (room, settings, body = {}) => {
 			assert.equal((await api.call(site.key, 'PUT', `/rooms/${room}`, { name: room, settings })).status, 200);
 			return api.call(site.key, 'POST', `/rooms/${room}/sittings`, { op: opId(), ...body });
 		};
-		assert.deepEqual((await start('a1', { ruleset: 'dimm-city' })).body.ruleset, { name: 'dimm-city', version: '1.1.0' });
-		assert.deepEqual((await start('a2', { ruleset: 'dimm-city' }, { ruleset: { name: 'dimm-city', version: '1.0.0' } })).body.ruleset, { name: 'dimm-city', version: '1.0.0' });
+		assert.deepEqual((await start('a1', { ruleset: 'dimm-city' })).body.ruleset, { name: 'dimm-city', version: '1.2.0' });
+		assert.deepEqual((await start('a2', { ruleset: 'dimm-city' }, { ruleset: { name: 'dimm-city', version: '1.1.0' } })).body.ruleset, { name: 'dimm-city', version: '1.1.0' });
 		const other = await start('a3', { ruleset: 'dimm-city' }, { ruleset: { name: 'test', version: '1.0.0' } });
 		assert.equal(other.status, 409);
 		assert.match(other.body.error, /plays by the rule set dimm-city/);
@@ -78,7 +78,7 @@ describe('the rule set is chosen for the table and pinned at Start', () => {
 	test('the pin is kept to the end: a later setting changes only the next Start', async () => {
 		const t = await table(dc);
 		assert.equal((await t.api.call(t.site.key, 'PUT', '/rooms/c12', { settings: { ruleset: null } })).status, 200);
-		assert.deepEqual((await t.view()).ruleset, { name: 'dimm-city', version: '1.0.0' });
+		assert.deepEqual((await t.view()).ruleset, { name: 'dimm-city', version: '1.1.0' });
 		await t.register();
 		assert.equal((await t.act('hero', 'dimm-city/spend', { input: { ap: 1 } })).status, 200, 'still playing by it');
 		await t.close();
@@ -95,7 +95,7 @@ describe('the rule set is chosen for the table and pinned at Start', () => {
 		const bare = await startApi({ storage: createFileStorage(dir) });
 		const refused = await resume(bare, t.site.key, 'c12', sitting, generation);
 		assert.equal(refused.status, 409);
-		assert.match(refused.body.error, /rule set dimm-city@1\.0\.0/);
+		assert.match(refused.body.error, /rule set dimm-city@1\.1\.0/);
 		await bare.close();
 		const back = await startApi({ ruleSets: [dimmCity], storage: createFileStorage(dir) });
 		assert.equal((await resume(back, t.site.key, 'c12', sitting, generation)).status, 200);
@@ -215,7 +215,7 @@ describe('the Dimm City rule set at a table', () => {
 		assert.equal((await t.act('hero', 'dimm-city/adjust', { input: { debit: { hp: 2 }, note: 'house rule' } }, t.asHost())).status, 200);
 		await t.pause();
 		const { ops, header } = await t.read();
-		assert.deepEqual(header.ruleset, { name: 'dimm-city', version: '1.0.0' });
+		assert.deepEqual(header.ruleset, { name: 'dimm-city', version: '1.1.0' });
 		let last = null;
 		let rev = 0;
 		const actions = ops.filter((o) => ['target.put', 'action'].includes(o.type));
@@ -272,7 +272,7 @@ describe('the Dimm City rule set at a table', () => {
 		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
 		const host = await t.sit('host', 1, 'p-host');
 		const joined = received(ana, 'sessionJoined')[0][0];
-		assert.deepEqual([joined.ruleset.name, joined.ruleset.version], ['dimm-city', '1.0.0']);
+		assert.deepEqual([joined.ruleset.name, joined.ruleset.version], ['dimm-city', '1.1.0']);
 		assert.deepEqual(joined.ruleset.views, dimmCity.views);
 		assert.deepEqual(joined.ruleset.who['dimm-city/award'], ['host']);
 		const mine = joined.targets[0];

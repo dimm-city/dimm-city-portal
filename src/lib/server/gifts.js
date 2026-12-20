@@ -8,7 +8,7 @@ import { CODES } from './codes.js';
 import { MAX_ITEM_JSON, dataOk } from './items.js';
 import { MAX_NAME_LENGTH } from './limits.js';
 import { refusalOf } from './rulesets.js';
-import { ID_PATTERN, MAX_SHEET_JSON, MAX_TABLE_COPY_BYTES, tableCopyBytes } from './targets.js';
+import { ID_PATTERN, MAX_SHEET_JSON, MAX_TABLE_COPY_BYTES, full, tableCopyBytes } from './targets.js';
 import { cleanName, countJsonNodes } from './values.js';
 
 /** What a sitting's gift list may be as JSON: it is one command's body. */
@@ -23,8 +23,6 @@ export function readGifts(list) {
 	const ok = gifts.every((g) => typeof g.id === 'string' && ID_PATTERN.test(g.id) && g.name && dataOk(g.data, countJsonNodes));
 	return ok && new Set(gifts.map((g) => g.id)).size === gifts.length ? /** @type {Gift[]} */ (gifts) : null;
 }
-
-const full = { error: `The table's sheets, basics and gift list may be ${MAX_TABLE_COPY_BYTES} bytes in all.`, status: 413, code: CODES.copyBudgetFull };
 
 /**
  * The sitting's gift list: taken once. Changes nothing.
