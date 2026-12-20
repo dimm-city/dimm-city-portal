@@ -108,7 +108,10 @@
 							data-dc-focus
 							class="switch-mode"
 							type="button"
-							onclick={() => ($sessionMode = $sessionMode === 'join' ? 'create' : 'join')}
+							onclick={() => {
+								$joinRefusal = '';
+								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
+							}}
 						>
 							{$sessionMode === 'join' ? 'create mode' : 'connect mode'}
 						</button>

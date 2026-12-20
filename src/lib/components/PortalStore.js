@@ -47,7 +47,7 @@ export const invitedPortalId = writable('');
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
-/** Why the hub refused the portal ID typed on the form, shown at that field; '' when it did not. */
+/** The hub's last error while the form is in join mode, shown at the Portal ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
 
 /** True while stored credentials are being tried after a page load. */
@@ -501,7 +501,7 @@ function onSittingStarted(data) {
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	// A refused join on the form is told at the Portal ID field; anything else is a toast.
+	// Every hub error in join mode, outside a session, is told at the Portal ID field; any other error is a toast.
 	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
 	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
