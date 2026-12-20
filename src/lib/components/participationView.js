@@ -26,6 +26,12 @@ export function entriesAt(data, path) {
 export const valueAt = (from, path) =>
 	path.split('.').reduce((/** @type {any} */ v, k) => (v !== null && typeof v === 'object' && Object.hasOwn(v, k) ? v[k] : undefined), from);
 
+/** A participation's visible name: the first field of the rule set's public basics; '' when there is none. @param {any} view the rule set's participation view @param {unknown} basics */
+export const nameOf = (view, basics) => {
+	const name = valueAt(basics, view?.basics?.[0]?.field ?? 'name');
+	return typeof name === 'string' ? name : '';
+};
+
 /** A file's id, as the hub names it: the only string a picture is loaded by. @param {unknown} value @returns {string} */
 export const fileIdOf = (value) => (typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : '');
 

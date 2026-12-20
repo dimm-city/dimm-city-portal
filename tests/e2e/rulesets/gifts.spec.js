@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { inApp, state } from '../helpers/portal.js';
+import { inApp, state, toasts } from '../helpers/portal.js';
 
 // The managed sitting in a browser (docs/contract-design.md, "Gifts" and "Show"): the host gives a prepared gift from the Gifts
 // panel, the player shows the changed sheet a second time and a peer sees it, and the embedding page's `config.onSitting` is called
@@ -58,6 +58,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	const show = anaPage.getByRole('button', { name: 'Show my sheet to the table' });
 	await show.click();
 	await expect.poll(() => gear(bo)).toEqual(['Lantern']);
+	await expect.poll(async () => (await toasts(bo)).includes("Rook's sheet was shown: it is under Characters.")).toBe(true);
 	await give('Rope');
 	await expect.poll(() => gear(anaPage)).toEqual(['Lantern', 'Rope']);
 	expect(await gear(bo)).toEqual(['Lantern']);

@@ -4,7 +4,7 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { Fold } from '@dimm-city/ui/game';
 	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
-	import { valueAt } from './participationView.js';
+	import { nameOf as visibleName } from './participationView.js';
 	import { toast } from './toast.js';
 
 	/** The character each gift's Give picks, by gift id. @type {Record<string, string>} */
@@ -13,10 +13,7 @@
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
 	/** @param {any} t */
-	const nameOf = (t) => {
-		const name = valueAt(t.basics, view?.basics?.[0]?.field ?? 'name');
-		return typeof name === 'string' && name ? name : t.id;
-	};
+	const nameOf = (t) => visibleName(view, t.basics) || t.id;
 
 	/** @param {SubmitEvent} event @param {{ id: string, name: string }} gift */
 	async function give(event, gift) {

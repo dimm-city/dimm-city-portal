@@ -2,6 +2,7 @@ import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } fr
 import { toast } from './toast.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
+import { nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
@@ -734,7 +735,8 @@ function onTargetShown(shown) {
 	if (!get(sessionId) || typeof shown?.id !== 'string') return;
 	const { id, values, rev, sheet } = shown;
 	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
-	toast.push('A player showed their sheet: it is under Characters.', {});
+	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? get(targets).find((t) => t.id === id)?.basics);
+	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
 }
 
 /** Give one of the sitting's prepared gifts to a present participation, in the host's own name. Never rejects. @param {string} gift @param {string} target */
