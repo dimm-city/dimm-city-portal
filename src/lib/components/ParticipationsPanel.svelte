@@ -16,6 +16,11 @@
 	let typed = $state({});
 	let busy = $state('');
 	let notice = $state('');
+	// The status line is about the last command: when the hub's `targetChanged` arrives (it replaces the target in `targets`), it is no longer current.
+	$effect(() => {
+		void $targets;
+		notice = '';
+	});
 
 	/** @param {unknown} v */
 	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
