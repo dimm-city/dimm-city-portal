@@ -1,4 +1,5 @@
 <script>
+	import { Field } from '@dimm-city/ui';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import { acceptInvite, signedIn } from '../lib/components/PortalStore.js';
 	import { providersOn, whoAmI } from './manage/account.js';
@@ -64,14 +65,12 @@
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
 		<p class="tables"><a href="/tables">Your tables</a></p>
 		{#if ruleSetNames.length}
-			<p class="tables">
-				<label>Rule set for a new table
-					<select bind:value={ruleSet}>
-						<option value="">None (plain dice)</option>
-						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
-					</select>
-				</label>
-			</p>
+			<div class="rule-set">
+				<Field control="select" label="Rule set for a new table" bind:value={ruleSet}>
+					<option value="">None (plain dice)</option>
+					{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
+				</Field>
+			</div>
 		{/if}
 	{/if}
 	<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
@@ -88,6 +87,13 @@
 
 	.tables {
 		text-align: center;
+	}
+
+	.rule-set {
+		max-inline-size: 34rem;
+		margin-inline: auto;
+		padding-inline: var(--dc-space-md);
+		margin-block-end: var(--dc-space-md);
 	}
 
 	section {
