@@ -9,6 +9,10 @@
  *     give?: ({ data, gift, entryId }) => ({ data }) | ({ error, status? }),
  *     views?: { participation: { ... } } }
  *
+ * An action that declares `gifts: true` is also given the sitting's prepared `gifts`, and `op` (the operation's id) always. It may answer
+ * `{ result, data }`: `data` is then the participation's sheet data after the action (the Portal checks only its size), the same
+ * as a Give leaves it. An action without `data` leaves the sheet as it is.
+ *
  * `act` must be pure: the same `before`, `sheet`, `ref`, `input` and `rolls` give the same `result`, which is how a
  * record is checked. The Portal rolls the dice `roll` names and records them, so no client sends a result or a roll.
  * The input is recorded as it was asked: a rule set accepts it or refuses it, and never rewrites it, so a retry is
@@ -34,7 +38,7 @@ const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -156,9 +160,9 @@ export function refusalOf(done) {
 
 /**
  * Decide an action by the table's rule set. Changes nothing.
- * @param {{ rules: RuleSet|null, target: import('./targets.js').Target, p: Record<string, any>, roll: (expression: string) => number[]|null }} args
+ * @param {{ rules: RuleSet|null, target: import('./targets.js').Target, p: Record<string, any>, roll: (expression: string) => number[]|null, gifts: unknown[]|null }} args
  */
-export function decideAction({ rules, target, p, roll }) {
+export function decideAction({ rules, target, p, roll, gifts }) {
 	if (!rules) return { error: 'This table has no rule set.', status: 409 };
 	const spec = typeof p.action === 'string' && Object.hasOwn(rules.actions, p.action) ? rules.actions[p.action] : null;
 	if (!spec) return { error: 'That is not an action of this table\u2019s rule set.', status: 400 };
@@ -175,7 +179,7 @@ export function decideAction({ rules, target, p, roll }) {
 			if (!values) throw new Error('bad dice');
 			rolls.push({ dice, values });
 		}
-		const done = spec.act({ before: structuredClone(target.values), sheet: structuredClone(target.sheet), ref: structuredClone(p.ref), input: structuredClone(input), rolls: structuredClone(rolls) });
+		const done = spec.act({ before: structuredClone(target.values), sheet: structuredClone(target.sheet), ref: structuredClone(p.ref), input: structuredClone(input), rolls: structuredClone(rolls), op: p.op, ...(spec.gifts ? { gifts: structuredClone(gifts ?? []) } : {}) });
 		const refused = refusalOf(done);
 		if (refused) return refused;
 		if (!resultOk(done?.result, target.values)) return { error: 'The rule set gave values that are not the participation\u2019s.', status: 500 };
@@ -183,6 +187,7 @@ export function decideAction({ rules, target, p, roll }) {
 		return {
 			before: target,
 			after,
+			data: done.data,
 			answer: { ok: true, target: target.id, rev: after.rev, values: after.values, rolls },
 			record: { type: 'action', target: target.id, data: { action: p.action, ...(p.ref ? { ref: p.ref } : {}), input, rolls, rev: after.rev, before: target.values, result: after.values } }
 		};

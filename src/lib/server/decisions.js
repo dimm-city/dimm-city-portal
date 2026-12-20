@@ -7,7 +7,7 @@
 import { ID_PATTERN, authorize, owns } from './callers.js';
 import { parseDice } from './dice.js';
 import { boardNamesRefusal, itemFiles } from './files.js';
-import { decideGift, decideGiftList } from './gifts.js';
+import { decideGift, decideGiftList, placeSheetData } from './gifts.js';
 import { decideItem } from './items.js';
 import { MAX_PLAYERS } from './limits.js';
 import { hidesItem, narrowsTarget, restrictsNothing } from './records.js';
@@ -55,16 +55,20 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		const denied = authorize(caller, 'actions.use', { target: correctable(session, caller, p.target), who: actionWho(session, p.action) });
 		if (denied) return denied;
 		if (!target || target.state === 'left') return { error: 'That participation has left.', status: 409 };
-		const decided = decideAction({ rules: ruleSetOf(session) ?? null, target, p, roll: rollValues });
+		const decided = decideAction({ rules: ruleSetOf(session) ?? null, target, p, roll: rollValues, gifts: session.gifts });
 		if ('error' in decided) return decided;
-		const targets = new Map(session.targets).set(target.id, decided.after);
+		// A rule set that changed the sheet (`data`) has it stored with the new values, under the same size limits as a Give.
+		const placed = decided.data === undefined ? null : placeSheetData(session, decided.after, decided.data);
+		if (placed && 'error' in placed) return placed;
+		const after = placed ? placed.after : decided.after;
+		const targets = placed ? placed.targets : new Map(session.targets).set(target.id, after);
 		return {
 			change: { targets },
 			answer: decided.answer,
 			record: decided.record,
 			apply() {
 				session.targets = targets;
-				tellTarget(session, decided.before, decided.after);
+				tellTarget(session, decided.before, after);
 			}
 		};
 	}

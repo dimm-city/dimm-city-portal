@@ -58,11 +58,22 @@ export function decideGift(session, p, rules) {
 	}
 	const refused = refusalOf(done);
 	if (refused) return refused;
-	if (countJsonNodes(done?.data, 64) < 0) return { error: 'The rule set gave no sheet.', status: 500 };
-	const sheet = { ...target.sheet, data: done.data };
+	const placed = placeSheetData(session, target, done?.data);
+	if ('error' in placed) return placed;
+	const { after, targets } = placed;
+	return { before: target, after, targets, gift };
+}
+
+/**
+ * A participation's sheet with the data a rule set made (from `give` or an action): its size is all the Portal checks. Changes nothing.
+ * @param {{ gifts: Gift[]|null, targets: Map<string, import('./targets.js').Target> }} session @param {import('./targets.js').Target} target @param {unknown} data
+ */
+export function placeSheetData(session, target, data) {
+	if (countJsonNodes(data, 64) < 0) return { error: 'The rule set gave no sheet.', status: 500 };
+	const sheet = { ...target.sheet, data };
 	if (JSON.stringify(sheet).length > MAX_SHEET_JSON) return { error: `A sheet is at most ${MAX_SHEET_JSON} bytes of JSON.`, status: 413, code: CODES.copyBudgetFull };
 	const after = { ...target, sheet };
 	const targets = new Map(session.targets).set(target.id, after);
 	if (tableCopyBytes(targets.values(), session.gifts) > MAX_TABLE_COPY_BYTES) return full;
-	return { before: target, after, targets, gift };
+	return { after, targets };
 }
