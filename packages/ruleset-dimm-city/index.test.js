@@ -31,7 +31,7 @@ test('it declares a name, a version that is the package\u2019s, dice, actions an
 	assert.equal(dimmCity.name, 'dimm-city');
 	assert.equal(dimmCity.version, JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version);
 	for (const fn of ['resolve', 'read', 'after', 'label']) assert.equal(typeof dimmCity.dice[fn], 'function');
-	assert.deepEqual(Object.keys(dimmCity.actions).sort(), ['dimm-city/adjust', 'dimm-city/adjust-spend', 'dimm-city/award', 'dimm-city/damage', 'dimm-city/spend', 'dimm-city/use']);
+	assert.deepEqual(Object.keys(dimmCity.actions).sort(), ['dimm-city/add', 'dimm-city/adjust', 'dimm-city/adjust-spend', 'dimm-city/award', 'dimm-city/damage', 'dimm-city/remove', 'dimm-city/spend', 'dimm-city/use']);
 	for (const a of Object.values(dimmCity.actions)) assert.ok(a.who.length && a.who.every((w) => ['owner', 'host'].includes(w)));
 });
 
@@ -104,7 +104,7 @@ describe('adjust-spend, spend, award and adjust', () => {
 	});
 	test('who may run each action', () => {
 		const who = Object.fromEntries(Object.entries(dimmCity.actions).map(([n, a]) => [n, a.who]));
-		assert.deepEqual(who, { 'dimm-city/use': ['owner'], 'dimm-city/adjust-spend': ['owner'], 'dimm-city/spend': ['owner'], 'dimm-city/damage': ['owner', 'host'], 'dimm-city/award': ['host'], 'dimm-city/adjust': ['host'] });
+		assert.deepEqual(who, { 'dimm-city/use': ['owner'], 'dimm-city/adjust-spend': ['owner'], 'dimm-city/spend': ['owner'], 'dimm-city/damage': ['owner', 'host'], 'dimm-city/award': ['host'], 'dimm-city/adjust': ['host'], 'dimm-city/add': ['host'], 'dimm-city/remove': ['host'] });
 	});
 	test('every action is pure: the same arguments give the same answer and change nothing they were given', () => {
 		const args = { before: { ...BEFORE }, sheet: structuredClone(SHEET), ref: ref('act-3'), input: { ap: 2 } };
@@ -126,7 +126,7 @@ describe('views', () => {
 	test('every field of an action is a tracked value of the view, or a note or reason', () => {
 		const tracked = new Set(view.values.map((v) => v.field));
 		const fields = [...view.actions.flatMap((a) => a.fields), ...view.lists.flatMap((l) => l.actions?.adjust.fields ?? [])];
-		for (const f of fields) assert.ok(['note', 'reason', 'amount'].includes(f.name) || tracked.has(f.name.replace(/^debit\./, '')), f.name);
+		for (const f of fields) assert.ok(['note', 'reason', 'amount', 'kind', 'ref'].includes(f.name) || tracked.has(f.name.replace(/^debit\./, '')), f.name);
 	});
 });
 
@@ -138,4 +138,46 @@ test('give puts a prepared gift at the end of the sheet’s gear, under the Give
 	const twice = dimmCity.give({ data: once.data, gift, entryId: 'op-2' });
 	assert.deepEqual(twice.data.gear.map((g) => g.entryId), ['op-1', 'op-2']);
 	assert.equal(SHEET.data.gear, undefined, 'pure: the sheet it was given is unchanged');
+});
+
+describe('add and remove', () => {
+	const GIFTS = [
+		{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
+		{ id: 'ab-207', name: 'Ghost Step', data: { abilityId: 'ab-207', revision: 3, name: 'Ghost Step', actions: [] } },
+		{ id: 'aug-1', name: 'Eye', data: { name: 'Eye' } }
+	];
+	const run = (name, input, sheet = SHEET) => act(name, { before: BEFORE, sheet, input, op: 'op-1', gifts: GIFTS });
+
+	test('are the host\u2019s alone, and ask for the prepared cards', () => {
+		for (const name of ['dimm-city/add', 'dimm-city/remove']) assert.deepEqual(dimmCity.actions[name].who, ['host']);
+		assert.equal(dimmCity.actions['dimm-city/add'].gifts, true);
+	});
+	test('an ability, an aug and a piece of gear go on as a Give puts them, values unchanged', () => {
+		const ability = run('dimm-city/add', { kind: 'ability', ref: 'ab-9' });
+		assert.deepEqual(ability.result, BEFORE);
+		assert.deepEqual(ability.data.cards.at(-1), { ...GIFTS[0].data, entryId: 'op-1', gift: 'ab-9' });
+		assert.equal(ability.data.cards.length, 2);
+		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.deepEqual(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).data.gear, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
+	});
+	test('an effect is plain text', () => {
+		assert.deepEqual(run('dimm-city/add', { kind: 'effect', ref: 'Bleeding' }).data.effects, [{ text: 'Bleeding', entryId: 'op-1' }]);
+	});
+	test('an unknown card, an ability the sheet has, a kind it does not know and extra input are refused', () => {
+		assert.equal(run('dimm-city/add', { kind: 'aug', ref: 'nope' }).status, 404);
+		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-207' }).status, 409);
+		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'aug-1' }).status, 409, 'no abilityId');
+		for (const input of [{ kind: 'spell', ref: 'x' }, { kind: 'gear' }, { kind: 'gear', ref: ' ' }, { kind: 'gear', ref: 'aug-1', note: 'x' }, null]) assert.ok(run('dimm-city/add', input).error, JSON.stringify(input));
+		assert.ok(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }, null).error, 'no sheet');
+	});
+	test('remove takes one entry by the card\u2019s reference, an effect by its text', () => {
+		assert.deepEqual(run('dimm-city/remove', { kind: 'ability', ref: 'ab-207' }).data.cards, []);
+		const sheet = { ...SHEET, data: { ...SHEET.data, augs: [{ id: 'a1', name: 'Eye' }], gear: [{ name: 'Lamp', gift: 'g' }, { name: 'Lamp', gift: 'g' }], effects: [{ text: 'Bleeding' }] } };
+		assert.deepEqual(run('dimm-city/remove', { kind: 'aug', ref: 'a1' }, sheet).data.augs, []);
+		assert.equal(run('dimm-city/remove', { kind: 'gear', ref: 'g' }, sheet).data.gear.length, 1, 'one of two');
+		assert.deepEqual(run('dimm-city/remove', { kind: 'effect', ref: 'Bleeding' }, sheet).data.effects, []);
+		assert.equal(run('dimm-city/remove', { kind: 'aug', ref: 'zzz' }, sheet).status, 404);
+		assert.equal(run('dimm-city/remove', { kind: 'effect', ref: 'bleeding' }, sheet).status, 404);
+	});
 });

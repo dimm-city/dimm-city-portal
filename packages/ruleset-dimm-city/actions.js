@@ -52,6 +52,22 @@ function cardAction(sheet, ref) {
 const said = (text) => typeof text === 'string' && text.trim() !== '';
 const unasked = (/** @type {string[]} */ keys) => refuse(`This action does not take ${keys.join(', ')}.`);
 
+/** The sheet's lists a host changes, by the word the host uses: abilities are the sheet's `cards`. */
+const LISTS = { ability: 'cards', aug: 'augs', gear: 'gear', effect: 'effects' };
+/** The ids an entry of a list is known by: the card's, an entry's own, and the prepared card it was added from. */
+const named = (/** @type {any} */ e, /** @type {string} */ ref) => plain(e) && [e.abilityId, e.id, e.gift].includes(ref);
+
+/** The kind and the card reference (or, for an effect, its text) of a sheet change, and the sheet's list for it. @param {any} sheet @param {any} input */
+function sheetChange(sheet, input) {
+	const more = extra(input, (k) => k === 'kind' || k === 'ref');
+	if (more.length) return unasked(more);
+	const list = typeof input?.kind === 'string' && Object.hasOwn(LISTS, input.kind) ? LISTS[/** @type {keyof typeof LISTS} */ (input.kind)] : null;
+	if (!list) return refuse('Name ability, aug, gear or effect.');
+	if (!said(input.ref) || input.ref.length > 200) return refuse('Name the card reference (an effect: its text, up to 200 characters).');
+	if (!plain(sheet?.data)) return refuse('That participation has no sheet.', 409);
+	return { list, ref: input.ref, entries: Array.isArray(sheet.data[list]) ? sheet.data[list] : [] };
+}
+
 export const actions = {
 	/**
 	 * The owner uses a card's action and pays its cost. A cost of null is use by hand: recorded, nothing debited. A cost
@@ -133,6 +149,42 @@ export const actions = {
 			if (more.length) return unasked(more);
 			if (!said(input?.note)) return refuse('An adjustment gives its note.');
 			return debited(before, input.debit);
+		}
+	},
+	/**
+	 * The host puts an ability, an aug or a piece of gear on the sheet, or an effect: `{ kind, ref }`. The card is a prepared one
+	 * (the Give list) named by its id, and goes on as a Give puts it; an effect is its text. The sheet gets nothing the site did not send.
+	 */
+	'dimm-city/add': {
+		who: ['host'],
+		gifts: true,
+		act({ before, sheet, input, op, gifts }) {
+			const found = sheetChange(sheet, input);
+			if (found.error) return found;
+			const { list, ref, entries } = found;
+			let entry;
+			if (list === 'effects') entry = { text: ref, entryId: op };
+			else {
+				const gift = gifts.find((/** @type {any} */ g) => g.id === ref);
+				if (!gift) return refuse('No such prepared card.', 404);
+				if (list === 'cards' && (typeof gift.data?.abilityId !== 'string' || entries.some((/** @type {any} */ e) => e?.abilityId === gift.data.abilityId))) {
+					return refuse('An ability is a card with an abilityId the sheet does not have yet.', 409);
+				}
+				entry = { ...gift.data, entryId: op, gift: gift.id };
+			}
+			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] } };
+		}
+	},
+	/** The host takes an ability, an aug, a piece of gear or an effect off the sheet: `{ kind, ref }`, the card's reference or the effect's text; one entry. */
+	'dimm-city/remove': {
+		who: ['host'],
+		act({ before, sheet, input }) {
+			const found = sheetChange(sheet, input);
+			if (found.error) return found;
+			const { list, ref, entries } = found;
+			const at = entries.findIndex((/** @type {any} */ e) => (list === 'effects' ? e?.text === ref : named(e, ref)));
+			if (at < 0) return refuse('The sheet has no such entry.', 404);
+			return { result: before, data: { ...sheet.data, [list]: entries.filter((/** @type {unknown} */ _e, /** @type {number} */ i) => i !== at) } };
 		}
 	}
 };

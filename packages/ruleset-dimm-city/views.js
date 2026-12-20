@@ -10,6 +10,12 @@ const VALUES = [
 /** One number field for each tracked value, under `prefix` ('' or 'debit.'): the input of a spend, an award or an adjustment. */
 const amounts = (prefix = '', suffix = '') => VALUES.map((v) => ({ name: `${prefix}${v.field}`, label: `${v.label}${suffix}`, kind: 'number' }));
 
+/** The input of adding or removing a sheet entry: its kind, and the card reference or the effect's text. */
+const SHEET_CHANGE = [
+	{ name: 'kind', label: 'Ability, aug, gear or effect', kind: 'text' },
+	{ name: 'ref', label: 'Card reference (effect: its text)', kind: 'text' }
+];
+
 export const views = {
 	/** The dice buttons a table playing Dimm City offers: a check, two d20, and the Lucid and Surreal checks (dice.js). */
 	dice: [
@@ -41,12 +47,15 @@ export const views = {
 				}
 			},
 			{ title: 'Gear', path: 'gear', label: 'name' },
-			{ title: 'Augs', path: 'augs', label: 'name' }
+			{ title: 'Augs', path: 'augs', label: 'name' },
+			{ title: 'Effects', path: 'effects', label: 'text' }
 		],
 		actions: [
 			{ action: 'dimm-city/spend', label: 'Spend', fields: amounts() },
 			{ action: 'dimm-city/damage', label: 'Damage', fields: [{ name: 'amount', label: 'HP of damage', kind: 'number' }] },
 			{ action: 'dimm-city/award', label: 'Award', fields: [...amounts('', ' to give'), { name: 'note', label: 'Note', kind: 'text' }] },
+			{ action: 'dimm-city/add', label: 'Add to sheet', fields: SHEET_CHANGE },
+			{ action: 'dimm-city/remove', label: 'Remove from sheet', fields: SHEET_CHANGE },
 			{ action: 'dimm-city/adjust', label: 'Adjust', fields: [...amounts('debit.', ' to take'), { name: 'note', label: 'Note', kind: 'text' }] }
 		]
 	}

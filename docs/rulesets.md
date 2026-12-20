@@ -66,6 +66,11 @@ sheet's `data`, the gift (`{ id, name, data }`, as the site prepared it) and `en
 returns `{ data }`, the sheet's new data, or `{ error, status? }` as `act` does. The Portal stores the sheet with that data, checks
 only its size, and records `gift.give`; values and revision do not change. A table whose rule set has no `give` takes no gift.
 
+An action may also change the sheet. It answers `{ result, data }`, `data` being the sheet's new data, which the Portal stores under the
+same size limits as a Give and records as the action's line (the input, the real actor, the time). An action that declares `gifts: true`
+is given the sitting's prepared `gifts` (copies), and every action gets `op`, the operation's id. Nothing else of the Portal knows what
+the data holds, and it never fetches anything: an action can only use what the sheet and the gift list hold.
+
 ## Views
 
 `views.participation` is data (JSON, at most 20000 bytes; no code, no HTML) the Portal's components draw for a
@@ -123,9 +128,14 @@ result below zero (409):
 - `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`.
 - `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
+- `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug`, `gear` or `effect`. For the first three `ref` is the id of a
+  prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of
+  `cards`, `augs` or `gear`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet. An effect's `ref` is its
+  text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
+- `dimm-city/remove` (host): `{ kind, ref }`, the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
+  An unknown entry or prepared card is a 404.
 
-Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). No action changes abilities, augs or effects: the sheet a sitting returns is the one admitted plus the
-gear given.
+Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). The sheet a sitting returns is the one admitted, plus what a Give and the host's add and remove did.
 
 Where the design gives no number or rule the package leaves it to the sheet's data: a card's cost is read from
 the card in the sheet; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes
