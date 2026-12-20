@@ -1,7 +1,7 @@
 <script>
 	// The sitting's prepared gifts, for the host alone: Give puts one on a present character's sheet. The hub checks the caller and
 	// the character; the rule set decides how the gift goes on the sheet.
-	import { Button } from '@dimm-city/ui';
+	import { Button, Field } from '@dimm-city/ui';
 	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
 	import { valueAt } from './participationView.js';
 	import { toast } from './toast.js';
@@ -39,12 +39,12 @@
 				<li data-gift={gift.id}>
 					<form onsubmit={(event) => give(event, gift)}>
 						<strong>{gift.name}</strong>
-						<select aria-label="Give {gift.name} to" disabled={busy === gift.id} bind:value={picked[gift.id]}>
+						<Field label="Give {gift.name} to" control="select" disabled={busy === gift.id} value={picked[gift.id] ?? ''} onchange={(v) => (picked[gift.id] = v)}>
 							<option value="">Choose a character</option>
 							{#each present as t (t.id)}
 								<option value={t.id}>{nameOf(t)}</option>
 							{/each}
-						</select>
+						</Field>
 						<Button type="submit" variant="secondary" busy={busy === gift.id} disabled={!picked[gift.id]}>Give</Button>
 					</form>
 				</li>
@@ -54,42 +54,17 @@
 {/if}
 
 <style>
-	/* In the column over the lower left of the canvas (Portal.svelte), with the items; closed it is one line. */
-	.gifts-panel {
-		padding: var(--dc-space-xs) var(--dc-space-sm);
-		background: var(--dc-surface-raised);
-		border: 1px solid var(--dc-text-strong);
-		border-radius: var(--dc-card-radius);
-		color: var(--dc-text-body);
-	}
-	summary {
-		cursor: pointer;
-		min-height: 44px;
-		display: flex;
-		align-items: center;
-	}
 	ul {
 		list-style: none;
 		padding: 0;
-		max-height: 50vh;
-		overflow-y: auto;
 	}
 	li {
 		margin-bottom: var(--dc-space-sm);
 		overflow-wrap: anywhere;
 	}
 	form {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
-	}
-	select {
-		min-height: 44px;
-	}
-	@media (forced-colors: active) {
-		.gifts-panel {
-			background: Canvas;
-		}
 	}
 </style>

@@ -137,3 +137,37 @@
     color: var(--dc-text-muted);
     opacity: 1;
 }
+
+/* The panels over the board (Portal.svelte's .table-panels: Items, Gifts, Characters): the game kit's panel
+   (its surface and hairline) with a label for a head. A fold inside one (a list, a form) is a quiet row. */
+.portal-container .table-panels details {
+    padding: var(--dc-space-xs) var(--dc-space-sm);
+    background: var(--dcg-surface-panel, var(--dc-surface-raised));
+    border: var(--dc-hairline-width, 1px) solid var(--dcg-line, var(--dc-border));
+    color: var(--dc-text-body);
+}
+.portal-container .table-panels summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+    font: var(--dc-type-label);
+    letter-spacing: var(--dc-type-label-tracking);
+    text-transform: var(--dc-type-label-case);
+    color: var(--dc-accent);
+}
+.portal-container .table-panels details details {
+    padding: 0 var(--dc-space-xs);
+    border-color: var(--dc-border);
+}
+.portal-container .table-panels details details > summary {
+    color: var(--dc-link);
+}
+.portal-container .table-panels details details[open] > summary {
+    color: var(--dc-accent);
+}
+@media (forced-colors: active) {
+    .portal-container .table-panels details {
+        background: Canvas;
+    }
+}

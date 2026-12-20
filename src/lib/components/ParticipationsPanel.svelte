@@ -196,20 +196,6 @@
 {/if}
 
 <style>
-	/* In the panel column over the lower left of the canvas, with the items; closed it is one line. */
-	.characters {
-		padding: var(--dc-space-xs) var(--dc-space-sm);
-		background: var(--dc-surface-raised);
-		border: 1px solid var(--dc-text-strong);
-		border-radius: var(--dc-card-radius);
-		color: var(--dc-text-body);
-	}
-	summary {
-		cursor: pointer;
-		min-height: 44px;
-		display: flex;
-		align-items: center;
-	}
 	ul {
 		list-style: none;
 		padding: 0;
@@ -253,10 +239,5 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
-	}
-	@media (forced-colors: active) {
-		.characters {
-			background: Canvas;
-		}
 	}
 </style>

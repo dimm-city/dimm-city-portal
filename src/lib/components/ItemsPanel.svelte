@@ -1,9 +1,10 @@
 <script>
-	import { Field } from '@dimm-city/ui';
+	import { Button, Field } from '@dimm-city/ui';
 	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
 	import Picture from './Picture.svelte';
 	import { itemParts } from './participationView.js';
 	import { toast } from './toast.js';
+	import { click } from './attach.js';
 
 	let title = $state('');
 	let text = $state('');
@@ -57,14 +58,14 @@
 					{#if parts.link}<a href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
 					{#if $isHost}
 						<div class="actions">
-							<button type="button" onclick={() => done(showItem(item.id, 'everyone'))}>Show to everyone</button>
-							<select aria-label="Seat for {parts.title}" bind:value={picked[item.id]}>
+							<Button variant="outline" {...click(() => done(showItem(item.id, 'everyone')))}>Show to everyone</Button>
+							<Field label="Seat for {parts.title}" value={picked[item.id] ?? ''} onchange={(v) => (picked[item.id] = v)} control="select">
 								<option value="">Choose a seat</option>
 								{#each $players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-							</select>
-							<button type="button" disabled={!picked[item.id]} onclick={() => done(showItem(item.id, [picked[item.id]]))}>Show to a seat</button>
-							<button type="button" onclick={() => done(hideItem(item.id))}>Hide</button>
-							<button type="button" onclick={() => done(deleteItem(item.id))}>Delete</button>
+							</Field>
+							<Button variant="outline" disabled={!picked[item.id]} {...click(() => done(showItem(item.id, [picked[item.id]])))}>Show to a seat</Button>
+							<Button variant="outline" {...click(() => done(hideItem(item.id)))}>Hide</Button>
+							<Button variant="outline" {...click(() => done(deleteItem(item.id)))}>Delete</Button>
 						</div>
 					{/if}
 				</li>
@@ -76,24 +77,13 @@
 			<form onsubmit={add}>
 				<Field label="Item title" id="item-title" autocomplete="off" maxlength={100} bind:value={title} />
 				<Field label="Item text" id="item-text" autocomplete="off" maxlength={2000} bind:value={text} />
-				<button type="submit">Add item</button>
+				<Button type="submit" variant="secondary">Add item</Button>
 			</form>
 		{/if}
 	</details>
 {/if}
 
 <style>
-	/* In the column over the lower left of the canvas (Portal.svelte); closed it is one line. */
-	.items-panel {
-		padding: var(--dc-space-xs) var(--dc-space-sm);
-		background: var(--dc-surface-raised);
-		border: 1px solid var(--dc-text-strong);
-		border-radius: var(--dc-card-radius);
-		color: var(--dc-text-body);
-	}
-	summary {
-		cursor: pointer;
-	}
 	ul {
 		list-style: none;
 		padding: 0;
@@ -112,11 +102,6 @@
 	}
 	.empty {
 		color: var(--dc-text-muted);
-	}
-	@media (forced-colors: active) {
-		.items-panel {
-			background: Canvas;
-		}
 	}
 	.fields {
 		margin: 0;
