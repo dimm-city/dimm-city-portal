@@ -5,6 +5,7 @@
 
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
+import { socketPerson } from './seats.js';
 import { viewer, playersView } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -94,7 +95,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);
 			if (!seat) continue;
-			const who = viewer(seat, s.data.person);
+			const who = viewer(seat, socketPerson(seat, s.data));
 			const now = view(who, after);
 			const then = view(who, before);
 			if (now && JSON.stringify(now) !== JSON.stringify(then)) s.emit(changed, now);
@@ -152,6 +153,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		delete socket.data.playerId;
 		delete socket.data.incarnation;
 		delete socket.data.person;
+		delete socket.data.secretHash;
 		delete socket.data.ticket;
 	}
 
@@ -166,6 +168,8 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		socket.data.playerId = player.id;
 		socket.data.incarnation = player.incarnation;
 		const user = users.get(socket);
+		// The user's own seat (a site's user with the hook, a signed-in person) is held as that person.
+		if (user && player.userId === user.id) socket.data.person = user.id;
 		// The seat follows the name the site has for the user now.
 		if (user && player.userId === user.id && player.name !== user.name) {
 			player.name = user.name;

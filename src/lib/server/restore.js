@@ -39,6 +39,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			secretHash: p.secretHash,
 			userId: p.userId ?? null,
 			person: typeof p.person === 'string' ? p.person : null,
+			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
 			tokenComponentId: tokens[p.id] ?? null,
 			diceState: p.diceState ?? '',
 			connections: 0,

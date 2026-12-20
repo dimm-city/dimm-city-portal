@@ -18,13 +18,35 @@ export const newSecret = () => randomBytes(24).toString('base64url');
 export const newOpaqueId = () => randomBytes(12).toString('base64url');
 
 /**
- * Who a seat's holder is: the person the credential names (a ticket's `person`), else the person the seat is bound to (a site's user
- * with the hook, a signed-in person's id, or the person a ticket first named), else nobody. The one rule every seat caller and
- * every viewer takes its person from, so entering with an invite secret acts as the seat's person as a ticket or a sign-in does.
- * @param {{ person?: string|null, userId: string|null }} player @param {string|null|undefined} [named] - what the credential names
+ * The person a seat's invite secret stands for: the person a site's ticket named for the seat while that secret was its secret
+ * (`personSecret`), unless tickets under that secret named two people, then nobody. A new invite replaces the secret, so the
+ * new link stands for nobody until a ticket names someone again; a seat added again starts with nobody.
+ * @param {{ person?: string|null, personSecret?: string|null }} player @param {string|null|undefined} secretHash - the hash of the secret the holder entered with
  * @returns {string|null}
  */
-export const personOf = (player, named) => named ?? player.person ?? player.userId ?? null;
+export const linkPerson = (player, secretHash) => (secretHash && player.personSecret === secretHash ? (player.person ?? null) : null);
+
+/**
+ * Who a connection at a seat is: the person its credential names (a ticket's, or the signed-in user's or site user's own seat,
+ * `bind`), else the person the invite secret it entered with stands for (`linkPerson`), else nobody.
+ * @param {PlayerRecord} player @param {{ person?: string|null, secretHash?: string|null }} data - the socket's `data`
+ */
+export const socketPerson = (player, data) => data.person ?? linkPerson(player, data.secretHash);
+
+/**
+ * What a seat remembers after a ticket naming `person` is presented, or null when that changes nothing. The first ticket under
+ * the seat's current secret names the person its link stands for; a ticket naming another person under the same secret means the
+ * site has handed the seat on, so the link stands for nobody until a new invite.
+ * @param {PlayerRecord} player @param {string|null} person
+ * @returns {{ person: string|null, personSecret: string }|null}
+ */
+export function remembered(player, person) {
+	if (!person) return null;
+	const personSecret = player.secretHash;
+	if (player.personSecret !== personSecret) return { person, personSecret };
+	if (player.person === person || player.person === null) return null;
+	return { person: null, personSecret };
+}
 
 /**
  * @param {string} name
@@ -43,6 +65,7 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 		secretHash: hashSecret(secret),
 		userId,
 		person: null,
+		personSecret: null,
 		tokenComponentId: null,
 		diceState: '',
 		connections: 0,

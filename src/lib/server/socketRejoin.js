@@ -5,7 +5,7 @@
  */
 
 import { reply } from './connection.js';
-import { seatOf } from './seats.js';
+import { seatOf, socketPerson } from './seats.js';
 import { isPlainObject, secretMatches } from './values.js';
 import { playersView } from './views.js';
 
@@ -61,7 +61,9 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				return;
 			}
 			bind(socket, session, player);
-			socket.emit('sessionJoined', joinPayload(session, player, true));
+			// A holder by the seat's invite secret is the person that secret stands for (`socketPerson`), as long as it stays.
+			if (!mine) socket.data.secretHash = player.secretHash;
+			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data)));
 			socket.to(session.sessionId).emit('playersUpdated', {
 				sessionId: session.sessionId,
 				...playersView(session)
@@ -80,21 +82,25 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 		rejoining.add(socket);
 		ticketSeat(token).then(
 			(found) => {
-				rejoining.delete(socket);
-				if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
+				const waited = () => rejoining.delete(socket);
+				if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return void waited();
 				// Checked again now: the seat or the sitting may have changed while the ticket was looked at.
-				if (!found || !ticketHolds(found.session, found.player, found.claims)) return refuse();
+				if (!found || !ticketHolds(found.session, found.player, found.claims)) return void (waited(), refuse());
 				const { session, player, claims } = found;
-				bind(socket, session, player);
-				socket.data.person = claims.person;
-				socket.data.ticket = claims.site;
-				if (player.name !== claims.name) {
-					player.name = claims.name;
-					persistMeta(session);
-				}
-				// The seat remembers the person the ticket names, stored before the holder is told they are in.
-				rememberPerson(session, player, claims.person, () => {
-					if (!socket.connected) return;
+				// What the seat's invite secret stands for is stored before the holder is let in (`rememberPerson`); then checked again.
+				// Still rejoining meanwhile, so a Leave pressed now is kept and the holder is not let in.
+				rememberPerson(session, player, claims.person, (ok) => {
+					waited();
+					if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
+					if (!ok) return void socket.emit('rejoinUnavailable', { sessionId: session.sessionId, message: 'This portal could not be loaded right now. Try again in a moment.' });
+					if (!ticketHolds(session, player, claims)) return refuse();
+					bind(socket, session, player);
+					socket.data.person = claims.person;
+					socket.data.ticket = claims.site;
+					if (player.name !== claims.name) {
+						player.name = claims.name;
+						persistMeta(session);
+					}
 					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
 					socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
 				});

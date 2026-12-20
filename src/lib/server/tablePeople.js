@@ -6,7 +6,7 @@
 import { MAX_TABLES } from './accounts/people.js';
 import { ID_PATTERN } from './callers.js';
 import { MAX_CLAIMS } from './limits.js';
-import { personOf, seatOf } from './seats.js';
+import { remembered, seatOf } from './seats.js';
 import { fail, isPlainObject, secretMatches } from './values.js';
 import { stateOf } from './views.js';
 
@@ -39,14 +39,14 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 		...(accountsOf()?.kept ? { host: session.host.userId, bound: [...session.players.values()].flatMap((q) => (!q.host && q.userId ? [q.userId] : [])) } : {})
 	});
 
-	/** The caller a seat is: its person is the credential's (`person`), else the seat's (`personOf`). @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
+	/** The caller a seat is, as the person its credential stands for (`socketPerson`, `linkPerson`). @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @returns {Caller} */
 	const seatCaller = (session, player, person) => ({
 		kind: 'seat',
 		room: session.sessionId,
 		seat: player.id,
 		incarnation: player.incarnation,
 		host: player.host,
-		person: personOf(player, person)
+		person
 	});
 
 	/** Whether a person's list of tables holds as many as it may (`MAX_TABLES`): a table they opened or joined beyond it would be lost to them. @param {string} person */
@@ -91,24 +91,25 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 	}
 
 	/**
-	 * A seat first entered with a ticket that names a person remembers them, stored before it is confirmed, so that entering it later
-	 * with its invite secret acts as that person. A seat that has a person or a user already keeps them (a ticket naming another
-	 * person is acted on as it says for its connection, and rebinds nothing). `then` runs when the seat is as it should be, stored or
-	 * not (a failed write leaves it unremembered: the ticket still acts).
-	 * @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @param {() => void} then
+	 * What a site's ticket naming a person makes the seat remember for its invite secret (`remembered`, seats.js), stored before the
+	 * ticket's holder is let in. `then(true)` when the seat is as it should be (nothing to change, or stored); `then(false)` when the
+	 * write failed: the holder is not let in, so the seat never stands for one person in memory and another on disk. A seat taken
+	 * away meanwhile is left alone: its tickets no longer hold.
+	 * @param {SessionRecord} session @param {PlayerRecord} player @param {string|null} person @param {(ok: boolean) => void} then
 	 */
 	function rememberPerson(session, player, person, then) {
-		if (!person || player.person || player.userId) return then();
+		if (!remembered(player, person)) return then(true);
 		inOrder(session, () => {
-			if (player.person || session.players.get(player.id) !== player) return then();
+			const next = session.players.get(player.id) === player ? remembered(player, person) : null;
+			if (!next) return then(true);
 			store(
 				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, person } : q)) })),
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) })),
 				() => {
-					player.person = person;
-					then();
+					Object.assign(player, next);
+					then(true);
 				},
-				then
+				() => then(false)
 			);
 		});
 	}

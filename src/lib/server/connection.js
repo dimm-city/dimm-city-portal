@@ -4,6 +4,7 @@
  */
 
 import { slowDown } from './limitsOption.js';
+import { socketPerson } from './seats.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -71,7 +72,7 @@ export function openConnection(socket, { addressOf, seatCaller }) {
 	/** An event with no ack that is over a rate limit. @param {string} event @param {number} ms */
 	const tooFast = (event, ms) => sendError(slowDown(ms), { action: event, retryAfterMs: ms });
 	/** A caller for the seat this socket is bound to. @param {{ session: SessionRecord, player: PlayerRecord }} ctx @returns {Caller} */
-	const callerOf = ({ session, player }) => seatCaller(session, player, socket.data.person ?? null);
+	const callerOf = ({ session, player }) => seatCaller(session, player, socketPerson(player, socket.data));
 
 	return { socket, on, sendError, address, tooFast, callerOf };
 }

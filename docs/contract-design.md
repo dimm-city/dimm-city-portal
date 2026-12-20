@@ -242,7 +242,7 @@ A character leaving while its player goes on with another, in a sitting with two
 ```
 
 *   `targets[].lastN` is the final accepted position for that participation: the last operation that named it, **not counting its `target.left`**. Its `target.put` counts, so a participation nothing happened to has the `n` of its put. `leftN` is where it left. Nothing after `leftN` names it.
-*   **Who may act for a participation is the site's policy; the Portal only holds to it.** The Portal never moves a participation. Where the site named a `person`, only a seat holder whose ticket names that person may act for it, so the same person reconnecting goes on and nobody else can, also if the seat is handed to them. A site whose game lets a character pass to another player puts the participation again for the new holder; a site like Dimm City's registers a fresh participation for a new admission and leaves the old one as it was.
+*   **Who may act for a participation is the site's policy; the Portal only holds to it.** The Portal never moves a participation. Where the site named a `person`, only a seat holder who is that person may act for it, so the same person reconnecting goes on and nobody else can, also if the seat is handed to them. A holder is the person their ticket names. A holder by the seat's invite link is the person a ticket named while that link was the seat's; once tickets name another person, or a new invite replaces the link, the link stands for nobody until a ticket names someone again. A site whose game lets a character pass to another player puts the participation again for the new holder; a site like Dimm City's registers a fresh participation for a new admission and leaves the old one as it was.
 *   **A participation belongs to one incarnation of its seat.** A seat taken away and added again is a new incarnation, and whoever sits there cannot act for the old one's participations: such an operation is refused. Nothing moves by itself; the site puts the participation again, naming the new incarnation, if the new player is to play that character.
 *   **A generation in which nothing was recorded** is listed with `"firstN": null, "lastN": null`. Every generation of the sitting is listed, in order.
 *   **Where an action's result is computed.** On the Portal, by the table's rule set, in the room's one ordered queue, before the operation is stored. The rule set's action is a pure function: the target's current values and the action's input go in, the new values come out. No browser ever sends a result; one that tries has it ignored.
@@ -394,7 +394,7 @@ A ticket is a short-lived signed statement that one person may take one seat. It
 
 *   who issued it (the site), and which Portal and room it is for;
 *   the sitting, its generation, and the seat's incarnation: a seat taken away and added again is a new incarnation, and old tickets stop working;
-*   the person, as an opaque id, and the name to show;
+*   the person, as an opaque id, and the name to show; the seat's invite link then stands for that person too, until the seat is handed on;
 *   whether the holder may moderate, and when it expires.
 
 A signed-in person keeps their seat on any device by asking the site for a fresh ticket.

@@ -4,6 +4,7 @@
  */
 
 import { ID_PATTERN, NO_CALLER } from './callers.js';
+import { linkPerson } from './seats.js';
 import { ticketIssuer, verifySeatTicket } from './token.js';
 import { hashSecret, secretMatches } from './values.js';
 
@@ -93,7 +94,7 @@ async function identify(header) {
 		const session = more.length === 0 && ID_PATTERN.test(room ?? '') ? await fetchSession(room) : null;
 		const player = session?.players.get(seat);
 		if (!session || !player || (session.api && !session.invites) || isBound(player)) return NO_CALLER;
-		return secretMatches(secret, player.secretHash) ? seatCaller(session, player, null) : NO_CALLER;
+		return secretMatches(secret, player.secretHash) ? seatCaller(session, player, linkPerson(player, player.secretHash)) : NO_CALLER;
 	}
 	return NO_CALLER;
 }

@@ -31,7 +31,7 @@ const MAX_PERSON_LENGTH = 128;
  * @property {string} id
  * @property {string} seat - the seat it is played from
  * @property {number} incarnation - that seat's incarnation: a replacement holder cannot act for it
- * @property {string|null} person - the site's opaque id of the person; when set, only a ticket naming them acts for it
+ * @property {string|null} person - the site's opaque id of the person; when set, only a holder who is them acts for it (their ticket, or the seat's invite link while it stands for them: `socketPerson`, seats.js)
  * @property {'present'|'left'} state
  * @property {'everyone'|'host'|string[]} audience - who sees the sheet and the tracked values; the host always does
  * @property {Record<string, number>} [inc] - the incarnation of each seat a list audience names

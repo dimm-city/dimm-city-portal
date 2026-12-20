@@ -77,7 +77,7 @@ export function createWriters({ storage }) {
 				host: p.host,
 				secretHash: p.secretHash,
 				userId: p.userId,
-				...(p.person ? { person: p.person } : {}),
+				...(p.personSecret ? { person: p.person ?? null, personSecret: p.personSecret } : {}),
 				diceState: p.diceState
 			})),
 			diceRolls: change.diceRolls ?? session.diceRolls,

@@ -9,7 +9,7 @@ import { RESERVE_MISSING } from './limits.js';
 import { freezeHeader, kept, newRecord, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
 import { MAX_GENERATIONS, exportText } from './roomExport.js';
 import { newestPin, pinKey } from './rulesets.js';
-import { newOpaqueId } from './seats.js';
+import { newOpaqueId, socketPerson } from './seats.js';
 import { fail, isPlainObject } from './values.js';
 import { sessionState } from './views.js';
 
@@ -71,7 +71,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 				for (const f of retired) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 				for (const s of socketsInRoom(session.sessionId)) {
 					const seat = session.players.get(s.data.playerId);
-					if (seat) s.emit('sittingStarted', sessionState(session, seat, s.data.person, ruleSetOf(session)));
+					if (seat) s.emit('sittingStarted', sessionState(session, seat, socketPerson(seat, s.data), ruleSetOf(session)));
 				}
 			}
 		};

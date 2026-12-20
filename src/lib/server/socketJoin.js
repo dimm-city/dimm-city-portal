@@ -121,7 +121,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 					session,
 					() => storage?.saveMeta(session.sessionId, metaOf(session)),
 					() => {
-						socket.emit('sessionCreated', joinPayload(session, host, false, secret));
+						socket.emit('sessionCreated', joinPayload(session, host, false, secret, socket.data.person ?? null));
 						if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);
 					},
 					() => {
@@ -157,7 +157,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
 					bind(socket, session, player);
 					if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);
-					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret));
+					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret, socket.data.person ?? null));
 					socket.to(session.sessionId).emit('playersUpdated', {
 						sessionId: session.sessionId,
 						...playersView(session)
