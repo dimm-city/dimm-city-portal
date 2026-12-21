@@ -7,7 +7,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createSession, once, until, received } from '../fixtures.js';
 import { openTable, apiOf } from '../apiFixtures.js';
-import { removeTmpDirs } from '../storeFixtures.js';
+import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startAccounts } from './fixtures.js';
 import * as itch from '../../../src/lib/server/accounts/itch.js';
 import { DEFAULT_NEXT, encodeFlow, safeNext } from '../../../src/lib/server/accounts/oauth.js';
@@ -207,5 +208,29 @@ describe('the cap on one person\u2019s tables', () => {
 		const joinRefused = once(socket, 'error');
 		socket.emit('joinSession', { sessionId: guestTable.sessionId, player: { name: 'x' } });
 		assert.match((await joinRefused).message, /as many tables/);
+	});
+});
+
+describe('a sign-in whose old session cannot be ended', () => {
+	test('is refused: no new token is given out and the old session still works', async () => {
+		const directory = await tmpDir();
+		const real = createFileStorage(directory);
+		const control = { failSave: false, size: 0 };
+		// Only the write that takes a sign-in away fails: the new one is stored first.
+		const saveSignIns = (map) => {
+			const shrinks = map.size < control.size;
+			control.size = map.size;
+			return control.failSave && shrinks ? Promise.reject(new Error('disk full')) : real.saveSignIns(map);
+		};
+		const t = await accounts({ storage: { ...real, saveSignIns } }, { directory });
+		const first = await as(t, 'Ana');
+		const started = await t.http('GET', '/accounts/google/start');
+		const state = new URL(started.location).searchParams.get('state');
+		control.failSave = true;
+		const back = await t.http('GET', `/accounts/google/callback?code=c2&state=${state}`, { cookie: `${started.cookies.portal_oauth}; ${first}` });
+		assert.equal(back.location, '/account?signin=failed');
+		assert.equal(back.cookies.portal_person, undefined, 'no new token');
+		control.failSave = false;
+		assert.equal((await t.http('GET', '/accounts/me', { cookie: first })).status, 200, 'the old session is still the only one');
 	});
 });

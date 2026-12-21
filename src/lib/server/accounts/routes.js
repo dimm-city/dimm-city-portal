@@ -49,7 +49,13 @@ export function createAccountRoutes({ accounts, signInWait }) {
 		const cleared = flowCookie('', 0);
 		if ('error' in done) return redirect(FAILED, [cleared]);
 		// A sign-in ends the session this browser had: a token is never carried from one sign-in to the next.
-		await accounts.signIns.drop(readCookie(request.headers.get('cookie'), PERSON_COOKIE)).catch((e) => console.error('Portal could not end a sign-in', e));
+		// If the old one cannot be ended, the new token is not given out: the sign-in fails, and the old session stays the only one.
+		try {
+			await accounts.signIns.drop(readCookie(request.headers.get('cookie'), PERSON_COOKIE));
+		} catch (e) {
+			console.error('Portal could not end a sign-in', e);
+			return redirect(FAILED, [cleared]);
+		}
 		return redirect(done.next, [cleared, setCookie(PERSON_COOKIE, done.token, { path: '/', maxAge: SIGNIN_MS / 1000, sameSite: 'Strict', secure })]);
 	};
 }

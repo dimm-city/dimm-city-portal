@@ -63,7 +63,26 @@ export function createRoomStorage(given, { isApiRoom }) {
 				};
 			})()
 		: storage.saveFile && storage.loadFile && storage.removeFile
-			? { put: storage.saveFile, get: storage.loadFile, drop: storage.removeFile }
+			? (() => {
+					// A file id's writes and removals run in the order they were asked, so a removal started by an earlier delete or a fresh Start
+					// can never take away the bytes a later put of the same id stored.
+					/** @type {Map<string, Promise<unknown>>} */
+					const chains = new Map();
+					/** @template T @param {string} room @param {string} id @param {() => Promise<T>} run @returns {Promise<T>} */
+					const inOrder = (room, id, run) => {
+						const key = `${room}/${id}`;
+						const next = (chains.get(key) ?? Promise.resolve()).catch(() => {}).then(run);
+						chains.set(key, next);
+						const clear = () => chains.get(key) === next && chains.delete(key);
+						next.then(clear, clear);
+						return next;
+					};
+					return {
+						put: (room, id, bytes) => inOrder(room, id, () => storage.saveFile(room, id, bytes)),
+						get: storage.loadFile,
+						drop: (room, id) => inOrder(room, id, () => storage.removeFile(room, id))
+					};
+				})()
 			: null;
 	/** Whether a sitting's record can be kept: always in memory, and by a storage that has the record calls. */
 	const keepsRecords = !storage || !!(storage.appendRecord && storage.loadRecord && storage.removeRecord);

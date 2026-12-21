@@ -226,3 +226,17 @@ describe('the quota', () => {
 		await t.close();
 	});
 });
+
+describe('a removal and a later put of the same file id', () => {
+	test('a slow removal does not take the bytes a put right after it stored', async (ctx) => {
+		const real = createFileStorage(await tmpDir());
+		const storage = { ...real, removeFile: async (id, name) => (await new Promise((r) => setTimeout(r, 150)), real.removeFile(id, name)) };
+		const t = await world({ storage });
+		ctx.after(() => t.close());
+		assert.equal((await putFile(t.api, t.table, 'tok', png(1))).status, 200);
+		assert.equal((await t.table.send('DELETE', '/files/tok')).status, 200);
+		assert.equal((await putFile(t.api, t.table, 'tok', png(2))).status, 200);
+		await new Promise((r) => setTimeout(r, 400));
+		assert.equal(await fileStatus(t, 'tok'), 200, 'the new bytes are still there');
+	});
+});
