@@ -12,7 +12,7 @@ const amounts = (prefix = '', suffix = '') => VALUES.map((v) => ({ name: `${pref
 
 /** The input of adding or removing a sheet entry: its kind, and the card reference or the effect's text. */
 const SHEET_CHANGE = [
-	{ name: 'kind', label: 'Ability, aug, gear or effect', kind: 'text' },
+	{ name: 'kind', label: 'Ability, aug, gear or effect (gear: remove only)', kind: 'text' },
 	{ name: 'ref', label: 'Card reference (effect: its text)', kind: 'text' }
 ];
 

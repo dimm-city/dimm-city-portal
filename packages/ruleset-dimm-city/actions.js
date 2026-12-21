@@ -58,11 +58,12 @@ const LISTS = { ability: 'cards', aug: 'augs', gear: 'gear', effect: 'effects' }
 const named = (/** @type {any} */ e, /** @type {string} */ ref) => plain(e) && [e.abilityId, e.id, e.gift].includes(ref);
 
 /** The kind and the card reference (or, for an effect, its text) of a sheet change, and the sheet's list for it. @param {any} sheet @param {any} input */
-function sheetChange(sheet, input) {
+function sheetChange(sheet, input, add = false) {
 	const more = extra(input, (k) => k === 'kind' || k === 'ref');
 	if (more.length) return unasked(more);
 	const list = typeof input?.kind === 'string' && Object.hasOwn(LISTS, input.kind) ? LISTS[/** @type {keyof typeof LISTS} */ (input.kind)] : null;
 	if (!list) return refuse('Name ability, aug, gear or effect.');
+	if (input.kind === 'gear' && add) return refuse('Gear is handed out with Give.', 409);
 	if (!said(input.ref) || input.ref.length > 200) return refuse('Name the card reference (an effect: its text, up to 200 characters).');
 	if (!plain(sheet?.data)) return refuse('That participation has no sheet.', 409);
 	return { list, ref: input.ref, entries: Array.isArray(sheet.data[list]) ? sheet.data[list] : [] };
@@ -152,14 +153,14 @@ export const actions = {
 		}
 	},
 	/**
-	 * The host puts an ability, an aug or a piece of gear on the sheet, or an effect: `{ kind, ref }`. The card is a prepared one
+	 * The host puts an ability, an aug or an effect on the sheet (gear is handed out with Give): `{ kind, ref }`. The card is a prepared one
 	 * (the Give list) named by its id, and goes on as a Give puts it; an effect is its text. The sheet gets nothing the site did not send.
 	 */
 	'dimm-city/add': {
 		who: ['host'],
 		gifts: true,
 		act({ before, sheet, input, op, gifts }) {
-			const found = sheetChange(sheet, input);
+			const found = sheetChange(sheet, input, true);
 			if (found.error) return found;
 			const { list, ref, entries } = found;
 			let entry;

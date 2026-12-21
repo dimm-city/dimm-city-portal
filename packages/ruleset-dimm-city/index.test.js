@@ -158,7 +158,7 @@ describe('add and remove', () => {
 		assert.deepEqual(ability.data.cards.at(-1), { ...GIFTS[0].data, entryId: 'op-1', gift: 'ab-9' });
 		assert.equal(ability.data.cards.length, 2);
 		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
-		assert.deepEqual(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).data.gear, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.equal(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).status, 409, 'gear is handed out with Give');
 		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
 	});
 	test('an effect is plain text', () => {
@@ -168,8 +168,8 @@ describe('add and remove', () => {
 		assert.equal(run('dimm-city/add', { kind: 'aug', ref: 'nope' }).status, 404);
 		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-207' }).status, 409);
 		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'aug-1' }).status, 409, 'no abilityId');
-		for (const input of [{ kind: 'spell', ref: 'x' }, { kind: 'gear' }, { kind: 'gear', ref: ' ' }, { kind: 'gear', ref: 'aug-1', note: 'x' }, null]) assert.ok(run('dimm-city/add', input).error, JSON.stringify(input));
-		assert.ok(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }, null).error, 'no sheet');
+		for (const input of [{ kind: 'spell', ref: 'x' }, { kind: 'aug' }, { kind: 'aug', ref: ' ' }, { kind: 'aug', ref: 'aug-1', note: 'x' }, null]) assert.ok(run('dimm-city/add', input).error, JSON.stringify(input));
+		assert.ok(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }, null).error, 'no sheet');
 	});
 	test('remove takes one entry by the card\u2019s reference, an effect by its text', () => {
 		assert.deepEqual(run('dimm-city/remove', { kind: 'ability', ref: 'ab-207' }).data.cards, []);
