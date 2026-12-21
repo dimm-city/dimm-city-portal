@@ -1,0 +1,241 @@
+/**
+ * A seat's changes to the board, over its socket: a board command (checked, stored, then shown to the table and answered, in the
+ * table's write order, each seat numbering its own commands per client id) and the host's fog. Neither is an API command: they are
+ * the board's own log, which the host's snapshot compacts (socketSnapshots.js).
+ */
+
+import { applyAccepted, interpret, tokenKey, cleanFogOp } from './boardCommands.js';
+import { CODES, endedCode, frozenCode } from './codes.js';
+import { reply } from './connection.js';
+import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
+import { refusal } from './limitsOption.js';
+import { pictureRefusal } from './pictures.js';
+import { MAX_FOG_JSON } from './roomExport.js';
+import { seatWait, shareOf } from './seats.js';
+import { costOf, countJsonNodes, digestOf, fogCost, isPlainObject, jsonBytes } from './values.js';
+
+/** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {import('./types.js').Command} Command */
+/** @typedef {import('./rateLimit.js').Rule} Rule */
+
+/**
+ * @param {{
+ *   io: import('socket.io').Server,
+ *   tables: ReturnType<typeof import('./tables.js').createTables>,
+ *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
+ *   writing: ReturnType<typeof import('./writers.js').createWriters>,
+ *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
+ *   files: { boardFiles: (session: SessionRecord) => Set<string>, takenFiles: (session: SessionRecord) => Set<string> },
+ *   rules: { hostCommands: Rule|null, playerCommands: Rule|null, playerShare: number, fog: Rule|null },
+ *   maxCommands: number,
+ *   compactAfterCommands: number
+ * }} deps - `files`: the board's files and those an item or a participation holds (tableFiles.js); `rules`: the seats' rate rules and a
+ *   player's share of the log (the `limits` option); `maxCommands`: what a log holds; `compactAfterCommands`: when the host is asked for a snapshot
+ */
+export function createBoardHandlers({ io, tables, sockets, writing, storage, files, rules, maxCommands, compactAfterCommands }) {
+	const { boundOf, overTotal, sharing, maxLogBytes } = tables;
+	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted } = sockets;
+	const { inOrder, store, queueFull, QUEUE_FULL, persist, metaOf } = writing;
+	const { boardFiles, takenFiles } = files;
+
+	/** @param {import('./connection.js').Connection} connection */
+	return function registerBoard({ socket, on }) {
+		on('postCommand', (payload, ack) => {
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			const { session, player } = ctx;
+			// A player always learns their token from the hub's decision, accepted or refused.
+			const withToken = (/** @type {Record<string, any>} */ result) =>
+				player.host ? result : { ...result, tokenComponentId: player.tokenComponentId ?? null };
+			if (!isPlainObject(payload)) return reply(ack, withToken({ ok: false, error: 'Invalid command.' }));
+			const { data, clientId, seq } = payload;
+			if (typeof clientId !== 'string' || clientId.length < 1 || clientId.length > MAX_CLIENT_ID_LENGTH) {
+				return reply(ack, withToken({ ok: false, error: 'Invalid client id.' }));
+			}
+			if (!Number.isSafeInteger(seq) || seq < 1) {
+				return reply(ack, withToken({ ok: false, error: 'Invalid sequence number.' }));
+			}
+			if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string') {
+				return reply(ack, withToken({ ok: false, error: 'A command names its sitting and generation.' }));
+			}
+			// Each seat numbers its commands per client id. Client ids are public, so one table per
+			// session would let any member use up the host's next number.
+			// The rest runs in the session's write order, so a number that is repeated while the first
+			// try is still being stored finds its answer, and ids follow one another.
+			if (queueFull(player)) return reply(ack, withToken({ ok: false, error: QUEUE_FULL, retryAfterMs: 1000 }));
+			const digest = digestOf(data);
+			inOrder(session, () => {
+				const seen = player.sequences.get(clientId);
+				if (seen) {
+					player.sequences.delete(clientId);
+					player.sequences.set(clientId, seen); // most recently used goes last
+				}
+				if (seen && seq === seen.lastSeq) {
+					// A repeat: the same change gets its answer again, another change under this id is refused.
+					return reply(
+						ack,
+						withToken(seen.digest === digest ? seen.lastAnswer : { ok: false, error: 'That operation id was already used for a different change.' })
+					);
+				}
+				if (seq !== (seen ? seen.lastSeq + 1 : 1)) {
+					return reply(ack, withToken({ ok: false, error: 'Out of sequence.', resync: true }));
+				}
+				// From here the number is used, whatever the answer is.
+				const answer = (/** @type {Record<string, any>} */ result) => {
+					player.sequences.delete(clientId);
+					player.sequences.set(clientId, {
+						lastSeq: seq,
+						lastAnswer: result,
+						lastCommandId: result.ok ? result.id : (seen?.lastCommandId ?? 0),
+						digest
+					});
+					if (player.sequences.size > MAX_CLIENT_IDS_PER_SEAT) {
+						player.sequences.delete(player.sequences.keys().next().value);
+					}
+					return reply(ack, withToken(result));
+				};
+				// A command names its sitting and generation; one for another sitting, an old generation, or a
+				// sitting that is ended or paused changes nothing.
+				if (session.sittingEnded || payload.sitting !== session.sittingId) {
+					return answer({ ok: false, error: 'That sitting has ended.', code: endedCode(session, payload.sitting) });
+				}
+				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+				if (payload.generation !== session.generationId) {
+					return answer({ ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
+				}
+				const wait = seatWait(player, 'command', player.host ? rules.hostCommands : rules.playerCommands);
+				if (wait) return answer(refusal(wait));
+				if (!isPlainObject(data) || typeof data.commandType !== 'string') {
+					return answer({ ok: false, error: 'Invalid command.' });
+				}
+
+				const nodes = countJsonNodes(data, MAX_JSON_DEPTH);
+				if (nodes < 0) {
+					return answer({ ok: false, error: 'Invalid command.' });
+				}
+				if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
+					return answer({ ok: false, error: 'That command is too large.' });
+				}
+
+				const judged = interpret(session, player, data);
+				if (!judged.ok) return answer({ ok: false, error: judged.error });
+				const board = boardFiles(session);
+				const unfiled = pictureRefusal(data, session.files, takenFiles(session), board, player.host ? undefined : (id) => board.has(id) || session.files.get(id)?.by !== undefined);
+				if (unfiled) return answer({ ok: false, error: unfiled });
+
+				/** @type {Command} */
+				const command = { id: session.lastId + 1, playerId: player.id, clientId, seq, data };
+				const size = jsonBytes(command);
+				// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
+				const cost = costOf(size, nodes);
+				if (session.commands.length >= maxCommands) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: 'This session has reached its command limit; no more changes can be saved.'
+					});
+				}
+				if (session.logBytes + cost > boundOf(session)) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: 'This session has reached its size limit; no more changes can be saved.'
+					});
+				}
+				const full = overTotal(session, cost);
+				if (full) {
+					wantCompaction(sharing(session, full), cost);
+					return answer({ ok: false, error: 'This server has no room for more changes right now.' });
+				}
+				const share = player.host ? null : shareOf(session, player);
+				if (share && (share.count >= maxCommands * rules.playerShare || share.cost + cost > maxLogBytes * rules.playerShare)) {
+					wantCompaction([session], cost);
+					return answer({
+						ok: false,
+						error: "You have used your share of this session's history. It is freed when the host's canvas is next compacted."
+					});
+				}
+
+				const tokensBefore = tokenKey(session);
+				// Stored first: only then is the command shown to the table and the sender told.
+				return store(
+					session,
+					() => storage?.appendCommand(session.sessionId, command),
+					() => {
+						session.commands.push(command);
+						session.commandSizes.push(size);
+						session.commandCosts.push(cost);
+						session.lastId = command.id;
+						session.logBytes += cost;
+						if (share) {
+							share.count += 1;
+							share.cost += cost;
+						}
+						try {
+							socket.to(session.sessionId).emit('newCommand', command);
+						} catch (e) {
+							console.error('Portal broadcast failed', e);
+						}
+						applyAccepted(session, player, judged);
+						answer({ ok: true, id: command.id });
+						persist(session);
+						if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
+						if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
+					},
+					() => answer({ ok: false, error: 'That change could not be saved. Try again.' })
+				);
+			}, player);
+		});
+
+		/**
+		 * The host changes the fog; everyone, the host's other tabs and this one included, is told once it is stored.
+		 * @param {string} event
+		 * @param {(session: SessionRecord, payload: unknown) => { error: string } | { change: Record<string, any>, fog: { op: Record<string, any>, size: number }[], fogBytes: number }} apply - decides; changes nothing
+		 */
+		const onFog = (event, apply) =>
+			on(event, (...args) => {
+				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
+				const ctx = context(socket);
+				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
+				const wait = seatWait(ctx.player, 'fog', rules.fog);
+				if (wait) return reply(ack, refusal(wait));
+				const { session } = ctx;
+				inOrder(session, () => {
+					// A frozen sitting's export must stay the bytes its record names: an API table's fog waits for the Resume too.
+					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, error: 'The sitting is paused.', code: frozenCode(session) });
+					const result = apply(session, args[0]);
+					if ('error' in result) return reply(ack, { ok: false, error: result.error });
+					return store(
+						session,
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog })),
+						() => {
+							session.fog = result.fog;
+							session.fogBytes = result.fogBytes;
+							io.to(session.sessionId).emit('fogChanged', result.change);
+							reply(ack, { ok: true });
+						},
+						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
+					);
+				});
+			});
+
+		onFog('fogAdd', (session, payload) => {
+			const op = cleanFogOp(payload);
+			if (!op) return { error: 'That is not a fog operation.' };
+			const size = JSON.stringify(op).length;
+			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
+				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
+			}
+			return { change: { type: 'add', op }, fog: [...session.fog, { op, size }], fogBytes: session.fogBytes + fogCost(size) };
+		});
+
+		onFog('fogUndo', (session) => {
+			const last = session.fog.at(-1);
+			if (!last) return { error: 'There is no fog to undo.' };
+			return { change: { type: 'undo' }, fog: session.fog.slice(0, -1), fogBytes: session.fogBytes - fogCost(last.size) };
+		});
+
+		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
+	};
+}

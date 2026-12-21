@@ -1,8 +1,11 @@
 import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
 import { toast } from './toast.js';
+import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
+import { nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
+import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -46,6 +49,9 @@ export const invitedPortalId = writable('');
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
+/** The hub's last error while the form is in join mode, shown at the Portal ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
+export const joinRefusal = writable('');
+
 /** True while stored credentials are being tried after a page load. */
 export const rejoining = writable(false);
 
@@ -79,6 +85,32 @@ export const diceRolls = writable([]);
  * @type {import('svelte/store').Writable<{ id: number, playerId: string, playerName: string, text: string, at: number }[]>}
  */
 export const chatMessages = writable([]);
+
+/**
+ * The items this seat may see, as the hub sends them: the join payload fills it, `itemChanged` and `itemRemoved` change it.
+ * @type {import('svelte/store').Writable<{ id: string, type: string, data: any, version?: number, audience?: any, audiences?: string[] }[]>}
+ */
+export const items = writable([]);
+
+/**
+ * The participations this seat may see, as the hub sends them: the join payload fills it, `targetChanged` and `targetRemoved`
+ * change it. A seat outside a participation's audience has its id and basics only; its owner's has `mine`.
+ * @type {import('svelte/store').Writable<{ id: string, basics: Record<string, any>, state?: string, values?: Record<string, number>, rev?: number, sheet?: any, mine?: boolean, shown?: boolean }[]>}
+ */
+export const targets = writable([]);
+
+/**
+ * The sitting's prepared gifts, for the host alone: the join payload fills it, `giftsChanged` sets it.
+ * @type {import('svelte/store').Writable<{ id: string, name: string, data: any }[]>}
+ */
+export const gifts = writable([]);
+
+/**
+ * The table's rule set as the hub sends it (null: the table has none): its name and version, the `views` the panels draw
+ * and `who` may take each action.
+ * @type {import('svelte/store').Writable<{ name: string, version: string, views: Record<string, any>, who: Record<string, string[]> }|null>}
+ */
+export const ruleSet = writable(null);
 
 /** Whether the chat panel is open. */
 export const chatOpen = writable(false);
@@ -195,6 +227,39 @@ function clearCredentials(id) {
 	}
 }
 
+/**
+ * Keep the seat an invite link names (`#seat=<id>&secret=<secret>` after the table's address) where a rejoin finds it, so the
+ * link takes its holder to their seat.
+ * @param {string} id - the table
+ * @param {string} fragment - the address's fragment, without the `#`
+ */
+export function acceptInvite(id, fragment) {
+	const named = new URLSearchParams(fragment);
+	const playerId = named.get('seat');
+	const secret = named.get('secret');
+	if (id && playerId && secret) saveCredentials(id, { playerId, secret });
+}
+
+/**
+ * The seats this browser keeps, by table: `[{ room, playerId, secret }]`. "Your tables" asks the API about each.
+ * @returns {{ room: string, playerId: string, secret: string }[]}
+ */
+export function heldSeats() {
+	const held = [];
+	try {
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (!key?.startsWith(CREDENTIALS_PREFIX)) continue;
+			const room = key.slice(CREDENTIALS_PREFIX.length);
+			const credentials = loadCredentials(room);
+			if (credentials) held.push({ room, ...credentials });
+		}
+	} catch {
+		// Storage unavailable: nothing is kept.
+	}
+	return held;
+}
+
 /** What the socket sends in its handshake for the hub's own purposes. */
 function currentAuth() {
 	if (seat) return { ...seat };
@@ -262,10 +327,7 @@ export function connectPortal(config = {}) {
 
 	invitedPortalId.set(wantedId);
 	sessionMode.set(wantedId || portalConfig.mode === 'join' ? 'join' : 'create');
-	const options = (portalConfig.diceOptions ?? []).filter(
-		(o) => o && typeof o.value === 'string' && o.value
-	);
-	diceOptions.set(options.length ? options : DEFAULT_DICE_OPTIONS);
+	diceOptions.set(diceOptionsFor(null));
 	if (wantedId && loadCredentials(wantedId)) waitForRejoin();
 
 	const socketOptions = {
@@ -280,6 +342,12 @@ export function connectPortal(config = {}) {
 	s.on('disconnect', onDisconnect);
 	s.on('diceRollResult', onDiceRollResult);
 	s.on('chatMessage', onChatMessage);
+	s.on('itemChanged', onItemChanged);
+	s.on('itemRemoved', onItemRemoved);
+	s.on('targetChanged', onTargetChanged);
+	s.on('targetRemoved', onTargetRemoved);
+	s.on('targetShown', onTargetShown);
+	s.on('giftsChanged', (/** @type {{ gifts?: any[] }} */ data) => gifts.set(Array.isArray(data?.gifts) ? [...data.gifts] : []));
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -289,6 +357,11 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
+	s.on('sittingStarted', onSittingStarted);
+	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string, paused?: boolean, ended?: boolean }} */ data) => {
+		fence = { sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
+		tellSitting(data);
+	});
 	s.on('error', onPortalError);
 }
 
@@ -410,10 +483,29 @@ function onDisconnect(reason) {
 	if (reason === 'io server disconnect') socket?.connect();
 }
 
+/**
+ * A fresh Start at the table this page stayed at: the new sitting's fence and the table as it now stands for this seat (no
+ * participations yet), and its files read again (`newSittingPictures`).
+ * @param {{ sessionId?: string, sitting?: string, generation?: string, items?: any[], targets?: any[], ruleset?: any } | undefined} data
+ */
+function onSittingStarted(data) {
+	if (!data || data.sessionId !== get(sessionId)) return;
+	fence = { sitting: data.sitting ?? '', generation: data.generation ?? '' };
+	tellSitting(data);
+	newSittingPictures();
+	items.set(Array.isArray(data.items) ? [...data.items] : []);
+	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
+	ruleSet.set(data.ruleset ?? null);
+	diceOptions.set(diceOptionsFor(data.ruleset));
+}
+
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
+	// Every hub error in join mode, outside a session, is told at the Portal ID field; any other error is a toast.
+	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
+	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
 	if (inFlight.length) releaseRequest(inFlight[0]);
 }
@@ -424,6 +516,7 @@ function onPortalError(error) {
 /** Forget everything about the current session. Local profile fields stay. */
 function resetSession() {
 	epoch = '';
+	forgetPictures();
 	sessionId.set(null);
 	sessionName.set(null);
 	players.set([]);
@@ -432,6 +525,11 @@ function resetSession() {
 	host.set(null);
 	diceRolls.set([]);
 	chatMessages.set([]);
+	items.set([]);
+	targets.set([]);
+	gifts.set([]);
+	ruleSet.set(null);
+	diceOptions.set(diceOptionsFor(null));
 	chatOpen.set(false);
 	chatUnread.set(0);
 	chatAnnouncement.set('');
@@ -442,7 +540,6 @@ function resetSession() {
 	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
 	player.update((p) => {
-		// eslint-disable-next-line no-unused-vars
 		const { id, tokenComponentId, ...profile } = p ?? {};
 		return { ...profile, host: false };
 	});
@@ -503,6 +600,13 @@ function onSessionStarted(data) {
 	const restarted =
 		data.rejoined && data.sessionId === get(sessionId) && epoch !== '' && data.epoch !== epoch;
 	epoch = typeof data.epoch === 'string' ? data.epoch : '';
+	// Back in the same session after a fresh Start there (the page was away for it): its files are read again.
+	if (data.sessionId === get(sessionId) && fence.sitting && data.sitting !== fence.sitting) newSittingPictures();
+	fence = {
+		sitting: typeof data.sitting === 'string' ? data.sitting : '',
+		generation: typeof data.generation === 'string' ? data.generation : ''
+	};
+	tellSitting(data);
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;
@@ -512,10 +616,18 @@ function onSessionStarted(data) {
 	// Messages that came while the connection was down are unread; the history of a join is not.
 	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
 	if (data.sessionId === get(sessionId) && !get(chatOpen)) {
-		const last = get(chatMessages).at(-1)?.id ?? 0;
-		chatUnread.update((n) => n + chat.filter((m) => m.id > last).length);
+		// By place, not by id: a private message's id is an opaque string, so ids do not compare.
+		const last = get(chatMessages).at(-1)?.id;
+		const at = last === undefined ? -1 : chat.findIndex((m) => m.id === last);
+		chatUnread.update((n) => n + chat.length - (at + 1));
 	}
 	chatMessages.set(chat);
+	items.set(Array.isArray(data.items) ? [...data.items] : []);
+	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
+	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
+	ruleSet.set(data.ruleset ?? null);
+	diceOptions.set(diceOptionsFor(data.ruleset));
+	accessChanged();
 	sessionId.set(data.sessionId);
 	sessionName.set(data.name);
 	host.set({ ...data.host });
@@ -591,6 +703,187 @@ function onChatMessage(message) {
 		chatAnnouncement.set(`New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
 	}
 }
+
+/** @param {{ id: string }} item */
+function onItemChanged(item) {
+	if (!get(sessionId) || typeof item?.id !== 'string') return;
+	accessChanged();
+	items.update((all) => (all.some((i) => i.id === item.id) ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
+}
+
+/** @param {{ id: string }} gone */
+function onItemRemoved(gone) {
+	items.update((all) => all.filter((i) => i.id !== gone?.id));
+}
+
+/** @param {{ id: string }} target */
+function onTargetChanged(target) {
+	if (!get(sessionId) || typeof target?.id !== 'string') return;
+	accessChanged();
+	targets.update((all) => (all.some((t) => t.id === target.id) ? all.map((t) => (t.id === target.id ? target : t)) : [...all, target]));
+}
+
+/** @param {{ id: string }} gone */
+function onTargetRemoved(gone) {
+	targets.update((all) => all.filter((t) => t.id !== gone?.id));
+}
+
+/**
+ * A player showed their own sheet to the seats here now: it is drawn as it was then, until the page joins again.
+ * @param {{ id: string, basics?: Record<string, any>, values?: Record<string, number>, rev?: number, sheet?: any }} shown
+ */
+function onTargetShown(shown) {
+	if (!get(sessionId) || typeof shown?.id !== 'string') return;
+	const { id, values, rev, sheet } = shown;
+	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
+	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? get(targets).find((t) => t.id === id)?.basics);
+	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
+}
+
+/** Give one of the sitting's prepared gifts to a present participation, in the host's own name. Never rejects. @param {string} gift @param {string} target */
+export const giveGift = (gift, target) => changeItem('giftGive', { gift, target });
+
+/**
+ * Show this seat's own participation's sheet, once, to the seats here now. Never rejects.
+ * @param {string} target
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+export async function showSheet(target) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was shown.' };
+	try {
+		const result = await socket.timeout(10000).emitWithAck('targetShow', { target });
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not show it.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; it may or may not have been shown.' };
+	}
+}
+
+/**
+ * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
+ * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
+ * store has the change. Never rejects.
+ * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'} event
+ * @param {Record<string, any>} fields
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function changeItem(event, fields) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
+	try {
+		const result = await socket.emitWithAck(event, { op: randomId(), ...fence, ...fields });
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; the change may or may not have reached the hub.' };
+	}
+}
+
+/**
+ * Put a picture at the table as a file (`files.put`, the one way a picture gets there) and say its id. The board, an item or a
+ * participation then names the file by that id. A picture larger than a file may be, or than the connection carries, is made
+ * smaller first (`fitPicture`); one that cannot be is refused with the limit. Never rejects.
+ * @param {Blob} blob - a picture
+ * @returns {Promise<{ ok: true, file: string } | { ok: false, error: string }>}
+ */
+export async function putPicture(blob) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
+	const fitted = await fitPicture(blob, Math.min(MAX_PICTURE_BYTES, maxCommandBytes), canvasEncoder(blob));
+	if (!fitted.ok) return fitted;
+	const file = randomId();
+	try {
+		const result = await socket.emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
+		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; the picture may or may not have reached the hub.' };
+	}
+}
+
+/** The address a file's picture is shown from, by file id: made once for each file and kept until the session is left or a new sitting starts. @type {Map<string, Promise<string>>} */
+const pictureUrls = new Map();
+
+/**
+ * Changes when what this seat may read may have changed: it joined or came back, or an item or a participation changed. A picture
+ * that could not be read is asked for again then, and at no other time.
+ */
+export const pictureAccess = writable(0);
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let accessTimer;
+function accessChanged() {
+	accessTimer ??= setTimeout(() => {
+		accessTimer = undefined;
+		pictureAccess.update((n) => n + 1);
+	}, 100);
+}
+
+/**
+ * Read a file the hub lets this seat read (`files.get`, asked again for each file) and give its address for an `<img>`. Rejects
+ * when the seat may not read it or the hub is out of reach; the next call asks again.
+ * @param {string} file
+ * @returns {Promise<string>}
+ */
+export function pictureUrl(file) {
+	let found = pictureUrls.get(file);
+	if (!found) {
+		found = readPicture(file);
+		pictureUrls.set(file, found);
+		found.catch(() => pictureUrls.delete(file));
+	}
+	return found;
+}
+
+/** @param {string} file @param {number} [tries] - asked again after the wait the hub names, while it is over the seat's read rate */
+async function readPicture(file, tries = 5) {
+	if (!socket?.connected) throw new Error('Offline');
+	const answer = await socket.emitWithAck('fileGet', { file });
+	if (!answer?.ok && tries > 1 && typeof answer?.retryAfterMs === 'number') {
+		await new Promise((resolve) => setTimeout(resolve, answer.retryAfterMs));
+		return readPicture(file, tries - 1);
+	}
+	if (!answer?.ok || !answer.raw) throw new Error(answer?.error ?? 'No such file.');
+	return URL.createObjectURL(new Blob([answer.raw.body], { type: answer.raw.type }));
+}
+
+/** Addresses made in an earlier sitting of the session this page is in: no longer handed out, let go of with the session. @type {Promise<string>[]} */
+let earlierPictures = [];
+
+/** Let go of the pictures of the session just left. */
+function forgetPictures() {
+	for (const url of [...pictureUrls.values(), ...earlierPictures]) url.then((u) => URL.revokeObjectURL(u), () => {});
+	pictureUrls.clear();
+	earlierPictures = [];
+}
+
+/**
+ * A new sitting: a fresh Start retires the files only the ended sitting's participations named, and the site may put another
+ * picture under such an id, so every file is read again. What is drawn already keeps its address until the session is left.
+ */
+function newSittingPictures() {
+	earlierPictures.push(...pictureUrls.values());
+	pictureUrls.clear();
+	accessChanged();
+}
+
+/** @param {string} id */
+const versionOf = (id) => get(items).find((i) => i.id === id)?.version;
+
+/**
+ * Host only. An item's audience is `'everyone'`, `'host'` or seat ids; the hub does not read `data`.
+ * @param {{ id: string, type: string, audience?: 'everyone'|'host'|string[], audiences?: string[], data?: any }} item
+ */
+export const putItem = (item) => changeItem('itemPut', { item: { audience: 'host', ...item } });
+/** @param {string} id @param {'everyone'|string[]} audience */
+export const showItem = (id, audience) => changeItem('itemAudience', { id, audience, version: versionOf(id) });
+/** @param {string} id */
+export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host' });
+/** @param {string} id */
+export const deleteItem = (id) => changeItem('itemDelete', { id });
+
+/**
+ * Take an action of the table's rule set on a participation. The hub checks who may, computes the result and answers it.
+ * @param {string} target @param {string} action @param {{ ref?: { abilityId: string, revision: number|string, actionId: string }, input?: Record<string, any> }} [fields]
+ */
+export const takeAction = (target, action, fields = {}) => changeItem('actionUse', { target, action, ...fields });
+
+/** The owner sets tracked values by hand, naming the revision they are looking at. @param {string} target @param {number} expect @param {Record<string, number>} set */
+export const correctValues = (target, expect, set) => changeItem('valuesCorrect', { target, expect, set });
 
 /** @param {string} text */
 export function sendChat(text) {
@@ -697,15 +990,18 @@ function onSessionEnded(data) {
 /** @param {{ name: string, player: { name: string } }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
+	// The table plays by the rule set the embedding page names (`config.ruleSet`), if the hub has it.
+	const asked = portalConfig.ruleSet ? { ...sessionData, ruleset: portalConfig.ruleSet } : sessionData;
 	if (leaving) {
-		afterLeave = () => socket?.emit('createSession', sessionData);
+		afterLeave = () => socket?.emit('createSession', asked);
 		connectAgain();
-	} else sendWhenConnected(() => socket?.emit('createSession', sessionData));
+	} else sendWhenConnected(() => socket?.emit('createSession', asked));
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
 export function handleJoinSession(sessionData) {
 	notice.set('');
+	joinRefusal.set('');
 	if (leaving) {
 		afterLeave = () => handleJoinSession(sessionData);
 		connectAgain();
@@ -756,7 +1052,8 @@ export function getInviteUrl(id = get(sessionId)) {
 
 export function copySessionUrl() {
 	const sessionUrl = getInviteUrl();
-	navigator.clipboard.writeText(sessionUrl).then(
+	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
+	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
 			toast.push(`Send this URL to the player(s) you would like to invite: ${sessionUrl}`, {});
 		},
@@ -788,6 +1085,29 @@ let SerializableCommand = null;
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
 const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+/** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
+let fence = { sitting: '', generation: '' };
+/**
+ * The dice buttons: the embedding page's (`config.diceOptions`) when it names any, else the table's rule set's (`views.dice`), else a
+ * plain d20. @param {any} ruleset - the table's rule set as the hub sent it, or null
+ */
+function diceOptionsFor(ruleset) {
+	const options = (portalConfig.diceOptions ?? []).filter((o) => o && typeof o.value === 'string' && o.value);
+	return options.length ? options : (ruleset?.views?.dice ?? DEFAULT_DICE_OPTIONS);
+}
+
+/** The sitting and generation a command made now names. */
+export const commandFence = () => fence;
+
+/**
+ * Tell the embedding page where the table's sitting stands, as the hub said it (`config.onSitting`): on joining, at a Start and
+ * at each Pause, Resume and End. A page tells a Pause from a lost connection by it.
+ * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
+ */
+function tellSitting(data) {
+	portalConfig.onSitting?.({ sitting: data?.sitting ?? null, generation: data?.generation ?? null, paused: !!data?.paused, ended: !!data?.ended });
+}
+
 /** The hub's `epoch` for the session this page is in; another one on a rejoin means the hub restarted. */
 let epoch = '';
 
@@ -824,7 +1144,7 @@ const outbox = createOutbox(async (payload) => {
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
 	stopSync();
-	clientId = crypto.randomUUID();
+	clientId = randomId();
 	lastCommandId = 0;
 	outbox.reset(clientId);
 	catchUp(0, true);
@@ -965,7 +1285,7 @@ export async function postSerializedCommand(data) {
 				error: `That change is too large to share (${Math.ceil(bytes / 1024)} KB; the limit is ${Math.floor(maxCommandBytes / 1024)} KB).`
 			};
 		}
-		const answer = await outbox.post(data);
+		const answer = await outbox.post(data, fence);
 		// An answer for the command that directly follows the watermark leaves no command of others between them.
 		if (answer.ok && answer.id === lastCommandId + 1) lastCommandId = answer.id;
 		return answer;

@@ -9,6 +9,7 @@
 		notice,
 		connectionStatus,
 		refusal,
+		joinRefusal,
 		signedIn
 	} from './PortalStore.js';
 	import { toast } from './toast.js';
@@ -79,7 +80,15 @@
 					/>
 				{/if}
 				{#if $sessionMode === 'join'}
-					<Field label="Portal ID" name="portal-id" bind:value={portalId} placeholder="Enter Portal ID" required />
+					<Field
+						label="Portal ID"
+						name="portal-id"
+						bind:value={portalId}
+						placeholder="Enter Portal ID"
+						error={$joinRefusal}
+						oninput={() => ($joinRefusal = '')}
+						required
+					/>
 				{:else}
 					<Field
 						label="Portal Name"
@@ -99,7 +108,10 @@
 							data-dc-focus
 							class="switch-mode"
 							type="button"
-							onclick={() => ($sessionMode = $sessionMode === 'join' ? 'create' : 'join')}
+							onclick={() => {
+								$joinRefusal = '';
+								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
+							}}
 						>
 							{$sessionMode === 'join' ? 'create mode' : 'connect mode'}
 						</button>

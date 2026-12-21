@@ -1,15 +1,17 @@
 /**
  * A `storage` for the hub (see `createPortalServer`) that keeps each session in a directory of its own:
- * `meta.json`, `snapshot.json` and `commands.ndjson`.
+ * `meta.json`, `snapshot.json` and `commands.ndjson`; an API table also `files/<file>` and `records/<sitting>.ndjson`.
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
+import { readSignIns, writeSignIns } from './signins.js';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
+const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
@@ -65,6 +67,19 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return commands;
 	}
 
+	/**
+	 * The stored tables a browser opened, as their metadata says, for the operator's list: read from the files, never loaded, so a
+	 * listing holds no table and keeps none from the sweep (a table opened through the API is listed by the hub's own list of them).
+	 */
+	async function browserTables() {
+		const names = (await readdir(directory).catch(() => /** @type {string[]} */ ([]))).filter((name) => SESSION_ID_PATTERN.test(name));
+		const metas = await Promise.all(names.map((name) => readJson(path.join(directory, name, 'meta.json')).catch(() => null)));
+		return names.flatMap((id, i) => {
+			const m = metas[i];
+			return m && m.api !== true ? [{ id, name: m.name, closed: m.closed ?? null, sittingId: m.sittingId, sittingEnded: m.sittingEnded === true, paused: m.paused === true }] : [];
+		});
+	}
+
 	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */
 	let isHeld = () => false;
 
@@ -79,6 +94,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 					const info = await stat(path.join(directory, name, file)).catch(() => null);
 					if (info) newest = Math.max(newest, info.mtimeMs);
 				}
+				// A table a site opened through the API is the site's to delete.
+				if (Date.now() - newest > retentionMs && (await readJson(path.join(directory, name, 'meta.json')).catch(() => null))?.api === true) continue;
 				if (Date.now() - newest > retentionMs && !isHeld(name)) await rm(path.join(directory, name), { recursive: true, force: true });
 			} catch (e) {
 				console.error('Portal storage sweep failed', e);
@@ -90,6 +107,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 	setInterval(() => sweep(), SWEEP_EVERY_MS).unref();
 
 	return {
+		/** The data folder, where accounts (accounts/) keep their own files. */
+		directory,
 		/** @param {string} id */
 		async load(id) {
 			const dir = dirOf(id);
@@ -124,11 +143,64 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			await writeFile(log + '.tmp', kept.map((c) => '\n' + JSON.stringify(c)).join(''));
 			await rename(log + '.tmp', log);
 		},
+		/** A table's file (a picture): its bytes in `files/<name>`, replaced in one step. @param {string} id @param {string} name @param {Buffer} bytes */
+		async saveFile(id, name, bytes) {
+			const dir = path.join(dirOf(id), 'files');
+			if (!FILE_ID_PATTERN.test(name)) throw new Error('Invalid file name');
+			await mkdir(dir, { recursive: true });
+			await writeFile(path.join(dir, name + '.tmp'), bytes);
+			await rename(path.join(dir, name + '.tmp'), path.join(dir, name));
+		},
+		/** @param {string} id @param {string} name @returns {Promise<Buffer|null>} */
+		async loadFile(id, name) {
+			if (!FILE_ID_PATTERN.test(name)) return null;
+			return readFile(path.join(dirOf(id), 'files', name)).catch((e) => (e?.code === 'ENOENT' ? null : Promise.reject(e)));
+		},
+		/** @param {string} id @param {string} name */
+		async removeFile(id, name) {
+			if (!FILE_ID_PATTERN.test(name)) return;
+			await rm(path.join(dirOf(id), 'files', name), { force: true });
+		},
+		/**
+		 * A sitting's record: its operations appended to `records/<sitting>.ndjson`, each line after a line feed, so a line
+		 * cut off by a crash cannot swallow the next one. @param {string} id @param {string} sitting @param {string[]} lines
+		 */
+		async appendRecord(id, sitting, lines) {
+			const dir = path.join(dirOf(id), 'records');
+			if (!FILE_ID_PATTERN.test(sitting)) throw new Error('Invalid sitting id');
+			await mkdir(dir, { recursive: true });
+			await appendFile(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''));
+		},
+		/** @param {string} id @param {string} sitting @returns {Promise<string|null>} */
+		async loadRecord(id, sitting) {
+			if (!FILE_ID_PATTERN.test(sitting)) return null;
+			return readFile(path.join(dirOf(id), 'records', `${sitting}.ndjson`), 'utf8').catch((e) => (e?.code === 'ENOENT' ? null : Promise.reject(e)));
+		},
+		/** @param {string} id @param {string} sitting */
+		async removeRecord(id, sitting) {
+			if (!FILE_ID_PATTERN.test(sitting)) return;
+			await rm(path.join(dirOf(id), 'records', `${sitting}.ndjson`), { force: true });
+		},
 		/** @param {string} id */
 		async remove(id) {
 			await rm(dirOf(id), { recursive: true, force: true });
 		},
+		/** What is not about one table: the operator key, the sites' keys (hashed), the ids that are gone for good. */
+		loadAdmin: () => readJson(path.join(directory, 'admin.json')),
+		/** @param {Record<string, any>} admin */
+		async saveAdmin(admin) {
+			// The operator key is in this file: only its owner may read it. `mode` applies only when the file is made, so a
+			// temporary file left behind by a crash is set again before it takes the key file's place.
+			const tmp = path.join(directory, 'admin.json.tmp');
+			await writeFile(tmp, JSON.stringify(admin), { mode: 0o600 });
+			await chmod(tmp, 0o600);
+			await rename(tmp, path.join(directory, 'admin.json'));
+		},
+		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
+		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
+		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
 		sweep,
+		browserTables,
 		/** @param {(id: string) => boolean} held */
 		setHeld(held) {
 			isHeld = held;

@@ -56,6 +56,11 @@
         margin-inline: auto;
         justify-content: flex-end;
     }
+
+    /* Seven buttons would leave Undo alone on a second line (six and one): five and two instead */
+    .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row:has(> :nth-child(7):last-child) {
+        max-width: 240px;
+    }
 }
 
 /* The tool row wraps (below), so it never needs to scroll: nothing in it clips the focus marks.
@@ -242,6 +247,15 @@
     padding-inline: calc(var(--dc-space-sm) - 1px);
 }
 
+/* The dice tray sits on a solid surface, as the chat panel does: the board's grid showed through the menu's transparent
+   fill. Its name is its heading, so the button's loose name is not shown while it is open. */
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu:has(.dice-menu) {
+    background-color: var(--dc-surface-raised);
+}
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.dropdownVisible>.toolbar-button>label {
+    display: none;
+}
+
 /* The menu's room for the focus marks is the library's (data-dc-focus-room, set in Editor.svelte), at zero
    specificity: js-draw sets the menu's own padding-bottom inline (its drag), which wins at the end. This
    puts the library's room back there, on the content, as the end of the scrolled list. */
@@ -320,4 +334,10 @@
     .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
         background-color: Canvas;
     }
+}
+
+/* js-draw paints a pen's icon in the pen's colour (an inline style): a light pen (yellow) all but disappears on the
+   light board, so every pen icon gets a thin outline in the toolbar's own text colour */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-internalWidgetId--pen>.toolbar-button>svg.toolbar-icon {
+    filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
 }

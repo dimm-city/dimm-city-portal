@@ -16,11 +16,13 @@ The portal configuration defines various settings that control its behavior and 
 
 - **portalId**: The ID of a session to join or rejoin. The standalone app fills this in from the `session` parameter of the invite link. When the browser holds saved credentials for that session, the user is put back in their seat; otherwise the form is shown with the ID filled in.
 
+- **onSitting**: A function the Portal calls with `{ sitting, generation, paused, ended }`, where the table's sitting stands as the hub says it: when the page joins or rejoins, at a Start and at each Pause, Resume and End. A lost connection does not call it, so a page that embeds the Portal can show a Pause as a Pause and a dropped connection as one. It is the same for any game; the Portal keeps no state for it.
+
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
 - **assetsBase**: Where the files the portal needs are served (the icon sprite, the token placeholder image and the dice textures and sounds), as a path or URL without a trailing slash. It is put in front of every asset path the portal uses: `/assets/...` and `/dice/...`. The default, an empty string, is the root of the site, which is where the standalone app serves them. The icon sprite is loaded with an SVG `<use>`, which browsers only allow from the page's own origin, so `assetsBase` should point at your own site. See [Embedding the client in another site](#embedding-the-client-in-another-site).
 
-- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, a single plain `1d20` option is offered, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone app configures the Dimm City options (`1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal). A table playing another system passes its own `diceOptions` (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and a single plain `1d20` where it has none, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
 
 - **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
 
@@ -51,7 +53,7 @@ The hub only accepts dice expressions of the form `NdS` followed by up to four m
 - Each modifier is `{` followed by 1 to 16 lowercase letters and `}`.
 - Anything else is refused with an error.
 
-What happens to a roll depends on the hub. A hub started without a dice ruleset rolls exactly what it is asked and the client shows each roll's dice and their total, nothing more. A hub started with a ruleset (`createPortalServer(io, { diceRules })`, see [server-example.md](server-example.md)) applies the game's rules itself, and the client only displays what the hub reports: the roll's name, its dice, the kept value, an outcome and its description when there is one, any note, and what the player's next roll will be. The standalone servers use the Dimm City ruleset, `dimmCityDice`:
+What happens to a roll depends on the hub. A table with no rule set (or a rule set without dice) rolls exactly what it is asked and the client shows each roll's dice and their total, nothing more. A table whose pinned rule set has dice (`createPortalServer(io, { ruleSets })`, see [server-example.md](server-example.md) and [rulesets.md](rulesets.md)) applies the game's rules itself, and the client only displays what the hub reports: the roll's name, its dice, the kept value, an outcome and its description when there is one, any note, and what the player's next roll will be. The standalone servers install the Dimm City rule set (`packages/ruleset-dimm-city`). An embedding page asks for a rule set with the option `ruleSet` (the name of an installed rule set; a table made in the browser pins its newest version). The standalone page names none: a table opened there plays by no rule set, with plain dice, unless the person opening it picks one of the hub's installed rule sets (`GET /portal`'s `ruleSets`) in the page's "Rule set for a new table". The page lists the rule sets of its own hub (the one serving the page), so where `PUBLIC_PORTAL_HUB_URL` points at another hub, a rule set picked there may be refused by that hub. A table made through the API or the table manager chooses its rule set with the setting `ruleset`. Its dice:
 
 - **A check** is exactly `1d20{success}`, or `2d20{success}` with `{l}` or `{s}`: one kept d20 read on this ladder.
 
@@ -73,6 +75,14 @@ What happens to a roll depends on the hub. A hub started without a dice ruleset 
 
 Any other expression, including other dice with `{success}` (`3d6{success}`, `2d20{success}` without `{l}` or `{s}`, `1d20{success}{l}`), has no outcome and no carry-over, and is shown by its dice and their total. A plain `2d20{l}` or `2d20{s}` shows the higher or lower die as its kept value, and `{l}` with `{s}` together cancel and show the total. A hub without a ruleset shows only the dice and their total for every roll.
 
+**A breaking change: `diceRules` is gone.** The hub option `diceRules` and the export `dimmCityDice` were removed, with no
+shim: a site that passed `createPortalServer(io, { diceRules: dimmCityDice })` now passes
+`createPortalServer(io, { ruleSets: [dimmCity] })`, with `import { dimmCity } from 'dimm-city-portal/ruleset-dimm-city'`, and its
+page passes the client option `ruleSet: 'dimm-city'` so that a table made in the browser chooses it. The dice rules now belong to
+the table, not to the hub: a table with no rule set rolls plain dice, as a hub without `diceRules` did. A table that was saved
+before this change has no rule set, so it loses the dice rules (no outcome, no carry-over) until its host chooses one in the table
+manager and starts a new sitting (an API table) or a new table is made; a browser table cannot choose one afterwards.
+
 ### The player prop
 
 `Portal` also takes a `player` prop, an object that seeds the current user. The standalone app builds it in `src/routes/+page.js`. Fields the portal uses:
@@ -81,6 +91,80 @@ Any other expression, including other dice with `{success}` (`3d6{success}`, `2d
 - **token**: `{ src }` where `src` is an image URL, path or `data:` URI used for the player's token when they have not chosen an image of their own. Anything else falls back to a placeholder image.
 
 Other fields (for example `characters` and the dice theme fields) are kept with the player but nothing acts on them yet. When a session is created or joined, the hub's `id`, `name`, `host` and `tokenComponentId` are merged into this object.
+
+## Running tables from a site (the API)
+
+The hub also answers HTTP commands, so a site can open tables, seat people and register characters without a socket. `server.js` mounts
+the handler at `/portal-api`; in your own server mount it where you like.
+
+- **The operator key.** The hub makes it on its first start and keeps it in the data folder (`DATA_DIR/admin.json`, readable by its
+  owner only). It is never written to a log or an environment variable. Read it from the file
+  (`node -e "console.log(JSON.parse(require('fs').readFileSync(process.env.DATA_DIR + '/admin.json')).operatorKey)"`), or
+  `hub.operatorKey` after `await hub.ready`. Without a data folder the key is made again at each start.
+- **A site key.** `curl -X POST -H "Authorization: Bearer $OPERATOR_KEY" -H 'content-type: application/json' -d '{"name":"My site"}' https://host/portal-api/sites`
+  answers `{ site, key, portal }`. The key is shown once; the hub keeps a hash of it. Revoke with `DELETE /sites/{site}`: its keys and
+  tickets stop working, and the sockets its tickets let in are disconnected. A lost answer cannot be asked again: list the sites
+  (`GET /sites`), revoke the one whose key never arrived and issue another.
+- **A seat ticket.** Tickets are HMAC-signed (HS256) with a secret derived from the site key, so a site signs its own and the hub
+  checks them:
+  ```js
+  import { createSeatTicket } from 'dimm-city-portal/token';
+  const ticket = createSeatTicket({ site, portal, room, sitting, generation, seat, incarnation, person, name, moderate: seat === 'host' }, siteKey);
+  ```
+  `site` and `portal` are what `POST /sites` answered; `sitting` and `generation` what Start or Resume answered; `incarnation` what the
+  seat's `PUT` answered. `moderate` is true exactly for the host seat. The client connects with `auth: { ticket }`; the same ticket is an
+  `Authorization: Bearer` credential for that seat. A ticket admits once: after Resume or End the site signs fresh ones.
+- **In SvelteKit,** `src/routes/portal-api/[...path]/+server.js`:
+  ```js
+  import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned
+  export const fallback = ({ request }) => portal.handler(request, { base: '/portal-api' });
+  ```
+  The handler answers JSON (a file, a record's operations and an export are sent as bytes), sends no CORS headers (same origin), reads at most about 1 MB of a body (a file's picture 5 MB, a room import up to what an export of this Portal can be: 155 529 067 bytes with the default `maxLogBytes` (16 MiB), 117 780 331 of them for everything but the board; docs/spec.md, "What an export can be"), and wants
+  `content-type: application/json` on a JSON body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
+  with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
+- **Settings** (design, section 8). Each is set on the server and, for a table, with `PUT /rooms/{room}` `{ name, settings }` (the operator or
+  the site that opened it; a host changes none). `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only
+  sites and the operator open tables through the API; the default is `anyone`; `people` lets signed-in people open tables on the front page too
+  (accounts, [accounts.md](accounts.md)). A table's `settings`: `invites: false` turns its invite links
+  off (joined by ticket only); `privateForGuests: false` refuses private messages and rolls from or to a guest at that table (the hub option
+  `privateForGuests` is the default for new tables); `autoEndDays` ends a sitting with no activity for that many days, and `autoDeleteDays`
+  deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
+  the last seat leaving) or a seat at it now. `contract: n` is not kept: a table that needs a contract version above the Portal's (`GET
+  /portal` answers `contract`, now 1) is refused with 409 when it is opened, changed or imported, before anyone joins. The hub options `autoEndDays` and `autoDeleteDays` are the defaults
+  of a new table: 30 and 30, `null` to turn one off. A table a site opens never gets a default `autoDeleteDays`: the site deletes its tables, or
+  sets it. An hourly sweep applies both through the operator's own End and Delete commands; a table keeps the days it was opened with. A table
+  with a seat connected is never swept, and a table whose ended sitting's record is not acknowledged is never deleted (the operator
+  acknowledges it on the table's page, a site with `POST …/ack`). There are no environment
+  variables for these. Tables opened through the API are otherwise kept, and a sitting's End does not delete them. See `docs/spec.md` 4.11.
+- **The built-in screens.** `/admin` (the operator: every table, sites, open and import a table), `/admin/tables/<table>` (one table),
+  `/tables/<table>` (the host's page for their own table) and `/tables` ("Your tables": the tables this browser hosts) call the API above,
+  the same commands a site sends. They need the API reachable
+  at `/portal-api` on the page's own address (`server.js` and `npm run dev` do so; behind a proxy forward `/portal-api` with the `Host` header
+  and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`). The operator signs in with the operator key (above); a
+  host with a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
+  before the first Start and between sittings): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
+  which the page takes out of the address at once and which no browser sends to a server. Signing in posts it to `POST /portal-api/session`,
+  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token; the operator key stays in the Portal and is checked again at every request. An operator's
+  sign-in lasts twelve hours and survives a restart: the Portal's data folder keeps `signins.json` (only a hash of each token and its expiry,
+  mode 0600) beside `admin.json`; with no data folder, or for a host link's sign-in, it is in memory and ends with a restart, and a request that signs on by cookie must
+  carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
+  (`limits.joinSession`, the address from `limits.address`, which `ADDRESS_HEADER` sets in `server.js`); a SvelteKit mount passes it as
+  `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage and the key is in no
+  address. There are no accounts: a visitor's "Your tables" lists the tables opened on the front page whose host seat this browser keeps
+  (the same seat the Portal page rejoins with), asks the API about each as that seat, and ends one with the API's End.
+- **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
+  Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
+  `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile`, and `appendRecord(room, sitting, lines)`, `loadRecord(room,
+  sitting)` and `removeRecord(room, sitting)` (the file storage does, under the room's folder: `files/` and `records/<sitting>.ndjson`);
+  without a storage both are kept in memory. A custom storage without the file functions answers 501 to a file, and one without the record
+  functions answers 501 to a Start and an import of an API table.
+
+## Sign-in on a standalone Portal
+
+A Portal that runs alone can let people sign in with Google or itch.io, so a host finds their tables and a player their seat on any device. It is
+off until the operator turns a provider on at `/admin`, which needs a data folder (`DATA_DIR`); the settings are never environment variables. A
+Portal whose people a site signs in (`authenticate`, `PORTAL_AUTH_SECRET`) keeps no accounts of its own. `createPortalServer(io, { storage:
+createFileStorage(dir) })` has them; its `accounts: { clients }` option replaces a provider's module (for tests). See [accounts.md](accounts.md).
 
 ## Portal Styling
 

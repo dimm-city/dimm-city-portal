@@ -28,6 +28,7 @@ import {
 	showPlayerList,
 	showSessionDetails,
 	postSerializedCommand,
+	putPicture,
 	chatOpen,
 	chatUnread,
 	editor,
@@ -52,7 +53,8 @@ import {
 	ShareIcon
 } from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
-import './SafeImageComponent.js';
+import { onPictureLoaded } from './SafeImageComponent.js';
+import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
 import { FogTool, FogWidget } from './FogTool.js';
@@ -63,6 +65,8 @@ import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
 
+/** A picture written into a command or an element, as js-draw's Insert image and paste make one. */
+const DATA_IMAGE = /^data:image\//;
 /** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
 const SNAPSHOT_POLL_MS = 500;
 
@@ -99,6 +103,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	});
 
 	let destroyed = false;
+	const stopPictures = onPictureLoaded(() => void _editor.queueRerender());
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
@@ -177,9 +182,16 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @param {number} operation - This command's place in `operations`.
 	 */
 	function share(command, undone, operation) {
-		let posts;
+		let serialized;
 		try {
-			posts = serializedFor(command, undone).map((data) =>
+			serialized = serializedFor(command, undone);
+		} catch (e) {
+			console.warn('Could not share a change', e);
+			return;
+		}
+		/** @param {Record<string, any>[]} datas */
+		const post = (datas) =>
+			datas.map((data) =>
 				postSerializedCommand(data).then((result) => {
 					// The hub's answer is the only source of the player's token id.
 					if (result && 'tokenComponentId' in result) {
@@ -188,12 +200,23 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					return result;
 				})
 			);
-		} catch (e) {
-			console.warn('Could not share a change', e);
-			return;
+		// A picture is a file of the table: one the user put on the board as a data URL (js-draw's Insert image, a paste) is put
+		// first and the command names it. Changes go to the hub in the order they were made, so one made meanwhile waits its turn.
+		const embedded = serialized.flatMap(addedImages).filter((elem) => DATA_IMAGE.test(elem.data.src));
+		/** @type {Promise<Promise<any>[]>} */
+		let posts;
+		if (!embedded.length && filing === null) posts = Promise.resolve(post(serialized));
+		else {
+			const turn = (filing ?? Promise.resolve()).then(() => filed(embedded)).then((error) => (error ? [Promise.resolve({ ok: false, error })] : post(serialized)));
+			posts = turn;
+			filing = turn.then(() => {});
+			const mine = filing;
+			filing.then(() => {
+				if (filing === mine) filing = null;
+			});
 		}
 		unsettled++;
-		Promise.all(posts).then((results) => {
+		posts.then((p) => Promise.all(p)).then((results) => {
 			try {
 				if (destroyed) return;
 				// A dropped change belongs to an editor that was restarted or left: nothing to put right.
@@ -207,6 +230,33 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				unsettled--;
 			}
 		});
+	}
+
+	/** While embedded pictures are being put, the turn that changes made meanwhile wait for; null when none. @type {Promise<void> | null} */
+	let filing = null;
+	/** The file each embedded picture was put as, so the same picture is put once. @type {Map<string, string>} */
+	const putAs = new Map();
+
+	/**
+	 * Put each embedded picture as a file and name it in the element, and in the component on this canvas (what a snapshot saves).
+	 * @param {Record<string, any>[]} images - serialized image elements, changed in place
+	 * @returns {Promise<string | null>} why one could not be put, or null
+	 */
+	async function filed(images) {
+		for (const elem of images) {
+			const src = elem.data.src;
+			let file = putAs.get(src);
+			if (!file) {
+				const put = await putPicture(await (await fetch(src)).blob());
+				if (!put.ok) return put.error;
+				file = put.file;
+				putAs.set(src, file);
+			}
+			elem.data.src = `file:${file}`;
+			const comp = /** @type {any} */ (_editor.image.lookupElement(elem.id));
+			if (comp?.image?.base64Url === src) comp.image.base64Url = elem.data.src;
+		}
+		return null;
 	}
 
 	/**
@@ -529,6 +579,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			stopPictures();
 			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();

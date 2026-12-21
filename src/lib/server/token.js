@@ -145,3 +145,96 @@ export function verifyPortalToken(token, secret) {
 		return null;
 	}
 }
+
+// ---- Seat tickets: a site's signed statement that one person may take one seat at one table ----
+
+const DEFAULT_TICKET_SECONDS = 5 * 60;
+
+/**
+ * The secret tickets are signed and checked with, made from a site key. The Portal keeps only this and a hash of
+ * the key, never the key. Tickets are HS256 (a shared secret), so the Portal can check them but whoever reads
+ * its storage could forge them: a public-key signature would avoid that and is not built.
+ * @param {string} siteKey
+ */
+export const ticketSecret = (siteKey) => createHmac('sha256', siteKey).update('portal-seat-ticket').digest('base64url');
+
+/**
+ * Create a seat ticket. Call it on the site's server only.
+ * @param {{ site: string, portal: string, room: string, sitting: string, generation: string, seat: string, incarnation: number, person: string, name: string, moderate?: boolean }} claims
+ *   `site` is the site's id and `portal` this Portal's id (both answered when the operator issues the site key); `sitting`, `generation` and `incarnation` are the table's current ones.
+ * @param {string} siteKey - the site key the operator issued
+ * @param {{ expiresInSeconds?: number }} [options] - five minutes by default
+ * @returns {string}
+ */
+export function createSeatTicket(claims, siteKey, { expiresInSeconds = DEFAULT_TICKET_SECONDS } = {}) {
+	if (!isSecret(siteKey)) throw new TypeError('createSeatTicket: a site key is required');
+	const name = cleanName(claims?.name);
+	if (name === null || !isUserId(claims.person)) throw new TypeError('createSeatTicket: a person (1 to 128 characters) and a name (1 to 60) are required');
+	for (const k of ['site', 'portal', 'room', 'sitting', 'generation', 'seat']) {
+		if (typeof claims[k] !== 'string' || claims[k] === '') throw new TypeError(`createSeatTicket: ${k} is required`);
+	}
+	if (!Number.isSafeInteger(claims.incarnation) || claims.incarnation < 1) throw new TypeError('createSeatTicket: incarnation must be a positive integer');
+	if (!Number.isFinite(expiresInSeconds) || expiresInSeconds <= 0) throw new TypeError('createSeatTicket: expiresInSeconds must be a positive number');
+	const iat = Math.floor(Date.now() / 1000);
+	const payload = {
+		iss: claims.site,
+		aud: claims.portal,
+		room: claims.room,
+		sitting: claims.sitting,
+		generation: claims.generation,
+		seat: claims.seat,
+		inc: claims.incarnation,
+		sub: claims.person,
+		name,
+		mod: claims.moderate === true,
+		iat,
+		exp: iat + Math.ceil(expiresInSeconds)
+	};
+	const body = `${HEADER}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+	return `${body}.${sign(body, ticketSecret(siteKey))}`;
+}
+
+/** @param {string} part */
+const readPart = (part) => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+
+/**
+ * Who a ticket says issued it, before it is checked, to find the key to check it with. Never throws.
+ * @param {unknown} token
+ * @returns {string|null} the issuing site's id
+ */
+export function ticketIssuer(token) {
+	try {
+		if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) return null;
+		const iss = readPart(token.split('.')[1])?.iss;
+		return typeof iss === 'string' ? iss : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Check a seat ticket's signature and expiry. The caller checks it is current: this Portal, the room, the
+ * sitting, the generation, the seat's incarnation. Never throws.
+ * @param {unknown} token
+ * @param {string} secret - the `ticketSecret` of the issuing site's key
+ * @returns {{ site: string, portal: string, room: string, sitting: string, generation: string, seat: string, incarnation: number, person: string, name: string, moderate: boolean } | null}
+ */
+export function verifySeatTicket(token, secret) {
+	try {
+		if (!isSecret(secret) || typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) return null;
+		const parts = token.split('.');
+		if (parts.length !== 3) return null;
+		if (readPart(parts[0])?.alg !== 'HS256') return null;
+		const given = Buffer.from(parts[2]);
+		const expected = Buffer.from(sign(`${parts[0]}.${parts[1]}`, secret));
+		if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+		const c = readPart(parts[1]);
+		if (!c || !Number.isFinite(c.exp) || c.exp <= Date.now() / 1000) return null;
+		const name = cleanName(c.name);
+		if (name === null || !isUserId(c.sub) || !Number.isSafeInteger(c.inc)) return null;
+		for (const k of ['iss', 'aud', 'room', 'sitting', 'generation', 'seat']) if (typeof c[k] !== 'string' || c[k] === '') return null;
+		return { site: c.iss, portal: c.aud, room: c.room, sitting: c.sitting, generation: c.generation, seat: c.seat, incarnation: c.inc, person: c.sub, name, moderate: c.mod === true };
+	} catch {
+		return null;
+	}
+}

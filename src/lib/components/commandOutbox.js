@@ -13,7 +13,7 @@
  */
 
 /**
- * @param {(payload: { data: Record<string | symbol, any>, clientId: string, seq: number }) => Promise<Answer>} emit
+ * @param {(payload: { data: Record<string | symbol, any>, clientId: string, seq: number, sitting?: string, generation?: string }) => Promise<Answer>} emit
  *   Sends one command and resolves with the hub's answer. It must reject when the command cannot
  *   be sent or its answer cannot arrive because the connection is down. It must never buffer.
  */
@@ -22,7 +22,7 @@ export function createOutbox(emit) {
 	let lastSeq = 0;
 	/** The highest command id the hub has given one of this instance's commands. */
 	let lastAcceptedId = 0;
-	/** Commands not yet answered, the one in flight (if any) first. @type {{ data: Record<string | symbol, any>, seq: number, resolve: (answer: Answer) => void }[]} */
+	/** Commands not yet answered, the one in flight (if any) first. @type {{ data: Record<string | symbol, any>, seq: number, extra: Record<string, string>, resolve: (answer: Answer) => void }[]} */
 	let queue = [];
 	let sending = false;
 	/** True after a send failed because the connection dropped, until `resume()`. */
@@ -37,7 +37,7 @@ export function createOutbox(emit) {
 		sending = true;
 		let sent;
 		try {
-			sent = Promise.resolve(emit({ data: item.data, clientId, seq: item.seq }));
+			sent = Promise.resolve(emit({ data: item.data, clientId, seq: item.seq, ...item.extra }));
 		} catch (e) {
 			sent = Promise.reject(e);
 		}
@@ -62,12 +62,13 @@ export function createOutbox(emit) {
 		/**
 		 * Queue a command. Resolves with the hub's answer, however late it comes.
 		 * @param {Record<string | symbol, any>} data
+		 * @param {Record<string, string>} [extra] - sent with the command, and again with each retry: the sitting and generation it was made in
 		 * @returns {Promise<Answer>}
 		 */
-		post(data) {
+		post(data, extra = {}) {
 			if (!clientId) return Promise.resolve({ ok: false, dropped: true, error: 'Not connected to a session.' });
 			return new Promise((resolve) => {
-				queue.push({ data, seq: ++lastSeq, resolve });
+				queue.push({ data, seq: ++lastSeq, extra, resolve });
 				pump();
 			});
 		},

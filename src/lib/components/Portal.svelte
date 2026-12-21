@@ -5,6 +5,9 @@
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
+	import ItemsPanel from './ItemsPanel.svelte';
+	import GiftsPanel from './GiftsPanel.svelte';
+	import ParticipationsPanel from './ParticipationsPanel.svelte';
 
 	import {
 		connectPortal,
@@ -117,6 +120,11 @@
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
+			<div class="table-panels">
+				<ItemsPanel />
+				<GiftsPanel />
+				<ParticipationsPanel />
+			</div>
 		{:else}
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
@@ -154,6 +162,33 @@
 	}
 	.invite-link {
 		word-break: break-all;
+	}
+	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. They scroll inside
+	   the window, with their scrollbar showing; on a phone they take less of it, so the board stays usable. */
+	.table-panels {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		z-index: 1;
+		display: grid;
+		gap: var(--dc-space-xs);
+		/* A fixed width: the kit's Fold sizes by its container, which a shrink-to-fit column would collapse */
+		width: min(24rem, 100%);
+		max-height: 60%;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-gutter: stable;
+		scrollbar-width: thin;
+		scrollbar-color: var(--dc-accent) transparent;
+	}
+	@media (max-width: 40em) {
+		.table-panels {
+			max-height: 40%;
+		}
+		/* A tool's menu (the dice tray) stands where the panels do: they give way while it is open */
+		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels {
+			visibility: hidden;
+		}
 	}
 	.portal-container.in-session {
 		width: 100%;

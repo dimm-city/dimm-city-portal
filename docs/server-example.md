@@ -57,7 +57,8 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 import { Server } from 'socket.io';
-import { createPortalServer, dimmCityDice } from './src/lib/server/PortalServer.js'; // in a site that installed the package: from 'dimm-city-portal/server'
+import { createPortalServer } from './src/lib/server/PortalServer.js';
+import { dimmCity } from './packages/ruleset-dimm-city/index.js'; // in a site that installed the package: from 'dimm-city-portal/ruleset-dimm-city'
 
 const webSocketServer = {
 	name: 'webSocketServer',
@@ -74,8 +75,8 @@ const webSocketServer = {
 			pingTimeout: 120000 // 120 seconds, adjust according to your needs
 		});
 
-		// `diceRules` adds the Dimm City outcome and its description to each roll, and the carry-over from a natural 20 or 1.
-		const portalServer = createPortalServer(io, { diceRules: dimmCityDice });
+		// `ruleSets` installs the Dimm City rule set: it adds the outcome and its description to each roll, and the carry-over from a natural 20 or 1.
+		const portalServer = createPortalServer(io, { ruleSets: [dimmCity] });
 		console.log('Started Portal Server v' + portalServer.version);
 	}
 };
@@ -146,6 +147,11 @@ Notes:
   limits its size. Players are capped lower: a player's command may not exceed 1,000,000
   characters of JSON, whatever `maxHttpBufferSize` allows. Each client is told the limit that
   applies to it. If you omit `maxHttpBufferSize`, Socket.IO's default is 1 MB.
+- A picture put by the `filePut` event travels as one binary message, so `maxHttpBufferSize` must be above
+  the largest picture (5 MB, `MAX_FILE_BYTES`) for the socket to carry one: the 10e6 above does. With less,
+  the browser makes a picture smaller to fit what the connection carries (the limit the client is told),
+  and a site that sets `maxHttpBufferSize` above 5 MB needs nothing else for pictures. The HTTP route and
+  the transport are limited separately, so a picture of 5 MB is accepted by both.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat. With `storage`
@@ -156,25 +162,26 @@ Notes:
   - `compactAfterCommands`: the number of retained commands above which the hub asks the host's
     browser for a snapshot of its canvas, so the log does not grow without end and a joiner
     downloads the canvas instead of its history. Defaults to 2000. A snapshot is also asked for when a command is refused because something is full (the session, a seat's share, an address's share of the total, or the total) and the retained commands cost at least as much as that command.
-  - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON
-    length plus 64 for every node of its data, so this is a cost and not a raw byte count. New
-    commands are refused once the total would pass it. Defaults to 256 * 1024 * 1024.
-  - `diceRules`: an optional dice ruleset. Without one the hub rolls exactly the expression it is
-    asked for. A ruleset is an object (a class instance is fine) with a string `id` and the functions `resolve`, `read`, `after` and `label`; anything else makes `createPortalServer` throw at startup.
+  - `maxLogBytes`: a limit on the size of a session's log (its snapshot, its retained commands and its element ownership entries). Each command costs its JSON's UTF-8
+    bytes plus 64 for every node of its data, so this is a cost and not a raw byte count. New
+    commands are refused once the total would pass it. Defaults to 16 * 1024 * 1024 (pictures are files, not part of the log);
+    the largest room import the API takes follows it (docs/spec.md, "What an export can be"). A board stored over it (a table saved
+    under a larger value, or before pictures were files) still loads, with this much room on top of what it holds, until a
+    compaction brings it under.
+  - `ruleSets`: an optional array of rule sets ([rulesets.md](rulesets.md)); a table chooses one by name and a Start pins its version. Without one, or at a table with none, the hub rolls exactly the expression it is
+    asked for. A rule set's optional `dice` is an object with the functions `resolve`, `read`, `after` and `label`; anything else makes `createPortalServer` throw at startup.
     For each `requestDiceRoll` the hub calls `resolve(asked, state, { host })` to decide what to
     roll, rolls it, calls `read(result)` to summarise it, and stores `after(summary, state, { host })`
     as that player's state. The state lives on the player's seat, so it survives reconnects and
     cannot be raced from two tabs. `label(state)` is text for a pending state ('' when none). Each
     roll then carries `asked`, `name`, `dice`, `kept`, `picked` (whether `kept` is one of the dice rather than a total), `outcome`, `description`, `note` and `next`,
-    and the join payload's `player.diceNext` is the label of that player's state. A ruleset that
+    and the join payload's `player.diceNext` is the label of that player's state. A rule set that
     throws or returns something invalid makes that roll an `error` to the roller and changes nothing.
-    A ruleset is trusted code that runs inside the hub: it is guarded against throwing and against
-    bad return values, not against never returning. The package exports `dimmCityDice`, the Dimm City
-    rules. The hub is the authority on the carry-over from a natural 20 (next check Lucid) or a natural 1
+    A rule set is trusted code that runs inside the hub: it is guarded against throwing and against
+    bad return values, not against never returning. The Dimm City rule set is `packages/ruleset-dimm-city`. The hub is the authority on the carry-over from a natural 20 (next check Lucid) or a natural 1
     (Surreal), and notes "Lucid carried over" or "Surreal carried over" on the roll it applies to; players can
     still ask for Lucid or Surreal themselves, for example from an ability, and asking for the opposite of a
-    pending state cancels it. The Dream Master is exempt. `dimmCityDice` is exported next to `createPortalServer`:
-    `createPortalServer(io, { diceRules: dimmCityDice })`. The standalone server uses it.
+    pending state cancels it. The Dream Master is exempt. `createPortalServer(io, { ruleSets: [dimmCity] })`. The standalone server installs it.
   - `allowedOrigins`: an array of exact origins, for example `['https://dimm.city']`. Not set: no
     check. Set: a connection whose request carries an `Origin` header is accepted only when the header
     equals an entry (an exact string comparison, so an entry is what the browser sends: scheme, host and

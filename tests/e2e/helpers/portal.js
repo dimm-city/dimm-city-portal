@@ -106,9 +106,9 @@ async function editorReady(page) {
  * @param {string} portal
  * @returns {Promise<string>} the session id
  */
-export async function createSession(page, url, name, portal) {
+export async function createSession(page, url, name, portal, ruleSet = undefined) {
 	await page.goto(url);
-	await createIn(page, name, portal);
+	await createIn(page, name, portal, ruleSet);
 	return (await state(page)).sessionId;
 }
 
@@ -117,9 +117,10 @@ async function dialogsClosed(page) {
 	await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
-/** Create a session from the form already on the page. @param {import('@playwright/test').Page} page */
-export async function createIn(page, name, portal) {
+/** Create a session from the form already on the page, playing by `ruleSet` when named (the front page's pick). @param {import('@playwright/test').Page} page */
+export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
+	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
 	await page.getByLabel('Portal Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
@@ -187,12 +188,29 @@ export async function expectSameCanvas(pages, count) {
 export const rawPost = (page, data, { clientId = 'raw', seq = 1 } = {}) =>
 	inApp(
 		page,
-		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', a, resolve)),
+		({ m }, a) => new Promise((resolve) => m.socket.emit('postCommand', { ...a, ...m.commandFence() }, resolve)),
 		{ data, clientId, seq }
 	);
 
+/**
+ * Put a picture at the table as this seat's page would (`putPicture`) and answer the `src` that names it on the board.
+ * @param {import('@playwright/test').Page} page @param {number[]} bytes @param {string} [type]
+ * @returns {Promise<string>}
+ */
+export async function putTestPicture(page, bytes, type = 'image/png') {
+	const put = await inApp(page, ({ m }, a) => m.putPicture(new Blob([new Uint8Array(a.bytes)], { type: a.type })), { bytes, type });
+	if (!put.ok) throw new Error(`The picture was not put: ${put.error}`);
+	return `file:${put.file}`;
+}
+
+/** A real, decodable one-pixel PNG. */
+export const PNG_1PX = [...Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')];
+
+/** A PNG's first bytes and nothing after them: the hub takes it as a picture and no browser can decode it. */
+export const UNDECODABLE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0];
+
 /** A command that places an image element at (x, y). */
-export const placeImage = (id, src, x, y, z = 5, w = 50, h = 50) => ({
+export const placeImage = (id, src, x, y, z = 5, w = 50, h = 50, label = '') => ({
 	commandType: 'union',
 	data: {
 		data: [
@@ -204,7 +222,7 @@ export const placeImage = (id, src, x, y, z = 5, w = 50, h = 50) => ({
 						zIndex: z,
 						id,
 						loadSaveData: {},
-						data: { src, label: '', width: w, height: h, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+						data: { src, label, width: w, height: h, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }
 					}
 				}
 			},

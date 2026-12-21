@@ -51,24 +51,8 @@ export const load = async () => {
 		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
 		allowHubSwitching: false, //If true, the user can switch between hubs in session manager component.
 		backgroundImageUrl: '',
-		diceOptions: [
-			{
-				label: '1d20',
-				value: '1d20{success}'
-			},
-			{
-				label: '2d20',
-				value: '2d20'
-			},
-			{
-				label: 'Lucid',
-				value: '2d20{success}{l}'
-			},
-			{
-				label: 'Surreal',
-				value: '2d20{success}{s}'
-			}
-		],
+		// No rule set and no dice of the page's own: a table opened here plays by none (plain dice) unless the person opening it picks
+		// one the hub has installed (+page.svelte), and then has that rule set's dice.
 		diceThemes: [...player.diceThemes] //Note: This allows for custom dice themes to be added from the players profile.
 	};
 

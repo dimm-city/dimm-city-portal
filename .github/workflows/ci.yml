@@ -18,8 +18,23 @@ jobs:
       - run: npm run lint
       - run: npm run check
       - run: npm test
+  # The end-to-end tests in parallel jobs: the dev project in three shards, and the built app (the production
+  # project) on its own, which needs no dev test before it on a runner of its own.
   e2e:
+    name: e2e (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: dev 1/3
+            run: npx playwright test --project=dev --shard=1/3
+          - part: dev 2/3
+            run: npx playwright test --project=dev --shard=2/3
+          - part: dev 3/3
+            run: npx playwright test --project=dev --shard=3/3
+          - part: production
+            run: npm run test:e2e:production
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,11 +43,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: ${{ matrix.run }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: playwright-report/
           retention-days: 7
   docker:
