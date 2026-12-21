@@ -1,5 +1,6 @@
 <script>
 	import { Button, Field } from '@dimm-city/ui';
+	import { randomId } from '../id.js';
 	import { Fold } from '@dimm-city/ui/game';
 	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
 	import Picture from './Picture.svelte';
@@ -22,7 +23,7 @@
 	/** @param {SubmitEvent} event */
 	async function add(event) {
 		event.preventDefault();
-		if (!title.trim() || !(await done(putItem({ id: crypto.randomUUID(), type: 'note', data: { title: title.trim(), text } })))) return;
+		if (!title.trim() || !(await done(putItem({ id: randomId(), type: 'note', data: { title: title.trim(), text } })))) return;
 		title = '';
 		text = '';
 	}

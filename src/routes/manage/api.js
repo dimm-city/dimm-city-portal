@@ -2,10 +2,12 @@
 // the browser keeps (HttpOnly: this code never sees the credential it stands for), or, for "Your tables", the seat this
 // browser already keeps for a table (`Authorization: Seat table:seat:secret`, as a site would send it).
 
+import { randomId } from '../../lib/id.js';
+
 export const BASE = '/portal-api';
 
 /** An operation id for a write: the caller's, and new for each intended change. */
-export const opId = () => crypto.randomUUID();
+export const opId = () => randomId();
 
 /**
  * One API request. Resolves `{ ok, status, ...answer }`; an answer that is not JSON, or no answer at all, is a refusal in words.

@@ -1,5 +1,6 @@
 import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
 import { toast } from './toast.js';
+import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { nameOf } from './participationView.js';
@@ -768,7 +769,7 @@ export async function showSheet(target) {
 async function changeItem(event, fields) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
 	try {
-		const result = await socket.emitWithAck(event, { op: crypto.randomUUID(), ...fence, ...fields });
+		const result = await socket.emitWithAck(event, { op: randomId(), ...fence, ...fields });
 		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };
 	} catch {
 		return { ok: false, error: 'The connection dropped; the change may or may not have reached the hub.' };
@@ -786,9 +787,9 @@ export async function putPicture(blob) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
 	const fitted = await fitPicture(blob, Math.min(MAX_PICTURE_BYTES, maxCommandBytes), canvasEncoder(blob));
 	if (!fitted.ok) return fitted;
-	const file = crypto.randomUUID();
+	const file = randomId();
 	try {
-		const result = await socket.emitWithAck('filePut', { op: crypto.randomUUID(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
+		const result = await socket.emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
 		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
 	} catch {
 		return { ok: false, error: 'The connection dropped; the picture may or may not have reached the hub.' };
@@ -1051,7 +1052,8 @@ export function getInviteUrl(id = get(sessionId)) {
 
 export function copySessionUrl() {
 	const sessionUrl = getInviteUrl();
-	navigator.clipboard.writeText(sessionUrl).then(
+	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
+	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
 			toast.push(`Send this URL to the player(s) you would like to invite: ${sessionUrl}`, {});
 		},
@@ -1142,7 +1144,7 @@ const outbox = createOutbox(async (payload) => {
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
 	stopSync();
-	clientId = crypto.randomUUID();
+	clientId = randomId();
 	lastCommandId = 0;
 	outbox.reset(clientId);
 	catchUp(0, true);
