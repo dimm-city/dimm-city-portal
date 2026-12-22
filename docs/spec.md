@@ -986,7 +986,10 @@ that does not hold together); imported seats get new secrets, so tickets of the 
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
 must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
 (409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
-answers Start and import with 501.
+answers Start and import with 501. One export or import runs at a time, on the whole Portal: an export holds it until its
+body has been read to the end or the download is dropped. Another, while one runs, answers
+`503 { ok: false, error: "Another room export or import is under way. Try again in a moment.", retryAfterMs: 1000 }` with
+`Retry-After: 1`, before an import's body is read or any table is looked at. A Pause or an End is never held by it.
 
 **A seat taken away leaves its marks.** The hub never rewrites what named a seat when it is taken away: a participation, present or
 left, keeps its seat id, its incarnation and its evidence, and an audience (a participation's or an item's) keeps naming the seat at the

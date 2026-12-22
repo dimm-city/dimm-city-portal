@@ -225,3 +225,42 @@ describe('the board and the seats in an export', () => {
 		await t.close();
 	});
 });
+
+describe('one room export or import at a time', () => {
+	const BUSY = { ok: false, error: 'Another room export or import is under way. Try again in a moment.', retryAfterMs: 1000 };
+	const ask = (t, method = 'GET', room = t.room, body = undefined) =>
+		t.hub.handler(new Request(`http://portal.test/api/rooms/${room}/export${method === 'GET' ? `?sitting=${t.table.sitting}` : ''}`, { method, headers: { authorization: `Bearer ${t.site.key}`, 'content-type': 'application/json' }, body, duplex: 'half' }), { base: '/api' });
+	const busy = async (response) => [response.status, response.headers.get('retry-after'), await response.json()];
+
+	test('an export being downloaded holds the slot: a second export and an import are refused, the import unread; a cancel frees it', async () => {
+		const t = await pausedWorld();
+		const first = await ask(t);
+		assert.equal(first.status, 200);
+		const reader = /** @type {ReadableStream} */ (first.body).getReader();
+		assert.ok((await reader.read()).value.length > 0, 'a slow download: one piece taken');
+		assert.deepEqual(await busy(await ask(t)), [503, '1', BUSY]);
+		let read = false;
+		const upload = new ReadableStream({ pull(c) { read = true; c.enqueue(new TextEncoder().encode('{}')); c.close(); } }, { highWaterMark: 0 });
+		assert.deepEqual(await busy(await ask(t, 'PUT', 'c13', upload)), [503, '1', BUSY]);
+		assert.equal(read, false, 'the body is not read');
+		assert.equal((await t.call(t.operator, 'GET', '/rooms/c13')).status, 404, 'and no table is touched');
+		await reader.cancel();
+		const again = await ask(t);
+		assert.equal(again.status, 200, 'the cancel freed it');
+		await again.arrayBuffer();
+		assert.equal((await ask(t)).status, 200, 'and an export read to its end frees it');
+		await t.close();
+	});
+
+	test('a refused or failed export or import frees the slot at once', async () => {
+		const t = await world();
+		assert.equal((await ask(t)).status, 409, 'nothing to export while the sitting is active');
+		assert.equal((await ask(t, 'PUT', 'c13', 'not json')).status, 400);
+		await t.pause();
+		const exported = await ask(t);
+		assert.equal(exported.status, 200);
+		const bytes = Buffer.from(await exported.arrayBuffer());
+		assert.equal(JSON.parse(bytes.toString()).state, 'paused', 'the pieces are the whole export');
+		await t.close();
+	});
+});
