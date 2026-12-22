@@ -99,12 +99,13 @@
 				{#each tables as table (table.room)}
 					<li data-table={table.room}>
 						<strong>{table.name}</strong>
-						<small>{table.state === 'active' ? 'under way' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<small>{table.state === 'active' ? 'running' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<!-- The table's name stands above; each button's accessible name repeats it -->
 						<ButtonRow>
-							<Button variant="primary" href="/?mode=join&session={encodeURIComponent(table.room)}">Come back to {table.name}</Button>
-							{#if table.manage}<Button variant="outline" href={table.manage}>Manage {table.name}</Button>{/if}
+							<Button variant="primary" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}">Open</Button>
+							{#if table.manage}<Button variant="outline" aria-label="Manage {table.name}" href={table.manage}>Manage</Button>{/if}
 							{#if table.role !== 'player' && (table.state === 'active' || table.state === 'paused')}
-								<Button variant="outline" {...click(() => end(table))}>End {table.name}</Button>
+								<Button variant="outline" aria-label="End {table.name}" {...click(() => end(table))}>End</Button>
 							{/if}
 						</ButtonRow>
 					</li>

@@ -276,7 +276,7 @@
 					{#if sitting === 'none'}No sitting has been played at this table.
 					{:else if sitting === 'ended'}The last session has ended.
 					{:else if sitting === 'paused'}The session is paused: nothing is accepted until it is resumed.
-					{:else}A sitting is under way.{/if}
+					{:else}A session is running.{/if}
 				</p>
 				<ButtonRow>
 					{#if (sitting === 'none' || sitting === 'ended') && view.managed}
@@ -379,7 +379,7 @@
 			<Card title="Settings" headingLevel={3}>
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
-					<Field label="Rule set" control="select" hint="The next session plays by it; the one under way keeps its own." bind:value={ruleset}>
+					<Field label="Rule set" control="select" hint="The next session plays by it; a running one keeps its own." bind:value={ruleset}>
 						<option value="">No rule set (plain dice)</option>
 						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 					</Field>

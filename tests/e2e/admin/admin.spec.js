@@ -259,13 +259,16 @@ test.describe('your tables, for a visitor with no key', () => {
 		await visitor.getByRole('link', { name: 'Your tables' }).click();
 		const row = visitor.locator(`[data-table="${id}"]`);
 		await expect(row).toContainText('Thursday Table');
+		await expect(row).toContainText('running');
+		await expect(row.getByRole('link', { name: 'Open Thursday Table' })).toHaveText('Open');
+		await expect(row.getByRole('button', { name: 'End Thursday Table' })).toHaveText('End');
 		await expect(visitor.getByRole('link', { name: 'Open a table' })).toBeVisible();
 		// Another browser holds no seat here: its list is empty.
 		const stranger = await participant('stranger');
 		await stranger.goto(app.url + '/tables');
 		await expect(stranger.getByText('No tables in this browser yet')).toBeVisible();
 
-		await row.getByRole('link', { name: 'Come back to Thursday Table' }).click();
+		await row.getByRole('link', { name: 'Open Thursday Table' }).click();
 		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);
 		await visitor.goto(app.url + '/tables');
 		await visitor.getByRole('button', { name: 'End Thursday Table' }).click();
@@ -340,7 +343,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('button', { name: /^End A table whose/ })).toBeVisible();
 		await visitor.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-		await visitor.getByRole('link', { name: /^Come back to/ }).focus();
+		await visitor.getByRole('link', { name: /^Open A table whose/ }).focus();
 		await visitor.keyboard.press('Enter');
 		await expect.poll(async () => (await state(visitor)).inSession).toBe(true);
 	});
