@@ -66,7 +66,8 @@ test('?mode=join without a session opens the form in join mode', async ({ partic
 test('a session id opens join mode whatever mode says', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(`${app.url}/?mode=create&session=abcdefghijklmnop`);
-	await expect(page.getByText('You are invited to this table.')).toBeVisible();
+	// No table has that id: the form says so at once, at the Table ID field.
+	await expect(page.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
 	await expect.poll(() => invited(page)).toBe('abcdefghijklmnop');
 	await expect(page.getByLabel('Table Name')).toHaveCount(0);
 });

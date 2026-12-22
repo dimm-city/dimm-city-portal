@@ -48,6 +48,9 @@ export let sessionMode = writable('create');
 /** The session id from the invite link, used to prefill the form. Emptied once it is useless. */
 export const invitedPortalId = writable('');
 
+/** The name of the table an invite link names, as the hub told it before joining (`tableName`): the id it is for, and the name. */
+export const invitedTable = writable({ id: '', name: '' });
+
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
@@ -443,9 +446,27 @@ function onConnect() {
 		pending = null;
 		request();
 	}
+	// The form of an invite link names its table.
+	const invite = get(invitedPortalId);
+	if (invite && !get(sessionId) && !loadCredentials(invite)) askTableName(invite);
 	// In a session but nothing to rejoin with: the seat is lost.
 	const id = get(sessionId);
 	if (id && !seat) onRejoinFailed({ sessionId: id });
+}
+
+/** Ask the hub the name of the table `id`; a table that has ended, or none, is told at the form's Table ID field. @param {string} id */
+function askTableName(id) {
+	socket
+		?.timeout(ANSWER_MS)
+		.emitWithAck('tableName', { sessionId: id })
+		.then(
+			(/** @type {{ ok?: boolean, name?: string, error?: string, retryAfterMs?: number }} */ answer) => {
+				if (get(invitedPortalId) !== id || get(sessionId)) return;
+				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name });
+				else if (answer?.error && answer.retryAfterMs === undefined) joinRefusal.set(answer.error);
+			},
+			() => {}
+		);
 }
 
 /**

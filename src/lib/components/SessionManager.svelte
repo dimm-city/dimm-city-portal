@@ -6,6 +6,7 @@
 		handleCreateSession,
 		handleJoinSession,
 		invitedPortalId,
+		invitedTable,
 		notice,
 		connectionStatus,
 		refusal,
@@ -22,6 +23,8 @@
 	let portalName = $state('');
 	// An invite link names the table: while nothing has gone wrong, the person is asked only for a name
 	const invitedView = $derived(!!$invitedPortalId && !$joinRefusal && $connectionStatus !== 'refused');
+	// The table's name, once the hub has told it
+	const invitedName = $derived(invitedView && $invitedTable.id === $invitedPortalId ? $invitedTable.name : '');
 
 	// A field left empty is told at the field, and the keyboard goes to the first one
 	let nameError = $state('');
@@ -53,7 +56,7 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<Card title={$sessionMode === 'join' ? 'Join a table' : 'Open a table'} headingLevel={3}>
+		<Card title={invitedName ? `Join ${invitedName}` : $sessionMode === 'join' ? 'Join a table' : 'Open a table'} headingLevel={3}>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
 			{/if}

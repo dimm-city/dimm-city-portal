@@ -5,6 +5,8 @@
  */
 
 import { addressWait } from './connections.js';
+import { reply } from './connection.js';
+import { refusal } from './limitsOption.js';
 import { LIST_FULL, MAX_PLAYERS } from './limits.js';
 import { newestPin } from './rulesets.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
@@ -134,6 +136,17 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					}
 				)
 			);
+		});
+
+		// The name of the table an invite link names, before joining: nothing else about it. Counted as a join is.
+		on('tableName', (data, ack) => {
+			const wait = addressWait(joinBuckets, rules.joinSession, address());
+			if (wait) return reply(ack, refusal(wait));
+			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
+			whenLoaded(socket, sessionId, (session) => {
+				if (!session || session.api) return reply(ack, { ok: false, error: ended.has(sessionId) ? 'That table has ended.' : 'No table has that ID.' });
+				reply(ack, { ok: true, name: session.name });
+			});
 		});
 
 		on('joinSession', (data) => {

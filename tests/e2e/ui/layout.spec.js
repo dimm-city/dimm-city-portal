@@ -38,7 +38,7 @@ for (const width of [375, 700, 1100, 1280]) {
 
 		const ari = await participant('ari', { viewport });
 		await ari.goto(`${app.url}/?mode=join&session=${id}`);
-		await expectFormFits(ari, 'Join a table');
+		await expectFormFits(ari, 'Join Friday Game');
 		await joinIn(ari, 'Ari');
 		await expectFits(ari);
 	});
@@ -141,7 +141,7 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
-	await expectFormFits(ari, 'Join a table');
+	await expectFormFits(ari, 'Join Friday Game');
 });
 
 test('a wrapped heading has room: the title\'s lines stand clear of each other at every width', async ({ participant, app }) => {

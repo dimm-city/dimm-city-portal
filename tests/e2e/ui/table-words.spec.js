@@ -49,6 +49,8 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	const ari = await participant('ari');
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
 	await expect(ari.getByText('You are invited to this table.')).toBeVisible();
+	// The hub names the table before the person joins it.
+	await expect(ari.getByRole('heading', { name: 'Join Friday Game' })).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	await expect(ari.getByLabel('Table ID')).toHaveCount(0);
 	await expect(ari.getByLabel('Rule set for a new table')).toHaveCount(0);

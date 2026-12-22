@@ -45,6 +45,17 @@ describe('identity and payload shapes', () => {
 		}
 	});
 
+	test('the name of a table is told before joining it, and nothing else about it', async () => {
+		const host = await t.connect();
+		const created = await createSession(host, 'Friday Game');
+		const asker = await t.connect();
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: true, name: 'Friday Game' });
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: 'AAAAAAAAAAAAAAAA' }), { ok: false, error: 'No table has that ID.' });
+		host.emit('endSession');
+		await once(host, 'sessionEnded');
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: false, error: 'That table has ended.' });
+	});
+
 	test('createSession can never overwrite an existing session', async () => {
 		const host = await t.connect();
 		const created = await createSession(host, 'Original');
