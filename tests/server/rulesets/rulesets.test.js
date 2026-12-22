@@ -386,6 +386,12 @@ describe('what the Portal holds a rule set to at the table', () => {
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'choice', from: 'friends' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'text' }], actions: [{ action: 'g/x', label: 'X', input: { other: 'a.b' } }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'entry', list: 'cards' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			// A gifts choice's `match` names a fixed choice of its form and covers each of its values, each with a field and words for none
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'nope', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'text' }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'c', label: 'C', kind: 'choice', options: [{ value: 'a', label: 'A' }], match: { input: 'c', when: { a: { has: 'aId', none: 'No A.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', remove: { action: 'g/rm', entry: { ref: [] } } }] } },
 			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'number' }] }] } },
 			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', actions: { path: 'actions' } }] } },
@@ -395,5 +401,7 @@ describe('what the Portal holds a rule set to at the table', () => {
 		for (const v of views) assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: v }] }), TypeError, JSON.stringify(v));
 		assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, name: 'x'.repeat(65) }] }), TypeError, 'a name in every header is short');
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [dimmCity] }));
+		const matched = { participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } };
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: matched }] }));
 	});
 });

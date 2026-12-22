@@ -106,7 +106,8 @@ forms: [{
     { name: 'hp', label: 'HP', kind: 'whole', min: 1, max: 99 }, // a whole number; min and max optional
     { name: 'note', label: 'Note', kind: 'text', max: 200 },     // a line of text; max (characters) optional
     { name: 'kind', label: 'Kind', kind: 'choice', options: [{ value: 'aug', label: 'Aug' }] }, // a fixed list
-    { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts' }, // the sitting's prepared gifts, by name (the host's)
+    { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts', // the sitting's prepared gifts, by name (the host's)
+      match: { input: 'kind', when: { aug: { has: 'augId', none: 'No prepared augs.' } } } }, // optional: narrowed by `kind`
     { name: 'card', label: 'Action', kind: 'entry', list: 'cards' } // one of the character's own card actions: sent as `ref`
   ],
   actions: [                                      // one or more; with more, the seat chooses one before sending
@@ -118,6 +119,10 @@ forms: [{
 
 - An input left empty is not sent. A whole number is sent as a number, anything else as the text typed or the value chosen.
   `input` maps an input's name to another path for that action; `fixed` adds values the action is always sent with.
+- A `from: 'gifts'` choice may have `match: { input, when: { <value>: { has, none } } }`: `input` names a fixed choice of the
+  same form, and `when` has an entry for each of its values, no other. With a value chosen, the gifts offered are those whose `data`
+  has a value at the path `has`; with none, the field says `none`. Choosing another value clears the gift chosen. It only narrows
+  what is offered: the command and the record line are the same, and the action still decides.
 - An `entry` input (at most one a form) lists the actions on the entries of the list at `list` (a list with `actions`)
   and is sent as the action's `ref`, the same `ref` a card's Use sends.
 - The seat is told at the field what the Portal can check itself (a whole number, its range, a choice); the action's own
@@ -177,7 +182,7 @@ result below zero (409):
   An unknown entry or prepared card is a 404.
 
 Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a
-list, the card by name from the prepared gifts) and Add an effect; the owner's Damage, Spend and Pay another amount (the card's
+list, the card by name from the prepared gifts of that kind: an ability's data has `abilityId`, an aug's `cyberneticId`, gear neither) and Add an effect; the owner's Damage, Spend and Pay another amount (the card's
 action chosen from the sheet, sent as `adjust-spend`'s `ref`). Every list has Remove on its entries (`remove`, `{ kind, ref }`):
 an ability by its `abilityId`, gear and an aug by the prepared card it came from or else its own `id`, an effect by its text. The
 inputs each sends are the ones above, unchanged.

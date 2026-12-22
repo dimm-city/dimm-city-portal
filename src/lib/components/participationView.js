@@ -86,6 +86,18 @@ export function optionsOf(input, { sheet, gifts = [], lists = [] }) {
 	);
 }
 
+/**
+ * What a choice from the gifts shows once its `match` narrows it by another input's value `chosen` (docs/rulesets.md, "Forms"):
+ * the options whose gift's data has the field that value names, and the rule set's words for none. Without `match`, all of them.
+ * @param {any} input @param {{ value: string, label: string }[]} options from `optionsOf` @param {{ id: string, data: unknown }[]} gifts @param {string} chosen
+ */
+export function offeredOf(input, options, gifts, chosen) {
+	if (!input.match) return { options, none: '' };
+	const { has, none } = input.match.when[chosen];
+	const fit = new Set(gifts.filter((g) => valueAt(g.data, has) !== undefined).map((g) => g.id));
+	return { options: options.filter((o) => fit.has(o.value)), none };
+}
+
 /** Put `value` at a dotted path of `into`, making the objects on the way. @param {Record<string, any>} into @param {string} path @param {unknown} value */
 function put(into, path, value) {
 	const keys = path.split('.');

@@ -5,17 +5,18 @@
 	import { Button, Field, PickOne } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
-	import { commandOf, rangeOf } from './participationView.js';
+	import { commandOf, offeredOf, rangeOf } from './participationView.js';
 
 	/**
 	 * @type {{
 	 *   form: { label: string, about?: string, inputs?: any[], actions: { action: string, label: string }[] },
 	 *   options?: Record<string, { value: string, label: string }[]>,
+	 *   gifts?: { id: string, data: unknown }[],
 	 *   send: (command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string, field?: string }>,
 	 *   ondone?: (what: string) => void
 	 * }}
 	 */
-	let { form, options = {}, send, ondone } = $props();
+	let { form, options = {}, gifts = [], send, ondone } = $props();
 
 	const uid = $props.id();
 	/** What was typed or chosen, by input name. @type {Record<string, string>} */
@@ -32,8 +33,15 @@
 	/** The chosen action; the first while the form being replaced still has the choice of another. */
 	const chosenAction = $derived(form.actions[Number(chosen)] ?? form.actions[0]);
 
-	/** A choice starts on its first option, so what is shown is what is sent. @param {any} input */
-	const valueOf = (input) => typed[input.name] ?? (input.kind === 'choice' || input.kind === 'entry' ? (options[input.name]?.[0]?.value ?? '') : '');
+	/** What an input offers: a choice from the gifts narrowed by the input its `match` names, else its options. @param {any} input */
+	const shownOf = (input) => offeredOf(input, options[input.name] ?? [], gifts, input.match ? valueOf((form.inputs ?? []).find((i) => i.name === input.match.input)) : '');
+	/** A choice starts on its first option, so what is shown is what is sent. @param {any} input @returns {string} */
+	const valueOf = (input) => typed[input.name] ?? (input.kind === 'choice' || input.kind === 'entry' ? (shownOf(input).options[0]?.value ?? '') : '');
+	/** A choice changed: what was picked from a choice it narrows is picked no longer. @param {string} name @param {string} v */
+	function choose(name, v) {
+		typed[name] = v;
+		for (const i of form.inputs ?? []) if (i.match?.input === name) delete typed[i.name];
+	}
 	/** A whole number's label says its range when it has both ends ("AP (1 to 4)"). @param {any} input */
 	const labelOf = (input) => (input.kind === 'whole' && input.min !== undefined && input.max !== undefined ? `${input.label} (${rangeOf(input)})` : input.label);
 
@@ -46,9 +54,11 @@
 	async function submit() {
 		refusal = '';
 		const values = Object.fromEntries((form.inputs ?? []).map((i) => [i.name, valueOf(i)]));
+		const shown = Object.fromEntries((form.inputs ?? []).map((i) => [i.name, shownOf(i)]));
 		const action = chosenAction;
-		const command = commandOf(form, form.actions.indexOf(action), values, options);
-		if ('errors' in command) return refuse(command.errors);
+		const command = commandOf(form, form.actions.indexOf(action), values, Object.fromEntries(Object.entries(shown).map(([k, s]) => [k, s.options])));
+		// A narrowed choice with nothing to offer says so in the rule set's words
+		if ('errors' in command) return refuse(Object.fromEntries(Object.entries(command.errors).map(([k, e]) => [k, shown[k]?.options.length === 0 && shown[k].none ? shown[k].none : e])));
 		errors = {};
 		busy = true;
 		const result = await send(command);
@@ -78,16 +88,17 @@
 	{/if}
 	{#each form.inputs ?? [] as input (input.name)}
 		{#if input.kind === 'choice' || input.kind === 'entry'}
+			{@const shown = shownOf(input)}
 			<Field
 				id="{uid}-{input.name}"
 				label={input.label}
 				control="select"
-				hint={options[input.name]?.length ? undefined : 'There is none to choose.'}
+				hint={shown.options.length ? undefined : shown.none || 'There is none to choose.'}
 				error={errors[input.name] ?? ''}
 				value={valueOf(input)}
-				onchange={(v) => (typed[input.name] = v)}
+				onchange={(v) => choose(input.name, v)}
 			>
-				{#each options[input.name] ?? [] as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+				{#each shown.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 			</Field>
 		{:else}
 			<Field

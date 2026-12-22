@@ -224,7 +224,7 @@
 									</Field>
 								{/if}
 								{#key `${target.id}|${form.label}`}
-									<SheetForm {form} options={optionsFor(form, target)} send={sender(target, form)} ondone={done} />
+									<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
 								{/key}
 							</div>
 						{/if}

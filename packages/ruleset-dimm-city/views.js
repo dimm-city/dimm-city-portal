@@ -67,7 +67,14 @@ export const views = {
 				about: 'Puts one of the prepared cards on the sheet as an ability or an aug. Gear is handed out from Gifts.',
 				inputs: [
 					{ name: 'kind', label: 'Add as', kind: 'choice', options: [{ value: 'ability', label: 'Ability' }, { value: 'aug', label: 'Aug' }] },
-					{ name: 'ref', label: 'Card', kind: 'choice', from: 'gifts' }
+					{
+						name: 'ref',
+						label: 'Card',
+						kind: 'choice',
+						from: 'gifts',
+						// The Console's ability card carries `abilityId`, its aug `cyberneticId`; gear carries neither and is not offered
+						match: { input: 'kind', when: { ability: { has: 'abilityId', none: 'No prepared ability cards.' }, aug: { has: 'cyberneticId', none: 'No prepared aug cards.' } } }
+					}
 				],
 				actions: [{ action: 'dimm-city/add', label: 'Add card' }]
 			},

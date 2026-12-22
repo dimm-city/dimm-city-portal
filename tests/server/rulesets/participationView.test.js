@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entriesAt, sheetHref } from '../../../src/lib/components/participationView.js';
+import { entriesAt, offeredOf, optionsOf, sheetHref } from '../../../src/lib/components/participationView.js';
 
 test('a sheet link is a web address or a path of this site, and nothing a browser would read another way', () => {
 	for (const ok of ['https://dimm.city/characters/7', 'http://example.test/a?b=c#d', 'HTTPS://dimm.city/x', '/characters/7', '/']) assert.equal(sheetHref(ok), ok);
@@ -15,4 +15,21 @@ test('a list of a copy is its plain objects, at an own path; anything else is le
 	assert.deepEqual(entriesAt(null, 'cards'), []);
 	assert.deepEqual(entriesAt({}, '__proto__'), []);
 	assert.deepEqual(entriesAt({ a: { b: [{ c: 1 }] } }, 'a.b'), [{ c: 1 }]);
+});
+
+test('a gifts choice with `match` offers the gifts whose data has the field the other input\u2019s value names, with the rule set\u2019s words for none', () => {
+	const gifts = [
+		{ id: 'ping', name: 'Ping', data: { abilityId: 'ab-9' } },
+		{ id: 'eye', name: 'Eye', data: { cyberneticId: 4 } },
+		{ id: 'rope', name: 'Rope', data: { kind: 'gear' } }
+	];
+	const when = { ability: { has: 'abilityId', none: 'No prepared ability cards.' }, aug: { has: 'cyberneticId', none: 'No prepared aug cards.' } };
+	const input = { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts', match: { input: 'kind', when } };
+	const options = optionsOf(input, { gifts });
+	assert.deepEqual(offeredOf(input, options, gifts, 'ability'), { options: [{ value: 'ping', label: 'Ping' }], none: 'No prepared ability cards.' });
+	assert.deepEqual(offeredOf(input, options, gifts, 'aug'), { options: [{ value: 'eye', label: 'Eye' }], none: 'No prepared aug cards.' });
+	const rope = gifts.slice(2);
+	assert.deepEqual(offeredOf(input, optionsOf(input, { gifts: rope }), rope, 'ability'), { options: [], none: 'No prepared ability cards.' });
+	const plain = { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts' };
+	assert.deepEqual(offeredOf(plain, options, gifts, ''), { options, none: '' }, 'without match, every gift');
 });

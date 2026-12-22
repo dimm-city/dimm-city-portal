@@ -199,7 +199,8 @@ test('on a phone an open sheet takes the height under the toolbar, and its name 
 
 const GIFTS = [
 	{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
-	{ id: 'eye', name: 'Eye', data: { name: 'Eye' } }
+	{ id: 'eye', name: 'Eye', data: { cyberneticId: 4, name: 'Eye' } },
+	{ id: 'rope', name: 'Rope', data: { id: 7, kind: 'gear', name: 'Rope' } }
 ];
 /** Keep each action a page sends, as the hub is sent it: `{ action, ref?, input }`. */
 const keepSent = (page) =>
@@ -256,11 +257,16 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	await rook.getByRole('button', { name: 'Take away', exact: true }).click();
 	await expect(value(ana, 'ap')).toHaveText('3');
 
-	// A card is chosen by name from the prepared ones, the kind from a list; an effect is its words.
+	// A card is chosen by name from the prepared ones of the kind chosen from a list, gear under neither; an effect is its words.
 	await actionsOf(host).selectOption('Add a card');
-	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Ping', 'Eye']);
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Ping']);
+	await rook.getByLabel('Add as').selectOption({ label: 'Aug' });
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Eye']);
+	await rook.getByLabel('Card').selectOption({ label: 'Eye' });
+	// Another kind clears the card chosen: Add card sends the ability shown, not the aug
 	await rook.getByLabel('Add as').selectOption({ label: 'Ability' });
-	await rook.getByLabel('Card').selectOption({ label: 'Ping' });
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Ping']);
+	await expect(rook.getByLabel('Card')).toHaveValue('ab-9');
 	await rook.getByRole('button', { name: 'Add card', exact: true }).click();
 	await expect(rook.getByText('Abilities (2)')).toBeVisible();
 	await actionsOf(host).selectOption('Add an effect');
@@ -296,6 +302,20 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	// The owner has no Remove
 	await ana.getByText('Abilities (1)').click();
 	await expect(ana.locator('[data-remove]')).toHaveCount(0);
+});
+
+test('with no prepared card of the kind chosen, the card list says so in the rule set\u2019s words', async ({ participant, app }) => {
+	const links = await setUp(app, 't8', GIFTS.slice(2));
+	const host = await enter(participant, 'host', links.host);
+	const rook = host.locator('[data-target="rook"]');
+	await actionsOf(host).selectOption('Add a card');
+	await expect(rook.getByLabel('Card').locator('option')).toHaveCount(0);
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription('No prepared ability cards.');
+	await rook.getByLabel('Add as').selectOption({ label: 'Aug' });
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription('No prepared aug cards.');
+	await rook.getByRole('button', { name: 'Add card', exact: true }).click();
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription(/No prepared aug cards\./);
+	await expect(rook.getByText('Augs (1)')).toHaveCount(0);
 });
 
 test('the owner pays another amount for a card\u2019s action by choosing it, and a refusal is said in the form', async ({ participant, app }) => {

@@ -114,18 +114,21 @@ const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && wor
 const bound = (n) => n === undefined || Number.isSafeInteger(n);
 /** A choice's option: the value sent and the label shown. */
 const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && word(o.value) && word(o.label);
+/** A gifts choice's `match`: the input whose value narrows it and, for each value, the gift data field it needs and the words for none. */
+const matchOk = (/** @type {any} */ m) =>
+	isObject(m, ['input', 'when']) && word(m.input) && plainObject(m.when) && Object.values(m.when).every((w) => isObject(w, ['has', 'none']) && word(w.has) && word(w.none));
 /**
  * An input of a form (docs/rulesets.md, "Forms"): a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
- * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`), or one of the character's own card actions (`entry`, `list`).
+ * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`, narrowed by `match`), or one of the character's own card actions (`entry`, `list`).
  * @param {any} i
  */
 const inputOk = (i) =>
-	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list']) &&
+	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list', 'match']) &&
 	word(i.name) &&
 	word(i.label) &&
 	((i.kind === 'whole' && isObject(i, ['name', 'label', 'kind'], ['min', 'max']) && bound(i.min) && bound(i.max) && (i.min === undefined || i.max === undefined || i.min <= i.max) && (i.min ?? 0) >= 0) ||
 		(i.kind === 'text' && isObject(i, ['name', 'label', 'kind'], ['max']) && bound(i.max) && (i.max === undefined || i.max >= 1)) ||
-		(i.kind === 'choice' && (isObject(i, ['name', 'label', 'kind', 'options']) ? i.options.length >= 1 && listOf(i.options, optionOk, 'value') : isObject(i, ['name', 'label', 'kind', 'from']) && i.from === 'gifts')) ||
+		(i.kind === 'choice' && (isObject(i, ['name', 'label', 'kind', 'options']) ? i.options.length >= 1 && listOf(i.options, optionOk, 'value') : isObject(i, ['name', 'label', 'kind', 'from'], ['match']) && i.from === 'gifts' && (i.match === undefined || matchOk(i.match)))) ||
 		(i.kind === 'entry' && isObject(i, ['name', 'label', 'kind', 'list']) && word(i.list)));
 /** A plain object of any keys. @param {unknown} v @returns {v is Record<string, any>} */
 const plainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -134,12 +137,18 @@ const fixedOk = (f) => f === undefined || (plainObject(f) && Object.keys(f).ever
 /** An action a form sends: `input` moves one of the form's inputs to another path, `fixed` adds values. @param {any} a @param {string[]} names */
 const formActionOk = (a, names) =>
 	isObject(a, ['action', 'label'], ['input', 'fixed']) && word(a.action) && word(a.label) && fixedOk(a.fixed) && (a.input === undefined || (plainObject(a.input) && Object.entries(a.input).every(([k, v]) => names.includes(k) && word(v))));
+/** A `match` names a fixed choice of the same form and says what each of its values needs. @param {any} i @param {any[]} inputs */
+const matchedOk = (i, inputs) => {
+	if (!i.match) return true;
+	const by = inputs.find((o) => o.name === i.match.input && o.options);
+	return !!by && by.options.length === Object.keys(i.match.when).length && by.options.every((/** @type {any} */ o) => Object.hasOwn(i.match.when, o.value));
+};
 /** A form: its name, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
 const formOk = (f) =>
 	isObject(f, ['label', 'actions'], ['about', 'inputs']) &&
 	word(f.label) &&
 	(f.about === undefined || word(f.about)) &&
-	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1)) &&
+	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1 && f.inputs.every((/** @type {any} */ i) => matchedOk(i, f.inputs)))) &&
 	Array.isArray(f.actions) &&
 	f.actions.length >= 1 &&
 	listOf(f.actions, (a) => formActionOk(a, (f.inputs ?? []).map((/** @type {any} */ i) => i.name)), 'label');
