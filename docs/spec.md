@@ -450,7 +450,9 @@ event with a `reason` in words, which the page shows once on the form it goes ba
 session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
 a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away from the
 Players dialog: Remove beside each other seat, after a yes, sends the socket command `seatDelete { op, sitting, generation, seat }`,
-which is `seats.delete` (the host's seat cannot be taken away). On a managed table it is the record's `seat.delete` line,
+which is `seats.delete` (the host's seat cannot be taken away). The question says they leave at once and, on a table opened in
+the browser, that the invite link still lets them back in. After the removal the keyboard goes to the next row's Remove, else
+the one before, else the dialog, which its heading names. On a managed table it is the record's `seat.delete` line,
 `data: { seat, incarnation }`, as a site's would be, so the site reads it in the frozen record and the export. The host's Remove is
 also a departure: each participation played from that seat incarnation goes to `left` with its final values, as a
 `DELETE …/targets/{target}` would leave it (its copy stops being served at once, every seat is sent `targetRemoved`), with no

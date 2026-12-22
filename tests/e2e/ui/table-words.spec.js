@@ -465,11 +465,25 @@ test('the host removes a player from the Players dialog, after a yes, and the pl
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await expect(roster.getByRole('button', { name: /^Remove/ })).toHaveCount(1); // none for the host's own line
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
-	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ari from the table? They leave it at once.']);
+	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ari from the table? They leave it at once. The invite link still lets them back in.']);
 	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	await expect(ari.getByText('The host removed you from the table.')).toBeVisible();
 	await expect(ari.getByText(/no longer valid/)).toHaveCount(0);
+});
+
+test('after a Remove the keyboard goes to the next row\'s Remove, else the dialog', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	for (const name of ['Ari', 'Bo']) await joinSession(await participant(name.toLowerCase()), app.url, id, name);
+	await host.getByRole('button', { name: 'Players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await roster.getByRole('button', { name: 'Remove Ari' }).click();
+	await expect(roster.getByRole('button', { name: 'Remove Ari' })).toHaveCount(0);
+	await expect(roster.getByRole('button', { name: 'Remove Bo' })).toBeFocused();
+	await host.keyboard.press('Enter');
+	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
+	await expect(roster).toBeFocused();
 });
 
 test('ending a browser table says it is deleted and offers Save and end, which downloads the board and then ends (M29)', async ({ participant, app }) => {
