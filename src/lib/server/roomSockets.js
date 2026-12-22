@@ -7,6 +7,7 @@ import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { owns } from './callers.js';
 import { socketPerson } from './seats.js';
+import { Z_SLOTS } from './limits.js';
 import { viewer, playersView, removedView, seatsTarget, shownSheets } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -216,6 +217,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		delete socket.data.playerId;
 		delete socket.data.incarnation;
 		delete socket.data.person;
+		delete socket.data.zSlot;
 		delete socket.data.secretHash;
 		delete socket.data.ticket;
 	}
@@ -239,6 +241,11 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			persistMeta(session);
 		}
 		player.connections += 1;
+		// The smallest z-index class no other page at the table has now (`Z_SLOTS`): a page that goes gives its class back.
+		const taken = new Set(socketsInRoom(session.sessionId).map((s) => s.data.zSlot));
+		let slot = 0;
+		while (taken.has(slot)) slot += 1;
+		socket.data.zSlot = slot % Z_SLOTS;
 		cancelEmptyTimer(session);
 		socket.join(session.sessionId);
 	}

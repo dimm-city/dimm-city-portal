@@ -3,7 +3,7 @@
  * dice rules' next label, a new seat's secret, and the size its commands may have.
  */
 
-import { MAX_PLAYER_COMMAND_JSON, MAX_RULESET_TEXT } from './limits.js';
+import { MAX_PLAYER_COMMAND_JSON, MAX_RULESET_TEXT, Z_SLOTS } from './limits.js';
 import { wantsToken } from './seats.js';
 import { sessionState } from './views.js';
 
@@ -47,8 +47,9 @@ export function createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot }) {
 	 * @param {boolean} rejoined
 	 * @param {string} [secret] - only when the seat was just made
 	 * @param {string|null} [person] - the person the seat's ticket named
+	 * @param {number} [zSlot] - the z-index class of the page this goes to (`bind`)
 	 */
-	function joinPayload(session, player, rejoined, secret, person = null) {
+	function joinPayload(session, player, rejoined, secret, person = null, zSlot = 0) {
 		return {
 			...sessionState(session, player, person, ruleSetOf(session)),
 			epoch: session.epoch,
@@ -63,6 +64,8 @@ export function createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot }) {
 			...(secret ? { secret } : {}),
 			rejoined,
 			limits: limits(player.host),
+			zSlot,
+			zSlots: Z_SLOTS,
 			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {}),
 			// The seat has no token on the scene the host loaded: its page places one (M16)
 			...(wantsToken(session, player) ? { tokenWanted: true } : {})

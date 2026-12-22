@@ -2,6 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	startHub,
+	createSession,
 	joinSession,
 	hostAndPlayer,
 	received,
@@ -24,6 +25,23 @@ describe('token ids in the roster', () => {
 	let t;
 	before(async () => (t = await startHub()));
 	after(() => t.close());
+
+	test('each page at a table has a z-index class no other connected page has; a page that goes gives its class back', async () => {
+		const host = await t.connect();
+		const created = await createSession(host);
+		const one = await joinSession(await t.connect(), created.sessionId, 'One');
+		const twoSocket = await t.connect();
+		const two = await joinSession(twoSocket, created.sessionId, 'Two');
+		assert.deepEqual([created.zSlot, one.zSlot, two.zSlot], [0, 1, 2]);
+		assert.equal(created.zSlots, 2048);
+		twoSocket.disconnect();
+		await settle();
+		const three = await joinSession(await t.connect(), created.sessionId, 'Three');
+		assert.equal(three.zSlot, 2, 'the class the page that went had');
+		// Another table counts its own pages.
+		const other = await createSession(await t.connect());
+		assert.equal(other.zSlot, 0);
+	});
 
 	test('the join payload and playersUpdated carry token ids; the host is always null', async () => {
 		const { host, player, created, joined } = await hostAndPlayer(t);

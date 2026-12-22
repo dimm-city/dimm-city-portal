@@ -62,7 +62,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 			bind(socket, session, player);
 			// A holder by the seat's invite secret is the person that secret stands for (`socketPerson`), as long as it stays.
 			if (!mine) socket.data.secretHash = player.secretHash;
-			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data)));
+			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data), socket.data.zSlot));
 			broadcastPlayers(session, socket);
 		}, true);
 	}
@@ -97,7 +97,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 						player.name = claims.name;
 						persistMeta(session);
 					}
-					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
+					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person, socket.data.zSlot));
 					broadcastPlayers(session, socket);
 				});
 			},

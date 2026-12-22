@@ -4,6 +4,7 @@ import { test, expect } from '../helpers/fixtures.js';
 import {
 	createSession,
 	drag,
+	drawStroke,
 	elements,
 	expectSameCanvas,
 	inApp,
@@ -418,4 +419,58 @@ test('a player moves their own token by a press anywhere on its picture and by t
 	await ari.keyboard.press('ArrowRight');
 	await expect.poll(async () => (await ownToken(ari, [0.5, 0.5])).box.x).toBeGreaterThan(before.box.x);
 	await expectSameCanvas([host, ari], 1);
+});
+
+/** Every element in stacking order, with its z. */
+const stack = (page) =>
+	inApp(page, ({ ed }) => ed.image.getAllElements().filter((e) => !e.isBackground()).map((e) => ({ id: e.getId(), z: e.getZIndex() })));
+
+/** Hold the hub's newCommand events on this page until `release` hands them on, in the order they came. */
+const holdCommands = (page) =>
+	inApp(page, ({ m }) => {
+		const s = m.socket;
+		const listeners = s.listeners('newCommand');
+		const held = [];
+		s.off('newCommand');
+		s.on('newCommand', (c) => held.push(c));
+		window.__release = () => {
+			s.off('newCommand');
+			for (const l of listeners) s.on('newCommand', l);
+			for (const c of held) for (const l of listeners) l(c);
+		};
+	});
+
+test('two players who add a token at the same moment, each before seeing the other\'s, end with one stacking order on every page', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, bo } = await table(participant, app);
+	await drawStroke(host, [
+		[200, 200],
+		[260, 260]
+	]);
+	await expect.poll(async () => (await stack(ari)).length + (await stack(bo)).length).toBe(2);
+	// Neither sees the other's token until both have placed theirs: both are made from the same board.
+	await holdCommands(ari);
+	await holdCommands(bo);
+	await Promise.all([ari, bo].map((p) => inApp(p, ({ m }) => m.tokenWanted.set(true))));
+	await expect.poll(async () => (await stack(ari)).length + (await stack(bo)).length).toBe(4);
+	const [[, a], [, b]] = [await stack(ari), await stack(bo)];
+	// Made from the same board, each the next whole number of its own page's class: the counter alone would have tied them.
+	expect(Number.isInteger(a.z) && Number.isInteger(b.z)).toBe(true);
+	expect(Math.abs(a.z - b.z)).toBeLessThan(2048);
+	expect(a.z).not.toBe(b.z);
+	await Promise.all([ari, bo].map((p) => p.evaluate(() => window.__release())));
+	await expect.poll(async () => (await stack(host)).length).toBe(3);
+	await expect
+		.poll(async () => {
+			const all = await Promise.all([host, ari, bo].map(stack));
+			return all.every((s) => JSON.stringify(s) === JSON.stringify(all[0])) && all[0].length === 3;
+		})
+		.toBe(true);
+	// A late joiner reads the same order.
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, (await state(host)).sessionId, 'Cy');
+	const order = (await stack(host)).map((e) => e.id);
+	await expect.poll(async () => (await stack(cy)).map((e) => e.id).filter((id) => order.includes(id))).toEqual(order);
 });

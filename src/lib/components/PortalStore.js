@@ -692,6 +692,8 @@ function onSessionStarted(data) {
 	}
 	notice.set('');
 	endReason = ''; // the seat is held again (a Resume's fresh ticket)
+	if (Number.isSafeInteger(data.zSlot) && Number.isSafeInteger(data.zSlots) && data.zSlots > 0) ({ zSlot, zSlots } = data);
+	ownZ();
 	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
 	// (this page's, or the stored one); with the site's user hook there is none to keep.
 	const secret = data.secret ?? (data.rejoined ? (currentAuth().secret ?? '') : '');
@@ -1265,6 +1267,25 @@ let queued = [];
 let run = 0;
 /** @type {typeof import('js-draw').SerializableCommand | null} */
 let SerializableCommand = null;
+/** @type {typeof import('js-draw').AbstractComponent | null} */
+let AbstractComponent = null;
+/** This page's z-index class, as the hub gave it in the join payload (`zSlot` of `zSlots`). */
+let zSlot = 0;
+let zSlots = 1;
+
+/**
+ * js-draw gives a new element the z its counter holds, one above the highest it has read, so two pages with the same board would
+ * give the elements they add at the same moment the same z, and each page would stack such a tie in its own order. The counter is
+ * moved instead to the next whole number of this page's class (z = zSlot mod zSlots), which no other connected page has: two
+ * pages' new elements never share a z, and the order is in the data, the same on every page. Called after every command this
+ * page reads or makes (each moves the counter only up), so the next element this page adds is in its class.
+ */
+export function ownZ() {
+	if (!AbstractComponent) return;
+	const counter = /** @type {any} */ (AbstractComponent);
+	const next = Math.ceil(counter.zIndexCounter);
+	counter.zIndexCounter = next + ((((zSlot - next) % zSlots) + zSlots) % zSlots);
+}
 /** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
@@ -1363,7 +1384,8 @@ async function catchUp(since, fresh = false) {
 	fetching = true;
 	canvasCurrent.set(false);
 	try {
-		SerializableCommand ??= (await import('js-draw')).SerializableCommand;
+		({ SerializableCommand, AbstractComponent } = await import('js-draw'));
+		ownZ();
 		for (;;) {
 			// @ts-ignore emitWithAck is typed loosely
 			const response = await socket.emitWithAck('commandsSince', since);
@@ -1443,6 +1465,7 @@ function applyCommand(command) {
 	} catch (e) {
 		console.warn('Error applying command', command.id, e);
 	}
+	ownZ();
 }
 
 /** A command pushed by the hub (never one of this socket's own). @param {DC.PortalEditorCommand} command */

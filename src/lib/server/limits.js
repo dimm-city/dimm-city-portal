@@ -41,6 +41,12 @@ export const MAX_COMMAND_DEPTH = 8;
 export const MAX_JSON_DEPTH = 64;
 export const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
 export const MAX_PLAYERS = 64;
+/**
+ * How many z-index classes a table's connected pages are given (`zSlot`): each page makes the z-index of the elements it adds a
+ * whole number in its own class (z = zSlot mod Z_SLOTS), so two pages never add two elements at one z. At least the hub's
+ * default limit of connections (2000, `limitsOption.js`).
+ */
+export const Z_SLOTS = 2048;
 /** What a person whose list of tables is full is told when they open or join one more. */
 export const LIST_FULL = `You have as many tables as one person may keep (${MAX_TABLES}). Ask the operator to delete the ones you no longer need.`;
 /** The most seats one `account.claim` names. */

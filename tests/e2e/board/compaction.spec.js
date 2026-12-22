@@ -450,8 +450,10 @@ test('a compaction that falls due while js-draw is still applying a chunked comm
 	// but announces it (so it is posted, answered and logged) when the first two are on the canvas.
 	await inApp(host, ({ ed }) => {
 		const first = ed.image.getAllElements().find((e) => e.constructor.name.includes('Stroke'));
+		// Above everything on the board, as js-draw would put them: no z-index another element has.
+		const top = Math.max(...ed.image.getAllElements().map((e) => e.getZIndex()));
 		const adds = Array.from({ length: 300 }, (_, i) =>
-			ed.image.addElement(first.constructor.deserialize({ ...first.serialize(), id: `chunk-${i}`, zIndex: 2000 + i })).serialize()
+			ed.image.addElement(first.constructor.deserialize({ ...first.serialize(), id: `chunk-${i}`, zIndex: top + 1 + i })).serialize()
 		);
 		const Command = ed.image.addElement(first).constructor;
 		ed.dispatch(Command.deserialize({ commandType: 'union', data: { applyChunkSize: 2, data: adds } }, ed));

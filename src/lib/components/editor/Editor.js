@@ -42,7 +42,8 @@ import {
 	snapshotWanted,
 	tokenWanted,
 	sendSnapshot,
-	setRebuildHandler
+	setRebuildHandler,
+	ownZ
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { toast, toasts } from '../toast.js';
@@ -301,6 +302,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @param {boolean} undone
 	 */
 	function track(command, undone) {
+		// The next element this page adds is in its own z-index class (`ownZ`).
+		ownZ();
 		const operation = ++operations;
 		if (suppress > 0 || destroyed) return;
 		share(command, undone, operation);

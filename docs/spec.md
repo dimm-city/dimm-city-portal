@@ -272,6 +272,8 @@ JoinPayload  = SessionState & {
                  now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
                  rejoined: boolean,
                  limits: { maxCommandBytes },
+                 zSlot, zSlots,                                   // this page's z-index class: the smallest number no other page
+                                                                  // bound to the table has now, of zSlots (2048), freed when it goes
                  snapshotWanted?: true                            // host only, present while a snapshot is wanted
                }
 Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
@@ -1267,6 +1269,14 @@ Code: `src/lib/server/accounts/`.
 
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
   `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
+- Every element a page adds has a whole-number z-index in that page's own class (z = `zSlot` mod `zSlots`): after each command it
+  reads or makes, the page moves js-draw's counter up to the next number of its class. So two pages that add elements at the same
+  moment never give them one z-index, and every page, a late joiner's and a snapshot's included, stacks them in the same order.
+  Elements a board already holds keep the z-index they were stored with. More than 2048 pages at one table (beyond the hub's
+  default limit of connections) share classes.
+- Known limit: two players who drag overlapping elements at the same instant may give them the same z-index, and then their
+  pages may stack the two differently. js-draw computes a drag's z-index itself, as one above what the selection
+  overlaps, so a page's class does not apply to it.
 - `host` and `players` stores come from the payload and are replaced on `playersUpdated`. The roster is how a client learns *other* players' token ids; its own comes only from the join payload and `postCommand` acks.
 - `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone. A page that opened
   an invitation (`?mode=join&session=ID`) and has no session yet is told "Your saved seat in this portal is no
