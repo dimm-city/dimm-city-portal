@@ -49,10 +49,13 @@ export async function startHub(options = {}, ioOptions = {}) {
 		return socket;
 	}
 
-	async function close() {
+	/** @param {{ crashed?: boolean }} [how] - `crashed`: the process stops with writes held, as a crash does; nothing is waited for */
+	async function close({ crashed = false } = {}) {
 		for (const c of clients) c.disconnect();
 		await io.close();
 		await new Promise((resolve) => httpServer.close(() => resolve(undefined)));
+		// What the seats leaving wrote (the last seat of a table is activity): done before a test removes the folder.
+		if (!crashed) await hub.flush();
 	}
 
 	return { io, hub, url, connect, close, httpServer };

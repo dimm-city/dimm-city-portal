@@ -383,7 +383,7 @@ describe('writing', () => {
 		await settle(150);
 		assert.deepEqual(answers, [], 'no answer while the write is held');
 		assert.equal(received(watcher, 'newCommand').length, 0, 'nothing shown to the table');
-		await t.close();
+		await t.close({ crashed: true });
 		await answered;
 	});
 

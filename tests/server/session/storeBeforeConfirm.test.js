@@ -80,7 +80,7 @@ describe('store before confirm', () => {
 		post(hostSocket, cmd('b'), 2).then((a) => (lost = a), () => {}); // the process stops before this is stored
 		await settle(60);
 		assert.equal(lost, null);
-		await first.close();
+		await first.close({ crashed: true });
 
 		const second = await startHub({ storage: createFileStorage(dir) });
 		const back = await rejoin(second, created);
