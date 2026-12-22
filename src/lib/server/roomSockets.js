@@ -25,10 +25,11 @@ import { viewer, playersView } from './views.js';
  *   writers: ReturnType<typeof import('./writers.js').createWriters>['writers'],
  *   persist: (session: SessionRecord) => void,
  *   persistMeta: (session: SessionRecord) => void,
- *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void
- * }} deps - `users`: what the site's hook said about each socket (read, never written, here)
+ *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void,
+ *   tableEnded: (id: string) => void
+ * }} deps - `tableEnded`: a browser's table has ended (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
  */
-export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval }) {
+export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded }) {
 	/**
 	 * @param {SessionRecord} session
 	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
@@ -214,6 +215,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		cancelEmptyTimer(session);
 		session.sittingEnded = true;
 		sessions.delete(session.sessionId);
+		if (!session.api) tableEnded(session.sessionId);
 		// The table, and the host, are told once the end is stored: a restart before that finds the sitting still going.
 		persistRemoval(session, () => {
 			io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });

@@ -5,6 +5,7 @@
  */
 
 import { authorize } from './callers.js';
+import { MAX_ENDED_TABLES } from './limits.js';
 import { newOpaqueId } from './seats.js';
 import { ticketSecret } from './token.js';
 import { cleanName, fail, hashSecret } from './values.js';
@@ -31,7 +32,9 @@ export function createAdmin(storage) {
 		/** The receipt of each table closed from outside, kept for good: a retried close answers it, also after the table is deleted. @type {Map<string, Record<string, any>>} */
 		receipts: new Map(),
 		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
-		rooms: new Map()
+		rooms: new Map(),
+		/** The browsers' tables that have ended, the newest `MAX_ENDED_TABLES`: joining one is told it has ended. @type {Set<string>} */
+		ended: new Set()
 	};
 
 	/** API tables being opened, or deleted, that are not in `admin.rooms` at this moment: their storage key is still an API one. @type {Set<string>} */
@@ -52,7 +55,8 @@ export function createAdmin(storage) {
 				sites: [...admin.sites.values()],
 				gone: [...admin.gone],
 				receipts: [...admin.receipts],
-				rooms: [...admin.rooms]
+				rooms: [...admin.rooms],
+				ended: [...admin.ended]
 			})
 		);
 		adminTail = run.catch(() => {});
@@ -74,16 +78,24 @@ export function createAdmin(storage) {
 			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
 			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
 			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
+			for (const id of stored.ended ?? []) admin.ended.add(id);
 			return;
 		}
 		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
 		await saveAdmin();
 	}
 
+	/** A browser's table has ended: from now on, joining it is told so. The oldest is forgotten past `MAX_ENDED_TABLES`. @param {string} id */
+	function tableEnded(id) {
+		admin.ended.add(id);
+		if (admin.ended.size > MAX_ENDED_TABLES) admin.ended.delete(/** @type {string} */ (admin.ended.values().next().value));
+		saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
+	}
+
 	/** Resolves when the admin writes asked for so far are done or have failed. */
 	const adminSettled = () => adminTail;
 
-	return { admin, apiIds, opening, isApiRoom, saveAdmin, readAdmin, adminSettled };
+	return { admin, apiIds, opening, isApiRoom, saveAdmin, readAdmin, adminSettled, tableEnded };
 }
 
 /**

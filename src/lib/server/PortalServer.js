@@ -150,7 +150,7 @@ export function createPortalServer(io, options = {}) {
 
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
-	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
+	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded: adminState.tableEnded });
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
@@ -232,7 +232,7 @@ export function createPortalServer(io, options = {}) {
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
 	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson });
-	const registerJoin = createJoinHandlers({ tables, users, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
+	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });

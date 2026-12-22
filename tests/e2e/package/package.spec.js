@@ -70,6 +70,19 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
 });
 
+test('the invite link of a table that has ended says so, not that no table has its ID', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Last week');
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
+	const guest = await participant('guest');
+	await guest.goto(`${app.url}/?mode=join&session=${id}`);
+	await guest.getByLabel('Your Name').fill('Ari');
+	await guest.getByRole('button', { name: 'Join', exact: true }).click();
+	await expect(guest.getByRole('alert').filter({ hasText: 'That table has ended.' })).toBeVisible();
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
+});
+
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
 // face, the body face and the button face load on a page with no portal as well.
 test('the about page, opened directly, has the library fonts', async ({ page, app }) => {

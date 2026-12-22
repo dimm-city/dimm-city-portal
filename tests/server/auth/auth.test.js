@@ -480,7 +480,7 @@ describe('authenticate: seats', () => {
 			const late = await connectAs(t, 'bo');
 			const err = once(late, 'error');
 			late.emit('joinSession', { sessionId: created.sessionId });
-			assert.equal((await err).message, 'No table has that ID.');
+			assert.equal((await err).message, 'That table has ended.');
 		} finally {
 			await t.close();
 		}

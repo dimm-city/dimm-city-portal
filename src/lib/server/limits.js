@@ -20,6 +20,8 @@ export const ENTRY_COST = 64;
 export const LOAD_TIMEOUT_MS = 10000;
 /** How long after a failed removal from storage it is tried again. */
 export const REMOVE_RETRY_MS = 30000;
+/** How many ended browser tables the hub remembers, the newest first, to tell a join that its table has ended. */
+export const MAX_ENDED_TABLES = 10000;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_USER_ID_LENGTH = 128;
 export const MAX_CLIENT_ID_LENGTH = 64;

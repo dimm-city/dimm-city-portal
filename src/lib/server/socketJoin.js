@@ -20,6 +20,7 @@ import { randomBytes } from 'crypto';
 /**
  * @param {{
  *   tables: ReturnType<typeof import('./tables.js').createTables>,
+ *   ended: Set<string>,
  *   users: import('./middlewares.js').Users,
  *   policy: { guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', privateForGuests: boolean, autoDeleteDays: number|null },
  *   rules: { sessions: number, addressShare: number, createSession: Rule|null, joinSession: Rule|null },
@@ -31,9 +32,9 @@ import { randomBytes } from 'crypto';
  *   listFull: (person: string) => boolean,
  *   joinPayload: ReturnType<typeof import('./seatPayload.js').createJoinPayload>,
  *   whenLoaded: ReturnType<typeof import('./socketRejoin.js').createRejoin>['whenLoaded']
- * }} deps - `policy`: who may open a table here, from the options; `rules`: the hub's limits on tables and on opening and joining, by address
+ * }} deps - `ended`: the browsers' tables that have ended (admin.js); `policy`: who may open a table here, from the options; `rules`: the hub's limits on tables and on opening and joining, by address
  */
-export function createJoinHandlers({ tables, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
+export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
 	const { sessions } = tables;
 	const { inOrder, store, metaOf, trackWriter, writers } = writing;
 	const { bind, unbind } = sockets;
@@ -143,7 +144,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 			whenLoaded(socket, sessionId, (session) => {
 				if (socket.data.sessionId) return sendError('Already at a table.');
 				// The seats of a table the API opened are the site's to make.
-				if (!session || session.api) return sendError('No table has that ID.');
+				if (!session || session.api) return sendError(ended.has(sessionId) ? 'That table has ended.' : 'No table has that ID.');
 				const user = users.get(socket);
 				const seat = user ? seatOf(session, user.id) : undefined;
 				if (!seat) {
@@ -169,7 +170,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 				const secret = newSecret();
 				const player = newPlayer(playerName, false, user?.id ?? null, secret);
 				inOrder(session, () => {
-					if (session.sittingEnded) return sendError('No table has that ID.');
+					if (session.sittingEnded) return sendError('That table has ended.');
 					// The user's other tab may have been given a seat meanwhile: it is theirs too.
 					const given = user ? seatOf(session, user.id) : undefined;
 					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
