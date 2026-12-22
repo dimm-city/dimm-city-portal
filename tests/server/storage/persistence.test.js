@@ -1,7 +1,8 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import {
@@ -508,6 +509,35 @@ describe('the file store', () => {
 		assert.deepEqual(loaded.commands.map((c) => c.id), [4, 5]);
 		assert.equal(loaded.snapshot.uptoId, 3);
 		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
+	});
+
+	test('what is confirmed is synced to the disk: each part, meta.json before its rename and the folder after, an appended line', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir);
+		const probe = await fs.open(path.join(dir, 'probe'), 'w');
+		const proto = Object.getPrototypeOf(probe);
+		await probe.close();
+		/** @type {string[]} */
+		const synced = [];
+		const original = proto.sync;
+		const sync = mock.method(proto, 'sync', async function () {
+			synced.push(path.relative(dir, readlinkSync(`/proc/self/fd/${this.fd}`)) || '.');
+			return original.call(this);
+		});
+		try {
+			await store.saveMeta(id, meta);
+			await store.appendCommand(id, cmd(1));
+			await store.appendRecord(id, 'sitting-1', ['{"n":1}']);
+		} finally {
+			sync.mock.restore();
+		}
+		const folder = id;
+		assert.ok(synced.includes(path.join(folder, 'chat.1.json')), 'a part file');
+		assert.ok(synced.indexOf(path.join(folder, 'meta.json.tmp')) >= 0, 'meta.json before its rename');
+		assert.ok(synced.lastIndexOf(folder) > synced.indexOf(path.join(folder, 'meta.json.tmp')), 'the folder after the rename');
+		assert.ok(synced.includes('.'), 'the new table folder in the data folder');
+		assert.ok(synced.includes(path.join(folder, 'commands.ndjson')), 'an appended command');
+		assert.ok(synced.includes(path.join(folder, 'records', 'sitting-1.ndjson')), 'an appended record line');
 	});
 
 	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {

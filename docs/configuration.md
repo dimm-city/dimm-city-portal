@@ -164,7 +164,9 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `load` gives the metadata back whole, the parts in it. `loadMeta(sessionId)` gives the small fields alone (null for a table it does
   not have): the hourly sweep and the room list decide from them and read no part, snapshot, log or record. The file storage writes each part given to a new file of its own
   (`<part>.<n>.json`), then replaces `meta.json`, which names those files, in one step (a temporary file, then a rename), and
-  removes the files it no longer names: a crash before the rename leaves the table as it was. A table's folder is then
+  removes the files it no longer names: a crash before the rename leaves the table as it was. Every file it writes is synced
+  to the disk before it is renamed or the write is answered, and its folder after a rename or a new entry, so a confirmed
+  change also survives a power loss. A table's folder is then
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the 30-day sweep take the folder whole.
 

@@ -5,7 +5,7 @@
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
-import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { readSignIns, writeSignIns } from './signins.js';
@@ -30,11 +30,60 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return path.join(directory, id);
 	};
 
-	/** Replace a file in one step: write a temporary file next to it, then rename it over. */
-	async function replace(/** @type {string} */ file, /** @type {unknown} */ value) {
-		await writeFile(file + '.tmp', JSON.stringify(value));
-		await rename(file + '.tmp', file);
+	// A write the hub confirms is on the disk, not only in the system's cache: each file is synced before it is renamed or
+	// answered, and its folder after a rename or a new entry, so a power loss keeps what was confirmed.
+
+	/** Sync a folder, so its entries (a rename, a new file) are on the disk. @param {string} dir */
+	async function syncDir(dir) {
+		const handle = await open(dir, 'r');
+		try {
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
 	}
+
+	/** Make a folder and the ones above it; a folder made is synced into its parent. @param {string} dir */
+	async function makeDir(dir) {
+		const made = await mkdir(dir, { recursive: true });
+		if (made) await syncDir(path.dirname(made));
+	}
+
+	/** Write a file whole and sync it. @param {string} file @param {string|Buffer} data @param {number} [mode] */
+	async function writeSynced(file, data, mode) {
+		const handle = await open(file, 'w', mode);
+		try {
+			await handle.writeFile(data);
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+	}
+
+	/** Append to a file and sync it; a file this makes is synced into its folder. @param {string} file @param {string} data */
+	async function appendSynced(file, data) {
+		const handle = await open(file, 'a');
+		let made = false;
+		try {
+			made = (await handle.stat()).size === 0;
+			await handle.writeFile(data);
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		if (made) await syncDir(path.dirname(file));
+	}
+
+	/** Put `data` in place of `file` in one step: a synced temporary file, renamed over it, the folder synced. @param {string} file @param {string|Buffer} data @param {number} [mode] */
+	async function replaceSynced(file, data, mode) {
+		await writeSynced(file + '.tmp', data, mode);
+		if (mode !== undefined) await chmod(file + '.tmp', mode);
+		await rename(file + '.tmp', file);
+		await syncDir(path.dirname(file));
+	}
+
+	/** Replace a JSON file in one step. */
+	const replace = (/** @type {string} */ file, /** @type {unknown} */ value) => replaceSynced(file, JSON.stringify(value));
 
 	/** @param {string} file */
 	async function readJson(file) {
@@ -141,7 +190,7 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		 */
 		async saveMeta(id, meta) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
+			await makeDir(dir);
 			const file = path.join(dir, 'meta.json');
 			/** @type {Record<string, number>} */
 			const before = (await readJson(file))?.parts ?? {};
@@ -150,7 +199,7 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			for (const part of META_PARTS) {
 				if (!(part in meta)) continue;
 				parts[part] = (before[part] ?? 0) + 1;
-				await writeFile(path.join(dir, `${part}.${parts[part]}.json`), JSON.stringify(meta[part]));
+				await writeSynced(path.join(dir, `${part}.${parts[part]}.json`), JSON.stringify(meta[part]));
 				delete core[part];
 			}
 			await replace(file, { ...core, parts });
@@ -164,27 +213,25 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		/** Each command starts a new line, so a line cut off by a crash cannot swallow the next one. @param {string} id @param {Record<string, any>} command */
 		async appendCommand(id, command) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
-			await appendFile(path.join(dir, 'commands.ndjson'), '\n' + JSON.stringify(command));
+			await makeDir(dir);
+			await appendSynced(path.join(dir, 'commands.ndjson'), '\n' + JSON.stringify(command));
 		},
 		/** @param {string} id @param {Record<string, any>} snapshot */
 		async saveSnapshot(id, snapshot) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
+			await makeDir(dir);
 			await replace(path.join(dir, 'snapshot.json'), snapshot);
 			// What the snapshot covers can go. If this part fails or is cut short, loading ignores those commands anyway.
 			const log = path.join(dir, 'commands.ndjson');
 			const kept = (await readCommands(log)).filter((c) => c.id > snapshot.uptoId);
-			await writeFile(log + '.tmp', kept.map((c) => '\n' + JSON.stringify(c)).join(''));
-			await rename(log + '.tmp', log);
+			await replaceSynced(log, kept.map((c) => '\n' + JSON.stringify(c)).join(''));
 		},
 		/** A table's file (a picture): its bytes in `files/<name>`, replaced in one step. @param {string} id @param {string} name @param {Buffer} bytes */
 		async saveFile(id, name, bytes) {
 			const dir = path.join(dirOf(id), 'files');
 			if (!FILE_ID_PATTERN.test(name)) throw new Error('Invalid file name');
-			await mkdir(dir, { recursive: true });
-			await writeFile(path.join(dir, name + '.tmp'), bytes);
-			await rename(path.join(dir, name + '.tmp'), path.join(dir, name));
+			await makeDir(dir);
+			await replaceSynced(path.join(dir, name), bytes);
 		},
 		/** @param {string} id @param {string} name @returns {Promise<Buffer|null>} */
 		async loadFile(id, name) {
@@ -203,8 +250,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async appendRecord(id, sitting, lines) {
 			const dir = path.join(dirOf(id), 'records');
 			if (!FILE_ID_PATTERN.test(sitting)) throw new Error('Invalid sitting id');
-			await mkdir(dir, { recursive: true });
-			await appendFile(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''));
+			await makeDir(dir);
+			await appendSynced(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''));
 		},
 		/** @param {string} id @param {string} sitting @returns {Promise<string|null>} */
 		async loadRecord(id, sitting) {
@@ -226,10 +273,7 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async saveAdmin(admin) {
 			// The operator key is in this file: only its owner may read it. `mode` applies only when the file is made, so a
 			// temporary file left behind by a crash is set again before it takes the key file's place.
-			const tmp = path.join(directory, 'admin.json.tmp');
-			await writeFile(tmp, JSON.stringify(admin), { mode: 0o600 });
-			await chmod(tmp, 0o600);
-			await rename(tmp, path.join(directory, 'admin.json'));
+			await replaceSynced(path.join(directory, 'admin.json'), JSON.stringify(admin), 0o600);
 		},
 		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
 		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
