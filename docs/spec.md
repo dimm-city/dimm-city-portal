@@ -460,7 +460,7 @@ the one before, else the dialog, which its heading names. On a managed table it 
 also a departure: each participation played from that seat incarnation goes to `left` with its final values, as a
 `DELETE …/targets/{target}` would leave it (its copy stops being served at once, every seat is sent `targetRemoved`), with no
 line of its own; the frozen header, the export and a Resume carry it. A site's own `seats.delete` leaves its participations as they
-are, for the site to end. The seat is in `?view=access`'s `retiredSeats`.
+are, for the site to end. A seat the host removed is in `?view=access`'s `retiredSeats` and `hostRemovedSeats`, one the site deleted in `retiredSeats` only.
 
 The words the hub sends to people (`error`'s `message`, an ack's `error`) use the screen's words: "table" for the place,
 "session" for one stretch of play at it (the protocol's sitting). They say neither "portal", "room" nor "sitting".
@@ -810,7 +810,7 @@ table's sittings are started by the site that runs it.`), because the site store
 before the next Start. Resume (`sittings.change` to `active`, the `resumeSitting` event too) is the site's alone in the same way,
 refused 403 (`This table's sittings are resumed by the site that runs it.`); Pause and End stay with the host and the operator. A
 room no site owns (the operator's, or opened in a browser) is started and resumed by its host or the operator as before.
-`GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`, and with `retiredSeats: [{ id, incarnation }]` (for the site, the operator and a host credential): for each seat id the table has had, the last incarnation that has been taken away, every one before it too, from the seat epochs and the live seats (an empty list when none). A seat removed before anything was registered for it is there, so a site tells a removed seat from one it has not seen yet. Any other `view` is 400.
+`GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`, and with `retiredSeats: [{ id, incarnation }]` (for the site, the operator and a host credential): for each seat id the table has had, the last incarnation that has been taken away, every one before it too, from the seat epochs and the live seats (an empty list when none). A seat removed before anything was registered for it is there, so a site tells a removed seat from one it has not seen yet. Beside it, `hostRemovedSeats: [{ id, incarnation }]` (an empty list when none): for each seat id, the last incarnation the host removed with Remove (`seatDelete`) in this sitting, from the record's `seat.delete` lines whose actor is the host, so it holds through a restart, a Pause and a Resume. A site's or the operator's seat delete is never in it; it may be older than the id's `retiredSeats` entry. Any other `view` is 400.
 
 `GET /rooms/{room}` answers `managed: true` for a room a site opened, which is how the built-in screens know not to offer Start or
 Resume. 401 no credential,

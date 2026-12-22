@@ -67,3 +67,44 @@ test('a departure by removal stays through a restart, Pause and Resume', async (
 	assert.deepEqual(view.retiredSeats, [{ id: 'ana', incarnation: t.ana.incarnation }]);
 	await t.close();
 });
+
+// `hostRemovedSeats` is the host's Removes alone: a site's own seat delete is a seat taken away, not a departure the host chose.
+const siteDelete = (t, seat) => t.table.send('DELETE', `/seats/${seat}`);
+
+test('hostRemovedSeats names the host’s Removes, one with a registered participation and one before any, never a site’s own delete', async () => {
+	const t = await world();
+	assert.deepEqual((await access(t)).hostRemovedSeats, []);
+	assert.equal((await t.register('hero', { audience: 'everyone' })).status, 200);
+	const host = await t.sit('host', 1, 'p-host');
+	assert.equal((await removeAs(t, host, 'ana')).ok, true, 'with a registered participation');
+	assert.equal((await removeAs(t, host, 'bo')).ok, true, 'before any was registered for it');
+	const cy = await t.table.seat('cy');
+	assert.equal((await siteDelete(t, 'cy')).status, 200);
+	const view = await access(t);
+	assert.deepEqual(view.hostRemovedSeats, [{ id: 'ana', incarnation: t.ana.incarnation }, { id: 'bo', incarnation: t.bo.incarnation }]);
+	assert.ok(view.retiredSeats.some((s) => s.id === 'cy' && s.incarnation === cy.incarnation), 'the site’s delete is retired, not host-removed');
+	assert.equal((await t.api.call(t.site.key, 'GET', '/rooms/c12')).body.hostRemovedSeats, undefined, 'the whole read is unchanged');
+	await t.close();
+});
+
+test('the host’s incarnation stays when the site adds the id again and deletes it, through a restart, Pause and Resume', async () => {
+	const t = await world({ dir: await tmpDir() });
+	const host = await t.sit('host', 1, 'p-host');
+	assert.equal((await removeAs(t, host, 'bo')).ok, true);
+	const again = await t.table.seat('bo');
+	assert.equal((await siteDelete(t, 'bo')).status, 200);
+	const expect = async (when) => {
+		const view = await access(t);
+		assert.deepEqual(view.hostRemovedSeats, [{ id: 'bo', incarnation: t.bo.incarnation }], when);
+		assert.deepEqual(view.retiredSeats.find((s) => s.id === 'bo'), { id: 'bo', incarnation: again.incarnation }, when);
+	};
+	await expect('at once');
+	host.disconnect();
+	await t.restart();
+	await expect('after a restart');
+	assert.equal((await t.pause()).status, 200);
+	await expect('paused');
+	assert.equal((await t.resume()).status, 200);
+	await expect('resumed');
+	await t.close();
+});

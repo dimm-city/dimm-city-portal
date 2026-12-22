@@ -325,7 +325,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
-			...(compact && staff ? { retiredSeats: retiredSeats(session) } : {}),
+			...(compact && staff ? { retiredSeats: retiredSeats(session), hostRemovedSeats: hostRemovedSeats(session) } : {}),
 			...(compact || !staff ? {} : { gifts: session.gifts ?? [] }),
 			targets: [...session.targets.values()]
 				.map((target) => targetFor(who, target))
@@ -344,6 +344,23 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			const incarnation = live ? live.incarnation - 1 : epoch;
 			return incarnation >= 1 ? [{ id, incarnation }] : [];
 		});
+
+	/**
+	 * The seats the host removed (the Players dialog's Remove) in this sitting, from its record's `seat.delete` lines whose actor is
+	 * the host, not a site or the operator: for each id, the last incarnation the host removed. A seat that may delete a seat is the
+	 * host's (`callers.js`), and a person is one only as a table's host, as `decideSeat` takes a Remove to be the host's. The lines are
+	 * the record's, so this holds through a restart, a Pause and a Resume. @param {SessionRecord} session
+	 */
+	function hostRemovedSeats(session) {
+		/** @type {Map<string, number>} */
+		const removed = new Map();
+		for (const line of session.records.get(session.sittingId)?.lines ?? []) {
+			if (!line.includes('"type":"seat.delete"')) continue;
+			const { type, actor, data } = JSON.parse(line);
+			if (type === 'seat.delete' && ('seat' in actor || actor.caller === 'person')) removed.set(data.seat, data.incarnation);
+		}
+		return [...removed].map(([id, incarnation]) => ({ id, incarnation }));
+	}
 
 	/** A participation without its sheet and basics. @param {Record<string, any>} target */
 	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
