@@ -109,7 +109,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   ```
   `site` and `portal` are what `POST /sites` answered; `sitting` and `generation` what Start or Resume answered; `incarnation` what the
   seat's `PUT` answered. `moderate` is true exactly for the host seat. The client connects with `auth: { ticket }`; the same ticket is an
-  `Authorization: Bearer` credential for that seat. A ticket admits once: after Resume or End the site signs fresh ones.
+  `Authorization: Bearer` credential for that seat. A ticket admits its seat as often as it is shown, until it expires, the seat is taken away or replaced, or the sitting resumes or ends: after Resume or End the site signs fresh ones.
 - **In SvelteKit,** `src/routes/portal-api/[...path]/+server.js`:
   ```js
   import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned
