@@ -82,16 +82,21 @@
 			{#each $targets as target (target.id)}
 				{@const reads = !!target.values}
 				<li data-target={target.id}>
-					<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
-					{#each (view.basics ?? []).slice(1) as field (field.field)}
-						{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
-					{/each}
+					<!-- The character's name and values stay in view while its sheet scrolls under them -->
+					<div class="sheet-head">
+						<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
+						{#each (view.basics ?? []).slice(1) as field (field.field)}
+							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
+						{/each}
+						{#if reads}
+							<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
+								{#each view.values as v (v.field)}
+									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+								{/each}
+							</dl>
+						{/if}
+					</div>
 					{#if reads}
-						<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
-							{#each view.values as v (v.field)}
-								<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-							{/each}
-						</dl>
 						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
 						{#each view.lists ?? [] as list (list.path)}
@@ -209,6 +214,22 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 		overflow-wrap: anywhere;
+	}
+	.sheet-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-xs);
+		padding-block: var(--dc-space-xs);
+		/* The panel's own surface, so what scrolls under it does not show through */
+		background: var(--dcg-surface-panel);
+	}
+	@media (forced-colors: active) {
+		.sheet-head {
+			background: Canvas;
+		}
 	}
 	.values {
 		display: flex;

@@ -155,3 +155,23 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await ana.getByRole('button', { name: 'Correct', exact: true }).click();
 	await expect(ana.locator('[data-target="rook"] [data-value="hp"]')).toHaveText('6');
 });
+
+test('on a phone an open sheet takes the height under the toolbar, and its name and values stay in view as it scrolls', async ({ participant, app }) => {
+	const links = await setUp(app);
+	const ana = await participant('ana', { viewport: { width: 375, height: 812 } });
+	await ana.goto(links.ana);
+	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
+	await ana.getByText('Characters', { exact: true }).click();
+	await ana.getByText('Abilities (1)').click();
+	await ana.getByText('Correct a value').click();
+	const panels = ana.locator('.table-panels');
+	expect((await panels.boundingBox()).height).toBeGreaterThan(812 * 0.5);
+	await panels.evaluate((p) => (p.scrollTop = p.scrollHeight));
+	const inView = await ana.evaluate(() => {
+		const scroller = document.querySelector('.table-panels').getBoundingClientRect();
+		const values = document.querySelector('[data-target="rook"] .values').getBoundingClientRect();
+		return values.top >= scroller.top - 1 && values.bottom <= scroller.bottom + 1;
+	});
+	expect(inView).toBe(true);
+	await expect(value(ana, 'ap')).toBeVisible();
+});
