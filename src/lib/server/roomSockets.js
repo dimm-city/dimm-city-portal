@@ -138,18 +138,27 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		if (session.emptyTimer || hasBoundSockets(session) || (session.api && !storage)) return;
 		session.emptyTimer = setTimeout(() => {
 			session.emptyTimer = null;
-			if (sessions.get(session.sessionId) !== session) return;
-			// With storage the session is only unloaded, and only once everything it has is stored.
-			const w = writers.get(session.sessionId);
-			if (w && (w.running || w.busy || w.meta || w.snapshot)) {
-				persist(session);
-				startEmptyTimerIfNeeded(session);
-				return;
-			}
-			sessions.delete(session.sessionId);
-			writers.delete(session.sessionId);
+			letGo(session);
 		}, emptySessionTtlMs);
 		session.emptyTimer.unref();
+	}
+
+	/**
+	 * Take a table nobody is at out of memory. With storage it is only unloaded, and only once everything it has is stored:
+	 * while a write is pending, the empty timer tries again.
+	 * @param {SessionRecord} session
+	 */
+	function letGo(session) {
+		if (sessions.get(session.sessionId) !== session || hasBoundSockets(session)) return;
+		const w = writers.get(session.sessionId);
+		if (w && (w.running || w.busy || w.meta || w.snapshot)) {
+			persist(session);
+			startEmptyTimerIfNeeded(session);
+			return;
+		}
+		cancelEmptyTimer(session);
+		sessions.delete(session.sessionId);
+		writers.delete(session.sessionId);
 	}
 
 	/**
@@ -327,5 +336,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, showTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, showTarget, tellHostSnapshotWanted };
 }

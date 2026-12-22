@@ -331,6 +331,26 @@ describe('the events feed: what was said and rolled, as each reader may see it',
 	});
 });
 
+describe('a table the sweep loads', () => {
+	test('is let go once its sitting has ended, not held until the empty timer', async () => {
+		const dir = await tmpDir();
+		const first = await open({ storage: createFileStorage(dir) });
+		const site = await newSite(first);
+		await openTable(first, site, 'due1');
+		await first.hub.flush();
+		await first.close();
+		started.splice(started.indexOf(first), 1);
+		const real = createFileStorage(dir);
+		let loads = 0;
+		const api = await open({ storage: { ...real, load: (/** @type {string} */ id) => ((loads += 1), real.load(id)) } });
+		assert.deepEqual((await api.hub.sweep(Date.now() + 31 * 24 * 60 * 60 * 1000)).ended, ['due1']);
+		await api.hub.flush();
+		const before = loads;
+		assert.equal((await api.call(site.key, 'GET', '/rooms/due1')).body.state, 'ended');
+		assert.equal(loads, before + 1, 'read from storage again: the sweep did not keep it');
+	});
+});
+
 describe('activity is what was stored', () => {
 	test('a write that could not be stored is no activity: the sitting still ends by itself', async () => {
 		const real = createFileStorage(await tmpDir());

@@ -151,7 +151,7 @@ export function createPortalServer(io, options = {}) {
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, destroySession, context, watchDisconnect } = sockets;
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
@@ -279,12 +279,18 @@ export function createPortalServer(io, options = {}) {
 			// Decided from what is stored, so a table that is not due is not loaded and stays out of memory; one that is, is loaded and checked again.
 			const stored = await peekSession(room).catch(() => null);
 			if (!stored || !dueOf(room, stored)) continue;
+			const held = sessions.has(room);
 			const session = await fetchSession(room).catch(() => null);
 			if (!session || hasBoundSockets(session)) continue;
 			const due = dueOf(room, session);
 			if (due === 'end') {
 				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
 				if (ended.ok !== false) done.ended.push(room);
+				// Loaded only to be ended: once what it has is stored it goes again.
+				if (!held && storage) {
+					await writers.get(room)?.tail;
+					letGo(session);
+				}
 			} else if (due === 'delete' && !session.api) {
 				await new Promise((resolve) => destroySession(session, () => resolve(undefined)));
 				done.deleted.push(room);
