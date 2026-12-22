@@ -146,12 +146,9 @@ describe('section 8: settings of a table', () => {
 		assert.deepEqual(first.ended.sort(), ['mine', 'theirs']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).body.state, 'ended');
 		assert.equal((await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body.state, 'ended');
-		// Ending was activity: the delete counts its days from then. And an ended sitting's record not yet acknowledged keeps the
-		// table, the operator's as a site's (section 4: kept until it is acknowledged, also when the Portal ended it itself).
+		// Ending was activity: the delete counts its days from then. A site's ended sitting whose record is not acknowledged keeps
+		// its table (section 4); the operator's table has no site to take its record, and is deleted all the same.
 		assert.deepEqual((await api.hub.sweep(now + 20 * day)).deleted, []);
-		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, []);
-		const mineRecord = (await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body;
-		await api.call(api.operator, 'POST', `/rooms/mine/sittings/${mine.sitting}/ack`, { op: opId(), generation: mineRecord.generation, finalSeq: mineRecord.finalSeq, digest: mineRecord.digest });
 		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, ['mine']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).status, 410);
 		// The site's ended sitting is not acknowledged: the table stays however old, until it is.

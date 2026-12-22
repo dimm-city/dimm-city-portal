@@ -257,8 +257,9 @@ export function createPortalServer(io, options = {}) {
 	 * Section 8's two sweeps, through the same commands anyone else would send: a sitting with no activity for the table's
 	 * `autoEndDays` ends (as the operator's End), and a table with no activity for its `autoDeleteDays` is deleted (as the
 	 * operator's Delete). Activity is anything stored of the table (`activeAt`: a write, a message, a roll, the last seat
-	 * leaving) or a seat being there now. A table with an ended sitting whose record is not acknowledged is never deleted:
-	 * the record is kept until it is, also when the Portal ended the sitting by itself (section 4).
+	 * leaving) or a seat being there now. A site's table with an ended sitting whose record is not acknowledged is not deleted:
+	 * the record is kept until the site has it, also when the Portal ended the sitting by itself (section 4). A table the
+	 * operator opened has no site to take its record, so its delete does not wait for one.
 	 * @param {number} [now]
 	 * @returns {Promise<{ ended: string[], deleted: string[] }>}
 	 */
@@ -266,20 +267,21 @@ export function createPortalServer(io, options = {}) {
 		await ready;
 		const operator = /** @type {Caller} */ ({ kind: 'operator' });
 		const done = { ended: /** @type {string[]} */ ([]), deleted: /** @type {string[]} */ ([]) };
-		/** What is due of a table: its sitting ends, it is deleted, or nothing. @param {SessionRecord} session */
-		const dueOf = (session) => {
+		/** What is due of a table: its sitting ends, it is deleted, or nothing. @param {string} room @param {SessionRecord} session */
+		const dueOf = (room, session) => {
 			const idle = now - session.activeAt;
 			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) return 'end';
-			if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) return 'delete';
+			const waits = admin.rooms.get(room)?.owner != null && [...session.records.values()].some((r) => r.state === 'ended');
+			if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && !waits) return 'delete';
 			return null;
 		};
 		for (const room of [...admin.rooms.keys()]) {
 			// Decided from what is stored, so a table that is not due is not loaded and stays out of memory; one that is, is loaded and checked again.
 			const stored = await peekSession(room).catch(() => null);
-			if (!stored || !dueOf(stored)) continue;
+			if (!stored || !dueOf(room, stored)) continue;
 			const session = await fetchSession(room).catch(() => null);
 			if (!session || hasBoundSockets(session)) continue;
-			const due = dueOf(session);
+			const due = dueOf(room, session);
 			if (due === 'end') {
 				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
 				if (ended.ok !== false) done.ended.push(room);

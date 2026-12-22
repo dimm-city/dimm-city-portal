@@ -856,8 +856,9 @@ holds the values in force. `hub.sweep(now?)` (run hourly, unref'd) ends a sittin
 with no change for `autoDeleteDays`, each through the operator's own `sittings.change` and `rooms.delete`, answering `{ ended, deleted }`
 (the rooms). A table's activity (`activeAt`, stored with it) is the last time anything of it was stored: an accepted write, a change of
 settings, a message, a roll, a snapshot, and the last seat leaving an API table (stored then, so that a restart does not lose a sitting
-played with board strokes and no writes); both sweeps count from it. A table with a seat connected is skipped. A table with an ended
-sitting whose record is not acknowledged is never deleted, whoever opened it (design section 4).
+played with board strokes and no writes); both sweeps count from it. A table with a seat connected is skipped. A site's table with an
+ended sitting whose record is not acknowledged is not deleted (design section 4); a table the operator opened has no site to take
+its record and is deleted all the same.
 
 **The built-in screens** (step 5; `src/routes/admin`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
