@@ -36,7 +36,6 @@ export let sessionName = writable(null);
  */
 export let sessionId = writable(null);
 
-export const showSessionDetails = writable(false);
 
 /**
  * @type {import('svelte/store').Writable<null|string>}
@@ -543,7 +542,6 @@ function resetSession() {
 	snapshotWanted.set(false);
 	clearBusy();
 	showPlayerList.set(false);
-	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
 	player.update((p) => {
 		const { id, tokenComponentId, ...profile } = p ?? {};

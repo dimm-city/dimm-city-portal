@@ -301,15 +301,14 @@ test('at 320 px the dialog and both buttons are inside the window, and a name wi
 	await no(host).click();
 });
 
-test('the player list and the session details are the library\'s Dialog, named by their title', async ({
+test('the player list is the library\'s Dialog, named by its title', async ({
 	participant,
 	app
 }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	for (const [store, title] of [
-		['showPlayerList', 'Players'],
-		['showSessionDetails', 'Friday Game']
+		['showPlayerList', 'Players']
 	]) {
 		await inApp(host, ({ m }, s) => m[s].set(true), store);
 		await expect(open(host)).toBeVisible();

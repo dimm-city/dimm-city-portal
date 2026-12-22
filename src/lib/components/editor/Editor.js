@@ -26,7 +26,6 @@ import {
 	endSession,
 	leaveSession,
 	showPlayerList,
-	showSessionDetails,
 	postSerializedCommand,
 	putPicture,
 	chatOpen,
@@ -44,7 +43,6 @@ import {
 	ChatIcon,
 	DiceIcon,
 	EndIcon,
-	GearIcon,
 	LeaveIcon,
 	LoadIcon,
 	PeopleIcon,
@@ -514,9 +512,6 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addDefaultEditorControlWidgets();
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
-		toolbar.addTaggedActionButton(['settings'], { label: 'settings', icon: GearIcon }, () => {
-			showSessionDetails.set(true);
-		});
 		toolbar.addTaggedActionButton(['players'], { label: 'players', icon: PeopleIcon }, () => {
 			showPlayerList.set(true);
 		});

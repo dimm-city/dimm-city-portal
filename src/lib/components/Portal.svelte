@@ -12,7 +12,6 @@
 	import {
 		connectPortal,
 		disconnectPortal,
-		getInviteUrl,
 		host,
 		inSession,
 		isHost,
@@ -21,8 +20,6 @@
 		rejoining,
 		showPlayerList,
 		sessionId,
-		sessionName,
-		showSessionDetails,
 		sittingEnded,
 		sittingPaused
 	} from './PortalStore.js';
@@ -114,12 +111,6 @@
 				{/each}
 			</ul>
 		</Dialog>
-		<Dialog bind:open={$showSessionDetails} title={$sessionName}>
-			<p>
-				Invite link:
-				<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
-			</p>
-		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
@@ -163,9 +154,6 @@
 	}
 	.roster small {
 		font-style: italic;
-	}
-	.invite-link {
-		word-break: break-all;
 	}
 	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. They scroll inside
 	   the window, with their scrollbar showing; on a phone they take less of it, so the board stays usable. */

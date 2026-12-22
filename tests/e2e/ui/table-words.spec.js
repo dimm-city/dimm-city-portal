@@ -14,3 +14,10 @@ test('the host is named the host, never by one game’s word', async ({ particip
 	await expect(roster.getByRole('listitem').first()).toHaveText(/^Dana \(host\)/);
 	await expect(roster).not.toContainText('Dream Master');
 });
+
+test('the host’s toolbar has one way to the invite link: no settings button that opens only the link', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.getByRole('button', { name: /^invite$/i })).toHaveCount(1);
+	await expect(host.getByRole('button', { name: /^settings$/i })).toHaveCount(0);
+});
