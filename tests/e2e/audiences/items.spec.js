@@ -70,3 +70,29 @@ test('at 1440 px the host’s item controls are readable: the seat select has th
 	await host.getByLabel('Seat for Letter from the Baron').selectOption({ label: 'Ann' });
 	await expect(host.getByLabel('Seat for Letter from the Baron')).toHaveValue(/.+/);
 });
+
+test('an empty title is told at the field, the text is a box of lines, and Delete asks first', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.getByText('Items (0)', { exact: true }).click();
+	await host.getByRole('button', { name: 'Add item' }).click();
+	const title = host.getByLabel('Item title');
+	await expect(title).toHaveAccessibleDescription(/Enter a title for the item\./);
+	await expect(title).toBeFocused();
+	await expect(host.getByLabel('Item text')).toHaveJSProperty('tagName', 'TEXTAREA');
+
+	await title.fill('Vault');
+	await expect(title).not.toHaveAccessibleDescription(/Enter a title/);
+	await host.getByLabel('Item text').fill('Line one\nLine two');
+	await host.getByRole('button', { name: 'Add item' }).click();
+	await expect(host.locator('[data-item]')).toHaveCount(1);
+
+	const asked = host.getByRole('dialog', { name: 'Delete' });
+	await host.locator('[data-item]').getByRole('button', { name: 'Delete' }).click();
+	await expect(asked).toContainText('Delete Vault? It cannot be undone');
+	await asked.getByRole('button', { name: 'Cancel' }).click();
+	await expect(host.locator('[data-item]')).toHaveCount(1);
+	await host.locator('[data-item]').getByRole('button', { name: 'Delete' }).click();
+	await asked.locator('.dcg-dialog__footer button').last().click();
+	await expect(host.locator('[data-item]')).toHaveCount(0);
+});

@@ -7,10 +7,13 @@
 	import { itemParts } from './participationView.js';
 	import { toast } from './toast.js';
 	import { click } from './attach.js';
+	import { ask } from './confirm.js';
 	import { tick } from 'svelte';
 
 	let title = $state('');
 	let text = $state('');
+	// An item needs a title: an empty one is told at the field
+	let titleError = $state('');
 	/** The seat each item's "Show to a seat" picks, by item id. @type {Record<string, string>} */
 	let picked = $state({});
 
@@ -24,7 +27,12 @@
 	/** @param {SubmitEvent} event */
 	async function add(event) {
 		event.preventDefault();
-		if (!title.trim() || !(await done(putItem({ id: randomId(), type: 'note', data: { title: title.trim(), text } })))) return;
+		if (!title.trim()) {
+			titleError = 'Enter a title for the item.';
+			tick().then(() => document.getElementById('item-title')?.focus());
+			return;
+		}
+		if (!(await done(putItem({ id: randomId(), type: 'note', data: { title: title.trim(), text } })))) return;
 		title = '';
 		text = '';
 	}
@@ -51,6 +59,11 @@
 			tick().then(() => (opened = true));
 		}
 	});
+	/** Deleting cannot be undone: ask first. @param {any} item @param {string} itemTitle */
+	const remove = (item, itemTitle) =>
+		ask(`Delete ${itemTitle}? It cannot be undone, and no one it was shown to keeps it.`, 'Delete', 'Cancel').then(
+			(yes) => yes && done(deleteItem(item.id))
+		);
 	/** @param {any} item */
 	const sharedWith = (item) =>
 		item.audience === 'everyone'
@@ -85,7 +98,7 @@
 							</Field>
 							<Button variant="outline" disabled={!picked[item.id]} {...click(() => done(showItem(item.id, [picked[item.id]])))}>Show to a seat</Button>
 							<Button variant="outline" {...click(() => done(hideItem(item.id)))}>Hide</Button>
-							<Button variant="outline" {...click(() => done(deleteItem(item.id)))}>Delete</Button>
+							<Button variant="outline" {...click(() => remove(item, parts.title))}>Delete</Button>
 						</div>
 					{/if}
 				</li>
@@ -94,9 +107,18 @@
 			{/each}
 		</ul>
 		{#if $isHost}
-			<form onsubmit={add}>
-				<Field label="Item title" id="item-title" autocomplete="off" maxlength={100} bind:value={title} />
-				<Field label="Item text" id="item-text" autocomplete="off" maxlength={2000} bind:value={text} />
+			<form novalidate onsubmit={add}>
+				<Field
+					label="Item title"
+					id="item-title"
+					autocomplete="off"
+					maxlength={100}
+					required
+					bind:value={title}
+					error={titleError}
+					oninput={() => (titleError = '')}
+				/>
+				<Field label="Item text" id="item-text" control="textarea" rows={4} maxlength={2000} bind:value={text} />
 				<Button type="submit" variant="secondary">Add item</Button>
 			</form>
 		{/if}
