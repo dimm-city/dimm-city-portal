@@ -255,7 +255,7 @@ delete nothing by itself: the hub's sweep removes old tables through `remove`.
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null
 loadMeta(sessionId)                -> meta's small fields, no part | null   // see configuration.md
-saveMeta(sessionId, meta, durable) -> void   // the small fields, and only the parts that changed; durable: synced (configuration.md)
+saveMeta(sessionId, meta, durable) -> void   // the small fields, and only the parts that changed; durable (required): the folder synced too (configuration.md)
 appendCommand(sessionId, command)  -> void
 saveSnapshot(sessionId, snapshot)  -> void   // replaces the snapshot; stored commands with ids up to snapshot.uptoId may go
 remove(sessionId)                  -> void

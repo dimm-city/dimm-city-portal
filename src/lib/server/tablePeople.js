@@ -79,7 +79,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 			if (player.userId && player.userId !== person) return failed();
 			return store(
 				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) })),
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) }), false),
 				() => {
 					player.userId = person;
 					accountsOf()?.people?.addTable(person, session.sessionId);
@@ -104,7 +104,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 			if (!next) return then(true);
 			return store(
 				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) })),
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) }), false),
 				() => {
 					Object.assign(player, next);
 					then(true);

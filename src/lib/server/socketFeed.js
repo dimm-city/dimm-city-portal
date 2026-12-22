@@ -224,7 +224,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
 				return store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId })),
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId }), false),
 					() => {
 						session.chat = chat;
 						session.chatId = chatId;

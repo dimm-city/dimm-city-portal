@@ -168,9 +168,11 @@ the handler at `/portal-api`; in your own server mount it where you like.
   that changed otherwise (earlier sittings' operations dropped), or the first write after a start, goes to a new file whole. A write a site or a host relies on
   surviving a power loss is synced to the disk before it is renamed or answered, and its folder after a rename or a new entry: a
   sitting's Start, Pause, Resume, End and close and every other site or operator call (`saveMeta` with `durable` true), a record's
-  lines, a table's files, its creation, `admin.json` and the accounts' and sign-ins' files. A fog stroke, a board command, a snapshot,
-  a chat message, a roll the record does not hold and the background writes of names, seats and activity are not synced: a power
-  loss may take the last of them, a crash of the process does not. A table's folder is then
+  lines, a table's files, its creation, `admin.json` and the accounts' and sign-ins' files. `durable` is a required argument. Every
+  file is synced before a name points at it, a write not durable too (a part, `meta.json`'s temporary file, a snapshot), so a power
+  loss never leaves `meta.json` naming a file cut short; a write not durable (a fog stroke, a snapshot, a chat message, a roll the
+  record does not hold and the background writes of names, seats and activity) syncs no folder, and a board command is not synced
+  at all (a line cut short is skipped): a power loss may take the last of them, never the table, and a crash of the process takes none. A table's folder is then
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the sweep take the folder whole.
 

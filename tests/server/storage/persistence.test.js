@@ -481,7 +481,7 @@ describe('the file store', () => {
 	test('a stored snapshot together with commands it covers: the covered ones are ignored by the hub', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);
-		await store.saveMeta(id, meta);
+		await store.saveMeta(id, meta, false);
 		for (let n = 1; n <= 5; n++) await store.appendCommand(id, cmd(n));
 		// What a crash between the two steps of a compaction leaves: the snapshot, and the commands it covers.
 		await fs.writeFile(
@@ -512,7 +512,7 @@ describe('the file store', () => {
 		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.(nd)?json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
 	});
 
-	test('a durable write is synced to the disk: each part, meta.json before its rename and the folder after, a record line; a command and a write not durable are not', async () => {
+	test('a durable write is synced to the disk: each part, meta.json before its rename and the folder after, a record line; a command is not, and a write not durable syncs its files but no folder', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);
 		const probe = await fs.open(path.join(dir, 'probe'), 'w');
@@ -541,9 +541,13 @@ describe('the file store', () => {
 			assert.ok((await syncs(() => store.appendRecord(id, 'sitting-1', ['{"n":1}']))).includes(path.join(folder, 'records', 'sitting-1.ndjson')), 'an appended record line');
 			assert.ok((await syncs(() => store.saveAdmin({ gone: [] }))).includes('admin.json.tmp'), 'admin.json');
 			assert.ok((await syncs(() => store.saveSignIns(new Map()))).some((f) => f.startsWith('signins')), 'the sign-ins');
-			assert.deepEqual(await syncs(() => store.saveMeta(id, { ...meta, chat: [{ id: 1, text: 'hi' }] })), [], 'a write not durable');
+			// A write not durable syncs its files before they are named, and no folder.
+			const light = await syncs(() => store.saveMeta(id, { ...meta, chat: [{ id: 1, text: 'hi' }] }, false));
+			assert.ok(light.includes(path.join(folder, 'chat.2.json')), 'a part file not durable');
+			assert.equal(light.at(-1), path.join(folder, 'meta.json.tmp'), 'meta.json last, before its rename');
+			assert.ok(!light.includes(folder) && !light.includes('.'), 'no folder');
 			assert.deepEqual(await syncs(() => store.appendCommand(id, cmd(1))), [], 'an appended command');
-			assert.deepEqual(await syncs(() => store.saveSnapshot(id, { uptoId: 1, elements: [] })), [], 'a snapshot');
+			assert.deepEqual(await syncs(() => store.saveSnapshot(id, { uptoId: 1, elements: [] })), [path.join(folder, 'snapshot.json.tmp'), path.join(folder, 'commands.ndjson.tmp')], 'a snapshot');
 		} finally {
 			sync.mock.restore();
 		}

@@ -118,11 +118,12 @@ export function createFileStorage(directory) {
 		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
 		 * the file of each part, replaced in one step. That rename is the write: a crash before it leaves the files `meta.json` named
 		 * before, and a part the write does not carry keeps its file. The files of a part written that `meta.json` no longer names go
-		 * after it; that cleanup cannot fail the write, and one a crash left behind goes with the part's next write. `durable`: synced
-		 * before it resolves (`diskFiles.js`).
-		 * @param {string} id @param {Record<string, any>} meta @param {boolean} [durable]
+		 * after it; that cleanup cannot fail the write, and one a crash left behind goes with the part's next write. Every file is
+		 * synced before `meta.json` names it, so a power loss never leaves `meta.json` naming a file cut short; `durable`: the folder is
+		 * synced too, so the write itself survives one (`diskFiles.js`).
+		 * @param {string} id @param {Record<string, any>} meta @param {boolean} durable
 		 */
-		async saveMeta(id, meta, durable = false) {
+		async saveMeta(id, meta, durable) {
 			const dir = dirOf(id);
 			await makeDir(dir, durable);
 			const file = path.join(dir, 'meta.json');
@@ -148,14 +149,15 @@ export function createFileStorage(directory) {
 					if (!grew) parts.itemOps = (before.itemOps ?? 0) + 1;
 					const lines = list.slice(from).map((entry) => '\n' + JSON.stringify(entry)).join('');
 					const name = path.join(dir, partFile(part, parts.itemOps));
-					if (grew) await appendTo(name, lines, durable);
-					else await writeWhole(name, lines, durable);
+					// `meta.json` counts these lines: they are on the disk first.
+					if (grew) await appendTo(name, lines, durable, true);
+					else await writeWhole(name, lines);
 					opsCount = list.length;
 					ops = { n: parts.itemOps, count: list.length, first: list[0]?.[0] ?? '', last: list.at(-1)?.[0] ?? '' };
 					continue;
 				}
 				parts[part] = (before[part] ?? 0) + 1;
-				await writeWhole(path.join(dir, partFile(part, parts[part])), JSON.stringify(meta[part]), durable);
+				await writeWhole(path.join(dir, partFile(part, parts[part])), JSON.stringify(meta[part]));
 			}
 			await replace(file, { ...core, parts, ...(opsCount === undefined ? {} : { opsCount }) }, durable);
 			if (ops) opsWritten.set(id, ops);

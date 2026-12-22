@@ -192,7 +192,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 					return store(
 						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] })),
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] }), false),
 						() => {
 							session.players.set(player.id, player);
 							if (socket.connected && !socket.data.sessionId) announce(player, secret);

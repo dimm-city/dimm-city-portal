@@ -190,7 +190,7 @@ export function createWriters({ storage }) {
 					w.meta = false;
 					try {
 						const meta = metaOf(session, {});
-						await storage?.saveMeta(id, meta);
+						await storage?.saveMeta(id, meta, false);
 						session.activeAt = meta.activeAt;
 					} catch (e) {
 						w.meta = true;

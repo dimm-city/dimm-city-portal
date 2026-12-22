@@ -211,7 +211,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 					if ('error' in result) return reply(ack, { ok: false, error: result.error });
 					return store(
 						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog })),
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog }), false),
 						() => {
 							session.fog = result.fog;
 							session.fogBytes = result.fogBytes;
