@@ -391,3 +391,37 @@ test('the name in an announcement is text: markup in a name is not made into ele
 	await expect(live.locator('*')).toHaveCount(0);
 	expect(await host.evaluate(() => window.__ran ?? null)).toBeNull();
 });
+
+test('on a phone the chat opened over an open Characters panel can be typed in and closed', async ({ participant, app }) => {
+	await app.hub.ready;
+	const { api, callers } = app.hub;
+	const as = callers.operator;
+	const room = 'phone-chat';
+	expect((await api.rooms.put(as, { room, name: 'Phone table', settings: { ruleset: 'dimm-city' } })).ok).toBe(true);
+	const started = await api.sittings.start(as, { room, op: 'pc-start' });
+	const fence = { room, sitting: started.sitting, generation: started.generation };
+	let n = 0;
+	const send = async (command, params) => {
+		const answer = await command(as, { ...fence, op: `pc-${++n}`, ...params });
+		expect(answer.ok, JSON.stringify(answer)).toBe(true);
+		return answer;
+	};
+	const ana = await send(api.seats.put, { seat: 'ana', name: 'Ana' });
+	const sheet = { type: 'dimm-city/citizen-file', revision: 1, files: [], data: { cards: [], gear: [] } };
+	await send(api.targets.put, { target: 'rook', seat: 'ana', incarnation: ana.incarnation, basics: { name: 'Rook' }, values: { hp: 9, ap: 4, dreamCredits: 1 }, sheet });
+	const invite = await send(api.seats.invite, { seat: 'ana' });
+	const page = await participant('ana');
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto(`${app.url}/?mode=join&session=${room}#seat=ana&secret=${encodeURIComponent(invite.secret)}`);
+	await expect.poll(async () => (await state(page)).inSession).toBe(true);
+
+	await page.getByText('Characters', { exact: true }).click();
+	await openChat(page);
+	// Nothing stands over the chat: the box takes a click and the text, and Close chat closes it.
+	await textbox(page).click({ timeout: 5000 });
+	await say(page, 'hello from a phone');
+	await expect(log(page).locator('p')).toHaveText(['hello from a phone']);
+	await page.getByRole('button', { name: 'Close chat' }).click({ timeout: 5000 });
+	await expect(textbox(page)).toHaveCount(0);
+	await expect(page.getByText('Characters', { exact: true })).toBeVisible();
+});

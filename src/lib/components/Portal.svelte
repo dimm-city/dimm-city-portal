@@ -189,8 +189,9 @@
 		.table-panels {
 			max-height: 40%;
 		}
-		/* A tool's menu (the dice tray) stands where the panels do: they give way while it is open */
-		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels {
+		/* A tool's menu (the dice tray) and the chat stand where the panels do: they give way while either is open */
+		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels,
+		.portal-container:has(:global(.chat-panel)) .table-panels {
 			visibility: hidden;
 		}
 	}
