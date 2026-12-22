@@ -91,7 +91,7 @@ test('End Session asks in the Portal dialog: yes ends it for everyone, every way
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await host.getByRole('button', { name: 'End Session' }).click();
-		await expectAsking(host, 'End this session for everyone?', 'End Session', 'Cancel');
+		await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End Session', 'Cancel');
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await state(host)).inSession, way).toBe(true);
@@ -99,7 +99,7 @@ test('End Session asks in the Portal dialog: yes ends it for everyone, every way
 	}
 
 	await host.getByRole('button', { name: 'End Session' }).click();
-	await expectAsking(host, 'End this session for everyone?', 'End Session', 'Cancel');
+	await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End Session', 'Cancel');
 	await yes(host).click();
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
@@ -182,7 +182,7 @@ test('window.confirm is never called by any of the four questions', async ({ par
 	expect(await host.evaluate(() => window.__confirms)).toEqual([
 		'Clear all the fog for everyone?',
 		'Ari left the table. Remove their token from the board?',
-		'End this session for everyone?'
+		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.'
 	]);
 	expect(await host.evaluate(() => window.__nativeConfirms)).toEqual([]);
 	expect(await ari.evaluate(() => window.__nativeConfirms)).toEqual([]);
