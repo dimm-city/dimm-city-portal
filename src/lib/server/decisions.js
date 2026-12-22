@@ -73,8 +73,11 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		};
 	}
 
-	/** Seats: add or rename, take away, a new invite. @param {SessionRecord} session @param {'put'|'delete'|'invite'} kind @param {Record<string, any>} p */
-	function decideSeat(session, kind, p) {
+	/**
+	 * Seats: add or rename, take away, a new invite. @param {SessionRecord} session @param {'put'|'delete'|'invite'} kind @param {Record<string, any>} p
+	 * @param {Caller['kind']} [by] - who takes a seat away: its holder is told so
+	 */
+	function decideSeat(session, kind, p, by) {
 		const id = p.seat;
 		if (typeof id !== 'string' || !ID_PATTERN.test(id)) return { error: 'A seat id is 1 to 64 letters, digits, - or _.', status: 400 };
 		const seat = session.players.get(id);
@@ -130,7 +133,8 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 					session.players.delete(id);
 					Object.assign(session, { epochs, chat, diceRolls });
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
-					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved');
+					const reason = by === 'seat' || by === 'person' ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
+					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved', reason);
 					seat.connections = 0;
 					broadcastPlayers(session);
 					startEmptyTimerIfNeeded(session);

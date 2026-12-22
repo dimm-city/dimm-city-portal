@@ -143,7 +143,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 			case 'seats.put':
 				return writeOp(session, caller, command, 'seat.put', p, 'active', () => decideSeat(session, 'put', p));
 			case 'seats.delete':
-				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p));
+				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p, caller.kind));
 			case 'seats.invite':
 				// Between sittings (before the first Start, after an End) a link names no sitting: the host is handed one before play.
 				return writeOp(session, caller, command, 'seat.invite', p, session.sittingEnded ? 'none' : 'active', () => decideSeat(session, 'invite', p));

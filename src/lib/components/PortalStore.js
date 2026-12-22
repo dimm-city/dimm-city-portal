@@ -378,7 +378,16 @@ export function connectPortal(config = {}) {
 		tellSitting(data);
 	});
 	s.on('error', onPortalError);
+	// The hub says why this page's seat has ended, just before it lets the connection go: said on the form the page goes back to.
+	for (const event of ['seatRemoved', 'ticketEnded', 'signedOut']) {
+		s.on(event, (/** @type {{ sessionId?: string, reason?: string }} */ data) => {
+			if (typeof data?.reason === 'string') endReason = data.reason;
+		});
+	}
 }
+
+/** Why the hub ended this page's seat, in words, until the page is back at the form (or back in its seat): '' when it did not say. */
+let endReason = '';
 
 /** Close the connection. Called by `Portal.svelte` when it is destroyed. */
 export function disconnectPortal() {
@@ -511,6 +520,9 @@ function onConnectError(error) {
 			resetSession();
 			invitedPortalId.set(id);
 			sessionMode.set('join');
+			// The hub said why the seat ended before it let the connection go
+			if (endReason) notice.set(endReason);
+			endReason = '';
 		}
 	} else connectionStatus.set('offline');
 }
@@ -615,7 +627,9 @@ function returnToForm(id, message, keepInvite = false) {
 	resetSession();
 	invitedPortalId.set(keepInvite && id ? id : '');
 	sessionMode.set(keepInvite ? 'join' : 'create');
-	notice.set(message);
+	// One reason: the hub's, when it said why the seat ended
+	notice.set(message && endReason ? endReason : message);
+	endReason = '';
 }
 
 /** @param {DC.PortalState & Record<string, any>} data */
@@ -641,6 +655,7 @@ function onSessionStarted(data) {
 		toast.push('You still have a seat at this table. Leave it to create or join another.', {});
 	}
 	notice.set('');
+	endReason = ''; // the seat is held again (a Resume's fresh ticket)
 	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
 	// (this page's, or the stored one); with the site's user hook there is none to keep.
 	const secret = data.secret ?? (data.rejoined ? (currentAuth().secret ?? '') : '');
@@ -797,6 +812,9 @@ function onTargetShown(shown) {
 
 /** Give one of the sitting's prepared gifts to a present participation, in the host's own name. Never rejects. @param {string} gift @param {string} target */
 export const giveGift = (gift, target) => changeItem('giftGive', { gift, target });
+
+/** The host takes a player's seat away. @param {string} seat - the seat's id */
+export const removeSeat = (seat) => changeItem('seatDelete', { seat });
 
 /**
  * Show this seat's own participation's sheet, once, to the seats here now. Never rejects.

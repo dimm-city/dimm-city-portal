@@ -215,7 +215,11 @@ export function createPortalServer(io, options = {}) {
 		},
 		why: authenticate ? 'site' : accountsFolder ? 'unreadable' : 'memory',
 		dropSockets: (key) => {
-			for (const s of io.sockets.sockets.values()) if (users.get(s)?.person === key) s.disconnect(true);
+			for (const s of io.sockets.sockets.values()) {
+				if (users.get(s)?.person !== key) continue;
+				s.emit('signedOut', { reason: 'You signed out, so you left the table.' });
+				s.disconnect(true);
+			}
 		}
 	});
 	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */

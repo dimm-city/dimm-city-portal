@@ -314,6 +314,20 @@ describe('presence, rejoin and cleanup', () => {
 		secret: payload.secret
 	});
 
+	test('the host removes a player: the player is told why and is let go, and only the host may', async () => {
+		const { host, player, joined } = await hostAndPlayer(t);
+		const other = await t.connect();
+		await joinSession(other, joined.sessionId, 'Quinn');
+		const seat = joined.player.id;
+		const refused = await emitAck(other, 'seatDelete', { op: 'r-1', ...fenceOf(other), seat });
+		assert.equal(refused.ok, false, 'a player removes nobody');
+		const done = await emitAck(host, 'seatDelete', { op: 'r-2', ...fenceOf(host), seat });
+		assert.equal(done.ok, true, JSON.stringify(done));
+		await until(() => !player.connected, 'the player let go');
+		assert.deepEqual(received(player, 'seatRemoved').map(([d]) => d.reason), ['The host removed you from the table.']);
+		await until(() => received(host, 'playersUpdated').some(([d]) => !d.players.some((/** @type {any} */ p) => p.id === seat)), 'the seat gone from the list');
+	});
+
 	test('disconnect marks the player connected:false and the record survives', async () => {
 		const { host, player, created, joined } = await hostAndPlayer(t, 'Ghost');
 		await settle();

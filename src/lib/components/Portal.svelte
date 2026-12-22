@@ -22,6 +22,7 @@
 		player as playerStore,
 		players,
 		rejoining,
+		removeSeat,
 		showPlayerList,
 		sessionId,
 		sessionName,
@@ -29,7 +30,7 @@
 		sittingPaused
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
-	import { answer, cancelQuestions, question } from './confirm.js';
+	import { answer, ask, cancelQuestions, question } from './confirm.js';
 	import { toast, toasts } from './toast.js';
 	import './styles.css';
 
@@ -51,6 +52,13 @@
 	let Editor = $state(null);
 	/** @type {import('svelte').Component<any> | null} */
 	let DiceRoller = $state(null);
+
+	/** The host takes a player's seat away, once they have said yes: the hub tells the player why. @param {{ id: string, name: string }} p */
+	async function remove(p) {
+		if (!(await ask(`Remove ${p.name} from the table? They leave it at once.`, 'Remove', 'Cancel'))) return;
+		const done = await removeSeat(p.id);
+		toast.push(done.ok ? `${p.name} was removed.` : done.error, done.ok ? {} : { classes: ['warning'] });
+	}
 
 	/** @param {unknown} e */
 	function loadFailed(e) {
@@ -112,6 +120,7 @@
 					<li class:offline={!p.connected}>
 						{p.name}
 						{#if !p.connected}<small>not connected</small>{/if}
+						{#if $isHost}<Button variant="secondary" aria-label="Remove {p.name}" onclick={() => remove(p)}>Remove</Button>{/if}
 					</li>
 				{/each}
 			</ul>

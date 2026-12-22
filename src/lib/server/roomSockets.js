@@ -225,14 +225,16 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * Disconnect a socket from its seat at once, telling it why (`event`). Its seat counts one connection fewer.
+	 * Disconnect a socket from its seat at once, telling it what happened (`event`) and, when its seat has ended, why in words
+	 * (`reason`, which the page shows). Its seat counts one connection fewer.
 	 * @param {SessionRecord} session
 	 * @param {import('socket.io').Socket} s
 	 * @param {string} event
+	 * @param {string} [reason]
 	 */
-	function dropSocket(session, s, event) {
+	function dropSocket(session, s, event, reason) {
 		const player = session.players.get(s.data.playerId);
-		s.emit(event, { sessionId: session.sessionId });
+		s.emit(event, { sessionId: session.sessionId, ...(reason ? { reason } : {}) });
 		unbind(s);
 		if (player) player.connections = Math.max(0, player.connections - 1);
 		s.disconnect(true);
@@ -243,12 +245,13 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 * let in (of one site, or of any) are disconnected, and come back with a fresh ticket.
 	 * @param {SessionRecord} session
 	 * @param {string} [site]
+	 * @param {string} [reason] - why their seats have ended, when they have (not at a Resume, after which they come back)
 	 */
-	function dropTicketSockets(session, site) {
+	function dropTicketSockets(session, site, reason) {
 		let dropped = false;
 		for (const s of socketsInRoom(session.sessionId)) {
 			if (!s.data.ticket || (site !== undefined && s.data.ticket !== site)) continue;
-			dropSocket(session, s, 'ticketEnded');
+			dropSocket(session, s, 'ticketEnded', reason);
 			dropped = true;
 		}
 		if (!dropped) return;

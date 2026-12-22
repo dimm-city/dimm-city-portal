@@ -256,7 +256,9 @@ describe('what a signed-in person gets', () => {
 		const socket = await t.connect(ana);
 		await createSession(socket);
 		const gone = new Promise((r) => socket.once('disconnect', r));
+		const told = once(socket, 'signedOut');
 		assert.equal((await t.http('DELETE', '/accounts/me', { cookie: ana })).status, 200);
+		assert.deepEqual(await told, { reason: 'You signed out, so you left the table.' }, 'the page is told why');
 		await gone;
 		// another origin's page
 		const bo = await as(t, 'Bo');

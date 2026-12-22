@@ -110,7 +110,16 @@ describe('seat tickets', () => {
 		assert.equal(socket.connected, true);
 		assert.equal((await t.table.send('DELETE', '/seats/ana')).status, 200);
 		await until(() => !socket.connected, 'the socket to be disconnected');
-		assert.equal(received(socket, 'seatRemoved').length, 1);
+		assert.deepEqual(received(socket, 'seatRemoved').map(([d]) => d.reason), ['Your seat at this table was taken away.'], 'the site took it: the holder is told so');
+		await t.close();
+	});
+
+	test('an End tells each seat let in by a ticket that the session has ended', async () => {
+		const t = await world();
+		const { socket } = await sitWith(t, ticketFor(t.table, 'ana', t.inc, 'p'));
+		assert.equal((await t.table.send('PATCH', `/sittings/${t.table.sitting}`, { state: 'ended' })).status, 200);
+		await until(() => !socket.connected, 'the socket to be disconnected');
+		assert.deepEqual(received(socket, 'ticketEnded').map(([d]) => d.reason), ['The session has ended.']);
 		await t.close();
 	});
 

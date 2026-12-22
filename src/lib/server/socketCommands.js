@@ -74,6 +74,8 @@ export function createCommandHandlers({ api, context, show, rules }) {
 		through('itemDelete', 'items.delete');
 		// The host gives one of the sitting's prepared gifts to a present participation.
 		through('giftGive', 'gifts.give');
+		// The host takes a player's seat away (the Players dialog's Remove).
+		through('seatDelete', 'seats.delete');
 		// A player shows their own sheet, once, to the seats connected now: not a command of the API, nothing is stored.
 		on('targetShow', (payload, ack) => {
 			const ctx = context(socket);

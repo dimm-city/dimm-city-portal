@@ -105,7 +105,7 @@ export function createAdmin(storage) {
  *   admin: ReturnType<typeof createAdmin>['admin'],
  *   saveAdmin: ReturnType<typeof createAdmin>['saveAdmin'],
  *   sessions: Map<string, SessionRecord>,
- *   dropTicketSockets: (session: SessionRecord, site?: string) => void
+ *   dropTicketSockets: (session: SessionRecord, site?: string, reason?: string) => void
  * }} deps
  */
 export function createSiteCommands({ admin, saveAdmin, sessions, dropTicketSockets }) {
@@ -143,7 +143,7 @@ export function createSiteCommands({ admin, saveAdmin, sessions, dropTicketSocke
 				return fail(503, 'That could not be saved. Try again.');
 			}
 			// Its tickets let nobody in now, and nobody they let in stays.
-			for (const session of sessions.values()) dropTicketSockets(session, site.id);
+			for (const session of sessions.values()) dropTicketSockets(session, site.id, 'The site that runs this table can no longer let anyone in.');
 		}
 		return { ok: true, site: site.id, revoked: true };
 	}

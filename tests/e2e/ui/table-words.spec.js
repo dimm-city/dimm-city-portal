@@ -364,3 +364,22 @@ test('a name someone at the table already has is refused at the name field, and 
 	await joinIn(twin, 'Morgan 2');
 	expect((await state(twin)).sessionId).toBe(id);
 });
+
+test('the host removes a player from the Players dialog, after a yes, and the player is told why on the form', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// A player has no Remove
+	await ari.getByRole('button', { name: 'Players' }).click();
+	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+	await host.getByRole('button', { name: 'Players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await expect(roster.getByRole('button', { name: /^Remove/ })).toHaveCount(1); // none for the host's own line
+	await roster.getByRole('button', { name: 'Remove Ari' }).click();
+	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ari from the table? They leave it at once.']);
+	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
+	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
+	await expect(ari.getByText('The host removed you from the table.')).toBeVisible();
+	await expect(ari.getByText(/no longer valid/)).toHaveCount(0);
+});

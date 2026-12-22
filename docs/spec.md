@@ -417,6 +417,16 @@ There is no other trigger.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
+**When a seat ends, the hub says why.** Just before it lets a connection go because its seat has ended, the hub sends it the
+event with a `reason` in words, which the page shows once on the form it goes back to (instead of its own guess):
+`seatRemoved({ sessionId, reason })` when the seat is taken away ("The host removed you from the table." when the host did it,
+"Your seat at this table was taken away." when a site or the operator did), `ticketEnded({ sessionId, reason? })` at an End ("The
+session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
+a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away from the
+Players dialog: Remove beside each other seat, after a yes, sends the socket command `seatDelete { op, sitting, generation, seat }`,
+which is `seats.delete` (the host's seat cannot be taken away). On a managed table it is the record's `seat.delete` line, as a
+site's would be, so the site reads it in the frozen record and the export.
+
 The words the hub sends to people (`error`'s `message`, an ack's `error`) use the screen's words: "table" for the place,
 "session" for one stretch of play at it (the protocol's sitting). They say neither "portal", "room" nor "sitting".
 
