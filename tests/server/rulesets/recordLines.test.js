@@ -12,6 +12,8 @@ const GIFTS = [
 	{ id: 'eye', name: 'Eye', data: { name: 'Eye' } }
 ];
 
+const LAMP = { name: 'Lamp', id: 'p-1' };
+
 /** Each host action, the command it is sent with and the line the record keeps of it (without the operation's own envelope). */
 const LINES = [
 	{ action: 'dimm-city/damage', input: { amount: 2 }, before: { hp: 9, ap: 4, dreamCredits: 1 }, result: { hp: 7, ap: 4, dreamCredits: 1 } },
@@ -22,13 +24,15 @@ const LINES = [
 	{ action: 'dimm-city/add', input: { kind: 'effect', ref: 'Bleeding' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } },
 	{ action: 'dimm-city/remove', input: { kind: 'ability', ref: 'ab-207' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } },
 	{ action: 'dimm-city/remove', input: { kind: 'aug', ref: 'eye' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } },
-	{ action: 'dimm-city/remove', input: { kind: 'effect', ref: 'Bleeding' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } }
+	{ action: 'dimm-city/remove', input: { kind: 'effect', ref: 'Bleeding' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } },
+	{ action: 'dimm-city/remove', input: { kind: 'gear', ref: 'p-1' }, before: { hp: 7, ap: 3, dreamCredits: 3 }, result: { hp: 7, ap: 3, dreamCredits: 3 } }
 ];
 
 test('the host’s actions are recorded as these lines: action, input, rolls and values, nothing else', async (ctx) => {
 	const t = await table(dc);
 	ctx.after(() => t.close());
-	await t.register();
+	// Gear the site sent with its own id has a Remove (the forms' test below)
+	await t.register('hero', { sheet: { ...dc.sheet, data: { ...dc.sheet.data, gear: [...dc.sheet.data.gear, LAMP] } } });
 	assert.equal((await t.room.send('PUT', `/sittings/${t.room.sitting}/gifts`, { gifts: GIFTS }, t.site.key)).status, 200);
 	for (const { action, input } of LINES) assert.equal((await t.act('hero', action, { op: opId(), input }, t.asHost())).status, 200, action);
 	await t.pause();
@@ -59,7 +63,8 @@ test('the forms the Dimm City rule set declares send exactly those commands', ()
 		send('Add an effect', { ref: 'Bleeding' }),
 		removeFrom('cards', dc.sheet.data.cards[0]),
 		removeFrom('augs', sheet.data.augs[0]),
-		removeFrom('effects', sheet.data.effects[0])
+		removeFrom('effects', sheet.data.effects[0]),
+		removeFrom('gear', LAMP)
 	];
 	assert.deepEqual(sent, LINES.map(({ action, input }) => ({ action, input })));
 	// The cards offered for an addition are the prepared ones, by name; the kinds a fixed list; nothing is typed by hand
@@ -93,4 +98,39 @@ test('what the Portal can check is said at the field, before anything is sent', 
 	assert.deepEqual(commandOf(form, 0, { n: '1.5', c: 'nope' }, { c: [{ value: 'a', label: 'A' }] }).errors, { n: 'Type a whole number, 1 to 4.', c: 'Choose one.' });
 	assert.deepEqual(commandOf(form, 0, { n: ' 2 ', t: '', c: 'a' }, { c: [{ value: 'a', label: 'A' }] }), { action: 'g/x', input: { n: 2, c: 'a' } });
 	assert.deepEqual(commandOf({ label: 'B', actions: [{ action: 'g/y', label: 'Y' }] }, 0, {}), { action: 'g/y', input: {} }, 'no inputs: the button alone');
+});
+
+const card = (actionId) => ({ abilityId: 'ab-207', revision: 3, actionId });
+
+/** Each of the owner's actions, as LINES: a card's action names its `ref`, which the line keeps. */
+const OWNER_LINES = [
+	{ action: 'dimm-city/use', ref: card('act-1'), input: {}, before: { hp: 9, ap: 4, dreamCredits: 1 }, result: { hp: 9, ap: 2, dreamCredits: 1 } },
+	{ action: 'dimm-city/use', ref: card('act-3'), input: { ap: 1 }, before: { hp: 9, ap: 2, dreamCredits: 1 }, result: { hp: 9, ap: 1, dreamCredits: 1 } },
+	{ action: 'dimm-city/adjust-spend', ref: card('act-2'), input: { debit: { dreamCredits: 1 }, reason: 'carried Ben too' }, before: { hp: 9, ap: 1, dreamCredits: 1 }, result: { hp: 9, ap: 1, dreamCredits: 0 } },
+	{ action: 'dimm-city/spend', input: { ap: 1 }, before: { hp: 9, ap: 1, dreamCredits: 0 }, result: { hp: 9, ap: 0, dreamCredits: 0 } },
+	{ action: 'dimm-city/damage', input: { amount: 2 }, before: { hp: 9, ap: 0, dreamCredits: 0 }, result: { hp: 7, ap: 0, dreamCredits: 0 } }
+];
+
+test('the owner’s actions and a correction of a value are recorded as these lines, nothing else', async (ctx) => {
+	const t = await table(dc);
+	ctx.after(() => t.close());
+	await t.register();
+	for (const { action, ref, input } of OWNER_LINES) assert.equal((await t.act('hero', action, { op: opId(), ...(ref ? { ref } : {}), input })).status, 200, action);
+	assert.equal((await t.room.send('POST', '/targets/hero/values', { expect: OWNER_LINES.length + 1, set: { ap: 3 } }, t.asAna())).status, 200);
+	await t.pause();
+	const ops = (await t.read()).ops;
+	const lines = ops.filter((o) => o.type === 'action');
+	assert.deepEqual(
+		lines.map((o) => [o.actor.seat, Object.keys(o.data).sort()]),
+		OWNER_LINES.map((l) => ['ana', ['action', 'before', 'input', ...(l.ref ? ['ref'] : []), 'result', 'rev', 'rolls']])
+	);
+	assert.deepEqual(
+		lines.map(({ data: { action, ref, input, rolls, before, result } }) => ({ action, ...(ref ? { ref } : {}), input, rolls, before, result })),
+		OWNER_LINES.map((l) => ({ ...l, rolls: [] }))
+	);
+	const corrections = ops.filter((o) => o.type === 'values.correct');
+	assert.deepEqual(
+		corrections.map((o) => [o.actor.seat, o.data]),
+		[['ana', { expect: OWNER_LINES.length + 1, set: { ap: 3 }, rev: OWNER_LINES.length + 2, before: { hp: 7, ap: 0, dreamCredits: 0 }, result: { hp: 7, ap: 3, dreamCredits: 0 } }]]
+	);
 });
