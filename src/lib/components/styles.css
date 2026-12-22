@@ -47,11 +47,6 @@
     font: inherit;
 }
 
-:where(.portal-container) a {
-    text-decoration: none;
-    color: inherit;
-}
-
 :where(.portal-container) ul[role='list'],
 :where(.portal-container) ol[role='list'] {
     list-style: none;

@@ -125,10 +125,6 @@
 	ul {
 		margin-left: var(--dc-space-xl);
 	}
-	/* A link in running text is told by its line too, not by its colour alone */
-	p a {
-		text-decoration: underline;
-	}
 	li {
 		margin-left: var(--dc-space-md);
 	}

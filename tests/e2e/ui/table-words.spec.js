@@ -316,6 +316,25 @@ test('the about page says what the Portal is, in a main landmark and a title of 
 	await expect(page.getByLabel('Your Name')).toBeVisible();
 });
 
+test('a link in running text has the library\'s link look, underlined, on every page that has one', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	const look = (link) => link.evaluate((a) => [getComputedStyle(a).textDecorationLine, getComputedStyle(a).color]);
+	const linkColour = () => page.evaluate(() => {
+		const probe = document.createElement('span');
+		probe.style.color = 'var(--dc-link)';
+		document.querySelector('.portal-container').append(probe);
+		const colour = getComputedStyle(probe).color;
+		probe.remove();
+		return colour;
+	});
+	await page.goto(app.url);
+	expect(await look(page.getByRole('link', { name: 'Your tables' }))).toEqual(['underline', await linkColour()]);
+	await page.goto(`${app.url}/about`);
+	expect(await look(page.getByRole('main').getByRole('link', { name: 'GitHub', exact: true }))).toEqual(['underline', await linkColour()]);
+	await page.goto(`${app.url}/no-such-page`);
+	expect(await look(page.getByRole('link', { name: 'Go to the front page' }))).toEqual(['underline', await linkColour()]);
+});
+
 test('the footer’s links say where they go in words, each the same size, on one line', async ({ participant, app }) => {
 	const page = await participant('visitor');
 	await page.goto(app.url);
