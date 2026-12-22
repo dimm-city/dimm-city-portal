@@ -8,6 +8,7 @@ import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from '../helpers/fixtures.js';
 import { layoutProblems, toasts } from '../helpers/portal.js';
 import { createPortalToken } from '../../../src/lib/server/token.js';
+import { pathWithFakes } from '../../server/sharing/fakes.js';
 
 /** The secret the built server is started with (PORTAL_AUTH_SECRET). The pages of the tests below carry no token: they are guests. */
 const AUTH_SECRET = 'the secret of the production tests';
@@ -239,6 +240,65 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await ari.getByLabel('Your Name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+});
+
+test('HOME_SHARING: the host picks a way in when they invite, and the link they copy lets a friend join and nobody open a table', async ({
+	participant,
+	extraServers
+}) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-home-'));
+	try {
+		const { PATH, state } = await pathWithFakes(path.join(dir, 'bin'));
+		const url = await extraServers(await freePort(), { HOME_SHARING: 'on', DATA_DIR: path.join(dir, 'data'), PATH });
+		const host = await participant('host');
+		await host.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+		await host.goto(url);
+		// The front page has a link to the settings, and nothing of them.
+		await expect(host.getByRole('link', { name: 'Settings' })).toBeVisible();
+		await expect(host.locator('[data-sharing]')).toHaveCount(0);
+		await host.getByLabel('Your Name').fill('Dana');
+		await host.getByLabel('Table Name').fill('Friday Game');
+		await host.getByRole('button', { name: 'Create', exact: true }).click();
+		await host.getByRole('button', { name: 'Copy invite link' }).click();
+		const dialog = host.getByRole('dialog', { name: 'Invite your friends' });
+		await dialog.getByRole('button', { name: 'Use a quick link' }).click();
+		await dialog.getByRole('button', { name: 'Copy invite link' }).click();
+		const invite = new URL(await host.evaluate(() => navigator.clipboard.readText()));
+		expect(invite.origin).toBe('https://quiet-lamp-river-1.trycloudflare.com');
+
+		// What the service does with a request for that address: it brings it to the door.
+		const door = await fs.readFile(path.join(state, 'door'), 'utf8');
+		const ari = await participant('ari');
+		await ari.goto(door + invite.pathname + invite.search);
+		await ari.getByLabel('Your Name').fill('Ari');
+		await ari.getByRole('button', { name: 'Join', exact: true }).click();
+		await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+
+		const stranger = await participant('stranger');
+		await stranger.goto(door);
+		await expect(stranger.getByRole('heading', { name: 'You need an invite link' })).toBeVisible();
+		await expect(stranger.getByRole('button', { name: 'Create', exact: true })).toBeHidden();
+		await stranger.goto(`${door}/settings`);
+		await expect(stranger.getByRole('heading', { name: 'Sign-in providers' })).toBeVisible();
+		await expect(stranger.getByText('Playing online')).toHaveCount(0);
+		const socket = connectClient(door, { path: '/portal-hub', forceNew: true, transports: ['websocket'] });
+		const said = await new Promise((resolve) => {
+			socket.once('connect', () => socket.emit('createSession', { name: 'x', player: { name: 'Eve' } }));
+			socket.once('sessionCreated', () => resolve('created'));
+			socket.once('error', (e) => resolve(e.message));
+		});
+		socket.close();
+		expect(said).toBe('Only the host opens tables here. Ask them for an invite link.');
+
+		// The settings page turns it off, and the address is gone from the next link.
+		const again = await host.context().newPage();
+		await again.goto(`${url}/settings`);
+		await expect(again.getByText(invite.origin)).toBeVisible();
+		await again.getByRole('button', { name: 'Stop sharing' }).click();
+		await expect(again.getByRole('button', { name: 'Use a quick link' })).toBeVisible();
+	} finally {
+		await fs.rm(dir, { recursive: true, force: true });
+	}
 });
 
 test('ADDRESS_HEADER: the client address is the last value of that header, and the header means nothing when it is not set', async ({

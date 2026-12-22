@@ -859,7 +859,7 @@ settings, a message, a roll, a snapshot, and the last seat leaving an API table 
 played with board strokes and no writes); both sweeps count from it. A table with a seat connected is skipped. A table with an ended
 sitting whose record is not acknowledged is never deleted, whoever opened it (design section 4).
 
-**The built-in screens** (step 5; `src/routes/admin`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
+**The built-in screens** (step 5; `src/routes/admin`, `src/routes/settings`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
 - `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
@@ -890,6 +890,8 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   export`, `Acknowledge`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End and Revoke open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
+- `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`): "Playing online", for the host of a
+  Portal at home (`HOME_SHARING`, below; the front page links here only for them), and the sign-in providers (4.12), for the operator, who is asked for the key on a press.
 - `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
   host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
@@ -1094,7 +1096,7 @@ Code: `src/lib/server/accounts/`.
 - **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest is told to sign
   in); sites and the operator still open tables through the API.
 - **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
-  `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/admin`. The front page does not ask a signed-in person for a name.
+  `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/settings`. The front page does not ask a signed-in person for a name.
 
 ## 5. Client behaviour
 
@@ -1528,7 +1530,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - SvelteKit 3 reads its configuration only from the `sveltekit(...)` plugin in `vite.config.js`;
   there is no `svelte.config.js`. The adapter is `@sveltejs/adapter-node`. Toolchain: SvelteKit 3,
   Vite 8, `@sveltejs/vite-plugin-svelte` 7, adapter-node 6, TypeScript 6 (`@sveltejs/package` 2 and `svelte-check` 4 are unchanged).
-  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` (public, read at run time); SvelteKit 3 exposes only
+  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` and `HOME_SHARING` (public, read at run time); SvelteKit 3 exposes only
   declared variables. The routes import `src/lib` by relative path (the `$lib` alias was
   removed in SvelteKit 3). There is no other deployment
   target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
@@ -1566,16 +1568,27 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
   directory are not supported.
+- `HOME_SHARING`: `on`, together with `DATA_DIR`, is for a Portal on the host's own computer (docs/home.md): `server.js` makes `createSharing({ server, dir })`
+  (`sharing.js`; not in the package). The host picks `cloudflare` (a quick tunnel: `cloudflared tunnel --url`) or `tailscale` (`tailscaled` with userspace networking, `tailscale up --json`,
+  `tailscale funnel`); the program runs as a child process, is started again 10 seconds after it ends, and ends with the server. The choice is kept in `DATA_DIR/sharing.json`, so it is on again after a restart.
+  The tunnel leads to a second listener on a random port of `127.0.0.1`, which sets `x-portal-visitor` (always, over whatever the request carried) to the address the service names (`cf-connecting-ip`, or the
+  `x-forwarded-for` Tailscale sets) and hands the request to the main server. A request is the **host's** when it has no `x-portal-visitor` and its `Host` is `localhost`, `127.0.0.1` or `[::1]` (another name that leads to
+  this computer is not), so the port is to be published on `127.0.0.1` only. A visitor's address is what `limits.address` answers, and a visitor's `createSession` is refused.
+  `/portal-api/sharing`: `GET` answers the host `{ ok, service, state, url?, link?, error? }` with `state` one of `off`, `starting`, `sign-in`, `approve` (`link` is where the person does that), `on` (`url` is the address), and a visitor
+  `{ ok, visitor: true }`; `PUT ?service=` and `DELETE` turn it on and off, for the host only and with the page's own `Origin` (403 otherwise). Unset, none of this is there.
+  The page (`src/routes/sharing.js`) reads the state every 2 seconds. While it is `on`, invite links and play links carry `url` in place of the page's own origin; while it is not, asking for the invite link opens the choice in a dialog.
+  A visitor with no invite link is told they need one, in place of the form.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
   handler; `503` once the hub's storage or keys failed to become ready (`ready` rejected: a `DATA_DIR` it cannot write). The image's `HEALTHCHECK` calls it with Node.
-- `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci` and `npm run build`; the run stage holds
-  `build/`, `server.js`, `src/lib/server/`, `package.json`, `package-lock.json` and `npm ci --omit=dev`
-  (adapter-node leaves `dependencies` external), runs as `node`, with `DATA_DIR=/data` (created and owned by `node` before
+- `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci`, `npm run build` and `npm prune --omit=dev`; the run stage holds
+  `build/`, `server.js`, `sharing.js`, `src/lib/server/`, `package.json`, `package-lock.json`, the build stage's `node_modules`
+  (adapter-node leaves `dependencies` external) and `cloudflared`, `tailscale` and `tailscaled` from their official images, at fixed versions, runs as `node`, with `DATA_DIR=/data` (created and owned by `node` before
   `VOLUME /data`), `PORT=3000` and `CMD ["node", "server.js"]`. `compose.yaml` maps the port, mounts the named volume
   `portal-data` on `/data` and lists the variables `server.js` reads. The CI job `docker` builds the image, runs it with a
   named volume, checks `/healthz` and the front page, creates a session and a player seat
   (`.github/scripts/session-survives-restart.mjs`), restarts the container and rejoins both with the kept credentials
-  (4.5), comparing the seats and `commandsSince(0)`.
+  (4.5), comparing the seats and `commandsSince(0)`. On `main`, once every other job has passed, the job `publish` pushes the image to
+  `ghcr.io/dimm-city/dimm-city-portal` for amd64 and arm64.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
   the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
   server.

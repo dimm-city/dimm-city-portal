@@ -1,0 +1,62 @@
+# Host a game from home
+
+You need a computer with [Docker Desktop](https://www.docker.com/products/docker-desktop/) running. Your friends need a browser and nothing else. There is no
+router to set up.
+
+## 1. Start the Portal
+
+Open **PowerShell** (Windows) or **Terminal** (Mac), paste this line and press Enter:
+
+```sh
+docker run -d --name portal --pull always --restart unless-stopped -p 127.0.0.1:3000:3000 -v portal-data:/data -e HOME_SHARING=on ghcr.io/dimm-city/dimm-city-portal
+```
+
+Then open <http://localhost:3000> in your browser. You do this once: the Portal starts again by itself with Docker.
+
+## 2. Open a table and invite your friends
+
+1. Type your name and a name for the table, and press **Create**.
+2. Press **Copy invite link**. The first time, the Portal asks how your friends reach it. Pick one:
+
+   | | Quick link | Permanent address |
+   | --- | --- | --- |
+   | Good for | one evening | a game that goes on |
+   | Account | none | a free Tailscale account (the free plan is for personal use) |
+   | Set-up | one press, a few seconds | two pages to say yes on, a few minutes, once |
+   | The address | changes when the Portal restarts | stays the same |
+   | Run by | [Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/), which does not promise it is always up | [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) |
+
+3. Press **Copy invite link** and send it (not the address in your own browser's bar: `localhost` leads your friends nowhere). They open it, type their
+   name, and are at your table.
+
+Keep playing at `http://localhost:3000` yourself. To change or stop how friends reach you, open **Settings** on the front page.
+
+With a quick link, a restart gives a new address, where your friends' browsers do not know their seats: send the new invite link, or give a player their
+old seat with a link of their own (**Your tables**, **Manage**, **Seats**).
+
+## Is it safe?
+
+- Nothing on your computer or home network is opened but the Portal. Your router stays closed, and the connection is encrypted (`https`).
+- Only you, at your own computer, open tables and change these settings. Your friends can join a table, and only with its invite link. Someone who finds the
+  address alone sees "You need an invite link".
+- Everyone who has a table's invite link can join it, so send it only to the people you play with.
+- **Stop sharing** in Settings closes the address at once.
+- With Tailscale, your other devices signed in to the same Tailscale account can open the Portal too.
+
+## If something does not work
+
+- **"Cannot be reached right now".** The Portal keeps trying. Check that the computer is online. Some work and school networks block these services.
+- **A permanent address that stays at "Getting your address…".** A new one can take a few minutes, sometimes ten, the first time.
+- **The Portal asks you to sign in to Tailscale again.** Tailscale asks for that every 180 days. To stop it, find `dimm-city-portal` on
+  Tailscale's [Machines](https://login.tailscale.com/admin/machines) page and choose **Disable key expiry**.
+- **Your friends lose the table when you walk away.** The computer went to sleep: turn sleep off while you play.
+- **To get a new version,** run `docker rm -f portal`, then the line from step 1 again. Your tables are kept.
+
+## How it works
+
+For people who run or change the Portal. `HOME_SHARING=on` turns this on, and it needs `DATA_DIR`. The image holds `cloudflared` and Tailscale; `sharing.js`
+runs the one that was picked and starts it again when it ends. The choice is kept in `sharing.json`, and Tailscale's sign-in in `tailscale/`, in the data folder.
+
+What comes from the internet comes in by a listener of its own that only that program reaches. It marks each request as a visitor's, with the visitor's own
+address for the per-address limits. The host is whoever opens the Portal as `localhost`, so **publish the port on `127.0.0.1` only**, as above: do not set
+`HOME_SHARING` on a Portal behind a proxy or open to a network.

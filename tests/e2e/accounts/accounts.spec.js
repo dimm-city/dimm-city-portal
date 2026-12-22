@@ -6,7 +6,7 @@ import { createSession } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
-// Accounts on a standalone Portal (docs/accounts.md): the providers on /admin, signing in, "Your tables" on any device, hosting without a
+// Accounts on a standalone Portal (docs/accounts.md): the providers on /settings, signing in, "Your tables" on any device, hosting without a
 // host link. The providers are stand-ins that bounce the browser straight back with a code, as a provider that has the person's consent
 // would; nothing reaches the network. The tests of a file share one hub, so they run one after another.
 
@@ -24,12 +24,13 @@ test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(direct
 
 const SECRET = 'e2e-client-secret-value';
 
-async function operatorOpensAdmin(page, app) {
+async function operatorOpensSettings(page, app) {
 	await app.hub.ready;
-	await page.goto(app.url + '/admin');
+	await page.goto(app.url + '/settings');
+	await page.getByRole('button', { name: 'Set up sign-in' }).click();
 	await page.getByLabel('Operator key').fill(app.hub.operatorKey);
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page.getByRole('heading', { name: 'Sign-in providers', exact: true })).toBeVisible();
+	await expect(page.locator('[data-provider="google"]')).toBeVisible();
 }
 
 /** A visitor with no provider on sees no sign-in anywhere. */
@@ -44,7 +45,7 @@ test('with no provider on, a Portal is as it was: no sign-in control, and the ac
 
 test('the operator turns a provider on; the redirect address is shown, the secret never again; turning it off removes it', async ({ participant, app }) => {
 	const operator = await participant('operator');
-	await operatorOpensAdmin(operator, app);
+	await operatorOpensSettings(operator, app);
 	const google = operator.locator('[data-provider=google]');
 	await expect(google.getByLabel('Redirect address to register with Google')).toHaveValue(`${app.url}/portal-api/accounts/google/callback`);
 	await google.getByLabel('Google client id').fill('the-client-id');
@@ -173,7 +174,7 @@ test('the screens fit 375px with the text doubled: the providers, the sign-in, t
 	await fetch(`${app.url}/portal-api/accounts/providers/google`, { method: 'PUT', headers: { authorization: `Bearer ${app.hub.operatorKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ clientId: 'id', clientSecret: SECRET }) });
 	const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 	const operator = await participant('operator', { viewport: { width: 375, height: 700 } });
-	await operatorOpensAdmin(operator, app);
+	await operatorOpensSettings(operator, app);
 	await operator.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 	expect(await fits(operator)).toBe(true);
 	const guest = await participant('guest', { viewport: { width: 375, height: 700 } });

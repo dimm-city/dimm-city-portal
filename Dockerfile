@@ -1,16 +1,23 @@
-FROM node:22-alpine AS build
+# The programs a Portal at home is shared with (sharing.js, which reads what they print: change a version with its tests).
+FROM cloudflare/cloudflared:2026.12.2 AS cloudflared
+FROM tailscale/tailscale:v1.104.7 AS tailscale
+
+# On the building machine's own platform: the app and what it depends on are the same files on every platform.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000
 WORKDIR /app
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/
+COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
-COPY server.js ./
+COPY --from=build /app/node_modules ./node_modules
+COPY server.js sharing.js ./
 COPY src/lib/server ./src/lib/server
 # The one file outside it that the hub reads: the file limits the browser shares.
 COPY src/lib/fileLimits.js ./src/lib/fileLimits.js
