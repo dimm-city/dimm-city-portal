@@ -362,6 +362,9 @@ export function connectPortal(config = {}) {
 	s.on('targetChanged', onTargetChanged);
 	s.on('targetRemoved', onTargetRemoved);
 	s.on('targetShown', onTargetShown);
+	// The owner hid a sheet they showed: this seat's copy goes, back to what it may see of the character.
+	s.on('targetHidden', (/** @type {{ id?: string }} */ data) =>
+		targets.update((all) => all.map((t) => (t.id !== data?.id || !t.shown ? t : { id: t.id, basics: t.basics }))));
 	s.on('targetNotice', onTargetNotice);
 	s.on('giftsChanged', (/** @type {{ gifts?: any[] }} */ data) => gifts.set(Array.isArray(data?.gifts) ? [...data.gifts] : []));
 	s.on('newCommand', onNewCommand);
@@ -837,9 +840,29 @@ export async function showSheet(target) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was shown.' };
 	try {
 		const result = await socket.timeout(10000).emitWithAck('targetShow', { target });
+		if (result?.ok) markShown(target, true);
 		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not show it.' };
 	} catch {
 		return { ok: false, error: 'The connection dropped; it may or may not have been shown.' };
+	}
+}
+
+/** Whether this seat's own sheet stands shown to the table (`shownToTable`, which the join payload carries too). @param {string} id @param {boolean} on */
+const markShown = (id, on) => targets.update((all) => all.map((t) => (t.id === id ? { ...t, shownToTable: on } : t)));
+
+/**
+ * Hide this seat's own sheet it showed: the other seats drop their copy at once. Never rejects.
+ * @param {string} target
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+export async function hideSheet(target) {
+	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was hidden.' };
+	try {
+		const result = await socket.timeout(10000).emitWithAck('targetHide', { target });
+		if (result?.ok) markShown(target, false);
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not hide it.' };
+	} catch {
+		return { ok: false, error: 'The connection dropped; it may or may not have been hidden.' };
 	}
 }
 

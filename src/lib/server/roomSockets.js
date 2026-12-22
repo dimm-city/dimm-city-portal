@@ -5,9 +5,8 @@
 
 import { itemFor } from './items.js';
 import { owns } from './callers.js';
-import { targetFor } from './targets.js';
 import { socketPerson } from './seats.js';
-import { viewer, playersView } from './views.js';
+import { viewer, playersView, seatsTarget, shownSheets } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -75,14 +74,14 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * Tell each seat what a participation change is to it, as `tellItem` does: through `targetFor` alone. A seat
+	 * Tell each seat what a participation change is to it, as `tellItem` does: through `seatsTarget` alone. A seat
 	 * that loses the copy and the totals (the audience narrowed, the participation left) is sent the smaller view.
 	 * @param {SessionRecord} session
 	 * @param {Target|null} before
 	 * @param {Target|null} after
 	 */
 	function tellTarget(session, before, after) {
-		tellView(session, targetFor, 'targetChanged', 'targetRemoved', before, after);
+		tellView(session, (who, t) => seatsTarget(session, who, t), 'targetChanged', 'targetRemoved', before, after);
 	}
 
 	/**
@@ -109,6 +108,22 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			const seat = session.players.get(s.data.playerId);
 			if (seat && seat.id !== target.seat) s.emit('targetShown', shown);
 		}
+		shownSheets(session).add(target.id);
+		return { ok: true };
+	}
+
+	/**
+	 * The owner hides a sheet they showed: every other seat connected now drops its copy at once (`targetHidden`). @param {SessionRecord} session
+	 * @param {import('./callers.js').Caller} caller @param {unknown} id
+	 */
+	function hideTarget(session, caller, id) {
+		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
+		if (!target || !owns(caller, target)) return { ok: false, error: 'You can hide only a character you play here.' };
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat && seat.id !== target.seat) s.emit('targetHidden', { id: target.id });
+		}
+		shownSheets(session).delete(target.id);
 		return { ok: true };
 	}
 
@@ -352,5 +367,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellOwner, showTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

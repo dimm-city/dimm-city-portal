@@ -20,11 +20,12 @@ const wire = ({ status: _status, ...answer }) => answer;
  *   api: (command: string, caller: Caller, params: Record<string, any>) => Promise<Record<string, any>>,
  *   context: (socket: import('socket.io').Socket) => { session: SessionRecord, player: PlayerRecord }|null,
  *   show: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
+ *   hide: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
  *   rules: { hostCommands: import('./rateLimit.js').Rule|null, playerCommands: import('./rateLimit.js').Rule|null }
  * }} deps - `api`: the hub's one entry; `context`: the seat a socket is bound to (roomSockets.js); `show`: a player's one-time
  *   Show of their own sheet (`showTarget`, roomSockets.js), held to the seat's command limit as every API command is (`writeOp`)
  */
-export function createCommandHandlers({ api, context, show, rules }) {
+export function createCommandHandlers({ api, context, show, hide, rules }) {
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerCommands({ socket, on, callerOf }) {
 		/**
@@ -83,6 +84,14 @@ export function createCommandHandlers({ api, context, show, rules }) {
 			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
 			if (wait) return reply(ack, refusal(wait));
 			reply(ack, show(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
+		});
+		// The owner hides a sheet they showed: the other seats drop it at once.
+		on('targetHide', (payload, ack) => {
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
+			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
+			if (wait) return reply(ack, refusal(wait));
+			reply(ack, hide(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
 		});
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');

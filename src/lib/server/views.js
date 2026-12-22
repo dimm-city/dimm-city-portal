@@ -120,7 +120,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
 		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
-		targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
+		targets: [...session.targets.values()].map((target) => seatsTarget(session, viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.
 		...(seat.host ? { gifts: giftsView(session) } : {}),
 		ruleset: ruleSetFor(pinned),
@@ -141,6 +141,25 @@ export function giftsView(session) {
 		if (type === 'gift.give') given.set(data.gift, [...(given.get(data.gift) ?? []), target]);
 	}
 	return (session.gifts ?? []).map((gift) => ({ ...gift, givenTo: given.get(gift.id) ?? [] }));
+}
+
+/**
+ * The sheets shown to the table and not hidden since, by participation id: held in memory with the table, as the copies the other
+ * seats were sent are, and never stored. A new sitting starts with none (its participations are new). @param {SessionRecord} session
+ */
+export function shownSheets(session) {
+	const held = /** @type {any} */ (session);
+	if (held.shownFor !== session.sittingId) Object.assign(held, { shownFor: session.sittingId, shown: new Set() });
+	return /** @type {Set<string>} */ (held.shown);
+}
+
+/**
+ * A participation as a seat is sent it (`targetFor`), its owner told whether it stands shown to the table (`shownToTable`).
+ * @param {SessionRecord} session @param {Parameters<typeof targetFor>[0]} who @param {Parameters<typeof targetFor>[1]} target
+ */
+export function seatsTarget(session, who, target) {
+	const t = targetFor(who, target);
+	return t?.mine && shownSheets(session).has(t.id) ? { ...t, shownToTable: true } : t;
 }
 
 /** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */

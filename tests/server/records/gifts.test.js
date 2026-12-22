@@ -189,6 +189,27 @@ describe('Give', () => {
 });
 
 describe('Show', () => {
+	test('the owner hides a sheet they showed: the other seats drop it at once, and the owner\u2019s page still says it after a reload (M23)', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		await t.register('hero');
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
+		const ownHero = (socket) => received(socket, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero');
+		assert.equal(ownHero(ana).shownToTable, undefined);
+		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.equal(ownHero(again).shownToTable, true, 'the owner\u2019s reloaded page is told it stands shown');
+		assert.equal(ownHero(bo).shownToTable, undefined);
+		assert.equal((await emitAck(bo, 'targetHide', { target: 'hero' })).ok, false, 'only its player hides it');
+		assert.deepEqual(await emitAck(again, 'targetHide', { target: 'hero' }), { ok: true });
+		await until(() => received(bo, 'targetHidden').length, 'bo told');
+		assert.deepEqual(received(bo, 'targetHidden'), [[{ id: 'hero' }]]);
+		assert.equal(received(ana, 'targetHidden').length, 0, 'not sent to its own seat');
+		const after = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.equal(ownHero(after).shownToTable, undefined, 'hidden stays hidden after a reload');
+	});
+
 	test('a player shows their own sheet once to the seats present; not to a later join or a reconnect, and nothing is recorded', async (ctx) => {
 		const t = await world();
 		ctx.after(() => t.close());

@@ -62,7 +62,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await expect.poll(() => gear(bo)).toEqual(['Lantern']);
 	await expect.poll(async () => (await toasts(bo)).includes("Rook's sheet was shown: it is under Characters.")).toBe(true);
 	// The owner is told once, on the sheet, for how long and to whom; the receiver what it means
-	await expect(anaPage.getByRole('status').filter({ hasText: 'Shown to the seats here now, as it is now.' })).toBeVisible();
+	await expect(anaPage.getByRole('status').filter({ hasText: 'Shown to the table:' })).toBeVisible();
 	expect((await toasts(anaPage)).some((t) => /sheet was shown|Shown to the table/.test(t))).toBe(false);
 	await bo.getByText('Characters', { exact: true }).click();
 	await expect(bo.getByText('Shown to you by its player, as it was then. It stays here until you reload or leave.')).toBeVisible();
@@ -77,8 +77,20 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await host.getByText('Gifts (2)', { exact: true }).click();
 	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
 	await expect(host.locator('[data-gift="rope"]').getByRole('status')).toHaveText('Given to Rook.');
-	await show.click();
+	await anaPage.getByRole('button', { name: 'Show again' }).click();
 	await expect.poll(() => gear(bo)).toEqual(['Lantern', 'Rope']);
+	// The mark stands after the owner's reload; Hide takes the sheet from Bo at once, and stays hidden after a reload (M23)
+	await anaPage.reload();
+	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
+	await anaPage.getByText('Characters', { exact: true }).click();
+	await expect(anaPage.getByRole('status').filter({ hasText: 'Shown to the table:' })).toBeVisible();
+	await anaPage.getByRole('button', { name: 'Hide my sheet' }).click();
+	await expect.poll(() => gear(bo)).toBeNull();
+	await expect(bo.getByText('Shown to you by its player')).toHaveCount(0);
+	await anaPage.reload();
+	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
+	await anaPage.getByText('Characters', { exact: true }).click();
+	await expect(anaPage.getByRole('button', { name: 'Show my sheet to the table' })).toBeVisible();
 
 	// Bo's page embeds the Portal with onSitting (the same module the page uses, connected again with the callback).
 	await inApp(bo, ({ m }, id) => {

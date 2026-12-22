@@ -1,9 +1,9 @@
 <script>
 	// The characters at the table, drawn from the table's rule set: DATA it gives (labels, fields, the buttons of actions), never
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try.
-	import { Button, Field } from '@dimm-city/ui';
+	import { Button, ButtonRow, Field } from '@dimm-city/ui';
 	import { Fold, Notice } from '@dimm-city/ui/game';
-	import { correctValues, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
+	import { correctValues, hideSheet, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { entriesAt, fileIdOf, sheetHref, valueAt } from './participationView.js';
 	import Picture from './Picture.svelte';
@@ -22,15 +22,12 @@
 		notice = '';
 	});
 
-	/** The sheets this seat has shown, this time at the table. @type {string[]} */
-	let shownNow = $state([]);
-	/** @param {string} id */
-	async function show(id) {
+	/** Show or hide this seat's own sheet to the table. @param {string} id @param {boolean} on */
+	async function show(id, on = true) {
 		busy = `${id}|show`;
-		const result = await showSheet(id);
+		const result = await (on ? showSheet(id) : hideSheet(id));
 		busy = '';
 		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
-		if (!shownNow.includes(id)) shownNow = [...shownNow, id];
 	}
 
 	/** @param {unknown} v */
@@ -193,8 +190,15 @@
 
 						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
-							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
-							{#if shownNow.includes(target.id)}<small role="status">Shown to the seats here now, as it is now. A seat that joins later does not see it; show it again for them or after a change.</small>{/if}
+							{#if target.shownToTable}
+								<small role="status">Shown to the table: the seats here then see it as it was. A seat that joins later does not; show it again for them or after a change.</small>
+								<ButtonRow>
+									<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
+									<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
+								</ButtonRow>
+							{:else}
+								<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+							{/if}
 						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}
