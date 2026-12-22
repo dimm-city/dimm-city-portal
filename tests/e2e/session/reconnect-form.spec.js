@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state } from '../helpers/portal.js';
 
 // No storage: a hub that has no session to give back answers a rejoin with `rejoinFailed`.
 const status = (page) => inApp(page, ({ m, g }) => ({ inSession: g(m.inSession), connection: g(m.connectionStatus), connected: m.socket?.connected }));
@@ -22,7 +22,8 @@ test('the session ends while a player is reconnecting: on the form the page is c
 	fns.splice(fns.indexOf(slow), 1);
 	expect(await status(ari)).toMatchObject({ connection: 'connected', connected: true });
 	expect(await ari.locator('.notice').allTextContents()).not.toContain('Cannot reach the server. Retrying...');
-	expect((await toasts(ari)).length).toBeGreaterThan(0);
+	// Ari is told on the form why the table is gone (a toast that the connection was lost is no longer shown: Minor 18)
+	await expect(ari.getByRole('status').filter({ hasText: 'You are no longer at that table; it may have ended.' })).toBeVisible();
 });
 
 test('a page that opened an invitation and finds the portal gone after a restart gets the create form, not an invitation that leads nowhere', async ({
