@@ -1140,7 +1140,7 @@ Code: `src/lib/server/accounts/`.
   The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
   the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
-  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
+  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
