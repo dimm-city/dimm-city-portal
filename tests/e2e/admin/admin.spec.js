@@ -275,6 +275,15 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(row).toHaveCount(0);
 	});
 
+	test('each table the browser hosts has a way to its host panel', async ({ participant, app }) => {
+		const visitor = await participant('visitor');
+		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await visitor.locator(`[data-table="${id}"]`).getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await expect(visitor).toHaveURL(new RegExp(`/tables/${id}`));
+		await expect(visitor.getByRole('heading', { name: 'Seats' })).toBeVisible();
+	});
+
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');
