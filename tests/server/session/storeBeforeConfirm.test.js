@@ -1,6 +1,4 @@
 import { test, describe, after } from 'node:test';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startHub, createSession, joinSession, received, settle, emitAck, addElement, strokeElem, fenceOf } from '../fixtures.js';
@@ -391,37 +389,5 @@ describe('review: a write that failed after it reached the disk', () => {
 		const ids = (await emitAck(back.socket, 'commandsSince', 0)).commands.map((c) => c.data.data.elemData.id);
 		assert.deepEqual(ids, ['confirmed']);
 		await second.close();
-	});
-});
-
-describe('data stored before sittings', () => {
-	test('loads, gets a sitting and a generation that it keeps, and still answers a repeat from its log', async () => {
-		const dir = await tmpDir();
-		const first = await startHub({ storage: createFileStorage(dir) });
-		const hostSocket = await first.connect();
-		const created = await createSession(hostSocket);
-		assert.deepEqual(await post(hostSocket, cmd('a'), 1), { ok: true, id: 1 });
-		await first.hub.flush();
-		await first.close();
-		const file = path.join(dir, created.sessionId, 'meta.json');
-		const { sittingId, generation, paused, ...old } = JSON.parse(await fs.readFile(file, 'utf8'));
-		assert.equal(typeof sittingId, 'string');
-		void generation, paused;
-		await fs.writeFile(file, JSON.stringify(old));
-
-		const second = await startHub({ storage: createFileStorage(dir) });
-		const back = await rejoin(second, created);
-		assert.equal(typeof back.joined.sitting, 'string');
-		assert.equal(typeof back.joined.generation, 'string');
-		assert.equal(back.joined.paused, false);
-		assert.deepEqual(await post(back.socket, cmd('a'), 1), { ok: true, id: 1 }, 'a repeat');
-		await second.hub.flush();
-		await second.close();
-
-		const third = await startHub({ storage: createFileStorage(dir) });
-		const again = await rejoin(third, created);
-		assert.equal(again.joined.sitting, back.joined.sitting, 'the sitting it was given is kept');
-		assert.equal(again.joined.generation, back.joined.generation);
-		await third.close();
 	});
 });

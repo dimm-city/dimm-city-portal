@@ -7,13 +7,11 @@ import { randomBytes } from 'crypto';
 import { applyAccepted, interpret } from './boardCommands.js';
 import { MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH } from './limits.js';
 import { storedLines } from './records.js';
-import { newOpaqueId } from './seats.js';
 import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').Command} Command */
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
-/** @typedef {import('./types.js').ChatMessage} ChatMessage */
 /** @typedef {import('./items.js').Item} Item */
 /** @typedef {import('./targets.js').Target} Target */
 
@@ -55,9 +53,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	/** @type {SessionRecord} */
 	const session = {
 		sessionId,
-		// A session stored before sittings had no id: it gets one now (`load` stores it).
-		sittingId: typeof meta.sittingId === 'string' ? meta.sittingId : newOpaqueId(),
-		generationId: typeof meta.generation === 'string' ? meta.generation : newOpaqueId(),
+		sittingId: meta.sittingId,
+		generationId: meta.generation,
 		paused: meta.paused === true,
 		sittingEnded: meta.sittingEnded === true,
 		api: meta.api === true,
@@ -66,7 +63,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		autoEndDays: meta.autoEndDays === undefined ? autoEndDays : meta.autoEndDays,
 		autoDeleteDays: meta.autoDeleteDays === undefined ? (meta.owner ? null : autoDeleteDays) : meta.autoDeleteDays,
 		privateForGuests: meta.privateForGuests === undefined ? privateForGuests : meta.privateForGuests,
-		activeAt: Number.isFinite(meta.activeAt) ? meta.activeAt : Date.now(),
+		activeAt: meta.activeAt,
 		targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, { ...t, audienceVersion: t.audienceVersion ?? 1 }])),
 		gifts: meta.gifts ?? null,
 		epochs: new Map(meta.epochs ?? []),
@@ -76,11 +73,11 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		players,
 		diceRolls: meta.diceRolls,
 		chat: meta.chat,
-		chatId: Number.isSafeInteger(meta.chatId) ? meta.chatId : Math.max(0, ...meta.chat.map((/** @type {ChatMessage} */ m) => (typeof m.id === 'number' ? m.id : 0))),
+		chatId: meta.chatId,
 		items: new Map((meta.items ?? []).map((/** @type {Item} */ item) => [item.id, item])),
 		itemsGone: new Set(meta.itemsGone ?? []),
 		itemOps: new Map(meta.itemOps ?? []),
-		seq: Number.isSafeInteger(meta.seq) ? meta.seq : 0,
+		seq: meta.seq,
 		records: new Map(meta.records ?? []),
 		ruleset: meta.ruleset ?? null,
 		ruleSetName: typeof meta.ruleSetName === 'string' ? meta.ruleSetName : null,

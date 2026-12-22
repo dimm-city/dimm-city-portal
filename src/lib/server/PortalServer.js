@@ -162,7 +162,7 @@ export function createPortalServer(io, options = {}) {
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { loads, fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
+	const { loads, fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad: leaving.afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
 	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });

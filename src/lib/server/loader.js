@@ -16,11 +16,10 @@ import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
  *   ended: ReturnType<typeof import('./writers.js').createWriters>['ended'],
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   trackWriter: (session: SessionRecord) => void,
- *   persistMeta: (session: SessionRecord) => void,
  *   afterLoad: (session: SessionRecord) => SessionRecord|null
  * }} deps - `afterLoad`: what the hub does with a table just loaded (leaves pressed meanwhile, the empty timer); null when the table is gone by then
  */
-export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad }) {
+export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad }) {
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
 	const loads = new Map();
 
@@ -32,12 +31,10 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 	 * @returns {Promise<SessionRecord|null>}
 	 */
 	async function load(sessionId, attempt) {
-		const read = await readStored(sessionId);
-		if (!read || attempt.abandoned) return null;
-		const { session, stored } = read;
+		const session = await readStored(sessionId);
+		if (!session || attempt.abandoned) return null;
 		sessions.set(sessionId, session);
 		trackWriter(session);
-		if (typeof stored.meta.sittingId !== 'string' || typeof stored.meta.generation !== 'string') persistMeta(session);
 		return afterLoad(session);
 	}
 
@@ -51,7 +48,7 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		if (!stored || (stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
 		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
 		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
-		return { session: restore(sessionId, { ...stored, record }), stored };
+		return restore(sessionId, { ...stored, record });
 	}
 
 	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
@@ -103,7 +100,7 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		const live = sessions.get(sessionId);
 		if (live) return live;
 		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
-		return (await readStored(sessionId))?.session ?? null;
+		return readStored(sessionId);
 	}
 
 	return { loads, fetchSession, peekSession, loadingOf, loadable };
