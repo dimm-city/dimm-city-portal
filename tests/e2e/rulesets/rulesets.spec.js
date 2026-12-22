@@ -86,6 +86,12 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'hp')).toHaveText('9');
 	await expect(value(ana, 'ap')).toHaveText('4');
 	await expect(value(ana, 'dreamCredits')).toHaveText('1');
+	// Each value is its label and its number on one line, as a pair (Minor 23)
+	for (const field of ['hp', 'ap', 'dreamCredits']) {
+		const [label, number] = await value(ana, field).evaluate((dd) => [dd.previousElementSibling.getBoundingClientRect(), dd.getBoundingClientRect()]);
+		expect(Math.abs(label.top - number.top), field).toBeLessThan(label.height);
+		expect(number.left, field).toBeGreaterThan(label.right);
+	}
 	await expect(ana.getByRole('link', { name: 'Open personal sheet' })).toHaveAttribute('href', 'https://example.test/characters/rook');
 
 	// The keyboard alone: type, Enter.

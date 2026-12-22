@@ -252,11 +252,13 @@
 	.values {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
+		gap: var(--dc-space-xs) var(--dc-space-md);
 	}
+	/* Each label beside its number, "HP 9": over a row of numbers they were read apart */
 	.values div {
-		display: grid;
-		justify-items: center;
+		display: flex;
+		align-items: baseline;
+		gap: var(--dc-space-xs);
 	}
 	.values dd {
 		font-weight: bold;
