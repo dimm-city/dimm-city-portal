@@ -6,7 +6,7 @@ import { removeTmpDirs } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 
-test('view=access is the whole read without items, gifts, sheets and basics; any other view is refused', async () => {
+test('view=access is the whole read without items, gifts, sheets and basics, with the seats taken away; any other view is refused', async () => {
 	const api = await startApi();
 	const site = await newSite(api, 'Site A');
 	const table = await openTable(api, site, 'c12');
@@ -23,8 +23,9 @@ test('view=access is the whole read without items, gifts, sheets and basics; any
 	assert.ok(!('items' in compact.body));
 
 	const { items: _items, gifts: _gifts, targets, ...rest } = whole;
-	const { targets: lean, ...compactRest } = compact.body;
+	const { targets: lean, retiredSeats, ...compactRest } = compact.body;
 	assert.deepEqual(compactRest, rest, 'everything else is the same read');
+	assert.deepEqual(retiredSeats, [], 'and the seats taken away, none here');
 	assert.deepEqual(
 		lean,
 		targets.map(({ sheet: _sheet, basics: _basics, ...t }) => t),

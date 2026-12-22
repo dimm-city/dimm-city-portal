@@ -126,16 +126,22 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			const without = (/** @type {any[]} */ feed) => feed.map((m) => (m.to?.includes(id) ? { ...m, to: m.to.filter((/** @type {string} */ r) => r !== id) } : m));
 			const chat = without(session.chat);
 			const diceRolls = without(session.diceRolls);
+			// The host's Remove is a departure: the participations played from that seat incarnation leave with their final values.
+			const byHost = by === 'seat' || by === 'person';
+			const leaving = byHost ? [...session.targets.values()].filter((t) => t.state === 'present' && t.seat === id && t.incarnation === seat.incarnation) : [];
+			const targets = new Map(session.targets);
+			for (const t of leaving) targets.set(t.id, { ...t, state: 'left' });
 			return {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls },
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets },
 				answer: { ok: true, seat: id },
 				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				reduction: true,
 				apply() {
 					session.players.delete(id);
-					Object.assign(session, { epochs, chat, diceRolls });
+					Object.assign(session, { epochs, chat, diceRolls, targets });
+					for (const t of leaving) tellTarget(session, t, /** @type {any} */ (targets.get(t.id)));
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
-					const reason = by === 'seat' || by === 'person' ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
+					const reason = byHost ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
 					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved', reason);
 					seat.connections = 0;
 					broadcastPlayers(session);

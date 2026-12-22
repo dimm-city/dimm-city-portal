@@ -322,6 +322,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
+			...(compact && staff ? { retiredSeats: retiredSeats(session) } : {}),
 			...(compact || !staff ? {} : { gifts: session.gifts ?? [] }),
 			targets: [...session.targets.values()]
 				.map((target) => targetFor(who, target))
@@ -329,6 +330,17 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 				.map((target) => (compact ? lean(target) : target))
 		};
 	}
+
+	/**
+	 * The seats taken away, from the seat epochs and the live seats: for each id, the last incarnation that has ended (every one
+	 * before it has ended too). A seat removed before anything was registered for it is here as well. @param {SessionRecord} session
+	 */
+	const retiredSeats = (session) =>
+		[...session.epochs].flatMap(([id, epoch]) => {
+			const live = session.players.get(id);
+			const incarnation = live ? live.incarnation - 1 : epoch;
+			return incarnation >= 1 ? [{ id, incarnation }] : [];
+		});
 
 	/** A participation without its sheet and basics. @param {Record<string, any>} target */
 	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
