@@ -36,6 +36,11 @@ describe('identity and payload shapes', () => {
 		assert.match(created.sessionId, /^[A-Za-z0-9_-]{16}$/);
 	});
 
+	test('the session state says whether a site runs the table: a table opened here is not managed (M29)', async () => {
+		const a = await t.connect();
+		assert.equal((await createSession(a)).managed, false);
+	});
+
 	test('the join payload carries the hub clock, for the age of its rolls', async () => {
 		const before = Date.now();
 		const created = await createSession(await t.connect(), 'Clock');

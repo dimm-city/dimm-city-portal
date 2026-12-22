@@ -383,3 +383,19 @@ test('the host removes a player from the Players dialog, after a yes, and the pl
 	await expect(ari.getByText('The host removed you from the table.')).toBeVisible();
 	await expect(ari.getByText(/no longer valid/)).toHaveCount(0);
 });
+
+test('ending a browser table says it is deleted and offers Save and end, which downloads the board and then ends (M29)', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.getByRole('button', { name: 'End session' }).click();
+	const dialog = host.locator('dialog[open]');
+	await expect(dialog).toContainText('the table is deleted with its board, chat and rolls');
+	await expect(dialog.getByRole('button')).toContainText(['Save and end']);
+	await expect(dialog.getByRole('button', { name: 'End without saving', exact: true })).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+	const download = host.waitForEvent('download');
+	await dialog.getByRole('button', { name: 'Save and end' }).click();
+	expect((await download).suggestedFilename()).toBe('Friday-Game.dcscene.json');
+	await expect.poll(async () => (await state(host)).inSession).toBe(false);
+	await expect(host.getByRole('status').filter({ hasText: 'The session has ended.' })).toBeVisible();
+});

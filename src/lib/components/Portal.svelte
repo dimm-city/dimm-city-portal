@@ -82,7 +82,7 @@
 	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
-	/** @type {{ text: string, yes: string, no: string } | null} */
+	/** @type {{ text: string, yes: string, no: string, also?: string } | null} */
 	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
@@ -100,7 +100,9 @@
 		cancelLabel={asked?.no}
 		onconfirm={() => answer(true)}
 		oncancel={() => answer(false)}
-	/>
+	>
+		{#if asked?.also}<Button variant="secondary" onclick={() => answer('also')}>{asked.also}</Button>{/if}
+	</ConfirmDialog>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading...</p>
 	{:else if $inSession == false}

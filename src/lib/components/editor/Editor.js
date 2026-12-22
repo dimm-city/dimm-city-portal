@@ -26,6 +26,7 @@ import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
 	copySessionUrl,
 	endSession,
+	managedTable,
 	leaveSession,
 	showPlayerList,
 	postSerializedCommand,
@@ -506,11 +507,23 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	toolbar = makeEdgeToolbar(_editor);
 	// What ending loses, said before it is lost: Save scene keeps the board
-	const END_QUESTION =
-		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
-		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, () => {
-			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());
+		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, async () => {
+			// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A site's table is kept.
+			if (get(managedTable)) {
+				if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by the site that runs it.', 'End session', 'Cancel')) endSession();
+				return;
+			}
+			const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', 'Save and end');
+			if (said === 'also') {
+				try {
+					await saveScene(_editor, chrome);
+				} catch (e) {
+					console.error('The scene could not be saved', e);
+					return void showWarning('The board could not be saved, so the session goes on. Try Save scene.');
+				}
+			}
+			if (said) endSession();
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
