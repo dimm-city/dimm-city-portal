@@ -91,3 +91,16 @@ test('a player can see who is at the table', async ({ participant, app }) => {
 	await ari.getByRole('button', { name: 'players' }).click();
 	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
 });
+
+test('everyone already at the table is told when someone joins', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect.poll(async () => await toasts(host)).toContain('Ari joined.');
+	const bo = await participant('bo');
+	await joinSession(bo, app.url, id, 'Bo');
+	for (const page of [host, ari]) await expect.poll(async () => await toasts(page)).toContain('Bo joined.');
+	expect(await toasts(bo)).not.toContain('Bo joined.');
+	expect(await toasts(bo)).not.toContain('Ari joined.');
+});

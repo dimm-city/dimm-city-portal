@@ -975,6 +975,10 @@ function onPlayersUpdated(data) {
 	if (data.host) host.set({ ...data.host });
 	const next = [...(data.players ?? [])];
 	const left = get(isHost) ? departed(next) : [];
+	// A seat new to the list has joined: everyone else at the table is told
+	const known = new Set(get(players).map((p) => p.id));
+	const me = get(player)?.id;
+	for (const p of next) if (!known.has(p.id) && p.id !== me) toast.push(`${p.name} joined.`, {});
 	players.set(next);
 	if (left.length) departures.update((d) => [...d, ...left]);
 }

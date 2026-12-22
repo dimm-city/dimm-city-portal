@@ -343,7 +343,7 @@ test('the host undoes strokes drawn before a compaction, and a second compaction
 	for (let n = 0; n < 30; n++) await host.keyboard.press('Control+Shift+z');
 	await expect.poll(async () => (await stack(host)).length).toBe(32);
 	expect(await expectSameStack([host, ari, bo, late])).toHaveLength(32);
-	expect(await toasts(host)).toEqual([]);
+	expect((await toasts(host)).filter((t) => !/ joined\.$/.test(t))).toEqual([]); // only the joins are told
 });
 
 test('a player who was offline across a compaction comes back, is rebuilt and matches', async ({ participant, app }) => {
@@ -574,8 +574,8 @@ test('two host tabs both want the snapshot: one wins, nobody is told anything, a
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
 	expect(await expectSameStack([host, tab, ari, late])).toHaveLength(24);
-	expect(await toasts(host)).toEqual([]);
-	expect(await toasts(tab)).toEqual([]);
+	expect((await toasts(host)).filter((t) => !/ joined\.$/.test(t))).toEqual([]); // only the joins are told
+	expect((await toasts(tab)).filter((t) => !/ joined\.$/.test(t))).toEqual([]);
 });
 
 /** On the hub: answer the host's `snapshotBegin` with a refusal that says `wanted`, and count how often it is asked. */
