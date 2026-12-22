@@ -207,6 +207,9 @@ export function createWriters({ storage }) {
 			if (!w.failed) console.error('Portal storage failed; the session carries on in memory', e);
 			w.failed = true;
 			if (w.removed) setTimeout(() => persist(session), REMOVE_RETRY_MS).unref();
+		} finally {
+			// In the same step as the loop's last look: a mark made after it starts the next drain.
+			w.running = false;
 		}
 	}
 
@@ -215,11 +218,7 @@ export function createWriters({ storage }) {
 		const w = writers.get(session.sessionId);
 		if (!w || w.running) return;
 		w.running = true;
-		inOrder(session, () =>
-			drain(w).finally(() => {
-				w.running = false;
-			})
-		);
+		inOrder(session, () => drain(w));
 	}
 
 	/** The metadata changed. @param {SessionRecord} session */

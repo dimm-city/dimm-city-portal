@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import { readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { createWriters } from '../../../src/lib/server/writers.js';
 import {
 	startHub,
 	createSession,
@@ -600,5 +601,32 @@ describe('a storage with the required functions only', () => {
 		await t.hub.flush();
 		assert.equal(await exists(dir, created.sessionId), true);
 		await t.close();
+	});
+});
+
+describe('the background writer', () => {
+	test('a snapshot marked while the writer leaves its loop is written without another change', async () => {
+		/** @type {Record<string, any>[]} */
+		const written = [];
+		let first = true;
+		/** @type {any} */
+		let writer;
+		const session = { sessionId: 'AAAAAAAAAAAAAAAA', snapshot: { uptoId: 0, elements: [] }, players: new Map(), elements: new Map(), lastId: 0, commands: [] };
+		writer = createWriters({
+			storage: {
+				saveSnapshot: (/** @type {string} */ _id, /** @type {Record<string, any>} */ snapshot) => {
+					written.push(snapshot);
+					if (!first) return Promise.resolve();
+					first = false;
+					// Answered so that the next mark lands after the loop has found nothing more, before it has let go.
+					return { then: (/** @type {() => void} */ resolve) => (resolve(), queueMicrotask(() => writer.persistSnapshot({ ...session, lastId: 1 }))) };
+				}
+			}
+		});
+		writer.trackWriter(session);
+		writer.persistSnapshot(session);
+		await writer.flush();
+		await writer.flush();
+		assert.deepEqual(written.map((s) => s.ownersUptoId), [0, 1]);
 	});
 });
