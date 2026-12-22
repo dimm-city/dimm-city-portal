@@ -131,6 +131,14 @@ export const sittingEnded = writable(false);
 /** Whether this table was opened over the API (by a site or the operator: the session state's `apiTable`): its End keeps the table, where a table opened in the browser is deleted. */
 export const apiTable = writable(false);
 
+/** Whether the host has locked this table (a browser's): nobody new joins by its link. Every seat is told. */
+export const tableLocked = writable(false);
+/**
+ * The people the host removed from this table (a browser's), each by the seat they held: only the host is sent them.
+ * @type {import('svelte/store').Writable<{ seat: string, name: string }[]>}
+ */
+export const removedPeople = writable([]);
+
 /** How many messages arrived while the panel was closed. */
 export const chatUnread = writable(0);
 
@@ -390,6 +398,9 @@ export function connectPortal(config = {}) {
 	s.on('rejoinFailed', onRejoinFailed);
 	s.on('rejoinUnavailable', onRejoinUnavailable);
 	s.on('playersUpdated', onPlayersUpdated);
+	s.on('removedUpdated', (/** @type {{ sessionId?: string, removed?: any[] }} */ data) => {
+		if (data?.sessionId === get(sessionId)) removedPeople.set(Array.isArray(data.removed) ? [...data.removed] : []);
+	});
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('tokenWanted', () => tokenWanted.set(true));
 	s.on('fogChanged', onFogChanged);
@@ -621,6 +632,8 @@ function resetSession() {
 	sittingPaused.set(false);
 	sittingEnded.set(false);
 	apiTable.set(false);
+	tableLocked.set(false);
+	removedPeople.set([]);
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -717,6 +730,8 @@ function onSessionStarted(data) {
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
+	tableLocked.set(data.locked === true);
+	removedPeople.set(Array.isArray(data.removed) ? [...data.removed] : []);
 	ruleSet.set(data.ruleset ?? null);
 	diceOptions.set(diceOptionsFor(data.ruleset));
 	accessChanged();
@@ -852,6 +867,16 @@ export const giveGift = (gift, target) => changeItem('giftGive', { gift, target 
 /** The host takes a player's seat away. @param {string} seat - the seat's id */
 export const removeSeat = (seat) => changeItem('seatDelete', { seat });
 
+/** The host lets a person they removed back in: they may join again. @param {string} seat - the seat they held */
+export const letBackIn = (seat) => changeItem('seatReadmit', { seat });
+
+/** The host locks or unlocks the table. @param {boolean} locked */
+export async function lockTable(locked) {
+	const done = await changeItem('tableLock', { locked });
+	if (done.ok) tableLocked.set(locked);
+	return done;
+}
+
 /**
  * Show this seat's own participation's sheet, once, to the seats here now. Never rejects.
  * @param {string} target
@@ -891,7 +916,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'} event
+ * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
@@ -1105,6 +1130,7 @@ function onSnapshotWanted(data) {
 function onPlayersUpdated(data) {
 	if (!data || data.sessionId !== get(sessionId)) return;
 	if (data.host) host.set({ ...data.host });
+	tableLocked.set(data.locked === true);
 	const next = [...(data.players ?? [])];
 	const left = get(isHost) ? departed(next) : [];
 	// A seat new to the list has joined: everyone else at the table is told

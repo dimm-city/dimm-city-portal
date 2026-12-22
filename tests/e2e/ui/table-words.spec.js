@@ -465,7 +465,7 @@ test('the host removes a player from the Players dialog, after a yes, and the pl
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await expect(roster.getByRole('button', { name: /^Remove/ })).toHaveCount(1); // none for the host's own line
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
-	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ari from the table? They leave it at once. The invite link still lets them back in.']);
+	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ari from the table? They leave it at once. As a guest they can come back by the invite link unless you also lock the table: while it is locked, nobody new can join.']);
 	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	await expect(ari.getByText('The host removed you from the table.')).toBeVisible();
