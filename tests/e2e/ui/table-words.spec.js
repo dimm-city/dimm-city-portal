@@ -148,3 +148,13 @@ test('a player whose whole board the host covered is told the map is hidden, unt
 	await host.getByRole('button', { name: 'Undo fog' }).click();
 	await expect(hidden).toHaveCount(0);
 });
+
+test('a player who leaves is told which table they left', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
+	await expect(ari.getByRole('status').filter({ hasText: 'You left Friday Game.' })).toBeVisible();
+});
