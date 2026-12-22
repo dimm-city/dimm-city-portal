@@ -353,3 +353,31 @@ describe('activity is what was stored', () => {
 		await api.close();
 	});
 });
+
+describe('a settings change in its turn', () => {
+	test('a write queued behind a rename stores the new name, so a restart keeps it', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		/** @type {Promise<void>|null} */
+		let held = null;
+		let release = () => {};
+		let entered = false;
+		const storage = { ...real, saveMeta: async (...a) => { if (held) { entered = true; const h = held; held = null; await h; } return real.saveMeta(...a); } };
+		const api = await startApi({ storage });
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'named', { name: 'Old' });
+		await api.hub.flush();
+		held = new Promise((r) => (release = r));
+		const renamed = api.call(site.key, 'PUT', '/rooms/named', { name: 'New' });
+		await until(() => entered, 'the rename to be storing');
+		const written = table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} });
+		release();
+		assert.equal((await renamed).status, 200);
+		assert.equal((await written).status, 200);
+		await api.hub.flush();
+		await api.close();
+		const again = await startApi({ storage: createFileStorage(dir) });
+		assert.equal((await again.call(again.operator, 'GET', '/rooms/named')).body.name, 'New');
+		await again.close();
+	});
+});
