@@ -120,6 +120,22 @@ describe('an award, a spend and rolls', () => {
 		assert.ok(!(await t.read()).text.includes('Awarded'), 'the words are in no record line');
 	});
 
+	test('a notice goes only where the owner may read: none to a participation the site keeps to the host, none to another person on the seat', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		await t.register('hero', { audience: 'host' });
+		await t.register('vow');
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const other = await t.sit('ana', t.ana.incarnation, 'p-other');
+		const said = (s) => received(s, 'targetNotice').map(([n]) => n.target);
+		assert.equal((await t.act('hero', 'test/award', { input: { credits: 2 } }, t.asHost())).status, 200);
+		assert.equal((await t.act('vow', 'test/award', { input: { credits: 2 } }, t.asHost())).status, 200);
+		await until(() => said(ana).includes('vow'), 'the readable award told');
+		await t.pause();
+		assert.deepEqual(said(ana), ['vow'], 'the host-only participation tells its seat nothing');
+		assert.deepEqual(said(other), [], 'another person handed the seat is told nothing');
+	});
+
 	test('an award and a spend with no site call: the host awards, the owner spends, each computed on the Portal and recorded with its real actor', async () => {
 		const t = await world();
 		await t.register('hero');

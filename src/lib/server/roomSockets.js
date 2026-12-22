@@ -4,6 +4,7 @@
  */
 
 import { itemFor } from './items.js';
+import { targetFor } from './targets.js';
 import { owns } from './callers.js';
 import { socketPerson } from './seats.js';
 import { viewer, playersView, seatsTarget, shownSheets } from './views.js';
@@ -85,13 +86,14 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * Tell the seat that plays a participation, in words, what someone else changed on it (`targetNotice`): sent to that seat's
-	 * sockets alone, never stored. @param {SessionRecord} session @param {import('./targets.js').Target} target @param {string} text
+	 * Tell the owner of a participation, in words, what someone else changed on it (`targetNotice`): sent only to the sockets
+	 * `seatsTarget` names its owner (`mine`: the seat at its incarnation, as its person, in its audience), never stored.
+	 * @param {SessionRecord} session @param {import('./targets.js').Target} target @param {string} text
 	 */
 	function tellOwner(session, target, text) {
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);
-			if (seat?.id === target.seat && seat.incarnation === target.incarnation) s.emit('targetNotice', { target: target.id, text });
+			if (seat && targetFor(viewer(seat, socketPerson(seat, s.data)), target)?.mine) s.emit('targetNotice', { target: target.id, text });
 		}
 	}
 
