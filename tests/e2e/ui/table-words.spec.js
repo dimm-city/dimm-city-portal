@@ -315,3 +315,13 @@ test('the about page says what the Portal is, in a main landmark and a title of 
 	await page.getByRole('link', { name: 'Go to the front page' }).click();
 	await expect(page.getByLabel('Your Name')).toBeVisible();
 });
+
+test('the footer’s links say where they go in words, each the same size, on one line', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	const links = page.locator('footer a');
+	await expect(links).toHaveText(['Source code', 'About', 'Dimm City']);
+	const boxes = await links.evaluateAll((all) => all.map((a) => [a.getBoundingClientRect().top, getComputedStyle(a).fontSize]));
+	expect(new Set(boxes.map(([top]) => Math.round(top))).size).toBe(1);
+	expect(new Set(boxes.map(([, size]) => size)).size).toBe(1);
+});
