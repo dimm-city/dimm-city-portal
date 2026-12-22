@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, state } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state } from '../helpers/portal.js';
 
 // The built-in screens: the operator's page, a table's page, the host's page. Each is a user of the API (docs/contract-design.md,
 // section 10, step 5): nothing here is seeded through the hub's own functions but the credentials a person would be handed.
@@ -282,6 +282,18 @@ test.describe('your tables, for a visitor with no key', () => {
 		await visitor.locator(`[data-table="${id}"]`).getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(visitor).toHaveURL(new RegExp(`/tables/${id}`));
 		await expect(visitor.getByRole('heading', { name: 'Seats' })).toBeVisible();
+	});
+
+	test('removing a player says that the table’s invite link still lets them join', async ({ participant, app }) => {
+		const visitor = await participant('visitor', { manualConfirm: true });
+		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await joinSession(await participant('ari'), app.url, id, 'Ari');
+		await visitor.goto(app.url + '/tables');
+		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await visitor.getByRole('button', { name: 'Remove Ari' }).click();
+		await expect(dialog(visitor)).toContainText('The table’s invite link still lets anyone join, them included.');
+		await answer(visitor, 'Remove Ari');
+		await expect(visitor.getByRole('button', { name: 'Remove Ari' })).toHaveCount(0);
 	});
 
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {

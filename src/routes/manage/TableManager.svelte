@@ -177,7 +177,7 @@
 	async function dropSeat(seat) {
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}`,
-			message: `Removing ${seat.name} (${seat.id}) disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same id.`,
+			message: `Removing ${seat.name} (${seat.id}) disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same id.${view.managed ? '' : ' The table’s invite link still lets anyone join, them included.'}`,
 			yes: `Remove ${seat.name}`
 		});
 		if (yes) await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
