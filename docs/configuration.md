@@ -172,7 +172,9 @@ the handler at `/portal-api`; in your own server mount it where you like.
   file is synced before a name points at it, a write not durable too (a part, `meta.json`'s temporary file, a snapshot), so a power
   loss never leaves `meta.json` naming a file cut short; a write not durable (a fog stroke, a snapshot, a chat message, a roll the
   record does not hold and the background writes of names, seats and activity) syncs no folder, and a board command is not synced
-  at all (a line cut short is skipped): a power loss may take the last of them, never the table, and a crash of the process takes none. A table's folder is then
+  at all (a line cut short is skipped): a power loss may take the last of them, never the table, and a crash of the process takes none.
+  That promise for the writes not durable rests on the file system journaling its metadata in order (ext4, xfs): a network share is
+  not a supported data folder where a power loss must leave the tables whole. A table's folder is then
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the sweep take the folder whole.
 
