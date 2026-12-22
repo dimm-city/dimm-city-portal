@@ -36,8 +36,8 @@ const io = new Server(server, {
 	cors: process.env.CORS_ORIGIN
 		? { origin: process.env.CORS_ORIGIN, methods: ['GET', 'POST'] }
 		: false,
-	maxHttpBufferSize: 10e6,
-	pingTimeout: 120000
+	// Socket.IO's own ping (every 25 s, 20 s to answer): a player whose connection vanished is shown as gone within 45 s.
+	maxHttpBufferSize: 10e6
 });
 
 // ALLOWED_ORIGINS: comma separated exact origins, e.g. https://dimm.city,https://play.dimm.city.

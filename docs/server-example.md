@@ -71,8 +71,7 @@ const webSocketServer = {
 				origin: '*',
 				methods: ['GET', 'POST']
 			},
-			maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-			pingTimeout: 120000 // 120 seconds, adjust according to your needs
+			maxHttpBufferSize: 10e6 // 10MB, adjust according to your needs
 		});
 
 		// `ruleSets` installs the Dimm City rule set: it adds the outcome and its description to each roll, and the carry-over from a natural 20 or 1.
@@ -127,8 +126,7 @@ const io = new Server(httpServer, {
 		origin: 'https://your-site.example', // the site that serves the portal client
 		methods: ['GET', 'POST']
 	},
-	maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-	pingTimeout: 120000 // 120 seconds, adjust according to your needs
+	maxHttpBufferSize: 10e6 // 10MB, adjust according to your needs
 });
 
 const portalServer = createPortalServer(io);
@@ -217,7 +215,7 @@ import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 
 const server = http.createServer(handler);
-const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6, pingTimeout: 120000 });
+const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6 });
 const portalServer = createPortalServer(io, { storage: createFileStorage('./portal-data') });
 
 function shutdown() {

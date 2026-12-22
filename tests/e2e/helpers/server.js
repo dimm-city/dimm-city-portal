@@ -78,8 +78,7 @@ export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheD
 	const io = new Server(server, {
 		path: '/portal-hub',
 		cors: { origin: '*', methods: ['GET', 'POST'] },
-		maxHttpBufferSize: 10e6,
-		pingTimeout: 120000
+		maxHttpBufferSize: 10e6
 	});
 	// Every test of a worker uses this hub from one address, and the suite creates far more than 10 sessions an
 	// hour that way (`createSession`), and an empty session stays live for 2 hours, so one address would hold more
