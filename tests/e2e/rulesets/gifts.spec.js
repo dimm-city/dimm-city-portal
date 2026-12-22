@@ -46,7 +46,8 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	const give = async (name) => {
 		await host.getByLabel(`Give ${name} to`).selectOption({ label: 'Rook' });
 		await host.locator(`[data-gift="${name.toLowerCase()}"]`).getByRole('button', { name: 'Give' }).click();
-		await expect(host.getByRole('status').filter({ hasText: `${name} given to Rook.` })).toBeVisible();
+		// Said at the gift itself, so it is not left over the next one (Minor 25)
+		await expect(host.locator(`[data-gift="${name.toLowerCase()}"]`).getByRole('status')).toHaveText('Given to Rook.');
 		expect((await toasts(host)).some((t) => t.includes('given to'))).toBe(false);
 	};
 	await give('Lantern');
@@ -66,6 +67,8 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await bo.getByText('Characters', { exact: true }).click();
 	await expect(bo.getByText('Shown to you by its player, as it was then. It stays here until you reload or leave.')).toBeVisible();
 	await give('Rope');
+	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
+	await expect(host.getByText(/given to/i)).toHaveCount(2);
 	await expect.poll(() => gear(anaPage)).toEqual(['Lantern', 'Rope']);
 	expect(await gear(bo)).toEqual(['Lantern']);
 	await show.click();
