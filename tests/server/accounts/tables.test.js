@@ -5,6 +5,8 @@ import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { newSite, openTable, apiOf } from '../apiFixtures.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { startAccounts } from './fixtures.js';
+import { MAX_TABLES } from '../../../src/lib/server/accounts/people.js';
+import { LIST_FULL } from '../../../src/lib/server/limits.js';
 
 const open = [];
 after(async () => {
@@ -299,5 +301,22 @@ describe('what a signed-in person gets', () => {
 		const people = JSON.parse(await fs.readFile(path.join(t.directory, 'people.json'), 'utf8')).people;
 		const text = JSON.stringify(exported.body ?? '') + (await t.hub.api.rooms.get({ kind: 'operator' }, { room: 't9' }).then((r) => JSON.stringify(r)));
 		assert.ok(!text.includes(people[0].id), 'a person\u2019s id is in neither the export nor the view');
+	});
+});
+
+describe('a person’s list of tables is full', () => {
+	test('the 201st table is refused with LIST_FULL, told to the person, and opened nowhere', async () => {
+		const t = await accounts();
+		const cookie = await as(t, 'Ana');
+		// A table a socket: the person stays at each one.
+		for (let i = 0; i < MAX_TABLES; i++) await createSession(await t.connect(cookie), `Table ${i}`);
+		await until(async () => (await rooms(t, cookie)).length === MAX_TABLES, 'every table listed');
+		const socket = await t.connect(cookie);
+		const refused = once(socket, 'error');
+		socket.emit('createSession', { name: 'One too many', player: { name: 'Ana' } });
+		assert.equal((await refused).message, LIST_FULL);
+		await t.hub.flush();
+		assert.equal((await rooms(t, cookie)).length, MAX_TABLES);
+		assert.equal(received(socket, 'sessionCreated').length, 0, 'no table was opened');
 	});
 });
