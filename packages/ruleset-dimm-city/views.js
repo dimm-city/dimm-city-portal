@@ -1,7 +1,7 @@
 // How a participation is presented at the table: DATA the Portal's own components draw (labels, fields, the buttons of
 // actions), never code or markup. The vocabulary is the Portal's (docs/rulesets.md, "Views"); the words are Dimm City's.
 
-const VALUES = [
+export const VALUES = [
 	{ field: 'hp', label: 'HP' },
 	{ field: 'ap', label: 'AP' },
 	{ field: 'dreamCredits', label: 'Dream Credits' }

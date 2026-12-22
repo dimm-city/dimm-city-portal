@@ -117,7 +117,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 
 	// More than there is is refused, in words, and nothing changes.
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
-	await expect(ana.getByText('ap would go below zero')).toBeVisible();
+	await expect(ana.getByText('Not enough AP: Step through costs 2 and the character has 1.')).toBeVisible();
 	await expect(value(ana, 'ap')).toHaveText('1');
 
 	// The host awards; the owner's page shows it at once. The owner has no Award, the host no Spend.

@@ -42,10 +42,27 @@ test('it imports nothing: it can be read alone', () => {
 	}
 });
 
+test('its refusals are in plain words: a value by its label, never a field name or a shape (M21)', () => {
+	const said = (name, args) => act(name, { before: BEFORE, ...args }).error;
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1'), before: { ...BEFORE, ap: 1 } }), 'Not enough AP: Step through costs 2 and the character has 1.');
+	assert.equal(said('dimm-city/spend', { input: { dreamCredits: 5 } }), 'Not enough Dream Credits: this spends 5 and the character has 3.');
+	assert.equal(said('dimm-city/damage', { input: { amount: 9 } }), 'Not enough HP: the damage is 9 and the character has 6.');
+	assert.equal(said('dimm-city/spend', { input: { ap: 1.5 } }), 'AP is spent in whole numbers, 0 or more.');
+	assert.equal(said('dimm-city/spend', { input: {} }), 'Say how much is spent.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-3'), input: { ap: 9 } }), 'Choose AP from 1 to 3.');
+	assert.equal(said('dimm-city/award', { input: { xp: 1 } }), 'This character has no xp.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1', 2) }), 'That card has changed since this page showed it. Reload the page to see it as it is now.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET }), 'Choose the card and its action.');
+	const words = [];
+	for (const [name, args] of [['dimm-city/adjust', { input: { debit: { ap: 1 } } }], ['dimm-city/add', { sheet: SHEET, input: { kind: 'spell', ref: 'x' }, gifts: [] }], ['dimm-city/remove', { sheet: SHEET, input: { kind: 'aug', ref: 'none' } }]]) words.push(said(name, args));
+	assert.deepEqual(words, ['Say why in the note.', 'Choose an ability, an aug, gear or an effect.', 'That is not on the sheet.']);
+	for (const w of words) assert.doesNotMatch(w, /[{}]|abilityId|participation|dreamCredits/);
+});
+
 describe('use', () => {
 	test('pays the card\u2019s cost from an empty input; an input that names anything is refused', () => {
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1') }), { result: { hp: 6, ap: 2, dreamCredits: 3 } });
-		assert.match(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1'), input: { ap: 1 } }).error, /does not take ap/);
+		assert.match(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1'), input: { ap: 1 } }).error, /does not take AP/);
 	});
 	test('a cost of null is use by hand: recorded, no debit', () => {
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-2') }), { result: BEFORE });
