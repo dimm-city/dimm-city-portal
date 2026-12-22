@@ -74,6 +74,21 @@ describe('a table’s parts in files of their own', () => {
 		await t.close();
 	});
 
+	test('the sweep and the room list read a stored table’s small fields alone: no load, no record', async () => {
+		const real = createFileStorage(await tmpDir());
+		const reads = [];
+		const storage = { ...real, load: (id) => (reads.push('load'), real.load(id)), loadRecord: (...a) => (reads.push('record'), real.loadRecord(...a)) };
+		const t = await world({ storage });
+		assert.equal((await t.register('hero')).status, 200);
+		await t.restart();
+		reads.length = 0;
+		assert.deepEqual(await t.api.hub.sweep(Date.now()), { ended: [], deleted: [] });
+		const list = await t.api.call(t.api.operator, 'GET', '/rooms');
+		assert.deepEqual(list.body.rooms.find((r) => r.room === 'c12')?.state, 'active');
+		assert.deepEqual(reads, [], 'nothing but meta.json was read');
+		await t.close();
+	});
+
 	test('export and import round-trip through the files, and a delete removes every file', async () => {
 		const t = await world({ dir: await tmpDir() });
 		assert.equal((await t.register('hero')).status, 200);

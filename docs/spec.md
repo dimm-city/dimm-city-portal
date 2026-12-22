@@ -58,7 +58,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 - `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
-  functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
+  functions `load`, `loadMeta`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
   `createPortalServer` throw. It may also have `setHeld(isHeld)`, which the hub calls once, when it is made:
   `isHeld(id)` says whether the hub holds that session (in memory or being loaded), and a storage that deletes
   sessions by itself must leave those alone; storages without it are accepted. Without `storage` the hub is in memory only. `createFileStorage(directory, { retentionMs })`

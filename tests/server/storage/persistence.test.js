@@ -217,6 +217,7 @@ describe('loading', () => {
 				return peak;
 			},
 			load: wrap('load'),
+			loadMeta: wrap('loadMeta'),
 			saveMeta: wrap('saveMeta'),
 			appendCommand: wrap('appendCommand'),
 			saveSnapshot: wrap('saveSnapshot'),
@@ -347,6 +348,7 @@ describe('writing', () => {
 		};
 		return Object.assign(state, {
 			load: async () => null,
+			loadMeta: async () => null,
 			saveMeta: wrap('saveMeta'),
 			appendCommand: wrap('appendCommand'),
 			saveSnapshot: wrap('saveSnapshot'),
@@ -692,8 +694,8 @@ describe('the retention sweep and the sessions the hub holds', () => {
 
 	test('a storage without setHeld is accepted', async () => {
 		const dir = await tmpDir();
-		const { load, saveMeta, appendCommand, saveSnapshot, remove } = createFileStorage(dir);
-		const t = await startHub({ storage: { load, saveMeta, appendCommand, saveSnapshot, remove } });
+		const { load, loadMeta, saveMeta, appendCommand, saveSnapshot, remove } = createFileStorage(dir);
+		const t = await startHub({ storage: { load, loadMeta, saveMeta, appendCommand, saveSnapshot, remove } });
 		const socket = await t.connect();
 		const created = await createSession(socket);
 		await t.hub.flush();

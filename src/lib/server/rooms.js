@@ -28,7 +28,7 @@ import { randomBytes } from 'crypto';
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
  *   sessions: Map<string, SessionRecord>,
  *   restore: (sessionId: string, stored: any) => SessionRecord,
- *   peekSession: (sessionId: string) => Promise<SessionRecord|null>,
+ *   peekSession: (sessionId: string) => Promise<import('./loader.js').TableState|null>,
  *   exportDoc: ReturnType<typeof import('./sittings.js').createSittings>['exportDoc'],
  *   personRooms: ReturnType<typeof import('./tablePeople.js').createTablePeople>['personRooms'],
  *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,

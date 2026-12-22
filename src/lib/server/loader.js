@@ -6,6 +6,7 @@
 import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {Pick<SessionRecord, 'activeAt'|'autoEndDays'|'autoDeleteDays'|'closed'|'sittingId'|'sittingEnded'|'paused'|'records'>} TableState - what the sweep and the room list decide from */
 
 /**
  * @param {{
@@ -89,18 +90,21 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 	}
 
 	/**
-	 * The session an id names as storage holds it, read without loading it: the hub keeps nothing of it, so a look at every table
-	 * (the sweep, the list) holds none of them and counts none against the limits. One in memory is that one. Null when there is none;
-	 * rejects when storage cannot be read.
+	 * Where a table stands, as its stored small fields say, read without loading it: no part, snapshot, log or record is read and the
+	 * hub keeps nothing of it, so a look at every table (the sweep, the list) holds none and counts none against the limits. One in
+	 * memory is that one. Null when there is none; rejects when storage cannot be read.
 	 * @param {string} sessionId
-	 * @returns {Promise<SessionRecord|null>}
+	 * @returns {Promise<TableState|null>}
 	 */
 	async function peekSession(sessionId) {
 		await opening.get(sessionId);
 		const live = sessions.get(sessionId);
 		if (live) return live;
 		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
-		return readStored(sessionId);
+		const meta = await storage.loadMeta(sessionId);
+		if (!meta || (meta.api === true) !== admin.rooms.has(sessionId)) return null;
+		const { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused } = meta;
+		return { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, records: new Map(meta.records) };
 	}
 
 	return { loads, fetchSession, peekSession, loadingOf, loadable };

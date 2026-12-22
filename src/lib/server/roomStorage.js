@@ -15,10 +15,10 @@ import { createHash } from 'crypto';
 export function createRoomStorage(given, { isApiRoom }) {
 	if (
 		given !== undefined &&
-		(!given || ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof given[k] !== 'function'))
+		(!given || ['load', 'loadMeta', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].some((k) => typeof given[k] !== 'function'))
 	) {
 		throw new TypeError(
-			'createPortalServer: storage must be an object with load, saveMeta, appendCommand, saveSnapshot and remove functions'
+			'createPortalServer: storage must be an object with load, loadMeta, saveMeta, appendCommand, saveSnapshot and remove functions'
 		);
 	}
 	/**
@@ -29,6 +29,7 @@ export function createRoomStorage(given, { isApiRoom }) {
 	const keyOf = (id) => (isApiRoom(id) ? createHash('sha256').update(`api:${id}`).digest('base64url').slice(0, 16) : id);
 	const storage = given && {
 		load: (/** @type {string} */ id) => given.load(keyOf(id)),
+		loadMeta: (/** @type {string} */ id) => given.loadMeta(keyOf(id)),
 		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
 		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
 		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),

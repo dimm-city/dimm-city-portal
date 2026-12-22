@@ -125,6 +125,14 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 				commands: await readCommands(path.join(dir, 'commands.ndjson'))
 			};
 		},
+		/** The small fields of the metadata, no part read: what the sweep and the room list decide from. @param {string} id */
+		async loadMeta(id) {
+			const core = await readJson(path.join(dirOf(id), 'meta.json'));
+			if (!core) return null;
+			const { parts, ...meta } = core;
+			void parts;
+			return meta;
+		},
 		/**
 		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
 		 * the file of each part, replaced in one step. That rename is the write: a crash before it leaves the files `meta.json` named

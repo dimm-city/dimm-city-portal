@@ -479,7 +479,7 @@ describe('unloading, more', () => {
 	function gated(real) {
 		const gate = { hold: {}, fail: {}, release: [], loads: 0 };
 		const storage = {};
-		for (const name of ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
+		for (const name of ['load', 'loadMeta', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
 			storage[name] = async (...args) => {
 				if (name === 'load') gate.loads += 1;
 				if (gate.fail[name]) throw new Error(`${name} fails (test)`);

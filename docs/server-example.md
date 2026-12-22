@@ -250,12 +250,13 @@ import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 createPortalServer(io, { storage: createFileStorage('/var/lib/portal') });
 ```
 
-To keep sessions in your own database, pass an object with these five functions, each returning a promise. If your storage
+To keep sessions in your own database, pass an object with these six functions, each returning a promise. If your storage
 deletes old sessions by itself, also give it `setHeld(isHeld)`: the hub calls it once, when it is made, and `isHeld(sessionId)`
 answers true for a session it holds (in memory or being loaded), which your storage must not delete. It is optional.
 
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null
+loadMeta(sessionId)                -> meta's small fields, no part | null   // see configuration.md
 saveMeta(sessionId, meta)          -> void   // the small fields, and only the parts that changed: see configuration.md
 appendCommand(sessionId, command)  -> void
 saveSnapshot(sessionId, snapshot)  -> void   // replaces the snapshot; stored commands with ids up to snapshot.uptoId may go
