@@ -65,7 +65,9 @@ export function createAdmin(storage) {
 	/** Read the admin state, or make it on first start: the operator key is kept in the storage's folder, never in a setting. */
 	async function readAdmin() {
 		const stored = await storage?.loadAdmin?.();
-		if (stored && typeof stored.operatorKey === 'string') {
+		// An admin state with no operator key is not this Portal's: making a new one would drop its sites and tables.
+		if (stored && typeof stored.operatorKey !== 'string') throw new Error('Portal: admin.json has no operator key; it is left as it is and the API is off');
+		if (stored) {
 			admin.portalId = stored.portalId;
 			admin.operatorKey = stored.operatorKey;
 			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);

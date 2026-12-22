@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startApi, newSite, openTable, ticketFor, sitWith, opId, putFile } from '../apiFixtures.js';
+import { startHub } from '../fixtures.js';
 import { received, settle, emitAck } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 
@@ -302,6 +303,17 @@ describe('the HTTP layer', () => {
 });
 
 describe('the key file', () => {
+	test('one with no operator key is left as it is and the API stays off', async () => {
+		const dir = await tmpDir();
+		const kept = JSON.stringify({ portalId: 'p1', sites: [{ id: '0123456789abcdef', name: 'Site A' }], rooms: [['c12', { owner: '0123456789abcdef', name: 'T' }]] });
+		await fs.writeFile(path.join(dir, 'admin.json'), kept);
+		const t = await startHub({ storage: createFileStorage(dir) });
+		await assert.rejects(t.hub.ready, /no operator key/);
+		assert.equal(await fs.readFile(path.join(dir, 'admin.json'), 'utf8'), kept);
+		await t.close();
+	});
+
+
 	test('is its owner’s only, also when a leftover temporary file was wider', async () => {
 		const dir = await tmpDir();
 		await fs.writeFile(path.join(dir, 'admin.json.tmp'), 'x', { mode: 0o644 });
