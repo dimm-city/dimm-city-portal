@@ -266,3 +266,21 @@ test('the Select menu’s actions say what they do in words, without a hover', a
 		await expect.poll(() => label.evaluate((l) => getComputedStyle(l).opacity), name).toBe('1');
 	}
 });
+
+test('the end of a table is said once, on the form, and the table’s dice are not left over the form', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect(host.locator('.dice-container')).toHaveCount(1);
+	await host.getByRole('button', { name: 'End session' }).click();
+	for (const [page, words] of [
+		[host, 'The session has ended.'],
+		[ari, 'The host ended the session.']
+	]) {
+		await expect.poll(async () => (await state(page)).inSession).toBe(false);
+		await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible();
+		expect(await toasts(page)).not.toContain(words);
+		await expect(page.locator('.dice-container')).toHaveCount(0);
+	}
+});

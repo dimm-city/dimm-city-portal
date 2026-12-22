@@ -1000,8 +1000,8 @@ function onSessionEnded(data) {
 		return;
 	}
 	const message = get(isHost) ? 'The session has ended.' : 'The host ended the session.';
+	// Said once, on the form the person is back on
 	returnToForm(current, message);
-	toast.push(message, {});
 }
 
 /** @param {{ name: string, player: { name: string } }} sessionData */
