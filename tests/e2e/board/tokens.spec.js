@@ -221,6 +221,6 @@ test('a leaver\'s name with markup is shown as text in the toast, and the toast 
 	await expect(offer(host, name)).toBeVisible();
 	await expect(offer(host, name).locator('b')).toHaveCount(0);
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
 });

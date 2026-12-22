@@ -206,8 +206,8 @@ test('after the session ends, a new one in the same page has an empty chat that 
 	await expect(log(ari).locator('p')).toHaveText(['one']);
 
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect(await inApp(host, ({ m, g }) => g(m.chatMessages))).toEqual([]);
 
 	await createIn(host, 'Dana', 'Second Game');

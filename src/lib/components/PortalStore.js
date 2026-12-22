@@ -981,7 +981,7 @@ function onRejoinFailed(data) {
 	} else if (invited) {
 		returnToForm(id, 'Your saved seat at this table is no longer valid. You can join again.', true);
 	} else {
-		returnToForm(id, 'You are no longer at that table; it may have ended. Open a new table or join another one.');
+		returnToForm(id, 'You are no longer at that table; it may have ended. Create a new table or join another one.');
 	}
 }
 

@@ -48,7 +48,7 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await pushToast(host);
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
@@ -59,7 +59,7 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 test('a refused join is told at the Table ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join`);
-	await guest.getByLabel('Your Name').fill('Dana');
+	await guest.getByLabel('Your name').fill('Dana');
 	await guest.getByLabel('Table ID').fill('no-such-session');
 	await guest.getByRole('button', { name: 'Join', exact: true }).click();
 	const field = guest.getByLabel('Table ID');
@@ -92,7 +92,7 @@ test('the portal paints its own background, so its text is readable on any host 
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	// The standalone page's <body> is a container around the portal and paints for it; a host page that
 	// has no such wrapper is what this test is about.
 	await host.evaluate(() => document.body.classList.remove('portal-container'));
@@ -132,7 +132,7 @@ for (const width of [1100, 375]) {
 test("a portal toast is not covered by a host page's fixed header", async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await pushToast(host);
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
@@ -161,7 +161,7 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 test('the portal leaves elements outside it with the browser default styles', async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	const styles = await host.evaluate(() => {
 		const outside = document.createElement('div');
 		outside.innerHTML = '<h1>h</h1><a href="#x">link</a><button>b</button><input /><ul role="list"><li>i</li></ul>';
@@ -199,7 +199,7 @@ test('the portal registers no font of its own: every face on the page comes from
 	const own = [];
 	page.on('request', (r) => /\/assets\/(lixdu|titillium)/.test(r.url()) && own.push(r.url()));
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
 	expect(own).toEqual([]);
 	const added = await page.evaluate(() => {
@@ -227,7 +227,7 @@ test('a portal toast stays in the window when the portal is taller than the wind
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await host.addStyleTag({ content: '.portal-container:not(body) { min-height: 2000px }' });
 	// Scroll until the portal's top is well above the window (the page may still be settling its height).
 	await expect
@@ -284,7 +284,7 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	};
 	await roll(1);
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);
 	expect(await host.evaluate(() => window.__webgl)).toBe(1);
@@ -298,7 +298,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	const backgrounds = () =>
 		host.evaluate(() => {
 			const inner = document.querySelector('.portal-container:not(body)');
@@ -367,7 +367,7 @@ for (const assetsBase of ['', '/portal']) {
 			});
 		}
 		await page.goto(app.url);
-		await expect(page.getByLabel('Your Name')).toBeVisible();
+		await expect(page.getByLabel('Your name')).toBeVisible();
 		await expect
 			.poll(() =>
 				page.evaluate(async () => {
@@ -400,7 +400,7 @@ test('the portal makes no request to another origin to show its fonts and icons'
 		if (url.origin !== app.url && /^https?:$/.test(url.protocol) && !/bootstrap-icons/.test(url.href)) foreign.push(r.url());
 	});
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
 	expect(foreign).toEqual([]);
 });

@@ -49,11 +49,11 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	const ari = await participant('ari');
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
 	await expect(ari.getByText('You are invited to this table.')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await expect(ari.getByLabel('Table ID')).toHaveCount(0);
 	await expect(ari.getByLabel('Rule set for a new table')).toHaveCount(0);
-	await expect(ari.getByRole('button', { name: 'open a table' })).toHaveCount(0);
-	await ari.getByLabel('Your Name').fill('Ari');
+	await expect(ari.getByRole('button', { name: 'create a table' })).toHaveCount(0);
+	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).sessionId).toBe(id);
 });
@@ -62,15 +62,15 @@ test('a field left empty is told at the field, not in a toast that follows the p
 	const page = await participant('host');
 	await page.goto(app.url);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
-	const name = page.getByLabel('Your Name');
+	const name = page.getByLabel('Your name');
 	await expect(name).toHaveAccessibleDescription(/Enter your name\./);
 	await expect(name).toBeFocused();
-	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription(/Enter a name for the table\./);
+	await expect(page.getByLabel('Table name')).toHaveAccessibleDescription(/Enter a name for the table\./);
 	expect(await toasts(page)).toEqual([]);
 
 	await name.fill('Dana');
 	await expect(name).not.toHaveAccessibleDescription(/Enter your name/);
-	await page.getByLabel('Table Name').fill('Friday Game');
+	await page.getByLabel('Table name').fill('Friday Game');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
 	expect(await toasts(page)).toEqual([]);
@@ -79,8 +79,8 @@ test('a field left empty is told at the field, not in a toast that follows the p
 test('the name fields say their limit', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toHaveAccessibleDescription('Up to 60 characters.');
-	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Your name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Table name')).toHaveAccessibleDescription('Up to 60 characters.');
 });
 
 test('a player can see who is at the table', async ({ participant, app }) => {
@@ -313,7 +313,7 @@ test('the about page says what the Portal is, in a main landmark and a title of 
 	await expect(page).toHaveTitle('Page not found · Dimm City Portal');
 	await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
 	await page.getByRole('link', { name: 'Go to the front page' }).click();
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
 });
 
 test('a link in running text has the library\'s link look, underlined, on every page that has one', async ({ participant, app }) => {
@@ -333,6 +333,19 @@ test('a link in running text has the library\'s link look, underlined, on every 
 	expect(await look(page.getByRole('main').getByRole('link', { name: 'GitHub', exact: true }))).toEqual(['underline', await linkColour()]);
 	await page.goto(`${app.url}/no-such-page`);
 	expect(await look(page.getByRole('link', { name: 'Go to the front page' }))).toEqual(['underline', await linkColour()]);
+});
+
+test('the session form says Create for making a table, in sentence case', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	await expect(page.getByRole('heading', { name: 'Create a table', exact: true })).toBeVisible();
+	await expect(page.getByLabel('Your name', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Table name', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'join a table', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Join a table', exact: true })).toBeVisible();
+	await expect(page.getByLabel('Table ID', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'create a table', exact: true })).toBeVisible();
 });
 
 test('the footer’s links say where they go in words, each the same size, on one line', async ({ participant, app }) => {

@@ -894,7 +894,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
 - `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
   host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
   the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
@@ -1325,7 +1325,7 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.4 Session form
 
-- Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
+- Fields: "Your name" (not when `config.auth` is set); in create mode "Table name", on the card "Create a table" with the button Create; in join mode "Table ID" (pre-filled from
   the invite link). No password anywhere.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
 - `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that

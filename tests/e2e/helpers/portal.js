@@ -124,8 +124,8 @@ async function dialogsClosed(page) {
 export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
 	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByLabel('Table Name').fill(portal);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
+	await page.getByLabel('Table name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
 }
@@ -139,7 +139,7 @@ export async function joinSession(page, url, sessionId, name) {
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
 	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await editorReady(page);
 }

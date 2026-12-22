@@ -16,11 +16,11 @@ async function operatorSignsIn(page, app, key, path = '/admin') {
 	await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-/** Open a table from /admin; the page goes to its screen. */
+/** Create a table from /admin; the page goes to its screen. */
 async function openTable(page, id, name) {
 	await page.getByLabel('Table id', { exact: true }).fill(id);
 	await page.getByLabel('Table name', { exact: true }).fill(name);
-	await page.getByRole('button', { name: 'Open a table' }).click();
+	await page.getByRole('button', { name: 'Create a table' }).click();
 	await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 }
 
@@ -192,7 +192,7 @@ test.describe('a table, from open to delete', () => {
 		await page.getByRole('link', { name: 'All tables' }).click();
 		await page.getByLabel('Table id', { exact: true }).fill('has space');
 		await page.getByLabel('Table name', { exact: true }).fill('Nope');
-		await page.getByRole('button', { name: 'Open a table' }).click();
+		await page.getByRole('button', { name: 'Create a table' }).click();
 		await expect(page).toHaveURL(/\/admin$/);
 		await expect(page.getByRole('list', { name: 'Tables' })).not.toContainText('Nope');
 	});
@@ -270,7 +270,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(row).toContainText('running');
 		await expect(row.getByRole('link', { name: 'Open Thursday Table' })).toHaveText('Open');
 		await expect(row.getByRole('button', { name: 'End Thursday Table' })).toHaveText('End');
-		await expect(visitor.getByRole('link', { name: 'Open a table' })).toBeVisible();
+		await expect(visitor.getByRole('link', { name: 'Create a table' })).toBeVisible();
 		// Another browser holds no seat here: its list is empty.
 		const stranger = await participant('stranger');
 		await stranger.goto(app.url + '/tables');
@@ -380,7 +380,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await visitor.goto(app.url + '/tables');
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByRole('button', { name: 'End the session' }).click();
-		await expect(dialog(visitor)).toContainText('a table opened in the browser is deleted with its board, chat and rolls');
+		await expect(dialog(visitor)).toContainText('a table created in the browser is deleted with its board, chat and rolls');
 		await answer(visitor, 'End the session at Thursday Table');
 		await expect(visitor.getByRole('status').filter({ hasText: 'The session has ended and the table is deleted.' })).toBeVisible();
 		await expect(visitor.getByText('You were signed out')).toHaveCount(0);

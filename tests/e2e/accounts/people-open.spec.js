@@ -21,20 +21,20 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await fetch(`${app.url}/portal-api/accounts/providers/google`, { method: 'PUT', headers: { authorization: `Bearer ${app.hub.operatorKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ clientId: 'id', clientSecret: 's' }) });
 	const guest = await participant('guest');
 	await guest.goto(app.url + '/tables');
-	await expect(guest.getByText('Tables here are opened by people who are signed in.')).toBeVisible();
-	await expect(guest.getByRole('link', { name: 'Open a table' })).toHaveCount(0);
+	await expect(guest.getByText('Tables here are created by people who are signed in.')).toBeVisible();
+	await expect(guest.getByRole('link', { name: 'Create a table' })).toHaveCount(0);
 	await guest.goto(app.url);
-	await guest.getByLabel('Your Name').fill('Guest');
-	await guest.getByLabel('Table Name').fill('Nope');
+	await guest.getByLabel('Your name').fill('Guest');
+	await guest.getByLabel('Table name').fill('Nope');
 	await guest.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(guest.getByText('Sign in to open a table here.')).toBeVisible();
 	await guest.goto(app.url + '/tables');
 	await guest.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(guest.getByRole('link', { name: 'Open a table' })).toBeVisible();
-	await guest.getByRole('link', { name: 'Open a table' }).click();
+	await expect(guest.getByRole('link', { name: 'Create a table' })).toBeVisible();
+	await guest.getByRole('link', { name: 'Create a table' }).click();
 	// a person is not asked for a name: the table is theirs, under their own
-	await expect(guest.getByLabel('Table Name')).toBeVisible();
-	await expect(guest.getByLabel('Your Name')).toHaveCount(0);
+	await expect(guest.getByLabel('Table name')).toBeVisible();
+	await expect(guest.getByLabel('Your name')).toHaveCount(0);
 	await createIn(guest, null, 'Pat’s table');
 	expect(await state(guest)).toMatchObject({ isHost: true, sessionName: 'Pat’s table', player: { name: 'Pat' } });
 });

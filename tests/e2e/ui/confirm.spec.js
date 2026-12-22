@@ -68,7 +68,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await openFog(host);
 		await host.getByRole('button', { name: 'Clear fog' }).click();
-		await expectAsking(host, 'Clear all the fog for everyone?', 'Clear Fog', 'Cancel');
+		await expectAsking(host, 'Clear all the fog for everyone?', 'Clear fog', 'Cancel');
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await fogList(host)).length, way).toBe(1);
@@ -76,7 +76,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 
 	await openFog(host);
 	await host.getByRole('button', { name: 'Clear fog' }).click();
-	await expectAsking(host, 'Clear all the fog for everyone?', 'Clear Fog', 'Cancel');
+	await expectAsking(host, 'Clear all the fog for everyone?', 'Clear fog', 'Cancel');
 	await yes(host).click();
 	await expect(open(host)).toHaveCount(0);
 	await expect.poll(() => fogList(host)).toEqual([]);
@@ -91,7 +91,7 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await host.getByRole('button', { name: 'End session' }).click();
-		await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
+		await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table created in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await state(host)).inSession, way).toBe(true);
@@ -99,10 +99,10 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 	}
 
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
+	await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table created in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
 	await yes(host).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 });
 
 test('Leave table asks in the Portal dialog: yes leaves, every way of saying no stays', async ({ participant, app }) => {
@@ -121,7 +121,7 @@ test('Leave table asks in the Portal dialog: yes leaves, every way of saying no 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 	await yes(ari).click();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 });
 
@@ -142,10 +142,10 @@ test('window.confirm is never called by any of the three questions', async ({ pa
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => ari.evaluate(() => window.__confirms)).toEqual(['Are you sure you want to leave?']);
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	expect(await host.evaluate(() => window.__confirms)).toEqual([
 		'Clear all the fog for everyone?',
-		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.'
+		'End this session for everyone? Everyone leaves the table, and a table created in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.'
 	]);
 	expect(await host.evaluate(() => window.__nativeConfirms)).toEqual([]);
 	expect(await ari.evaluate(() => window.__nativeConfirms)).toEqual([]);
@@ -162,7 +162,7 @@ test('a question open on a player\'s page closes when the host ends the session,
 	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 
 	await host.getByRole('button', { name: 'End session' }).click(); // answered yes by the fixture
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await expect(open(ari)).toHaveCount(0);
 
 	// A new session on the same page: nothing is asked.

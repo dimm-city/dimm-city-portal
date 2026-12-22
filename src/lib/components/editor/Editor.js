@@ -513,7 +513,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	toolbar = makeEdgeToolbar(_editor);
 	// What ending loses, said before it is lost: Save scene keeps the board
 	const END_QUESTION =
-		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
+		'End this session for everyone? Everyone leaves the table, and a table created in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, () => {
 			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());

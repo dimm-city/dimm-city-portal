@@ -32,7 +32,7 @@ for (const width of [375, 700, 1100, 1280]) {
 		const viewport = { width, height: 700 };
 		const host = await participant('host', { viewport });
 		await host.goto(app.url);
-		await expectFormFits(host, 'Open a table');
+		await expectFormFits(host, 'Create a table');
 		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 		await expectFits(host);
 
@@ -137,7 +137,7 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const viewport = { width: 320, height: 700 };
 	const host = await participant('host', { viewport });
 	await host.goto(app.url);
-	await expectFormFits(host, 'Open a table');
+	await expectFormFits(host, 'Create a table');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
@@ -286,7 +286,7 @@ for (const width of [375, 1440]) {
 		await page.goto(app.url);
 		const seen = [];
 		// focus() from a script is not keyboard focus: one Tab back and forth after it makes it so
-		await page.getByLabel('Your Name').focus();
+		await page.getByLabel('Your name').focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 4; i++) {

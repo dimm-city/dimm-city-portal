@@ -118,7 +118,7 @@
 	async function end() {
 		const yes = await ask.confirm({
 			title: `End the session at ${view.name}`,
-			message: `The session at “${view.name}” ends for good. A table a site or the operator opened keeps its seats, items and record; a table opened in the browser is deleted with its board, chat and rolls.`,
+			message: `The session at “${view.name}” ends for good. A table a site or the operator created keeps its seats, items and record; a table created in the browser is deleted with its board, chat and rolls.`,
 			yes: `End the session at ${view.name}`
 		});
 		if (!yes) return;

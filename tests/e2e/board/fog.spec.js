@@ -381,10 +381,10 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	expect(JSON.parse(await fs.readFile(scenePath, 'utf8')).fog).toEqual(list);
 
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);
-	await host.getByLabel('Table Name').fill('Second');
+	await host.getByLabel('Table name').fill('Second');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(host)).sessionId).not.toBe(first);
 	await expect.poll(() => inApp(host, ({ ed }) => !!ed)).toBe(true);

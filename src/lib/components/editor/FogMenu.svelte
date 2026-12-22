@@ -22,7 +22,7 @@
 	}
 
 	function clear() {
-		ask('Clear all the fog for everyone?', 'Clear Fog', 'Cancel').then((yes) => yes && act('fogClear'));
+		ask('Clear all the fog for everyone?', 'Clear fog', 'Cancel').then((yes) => yes && act('fogClear'));
 	}
 </script>
 
