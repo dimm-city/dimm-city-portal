@@ -4,7 +4,7 @@ import { SvelteWidget } from "../SvelteWidget.js";
 export class PlayerTokenWidget extends SvelteWidget {
     //Example of using SvelteWidget as a base class for more complex widgets.
     constructor(editor, props, localizationTable = null) {
-        super(editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, props, localizationTable);
+        super(editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, props, localizationTable);
     }
 
 }

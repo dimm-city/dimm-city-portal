@@ -9,10 +9,10 @@
 	import Ask from '../manage/Ask.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import SignInLinks from '../manage/SignInLinks.svelte';
-	import { call, opId } from '../manage/api.js';
+	import { call, hostLink, opId } from '../manage/api.js';
 	import { providersOn, signOut, whoAmI } from '../manage/account.js';
 
-	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's). @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, as?: string, role?: string }[]|null} */
+	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` its host panel. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, as?: string, role?: string, manage?: string }[]|null} */
 	let tables = $state(null);
 	let mayOpen = $state(false);
 	/** The ways to sign in that are on, and who is signed in. @type {string[]} */
@@ -33,7 +33,7 @@
 				const as = `Seat ${room}:${playerId}:${secret}`;
 				const answer = await call('GET', `/rooms/${encodeURIComponent(room)}`, undefined, as);
 				const host = answer.ok && answer.seats?.some((/** @type {{ id: string, host: boolean }} */ s) => s.id === playerId && s.host);
-				return host ? { room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, as } : null;
+				return host ? { room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, as, manage: hostLink(room, playerId, secret) } : null;
 			})
 		]);
 		mayOpen = about.whoMayOpen === 'anyone' || (about.whoMayOpen === 'people' && !!me);
@@ -44,7 +44,7 @@
 			await Promise.all(
 				listed.map(async (/** @type {{ room: string, role: string }} */ r) => {
 					const answer = await call('GET', `/rooms/${encodeURIComponent(r.room)}`);
-					return answer.ok && !held.some((h) => h.room === r.room) ? { room: r.room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, role: r.role } : null;
+					return answer.ok && !held.some((h) => h.room === r.room) ? { room: r.room, name: answer.name, state: answer.state, sitting: answer.sitting, generation: answer.generation, role: r.role, ...(r.role === 'host' ? { manage: `/tables/${encodeURIComponent(r.room)}` } : {}) } : null;
 				})
 			)
 		).filter((t) => t !== null);
@@ -61,7 +61,7 @@
 	async function end(table) {
 		const yes = await ask.confirm({
 			title: `End ${table.name}`,
-			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its sitting: its board, chat and rolls.`,
+			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its session: its board, chat and rolls.`,
 			yes: `End ${table.name}`
 		});
 		if (!yes) return;
@@ -99,11 +99,13 @@
 				{#each tables as table (table.room)}
 					<li data-table={table.room}>
 						<strong>{table.name}</strong>
-						<small>{table.state === 'active' ? 'under way' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<small>{table.state === 'active' ? 'running' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<!-- The table's name stands above; each button's accessible name repeats it -->
 						<ButtonRow>
-							<Button variant="primary" href="/?mode=join&session={encodeURIComponent(table.room)}">Come back to {table.name}</Button>
+							<Button variant="primary" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}">Open</Button>
+							{#if table.manage}<Button variant="outline" aria-label="Manage {table.name}" href={table.manage}>Manage</Button>{/if}
 							{#if table.role !== 'player' && (table.state === 'active' || table.state === 'paused')}
-								<Button variant="outline" {...click(() => end(table))}>End {table.name}</Button>
+								<Button variant="outline" aria-label="End {table.name}" {...click(() => end(table))}>End</Button>
 							{/if}
 						</ButtonRow>
 					</li>

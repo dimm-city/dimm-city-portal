@@ -1,6 +1,7 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
+	import { Button } from '@dimm-city/ui';
 	import { ConfirmDialog, Dialog, Notice, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
@@ -10,9 +11,11 @@
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
 
 	import {
+		connectionStatus,
 		connectPortal,
+		copySessionUrl,
 		disconnectPortal,
-		getInviteUrl,
+		fog,
 		host,
 		inSession,
 		isHost,
@@ -22,7 +25,6 @@
 		showPlayerList,
 		sessionId,
 		sessionName,
-		showSessionDetails,
 		sittingEnded,
 		sittingPaused
 	} from './PortalStore.js';
@@ -53,7 +55,7 @@
 	/** @param {unknown} e */
 	function loadFailed(e) {
 		console.error('The portal could not load a part of itself', e);
-		toast.push('Part of the portal could not be loaded. Reload the page to try again.', { classes: ['error'] });
+		toast.push('Part of the table could not be loaded. Reload the page to try again.', { classes: ['error'] });
 	}
 
 	onMount(() => {
@@ -92,15 +94,15 @@
 		oncancel={() => answer(false)}
 	/>
 	{#if !mounted}
-		<p class="portal-loading" role="status">Loading the portal...</p>
+		<p class="portal-loading" role="status">Loading...</p>
 	{:else if $inSession == false}
 		{#if $rejoining}
-			<p class="rejoining" role="status">Rejoining your session...</p>
+			<p class="rejoining" role="status">Rejoining your table...</p>
 		{:else}
 			<SessionManager />
 		{/if}
 	{:else if $inSession}
-		<Dialog bind:open={$showPlayerList} title="Players in Session">
+		<Dialog bind:open={$showPlayerList} title="Players">
 			<ul class="roster">
 				<li class:offline={$host && !$host.connected}>
 					{$host?.name} (host)
@@ -114,17 +116,22 @@
 				{/each}
 			</ul>
 		</Dialog>
-		<Dialog bind:open={$showSessionDetails} title={$sessionName}>
-			<p>
-				Invite link:
-				<a class="invite-link" href={getInviteUrl($sessionId)}>{getInviteUrl($sessionId)}</a>
-			</p>
-		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
-				{#if $sittingEnded}<Notice tone="warning" role="status">The sitting has ended. Nothing more can be played at this table until a new one starts.</Notice>
-				{:else if $sittingPaused}<Notice tone="warning" role="status">The sitting is paused.</Notice>{/if}
+				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
+				{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting...</Notice>{/if}
+				{#if $sittingEnded}<Notice tone="warning" role="status">The session has ended. Nothing more can be played at this table until a new one starts.</Notice>
+				{:else if $sittingPaused}<Notice tone="warning" role="status">The session is paused.</Notice>{/if}
+				<!-- A player whose whole board the host has covered is told why it is blank -->
+				{#if !$isHost && $fog.at(-1)?.op === 'cover'}<Notice role="status">The host has hidden the map.</Notice>{/if}
+				<!-- Until someone else is at the table, the host is told the first step -->
+				{#if $isHost && $players.length === 0}
+					<div class="first-step">
+						<Notice>{$sessionName}: no one else is here yet. Invite players with the link.</Notice>
+						<Button variant="primary" onclick={copySessionUrl}>Copy invite link</Button>
+					</div>
+				{/if}
 				<ItemsPanel />
 				<GiftsPanel />
 				<ParticipationsPanel />
@@ -133,7 +140,8 @@
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
 	{/if}
-	{#if DiceRoller}<DiceRoller bind:this={$roller} />{/if}
+	<!-- The dice belong to a table: their faded layer is not left over the form after it -->
+	{#if DiceRoller && $inSession}<DiceRoller bind:this={$roller} />{/if}
 </div>
 
 <style>
@@ -145,6 +153,11 @@
 	/* The toasts stand under the toolbar (its bottom in the window, measured by the editor), clear of the footer and the chat */
 	.portal-container {
 		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
+	}
+	.first-step {
+		display: grid;
+		gap: var(--dc-space-xs);
+		justify-items: start;
 	}
 	.rejoining,
 	.portal-loading {
@@ -163,9 +176,6 @@
 	}
 	.roster small {
 		font-style: italic;
-	}
-	.invite-link {
-		word-break: break-all;
 	}
 	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. They scroll inside
 	   the window, with their scrollbar showing; on a phone they take less of it, so the board stays usable. */
@@ -188,6 +198,10 @@
 	@media (max-width: 40em) {
 		.table-panels {
 			max-height: 40%;
+		}
+		/* An open character sheet takes the height under the toolbar: it is read and used, not glanced at */
+		.table-panels:has(:global(details[open] [data-target])) {
+			max-height: calc(100% - var(--portal-toolbar-window-bottom, 0px));
 		}
 		/* A tool's menu (the dice tray) and the chat stand where the panels do: they give way while either is open */
 		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels,

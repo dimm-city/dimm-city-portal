@@ -5,6 +5,7 @@ import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
+import { rollParts, rollText } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
@@ -38,7 +39,6 @@ export let sessionName = writable(null);
  */
 export let sessionId = writable(null);
 
-export const showSessionDetails = writable(false);
 
 /**
  * @type {import('svelte/store').Writable<null|string>}
@@ -51,7 +51,7 @@ export const invitedPortalId = writable('');
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
-/** The hub's last error while the form is in join mode, shown at the Portal ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
+/** The hub's last error while the form is in join mode, shown at the Table ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
 
 /** True while stored credentials are being tried after a page load. */
@@ -307,7 +307,7 @@ function handshakeAuth(cb, s) {
 let rejoinTimer = /** @type {any} */ (null);
 /** The one pending try again after the hub could not load the session. */
 let retryTimer = /** @type {any} */ (null);
-/** End Session pressed while not back in: sent once the hub has answered the rejoin. */
+/** End session pressed while not back in: sent once the hub has answered the rejoin. */
 let endWhenBack = false;
 /** True when the connection dropped while in a session and has not come back yet. */
 let dropped = false;
@@ -342,6 +342,9 @@ export function connectPortal(config = {}) {
 	};
 	const s = portalConfig.hubUrl ? io(portalConfig.hubUrl, socketOptions) : io(socketOptions);
 	socket = s;
+	// The other tabs of this browser: a page that takes a seat says so, and a page already in that seat is told.
+	tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dc-portal-seats') : null;
+	if (tabs) tabs.onmessage = onSeatTakenInTab;
 
 	s.on('connect', onConnect);
 	s.on('connect_error', onConnectError);
@@ -375,6 +378,8 @@ export function connectPortal(config = {}) {
 export function disconnectPortal() {
 	const s = socket;
 	socket = null;
+	tabs?.close();
+	tabs = null;
 	if (s) {
 		s.removeAllListeners();
 		s.disconnect();
@@ -392,6 +397,17 @@ export function disconnectPortal() {
 	leftId = '';
 	stopSync();
 	resetSession();
+}
+
+/** @type {BroadcastChannel | null} */
+let tabs = null;
+
+/** Another tab of this browser took a seat: this page is told when it is the seat it is in. @param {MessageEvent} event */
+function onSeatTakenInTab(event) {
+	const { sessionId: id, playerId } = event.data ?? {};
+	if (get(inSession) && id === get(sessionId) && playerId === get(player)?.id) {
+		toast.push('This seat is open in another tab too.', {});
+	}
 }
 
 /** The session this page left, until the hub acknowledges the Leave: a rejoin answer for it is not wanted. */
@@ -480,7 +496,6 @@ function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
 	leftId = ''; // an acknowledgement lost with the connection
 	if (get(sessionId)) {
-		if (!dropped) toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 		dropped = true;
 		clearTimeout(retryTimer); // the reconnect that follows is answered, and that answer sets the next one
 		connectionStatus.set('offline'); // the chat box waits for the connection
@@ -509,7 +524,7 @@ function onSittingStarted(data) {
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	// Every hub error in join mode, outside a session, is told at the Portal ID field; any other error is a toast.
+	// Every hub error in join mode, outside a session, is told at the Table ID field; any other error is a toast.
 	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
 	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
@@ -545,7 +560,6 @@ function resetSession() {
 	snapshotWanted.set(false);
 	clearBusy();
 	showPlayerList.set(false);
-	showSessionDetails.set(false);
 	maxCommandBytes = Infinity;
 	player.update((p) => {
 		const { id, tokenComponentId, ...profile } = p ?? {};
@@ -594,12 +608,13 @@ function onSessionStarted(data) {
 	}
 	if (data.rejoined && pending) {
 		pending = null;
-		toast.push('You still have a seat in this session. Leave it to create or join another.', {});
+		toast.push('You still have a seat at this table. Leave it to create or join another.', {});
 	}
 	notice.set('');
 	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
 	// (this page's, or the stored one); with the site's user hook there is none to keep.
 	const secret = data.secret ?? (data.rejoined ? (currentAuth().secret ?? '') : '');
+	if (data.player?.id) tabs?.postMessage({ sessionId: data.sessionId, playerId: data.player.id });
 	if (data.player?.id && (secret || data.rejoined)) {
 		seat = { sessionId: data.sessionId, playerId: data.player.id, secret };
 		saveCredentials(data.sessionId, { playerId: seat.playerId, secret });
@@ -744,7 +759,9 @@ function onTargetShown(shown) {
 	if (!get(sessionId) || typeof shown?.id !== 'string') return;
 	const { id, values, rev, sheet } = shown;
 	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
-	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? get(targets).find((t) => t.id === id)?.basics);
+	const own = get(targets).find((t) => t.id === id);
+	if (own?.mine) return; // the owner's panel already says it was shown
+	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? own?.basics);
 	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
 }
 
@@ -962,9 +979,9 @@ function onRejoinFailed(data) {
 		returnToForm(id, '');
 		next();
 	} else if (invited) {
-		returnToForm(id, 'Your saved seat in this portal is no longer valid. You can join again.', true);
+		returnToForm(id, 'Your saved seat at this table is no longer valid. You can join again.', true);
 	} else {
-		returnToForm(id, 'You are no longer in that session; it may have ended. Create a new portal or join another one.');
+		returnToForm(id, 'You are no longer at that table; it may have ended. Open a new table or join another one.');
 	}
 }
 
@@ -984,6 +1001,10 @@ function onPlayersUpdated(data) {
 	if (data.host) host.set({ ...data.host });
 	const next = [...(data.players ?? [])];
 	const left = get(isHost) ? departed(next) : [];
+	// A seat new to the list has joined: everyone else at the table is told
+	const known = new Set(get(players).map((p) => p.id));
+	const me = get(player)?.id;
+	for (const p of next) if (!known.has(p.id) && p.id !== me) toast.push(`${p.name} joined.`, {});
 	players.set(next);
 	if (left.length) departures.update((d) => [...d, ...left]);
 }
@@ -1003,8 +1024,8 @@ function onSessionEnded(data) {
 		return;
 	}
 	const message = get(isHost) ? 'The session has ended.' : 'The host ended the session.';
+	// Said once, on the form the person is back on
 	returnToForm(current, message);
-	toast.push(message, {});
 }
 
 /** @param {{ name: string, player: { name: string } }} sessionData */
@@ -1038,6 +1059,7 @@ export function handleJoinSession(sessionData) {
 }
 
 export function leaveSession() {
+	const left = get(sessionName);
 	clearCredentials(get(sessionId));
 	clearTimeout(retryTimer);
 	endWhenBack = false;
@@ -1055,6 +1077,7 @@ export function leaveSession() {
 	resetSession();
 	invitedPortalId.set('');
 	sessionMode.set('create');
+	notice.set(left ? `You left ${left}.` : '');
 }
 
 /** Host only: end the session for everyone. The hub tells everyone with `sessionEnded`; a refusal is shown to the host. */
@@ -1083,7 +1106,7 @@ export function copySessionUrl() {
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
 	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
-			toast.push(`Send this URL to the player(s) you would like to invite: ${sessionUrl}`, {});
+			toast.push('Invite link copied.', {});
 		},
 		() => {
 			toast.push(`Failed to copy the invite link. Share it by hand: ${sessionUrl}`, {
@@ -1112,7 +1135,7 @@ let SerializableCommand = null;
 /** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
-const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
+const RESTARTED = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 /** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
 let fence = { sitting: '', generation: '' };
 /**
@@ -1134,7 +1157,7 @@ export const commandFence = () => fence;
  * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
  */
 function tellSitting(data) {
-	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The sitting has resumed.', {});
+	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The session has resumed.', {});
 	sittingPaused.set(!!data?.paused);
 	// Only a sitting that was started can have ended: a site's table before its first Start has no sitting.
 	sittingEnded.set(!!data?.ended && !!data?.sitting);
@@ -1308,7 +1331,7 @@ function onNewCommand(command) {
  */
 export async function postSerializedCommand(data) {
 	try {
-		if (!clientId) return { ok: false, error: 'Not connected to a session.' };
+		if (!clientId) return { ok: false, error: 'Not connected to a table.' };
 		const json = JSON.stringify(data);
 		// The hub's limit is in bytes of the packet, which is UTF-8: count bytes, not characters.
 		const bytes = new TextEncoder().encode(json).length;
@@ -1508,44 +1531,17 @@ let rollsShowing = 0;
 const reveals = new Map();
 
 /**
- * Shape a hub roll for the toast and the list. A hub without a ruleset sends only the expression
- * and the result, so the dice and their total are read from the result string.
+ * Shape a hub roll for the toast and the list: its parts (`rollParts`), and what this page orders and finds it by.
  * @param {any} roll
  */
 function describeRoll(roll) {
-	const [expression = '', values = ''] = String(roll?.result ?? '').split('@');
-	const dice = Array.isArray(roll?.dice)
-		? roll.dice
-		: values.split(',').map(Number).filter((v) => Number.isFinite(v));
 	return {
 		key: `${roll?.playerId}:${roll?.at}:${roll?.result}`,
 		seq: ++rollSeq,
 		playerId: roll?.playerId,
-		playerName: roll?.playerName ?? 'Someone',
-		name: roll?.name ?? (roll?.expression ?? expression).replace(/\{[^}]*\}/g, ''),
-		note: roll?.note ?? '',
-		dice,
-		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((sum, v) => sum + v, 0),
-		picked: roll?.picked === true,
-		outcome: roll?.outcome ?? '',
-		description: roll?.description ?? '',
-		next: roll?.next ?? '',
-		at: roll?.at
+		at: roll?.at,
+		...rollParts(roll)
 	};
-}
-
-/**
- * The line shown for a roll, for example `Ari rolled Lucid (Lucid carried over): Success (15), kept 15 of 15, 6. You do it.`
- * What the next roll will be is told only on a roll that has an outcome.
- * @param {ReturnType<typeof describeRoll>} r
- */
-function rollText(r) {
-	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: `;
-	text += [r.outcome, `(${r.kept})`].filter(Boolean).join(' ');
-	if (r.dice.length > 1) text += r.picked ? `, kept ${r.kept} of ${r.dice.join(', ')}` : `, from ${r.dice.join(', ')}`;
-	if (r.description) text += `. ${r.description}.`;
-	if (r.next && r.outcome) text += `${r.description ? ' ' : '. '}Next roll is ${r.next}.`;
-	return text;
 }
 
 /** The hub's order, which a page's own numbering loses when it rejoins while a roll is being shown. */

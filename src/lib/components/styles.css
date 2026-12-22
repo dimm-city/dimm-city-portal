@@ -101,6 +101,8 @@
     /* The line above a title ("Welcome to the"): the library's label role */
     display: block;
     font: var(--dc-type-label);
+    /* At the body text's size: at the label's own 12px it was too small to read above the title */
+    font-size: var(--dc-size-3);
     letter-spacing: var(--dc-type-label-tracking);
     text-transform: var(--dc-type-label-case);
     word-spacing: normal;

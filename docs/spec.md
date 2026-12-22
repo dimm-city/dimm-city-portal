@@ -1141,7 +1141,7 @@ Code: `src/lib/server/accounts/`.
   The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
   the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
-  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
+  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
@@ -1198,7 +1198,7 @@ Code: `src/lib/server/accounts/`.
   With the site's `authenticate` hook there is none to keep and the seat has an empty secret. The page
   remembers the payload's `epoch`; a rejoin of the same session with a live editor and another `epoch` means the
   hub restarted (or unloaded the session and loaded it again): the editor is rebuilt from the hub in the user's current view, with
-  the warning "The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.",
+  the warning "The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.",
   instead of catching up with the old watermark. Credentials are saved from every join and rejoin payload
   that carries a seat (with `authenticate` too). A page that is in the session when its rejoin gets `rejoinUnavailable`
   shows itself offline and rejoins every 2 s (one retry pending at a time) until the hub can load the session,
@@ -1369,9 +1369,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   releases them. This is the only restriction on rolling: do not add others.
 - A roll is rendered from the fields the hub sends (4.7): its `name`, the `dice` thrown, the
   `kept` value, and when present the `outcome`, its `description`, a `note`, and `next`. One
-  toast per roll, for everyone: who rolled, the name, any note, the outcome and kept value, the
-  dice when more than one was thrown ("kept X of a, b" when `picked` is true, otherwise
-  "from a, b"), the description, then "Next roll is <next>." **only on a roll that has an
+  toast per roll, for everyone, and the same sentence in the list: who rolled, the name, any note,
+  the dice when more than one was thrown ("a, b, kept X" when `picked` is true, otherwise
+  "a + b = X"; the kept value alone for one die), the outcome, the description, then "Next roll is <next>." **only on a roll that has an
   outcome**: a plain roll made while a state is pending must not read as if it caused the state.
   A roll with no outcome shows its dice and total.
 - Toasts appear in the order the hub rolled them. Rolls from different participants overlap, and

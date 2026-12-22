@@ -10,8 +10,7 @@ import {
 	inApp,
 	joinSession,
 	state,
-	toasts
-} from '../helpers/portal.js';
+	toasts, invited } from '../helpers/portal.js';
 
 test('create and join: names, no password, address bar', { tag: '@smoke' }, async ({ participant, app }) => {
 	const host = await participant('host');
@@ -24,12 +23,12 @@ test('create and join: names, no password, address bar', { tag: '@smoke' }, asyn
 
 	const form = await participant('form');
 	await form.goto(app.url);
-	await expect(form.getByLabel('Portal Name')).toBeVisible();
+	await expect(form.getByLabel('Table Name')).toBeVisible();
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 
 	// No password in join mode either.
 	await form.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect(form.getByLabel('Portal ID')).toHaveValue(id);
+	await expect.poll(() => invited(form)).toBe(id);
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 });
 
@@ -73,7 +72,7 @@ test('the host reloads and keeps the seat and the canvas', { tag: '@smoke' }, as
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
 	await expect.poll(async () => await elements(host)).toEqual(before);
-	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 });
 
 test('save a scene, end the session, load it into a new one', async ({ participant, app }, testInfo) => {
@@ -99,8 +98,8 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
 
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	expect((await state(ari)).credentials).toEqual([]);
 	expect((await state(ari)).url).toBe('/');

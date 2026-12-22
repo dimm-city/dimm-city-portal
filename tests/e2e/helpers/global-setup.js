@@ -16,10 +16,10 @@ export default async function globalSetup() {
 		const page = await browser.newPage();
 		await page.goto(app.url);
 		await page.getByLabel('Your Name').fill('Warm');
-		await page.getByLabel('Portal Name').fill('Warm up');
+		await page.getByLabel('Table Name').fill('Warm up');
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await page.locator(editorSelector).waitFor();
-		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await page.getByRole('button', { name: '1d20', exact: true }).click();
 		// The 3D roller is loaded on the first roll; wait for the roll to be shown.
 		await page.locator('.dcg-toast__text', { hasText: 'rolled' }).waitFor({ timeout: 30_000 });

@@ -25,7 +25,7 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await expect(guest.getByRole('link', { name: 'Open a table' })).toHaveCount(0);
 	await guest.goto(app.url);
 	await guest.getByLabel('Your Name').fill('Guest');
-	await guest.getByLabel('Portal Name').fill('Nope');
+	await guest.getByLabel('Table Name').fill('Nope');
 	await guest.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(guest.getByText('Sign in to open a table here.')).toBeVisible();
 	await guest.goto(app.url + '/tables');
@@ -33,7 +33,7 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await expect(guest.getByRole('link', { name: 'Open a table' })).toBeVisible();
 	await guest.getByRole('link', { name: 'Open a table' }).click();
 	// a person is not asked for a name: the table is theirs, under their own
-	await expect(guest.getByLabel('Portal Name')).toBeVisible();
+	await expect(guest.getByLabel('Table Name')).toBeVisible();
 	await expect(guest.getByLabel('Your Name')).toHaveCount(0);
 	await createIn(guest, null, 'Pat’s table');
 	expect(await state(guest)).toMatchObject({ isHost: true, sessionName: 'Pat’s table', player: { name: 'Pat' } });

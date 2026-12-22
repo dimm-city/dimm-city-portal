@@ -16,7 +16,7 @@ test('a signed-in page and a guest page share a session; only the guest is asked
 	const host = await participant('ada');
 	await host.goto(app.url);
 	await signIn(host, 'ada');
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await expect(host.getByLabel('Your Name')).toHaveCount(0);
 	await createIn(host, null, 'Friday Game');
 	const id = (await state(host)).sessionId;

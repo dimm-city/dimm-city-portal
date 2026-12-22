@@ -66,7 +66,7 @@ export function createOutbox(emit) {
 		 * @returns {Promise<Answer>}
 		 */
 		post(data, extra = {}) {
-			if (!clientId) return Promise.resolve({ ok: false, dropped: true, error: 'Not connected to a session.' });
+			if (!clientId) return Promise.resolve({ ok: false, dropped: true, error: 'Not connected to a table.' });
 			return new Promise((resolve) => {
 				queue.push({ data, seq: ++lastSeq, extra, resolve });
 				pump();

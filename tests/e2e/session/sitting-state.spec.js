@@ -29,7 +29,7 @@ async function managedTable(participant, app, room) {
 	return { api, as, fence, host: await enter('host'), ana: await enter('ana') };
 }
 
-const pausedLine = (page) => page.getByRole('status').filter({ hasText: 'The sitting is paused.' });
+const pausedLine = (page) => page.getByRole('status').filter({ hasText: 'The session is paused.' });
 
 test('a Pause shows on every seat’s table while it lasts, a message typed meanwhile is kept, and the Resume is told', async ({ participant, app }) => {
 	const { api, as, fence, host, ana } = await managedTable(participant, app, 'p1');
@@ -39,7 +39,7 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	expect(paused.state, JSON.stringify(paused)).toBe('paused');
 	for (const page of [host, ana]) await expect(pausedLine(page)).toBeVisible();
 
-	await ana.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	await box.fill('are we stopping?');
 	await box.press('Enter');
@@ -50,13 +50,13 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	expect(resumed.ok, JSON.stringify(resumed)).toBe(true);
 	for (const page of [host, ana]) {
 		await expect(pausedLine(page)).toHaveCount(0);
-		await expect.poll(async () => (await toasts(page)).includes('The sitting has resumed.')).toBe(true);
+		await expect.poll(async () => (await toasts(page)).includes('The session has resumed.')).toBe(true);
 	}
 });
 
 test('an End shows on every seat’s table until a new sitting starts', async ({ participant, app }) => {
 	const { api, as, fence, host, ana } = await managedTable(participant, app, 'e1');
-	const endedLine = (page) => page.getByRole('status').filter({ hasText: 'The sitting has ended.' });
+	const endedLine = (page) => page.getByRole('status').filter({ hasText: 'The session has ended.' });
 	for (const page of [host, ana]) await expect(endedLine(page)).toHaveCount(0);
 
 	const ended = await api.sittings.end(as, { ...fence, op: 'e1-end' });
@@ -79,14 +79,14 @@ test('a table whose first sitting has not started yet shows no ended line', asyn
 	const host = await participant('host');
 	await host.goto(`${app.url}/?mode=join&session=n1#seat=host&secret=${encodeURIComponent(invite.secret)}`);
 	await expect.poll(async () => (await state(host)).inSession).toBe(true);
-	await expect(host.getByRole('status').filter({ hasText: 'The sitting has ended.' })).toHaveCount(0);
+	await expect(host.getByRole('status').filter({ hasText: 'The session has ended.' })).toHaveCount(0);
 });
 
 test('two messages sent at once and both refused are both kept in the box', async ({ participant, app }) => {
 	const { api, as, fence, ana } = await managedTable(participant, app, 'p2');
 	expect((await api.sittings.pause(as, { ...fence, op: 'p2-pause' })).state).toBe('paused');
 	await expect(pausedLine(ana)).toBeVisible();
-	await ana.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	// Both are sent before the hub answers the first.
 	await box.evaluate((el) => {

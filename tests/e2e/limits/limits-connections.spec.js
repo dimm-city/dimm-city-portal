@@ -13,7 +13,7 @@ test('a page over the bound says it cannot reach the hub, and gets in on its own
 
 	const late = await participant('late');
 	await late.goto(app.url);
-	const notice = late.getByText('Cannot reach the portal hub. Retrying...');
+	const notice = late.getByText('Cannot reach the server. Retrying...');
 	await expect(notice).toBeVisible();
 
 	// Nobody presses anything on the late page: the room Ari leaves is taken by its own retry.

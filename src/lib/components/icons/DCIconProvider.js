@@ -27,7 +27,6 @@ export const DiceIcon = iconElement(`<svg
 </svg>`);
 export const PlayerIcon = spriteIcon('person-circle');
 
-export const GearIcon = spriteIcon('gear-wide-connected');
 
 export const PeopleIcon = spriteIcon('people');
 

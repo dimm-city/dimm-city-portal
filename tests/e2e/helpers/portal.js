@@ -85,6 +85,9 @@ export const tokenInfo = (page) =>
 		return { tokenComponentId: id, images };
 	});
 
+/** The table an invite link named, as the form holds it ('' when none). @param {import('@playwright/test').Page} page */
+export const invited = (page) => inApp(page, ({ m, g }) => g(m.invitedPortalId));
+
 /** Every toast shown on this page so far, oldest first. @param {import('@playwright/test').Page} page */
 export const toasts = (page) =>
 	page.evaluate(async () => {
@@ -122,7 +125,7 @@ export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
 	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByLabel('Portal Name').fill(portal);
+	await page.getByLabel('Table Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
 }
@@ -137,7 +140,7 @@ export async function joinSession(page, url, sessionId, name) {
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByRole('button', { name: 'Connect', exact: true }).click();
+	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await editorReady(page);
 }
 
@@ -147,6 +150,22 @@ export async function joinIn(page, name) {
  * @param {[number, number][]} points
  */
 export async function drag(page, points) {
+	// A person draws where no toast stands (a toast in the top layer takes the pointer): wait until none is over the path
+	const xs = points.map((p) => p[0]);
+	const ys = points.map((p) => p[1]);
+	const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(b) =>
+					[...document.querySelectorAll('.dcg-toast')].some((t) => {
+						const r = t.getBoundingClientRect();
+						return r.left <= b.right && r.right >= b.left && r.top <= b.bottom && r.bottom >= b.top;
+					}),
+				box
+			)
+		)
+		.toBe(false);
 	await page.mouse.move(points[0][0], points[0][1]);
 	await page.mouse.down();
 	for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 8 });
@@ -250,8 +269,8 @@ export const drawnPixels = (page) =>
  * @param {import('@playwright/test').Page} page
  */
 export async function placeToken(page) {
-	await page.getByRole('button', { name: 'Player Token' }).first().click();
-	await page.getByRole('button', { name: 'Player Token' }).last().click();
+	await page.getByRole('button', { name: 'Player token' }).first().click();
+	await page.getByRole('button', { name: 'Player token' }).last().click();
 	await expect
 		.poll(async () => {
 			const t = await tokenInfo(page);

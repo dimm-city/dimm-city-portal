@@ -2,6 +2,7 @@
 	import { Button } from '@dimm-city/ui';
 	import { click } from '../attach.js';
 	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	import { rollText } from '../rolls.js';
 	let { hideDropdown } = $props();
 
 	/** @param {string} value */
@@ -26,15 +27,7 @@
 	<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
 	<ol class="rolls" aria-label="Recent rolls">
 		{#each $diceRolls as r (r.key)}
-			<li>
-				<strong>{r.playerName}</strong>
-				{r.name}{#if r.note}{' '}<small>({r.note})</small>{/if}:
-				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
-				{#if r.outcome}<em>{r.outcome}</em>{/if}
-				<span class="number">({r.kept})</span>
-				{#if r.next && r.outcome}<small class="next">next: {r.next}</small>{/if}
-				{#if r.description}<small class="description">{r.description}</small>{/if}
-			</li>
+			<li>{rollText(r)}</li>
 		{:else}
 			<li class="empty">No rolls yet.</li>
 		{/each}
@@ -82,27 +75,15 @@
 		margin: 0 0 var(--dc-space-sm);
 		color: var(--dc-accent);
 	}
-	.rolls .description {
-		display: block;
-		color: var(--dc-text-muted);
-		font: var(--dc-type-small);
-	}
-	.rolls .next {
-		color: var(--dc-accent);
-		font-style: italic;
-	}
+	/* No scroll box of its own: a list cut off inside the menu, which scrolls as a whole, hid its last
+	   lines */
 	.rolls {
-		max-height: 12rem;
-		overflow-y: auto;
 		font: var(--dc-type-small);
 		border-top: var(--border-width) solid var(--dc-border);
 	}
 	.rolls li {
 		padding-block: var(--dc-space-xs);
 		overflow-wrap: break-word;
-	}
-	.rolls .number {
-		color: var(--dc-accent);
 	}
 	.rolls .empty {
 		color: var(--dc-text-muted);

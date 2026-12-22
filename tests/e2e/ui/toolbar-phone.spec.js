@@ -49,7 +49,7 @@ test('at 375 px the table panels give way while the dice tray is open and come b
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const panels = host.locator('.table-panels');
 	await expect(panels).toBeVisible();
-	const roll = host.getByRole('button', { name: 'Roll Dice', exact: true });
+	const roll = host.getByRole('button', { name: 'Roll dice', exact: true });
 	await roll.click();
 	await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
 	await expect(panels).toBeHidden();

@@ -60,17 +60,21 @@
 			>
 		</button>
 	</header>
-	<ol class="messages" role="log" aria-label="Chat messages" bind:this={log}>
-		{#each $chatMessages as message (message.id)}
-			<li class:own={message.playerId === $player?.id}>
-				<span class="who">{message.playerName}</span>
-				<time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
-				<p>{message.text}</p>
-			</li>
-		{:else}
-			<li class="empty">No messages yet.</li>
-		{/each}
-	</ol>
+	<!-- A log the keyboard can scroll (it takes the focus), holding a list of the messages -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="messages" role="log" aria-label="Chat messages" tabindex="0" data-dc-focus bind:this={log}>
+		<ol>
+			{#each $chatMessages as message (message.id)}
+				<li class:own={message.playerId === $player?.id}>
+					<span class="who">{message.playerName}</span>
+					<time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
+					<p>{message.text}</p>
+				</li>
+			{:else}
+				<li class="empty">No messages yet.</li>
+			{/each}
+		</ol>
+	</div>
 	<form onsubmit={submit}>
 		<Field
 			label="Message"
@@ -129,6 +133,14 @@
 		padding: var(--dc-space-xs) var(--dc-space-sm);
 		border-bottom: 1px solid var(--dc-text-strong);
 	}
+	/* Close and Send are 44 px targets */
+	.close,
+	.send {
+		display: inline-grid;
+		place-items: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
 	.close {
 		color: var(--dc-link);
 		font-size: 1.25rem;
@@ -137,8 +149,12 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		list-style: none;
 		padding: var(--dc-space-sm);
+	}
+	.messages ol {
+		list-style: none;
+		padding: 0;
+		margin: 0;
 	}
 	.messages li {
 		margin-bottom: var(--dc-space-sm);

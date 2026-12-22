@@ -18,7 +18,8 @@ const SHEET = {
 				name: 'Ghost Step',
 				actions: [
 					{ actionId: 'act-1', label: 'Step through', cost: { ap: 2 } },
-					{ actionId: 'act-2', label: 'Carry another', cost: null }
+					{ actionId: 'act-2', label: 'Carry another', cost: null },
+					{ actionId: 'act-3', label: 'Push through', cost: { ap: { min: 1, max: 4 } } }
 				]
 			}
 		],
@@ -26,12 +27,15 @@ const SHEET = {
 	}
 };
 
-/** Open table t1 as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links. */
-async function setUp(app) {
+/**
+ * Open table `room` as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links.
+ * Each test opens a table of its own: a worker's hub outlives a test, and a table set up again ends its first session.
+ * @param {string} room
+ */
+async function setUp(app, room) {
 	await app.hub.ready;
 	const { api, callers } = app.hub;
 	const as = callers.operator;
-	const room = 't1';
 	const opened = await api.rooms.put(as, { room, name: 'Rule table', settings: { ruleset: 'dimm-city' } });
 	expect(opened.ok, JSON.stringify(opened)).toBe(true);
 	const started = await api.sittings.start(as, { room, op: 'start-1' });
@@ -72,7 +76,7 @@ async function enter(participant, name, url) {
 const value = (page, field) => page.locator(`[data-target="rook"] [data-value="${field}"]`);
 
 test('a player spends and uses a card, a refusal says why, and the host awards: each result arrives at the seats that may see it', async ({ participant, app }) => {
-	const links = await setUp(app);
+	const links = await setUp(app, 't1');
 	const ana = await enter(participant, 'ana', links.ana);
 	const host = await enter(participant, 'host', links.host);
 	const bo = await enter(participant, 'bo', links.bo);
@@ -82,6 +86,12 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'hp')).toHaveText('9');
 	await expect(value(ana, 'ap')).toHaveText('4');
 	await expect(value(ana, 'dreamCredits')).toHaveText('1');
+	// Each value is its label and its number on one line, as a pair (Minor 23)
+	for (const field of ['hp', 'ap', 'dreamCredits']) {
+		const [label, number] = await value(ana, field).evaluate((dd) => [dd.previousElementSibling.getBoundingClientRect(), dd.getBoundingClientRect()]);
+		expect(Math.abs(label.top - number.top), field).toBeLessThan(label.height);
+		expect(number.left, field).toBeGreaterThan(label.right);
+	}
 	await expect(ana.getByRole('link', { name: 'Open personal sheet' })).toHaveAttribute('href', 'https://example.test/characters/rook');
 
 	// The keyboard alone: type, Enter.
@@ -99,7 +109,11 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
 	await expect(value(ana, 'ap')).toHaveText('1');
 	await expect(ana.getByText('Carry another', { exact: true })).toBeVisible();
-	await expect(ana.getByText('by hand, no cost')).toBeVisible();
+	await expect(ana.getByText('no set cost', { exact: true })).toBeVisible();
+	// A range the owner is asked for is said once, by its field (Minor 24)
+	const push = ana.locator('[data-action="act-3"]');
+	await expect(push.getByLabel('AP (1 to 4)')).toBeVisible();
+	await expect(push.locator('small')).toHaveCount(0);
 
 	// More than there is is refused, in words, and nothing changes.
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
@@ -120,6 +134,8 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	// Another seat sees the name and nothing else of the character.
 	await expect(bo.locator('[data-target="rook"] strong').first()).toHaveText('Rook');
 	await expect(bo.locator('[data-target="rook"] [data-value]')).toHaveCount(0);
+	await expect(bo.locator('[data-target="rook"]')).toContainText('Its sheet is not shown to you.');
+	await expect(ana.locator('[data-target="rook"]')).not.toContainText('not shown to you');
 	expect(await bo.locator('body').innerText()).not.toContain('MK_GEAR');
 
 	// The record holds what happened, with who did it.
@@ -128,7 +144,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 });
 
 test('at 375px with the text twice its size the panel fits the window, every control is large enough and each field has its visible label', async ({ participant, app }) => {
-	const links = await setUp(app);
+	const links = await setUp(app, 't2');
 	const ana = await participant('ana', { viewport: { width: 375, height: 700 } });
 	// The browser's text size at twice its default, as a visitor would set it.
 	await (await ana.context().newCDPSession(ana)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
@@ -154,4 +170,24 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await ana.getByLabel('HP, now 9').fill('6');
 	await ana.getByRole('button', { name: 'Correct', exact: true }).click();
 	await expect(ana.locator('[data-target="rook"] [data-value="hp"]')).toHaveText('6');
+});
+
+test('on a phone an open sheet takes the height under the toolbar, and its name and values stay in view as it scrolls', async ({ participant, app }) => {
+	const links = await setUp(app, 't3');
+	const ana = await participant('ana', { viewport: { width: 375, height: 812 } });
+	await ana.goto(links.ana);
+	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
+	await ana.getByText('Characters', { exact: true }).click();
+	await ana.getByText('Abilities (1)').click();
+	await ana.getByText('Correct a value').click();
+	const panels = ana.locator('.table-panels');
+	expect((await panels.boundingBox()).height).toBeGreaterThan(812 * 0.5);
+	await panels.evaluate((p) => (p.scrollTop = p.scrollHeight));
+	const inView = await ana.evaluate(() => {
+		const scroller = document.querySelector('.table-panels').getBoundingClientRect();
+		const values = document.querySelector('[data-target="rook"] .values').getBoundingClientRect();
+		return values.top >= scroller.top - 1 && values.bottom <= scroller.bottom + 1;
+	});
+	expect(inView).toBe(true);
+	await expect(value(ana, 'ap')).toBeVisible();
 });

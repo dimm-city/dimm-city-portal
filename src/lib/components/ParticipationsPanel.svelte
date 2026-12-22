@@ -22,6 +22,17 @@
 		notice = '';
 	});
 
+	/** The sheets this seat has shown, this time at the table. @type {string[]} */
+	let shownNow = $state([]);
+	/** @param {string} id */
+	async function show(id) {
+		busy = `${id}|show`;
+		const result = await showSheet(id);
+		busy = '';
+		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
+		if (!shownNow.includes(id)) shownNow = [...shownNow, id];
+	}
+
 	/** @param {unknown} v */
 	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 	/** @param {any} item @param {string} field */
@@ -33,11 +44,16 @@
 	};
 	/** The link to the site's own page for the character: only a web address or a path of the site (`sheetHref`). @param {any} target */
 	const sheetLink = (target) => (view?.link && target.sheet ? sheetHref(valueAt(target.sheet.data, view.link.field)) : '');
-	/** A cost the sheet carries, in words: a number or a range for each value, or "by hand" for none. @param {any} cost */
-	const costText = (cost) => {
-		if (cost === null) return 'by hand, no cost';
+	/**
+	 * A cost the sheet carries, in words: a number or a range for each value, or "no set cost" for none. A range the seat is asked
+	 * for is said once, by its field, and left out here.
+	 * @param {any} cost @param {boolean} asked
+	 */
+	const costText = (cost, asked) => {
+		if (cost === null) return 'no set cost';
 		if (typeof cost !== 'object' || Array.isArray(cost)) return '';
 		return Object.entries(cost)
+			.filter(([, c]) => !(asked && c && typeof c === 'object'))
 			.map(([name, c]) => `${valueLabels[name] ?? name} ${typeof c === 'number' ? c : c && typeof c === 'object' ? `${/** @type {any} */ (c).min} to ${/** @type {any} */ (c).max}` : ''}`)
 			.join(', ');
 	};
@@ -82,16 +98,23 @@
 			{#each $targets as target (target.id)}
 				{@const reads = !!target.values}
 				<li data-target={target.id}>
-					<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
-					{#each (view.basics ?? []).slice(1) as field (field.field)}
-						{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
-					{/each}
+					<!-- The character's name and values stay in view while its sheet scrolls under them -->
+					<div class="sheet-head">
+						<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
+						{#each (view.basics ?? []).slice(1) as field (field.field)}
+							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
+						{/each}
+						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
+						{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
+						{#if reads}
+							<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
+								{#each view.values as v (v.field)}
+									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+								{/each}
+							</dl>
+						{/if}
+					</div>
 					{#if reads}
-						<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
-							{#each view.values as v (v.field)}
-								<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-							{/each}
-						</dl>
 						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
 						{#each view.lists ?? [] as list (list.path)}
@@ -106,9 +129,10 @@
 												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
 													{@const form = `${target.id}|${textAt(entry, list.key)}|${textAt(a, list.actions.key)}`}
 													{@const ref = { abilityId: entry[list.key], revision: entry[list.revision], actionId: a[list.actions.key] }}
+													{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
 													<div class="action" data-action={textAt(a, list.actions.key)}>
 														<span>{textAt(a, list.actions.label)}</span>
-														<small>{costText(a[list.actions.cost])}</small>
+														{#if cost}<small>{cost}</small>{/if}
 														{#if may(list.actions.use, target)}
 															<form
 																onsubmit={(event) => {
@@ -167,9 +191,10 @@
 							{/if}
 						{/each}
 
-						{#if target.shown}<small>Shown to you once by its player.</small>{/if}
+						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
-							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => run(`${target.id}|show`, 'Shown to the table', () => showSheet(target.id)))}>Show my sheet to the table</Button>
+							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+							{#if shownNow.includes(target.id)}<small role="status">Shown to the seats here now, as it is now. A seat that joins later does not see it; show it again for them or after a change.</small>{/if}
 						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}
@@ -210,14 +235,32 @@
 		gap: var(--dc-space-xs);
 		overflow-wrap: anywhere;
 	}
+	.sheet-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-xs);
+		padding-block: var(--dc-space-xs);
+		/* The panel's own surface, so what scrolls under it does not show through */
+		background: var(--dcg-surface-panel);
+	}
+	@media (forced-colors: active) {
+		.sheet-head {
+			background: Canvas;
+		}
+	}
 	.values {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
+		gap: var(--dc-space-xs) var(--dc-space-md);
 	}
+	/* Each label beside its number, "HP 9": over a row of numbers they were read apart */
 	.values div {
-		display: grid;
-		justify-items: center;
+		display: flex;
+		align-items: baseline;
+		gap: var(--dc-space-xs);
 	}
 	.values dd {
 		font-weight: bold;

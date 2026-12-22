@@ -18,7 +18,9 @@ import Editor, {
 	Erase,
 	Color4,
 	Viewport,
-	BackgroundComponentBackgroundType
+	BackgroundComponentBackgroundType,
+	DocumentPropertiesWidget,
+	InsertImageWidget
 } from 'js-draw';
 import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
@@ -26,7 +28,6 @@ import {
 	endSession,
 	leaveSession,
 	showPlayerList,
-	showSessionDetails,
 	postSerializedCommand,
 	putPicture,
 	chatOpen,
@@ -44,7 +45,6 @@ import {
 	ChatIcon,
 	DiceIcon,
 	EndIcon,
-	GearIcon,
 	LeaveIcon,
 	LoadIcon,
 	PeopleIcon,
@@ -85,6 +85,22 @@ function restrictToolsForPlayer(_editor) {
 }
 
 /**
+ * js-draw's page menu without two lines that were not true of the table: its Grid box, never ticked, since the grid
+ * is the table's own layer and always drawn, and About, the drawing library's credits.
+ */
+class PageWidget extends DocumentPropertiesWidget {
+	/** @param {HTMLElement} dropdown @param {any} helpDisplay */
+	fillDropdown(dropdown, helpDisplay) {
+		const filled = super.fillDropdown(dropdown, helpDisplay);
+		dropdown.querySelector('.about-button')?.remove();
+		for (const label of dropdown.querySelectorAll('label')) {
+			if (label.textContent === this.localizationTable.useGridOption) label.parentElement?.remove();
+		}
+		return filled;
+	}
+}
+
+/**
  * Build the editor for the current session, wire it to the hub and return a handle to take it down again.
  * One instance per session: nothing here is module state, so a second session starts clean.
  * @param {HTMLElement} editorElement
@@ -99,7 +115,9 @@ function restrictToolsForPlayer(_editor) {
 export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
-		iconProvider: new BootstrapIconProvider()
+		iconProvider: new BootstrapIconProvider(),
+		// The image menu's button says what it does
+		localization: { submit: 'Place on the board' }
 	});
 
 	let destroyed = false;
@@ -368,7 +386,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					// With two host tabs the first one may already have removed it.
 					const comp = _editor.image.lookupElement(tokenComponentId);
 					if (!comp || destroyed) continue;
-					ask(`${name} left the session. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
+					ask(`${name} left the table. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
 						// Asked while the page went on: the token may be gone, or this editor.
 						const still = _editor.image.lookupElement(tokenComponentId);
 						if (yes && !destroyed && still) _editor.dispatch(new Erase([still]));
@@ -385,7 +403,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	listeners.push({
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
-			showWarning(message ?? 'The canvas was reloaded: the session history was compacted while you were away.');
+			showWarning(message ?? 'The canvas was reloaded: the table’s history was compacted while you were away.');
 			rebuild(_editor.viewport.transform);
 		})
 	});
@@ -487,9 +505,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	toolbar = makeEdgeToolbar(_editor);
+	// What ending loses, said before it is lost: Save scene keeps the board
+	const END_QUESTION =
+		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
-		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
-			ask('End this session for everyone?', 'End Session', 'Cancel').then((yes) => yes && endSession());
+		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, () => {
+			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
@@ -511,16 +532,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				}
 			})
 		);
-		toolbar.addDefaultEditorControlWidgets();
+		toolbar.addWidget(new PageWidget(_editor, _editor.localization));
+		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
-		toolbar.addTaggedActionButton(['settings'], { label: 'settings', icon: GearIcon }, () => {
-			showSessionDetails.set(true);
-		});
-		toolbar.addTaggedActionButton(['players'], { label: 'players', icon: PeopleIcon }, () => {
+		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
 			showPlayerList.set(true);
 		});
-		toolbar.addTaggedActionButton(['invite'], { label: 'invite', icon: ShareIcon }, copySessionUrl);
+		toolbar.addTaggedActionButton(['invite'], { label: 'Invite', icon: ShareIcon }, copySessionUrl);
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
@@ -529,11 +548,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			}
 		);
 	} else {
-		toolbar.addActionButton({ label: 'Leave Session', icon: LeaveIcon }, () => {
-			ask('Are you sure you want to leave?', 'Leave Session', 'Cancel').then((yes) => yes && leaveSession());
+		toolbar.addActionButton({ label: 'Leave table', icon: LeaveIcon }, () => {
+			ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
+		});
+		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
+			showPlayerList.set(true);
 		});
 		toolbar.addWidget(
-			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
+			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
 		if (!selectionTool) throw new Error('No selection tool found');
 		toolbar.addWidget(
@@ -548,7 +570,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
 	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
-	const chatButton = toolbar.addActionButton({ label: 'chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
+	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
 	let chatWasOpen = false;
 	listeners.push(
 		{
@@ -557,9 +579,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				else chatButton.removeCSSClassFromContainer('has-unread');
 				// The mark is a dot; the accessible name says it too.
 				const button = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find(
-					(b) => b.querySelector('label')?.textContent === 'chat'
+					(b) => b.querySelector('label')?.textContent === 'Chat'
 				);
-				if (unread > 0) button?.setAttribute('aria-label', `chat, ${unread} unread`);
+				if (unread > 0) button?.setAttribute('aria-label', `Chat, ${unread} unread`);
 				else button?.removeAttribute('aria-label');
 			})
 		},
@@ -571,7 +593,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			})
 		}
 	);
-	toolbar.addWidget(new SvelteWidget(_editor, 'Roll Dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
+	toolbar.addWidget(new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
 
 	editor.set(_editor);
 

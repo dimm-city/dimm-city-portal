@@ -15,6 +15,8 @@
 	let signedIn = $state(null);
 	let expired = $state(false);
 	let refused = $state(false);
+	/** The host ended a table opened in the browser: it is gone with its session. */
+	let gone = $state(false);
 	/** Signed in as a person who hosts this table (no host link), and the ways to sign in. */
 	let person = $state(false);
 	/** @type {string[]} */
@@ -60,7 +62,10 @@
 	{#if signedIn === null}
 		<p role="status">Loading…</p>
 	{:else if signedIn}
-		<TableManager {room} role="host" onexpired={() => ((signedIn = false), (expired = true))} />
+		<TableManager {room} role="host" onexpired={() => ((signedIn = false), (expired = true))} onleft={() => ((signedIn = false), (gone = true))} />
+	{:else if gone}
+		<p role="status">The session has ended and the table is deleted.</p>
+		<p><a href="/tables">Your tables</a></p>
 	{:else}
 		{#if refused}<p role="alert">That host link is not accepted for this table. Check it, or ask for a new one.</p>{/if}
 		{#if expired}<p role="status">You were signed out. Sign in again with your host link.</p>{/if}

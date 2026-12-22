@@ -38,7 +38,7 @@ test('the front page opens a table with no rule set and plain dice; picking an i
 	const dc = await participant('dc');
 	await dc.goto(app.url);
 	await expect(dc.getByLabel('Rule set for a new table')).toHaveValue('');
-	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['None (plain dice)', 'dimm-city']);
+	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['No rule set (plain dice)', 'dimm-city']);
 	// What the pick does, and where sheets and gifts come from: a table opened here has none (B1).
 	await expect(dc.getByLabel('Rule set for a new table')).toHaveAccessibleDescription(/gives the table its dice.*sheets and gifts are put on a table by a site that runs it or by the operator, not here/);
 	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
@@ -59,7 +59,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// The menu's buttons exist in the page once the menu has been opened.
 	for (const page of [ari, bo]) {
-		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Lucid', exact: true })).toBeVisible();
 		await recordDiceButtons(page);
 	}
@@ -67,7 +67,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// A roll is shown when the dice settle, or after 6 seconds when they cannot; on a busy
 	// machine that takes longer.
-	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: (${OUTCOMES}) \\(\\d+\\), kept \\d+ of \\d+, \\d+\\.`);
+	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: \\d+, \\d+, kept \\d+\\. (${OUTCOMES})\\.`);
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
 	for (const page of [host, ari, bo]) {
 		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
@@ -86,9 +86,8 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	expect(changes.at(-1).disabled).toBe(false);
 	expect(await diceButtonChanges(bo)).toEqual([]);
 
-	// The roll is in the recent list.
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Ari');
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
+	// The roll is in the recent list, in the toast's own words (Minor 6).
+	await expect(bo.getByRole('list', { name: 'Recent rolls' }).getByRole('listitem').first()).toHaveText((await rolled(bo))[0]);
 });
 
 test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
@@ -118,7 +117,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 		};
 		find();
 	});
-	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
 	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
 	await expect(host.locator('.dice-container.rolling')).toHaveCount(0, { timeout: 15_000 });
@@ -149,7 +148,7 @@ test('a roll shows the roller\'s name as text: a name with markup runs nothing',
 	await joinSession(mark, app.url, id, name);
 	await joinSession(bo, app.url, id, 'Bo');
 
-	await mark.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await mark.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await mark.getByRole('button', { name: 'Lucid', exact: true }).click();
 
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
@@ -338,7 +337,7 @@ for (const how of ['reload', 'reconnect']) {
 		// Held back: the roll is not listed and the dice control has not been told what it made next.
 		expect((await state(ari)).diceRolls).toEqual([]);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
-		await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await expect(ari.locator('.dice-menu .pending')).toHaveCount(0);
 
 		// Listed: it is what a revealed roll sets.
@@ -600,9 +599,24 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 test('the open dice tray has a heading, a solid surface and no loose button name', async ({ participant, app }) => {
 	const page = await participant('tray');
 	await createSession(page, app.url, 'Dana', 'Tray');
-	await page.getByRole('button', { name: 'Roll Dice' }).click();
+	await page.getByRole('button', { name: 'Roll dice' }).click();
 	const tray = page.locator('.toolbar-edgemenu', { has: page.locator('.dice-menu') });
 	await expect(tray.getByRole('heading', { name: 'Roll dice' })).toBeVisible();
 	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
+});
+
+test('under reduced motion no dice tumble: the result is shown without them', async ({ participant, app }) => {
+	const host = await participant('host', { reducedMotion: 'reduce' });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.locator('.dice-container')).toHaveCount(1);
+	await host.evaluate(() => {
+		window.__tumbled = false;
+		const container = document.querySelector('.dice-container');
+		new MutationObserver(() => container.classList.contains('rolling') && (window.__tumbled = true)).observe(container, { attributes: true });
+	});
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.getByRole('button', { name: '1d20', exact: true }).click();
+	await expect.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length).toBe(1);
+	expect(await host.evaluate(() => window.__tumbled)).toBe(false);
 });

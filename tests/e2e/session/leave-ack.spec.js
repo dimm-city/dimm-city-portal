@@ -56,7 +56,7 @@ test('signed in, connected but not back in: Leave pressed after the hub bound th
 	await app.restartHub();
 	app.hub.io.of('/').use(slowDown(1500));
 	await expect.poll(() => boSockets(app).some((s) => s.data.sessionId), { timeout: 20_000, intervals: [20] }).toBe(true);
-	await bo.getByRole('button', { name: 'Leave Session' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await bo.waitForTimeout(4000);
 	expect((await status(bo)).inSession).toBe(false);
 	expect((await state(host)).players.map((p) => p.connected)).not.toContain(true);
@@ -81,15 +81,15 @@ test('a Leave pressed offline whose acknowledgement is lost with the connection:
 	app.hub.io.of('/').use(noAck);
 	for (const s of boSockets(app)) s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { intervals: [50] }).toBe(false);
-	await bo.getByRole('button', { name: 'Leave Session' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await status(bo)).inSession).toBe(false);
 	await expect.poll(() => acked, { timeout: 10_000 }).toBe(1);
 	// The connection drops before the acknowledgement could arrive; it comes back by itself.
 	for (const s of boSockets(app)) s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
-	await bo.getByRole('button', { name: 'connect mode' }).click();
-	await bo.getByLabel('Portal ID').fill(id);
-	await bo.getByRole('button', { name: 'Connect', exact: true }).click();
+	await bo.getByRole('button', { name: 'join a table' }).click();
+	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect.poll(async () => (await status(bo)).inSession, { timeout: 10_000 }).toBe(true);
 	expect((await state(host)).players.map((p) => p.connected)).toContain(true);
 });

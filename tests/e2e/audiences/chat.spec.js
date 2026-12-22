@@ -13,7 +13,7 @@ import { renderAreaSelector } from '../helpers/selectors.js';
 
 const TEXT = "don't <b>x</b> & more";
 
-const chatButton = (page) => page.getByRole('button', { name: /^chat(, \d+ unread)?$/ });
+const chatButton = (page) => page.getByRole('button', { name: /^Chat(, \d+ unread)?$/ });
 const textbox = (page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const log = (page) => page.getByRole('log', { name: 'Chat messages' });
 const unread = (page) => page.locator('.toolbar-edge-toolbar .has-unread');
@@ -126,12 +126,12 @@ test('a message that arrives while the panel is closed marks the button until it
 	await expect(unread(host)).toHaveCount(0);
 	expect(await dotPainted(ari)).toBe(true);
 	// Assistive technology is told too, and only while there is something unread.
-	await expect(chatButton(ari)).toHaveAccessibleName('chat, 1 unread');
-	await expect(chatButton(host)).toHaveAccessibleName('chat');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 1 unread');
+	await expect(chatButton(host)).toHaveAccessibleName('Chat');
 
 	await openChat(ari);
 	await expect(unread(ari)).toHaveCount(0);
-	await expect(chatButton(ari)).toHaveAccessibleName('chat');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat');
 	await expect(log(ari).locator('p')).toHaveText(['hello']);
 	// While the panel is open nothing is marked.
 	await say(host, 'again');
@@ -163,7 +163,7 @@ test('messages sent while a player was disconnected mark the button when the sea
 	await say(host, 'while you were away');
 	await ari.context().setOffline(false);
 	await expect(unread(ari)).toHaveCount(1, { timeout: 20_000 });
-	await expect(chatButton(ari)).toHaveAccessibleName('chat, 1 unread');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 1 unread');
 	await openChat(ari);
 	await expect(log(ari).locator('p')).toHaveText(['before', 'while you were away']);
 });
@@ -189,7 +189,7 @@ test('after a private message, what came while the seat was away is still counte
 	await say(host, 'while you were away');
 	await ari.context().setOffline(false);
 	await expect(unread(ari)).toHaveCount(1, { timeout: 20_000 });
-	await expect(chatButton(ari)).toHaveAccessibleName('chat, 1 unread');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 1 unread');
 });
 
 test('after the session ends, a new one in the same page has an empty chat that works', async ({
@@ -205,8 +205,8 @@ test('after the session ends, a new one in the same page has an empty chat that 
 	await say(host, 'one');
 	await expect(log(ari).locator('p')).toHaveText(['one']);
 
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	expect(await inApp(host, ({ m, g }) => g(m.chatMessages))).toEqual([]);
 
@@ -248,13 +248,13 @@ for (const role of ['host', 'player']) {
 
 			// The dice menu opens above the panel and its choices can be pressed.
 			await recordDiceButtons(page);
-			await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+			await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 			await page.getByRole('button', { name: '1d20', exact: true }).click();
 			await expect.poll(async () => (await diceButtonChanges(page)).some((c) => c.disabled)).toBe(true);
 
 			if (role === 'host') {
 				// A dialog is over the panel.
-				await page.getByRole('button', { name: 'players', exact: true }).click();
+				await page.getByRole('button', { name: 'Players', exact: true }).click();
 				await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).first().click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}
@@ -328,7 +328,7 @@ test('in the light scheme the chat\'s time and its empty note have the muted col
 test('in the dark scheme the muted text of the dice menu and of the chat is the core neon muted text, #a0a0a0', async ({ participant, app }) => {
 	const host = await participant('host', { colorScheme: 'dark' });
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await expect(host.locator('.dice-menu .rolls .empty')).toHaveText('No rolls yet.');
 	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
 	await host.keyboard.press('Escape');
@@ -359,10 +359,10 @@ test('a message while the panel is closed is announced, as text, and only then',
 	await openChat(host);
 	await say(host, 'hello');
 	await expect(live(ari)).toHaveText('New chat message from Dana. 1 unread.');
-	await expect(chatButton(ari)).toHaveAccessibleName('chat, 1 unread');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 1 unread');
 	await say(host, 'again');
 	await expect(live(ari)).toHaveText('New chat message from Dana. 2 unread.');
-	await expect(chatButton(ari)).toHaveAccessibleName('chat, 2 unread');
+	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 2 unread');
 
 	// Opening the panel empties it, and a message while it is open adds nothing.
 	await openChat(ari);

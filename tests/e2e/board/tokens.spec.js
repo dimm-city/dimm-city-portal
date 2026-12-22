@@ -18,7 +18,7 @@ import {
 const PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-const ASK_ARI = 'Ari left the session. Remove their token from the board?';
+const ASK_ARI = 'Ari left the table. Remove their token from the board?';
 
 /** A host and two players in one session. */
 async function table(participant, app) {
@@ -86,8 +86,8 @@ test('a player leaves and the host accepts the prompt: the token goes from every
 		.toBe(tokenComponentId);
 	await answerConfirms(host, true);
 
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the session. Remove their token from the board?']);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
 	await expect.poll(async () => (await elements(host)).length).toBe(1);
 	await expectSameCanvas([host, bo], 1);
 	expect((await elements(bo)).map((e) => e.id)).not.toContain(tokenComponentId);
@@ -110,7 +110,7 @@ test('a player leaves and the host declines: the token stays on every client', a
 	await answerConfirms(host, false);
 	await answerConfirms(bo, true);
 
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => confirms(host)).toHaveLength(1);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
@@ -130,13 +130,13 @@ test('a question the host declined is not asked again when the next player leave
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
 	await answerConfirms(host, false);
 
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => confirms(host)).toEqual([ASK_ARI]);
-	await bo.getByRole('button', { name: 'Leave Session' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 
 	// The roster has changed, and the question about each leaver was asked exactly once.
-	expect(await confirms(host)).toEqual([ASK_ARI, 'Bo left the session. Remove their token from the board?']);
+	expect(await confirms(host)).toEqual([ASK_ARI, 'Bo left the table. Remove their token from the board?']);
 	await expectSameCanvas([host], 2);
 	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
 });
@@ -149,13 +149,13 @@ test('a host who was offline while the player left is asked once they are back',
 
 	await host.context().setOffline(true);
 	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
 	expect(await confirms(host)).toEqual([]);
 
 	await host.context().setOffline(false);
 	await expect.poll(() => confirms(host), { timeout: 30_000 }).toEqual([
-		'Ari left the session. Remove their token from the board?'
+		'Ari left the table. Remove their token from the board?'
 	]);
 	await expectSameCanvas([host, bo], 0);
 });
@@ -183,11 +183,11 @@ test('a departure that arrives while the host canvas is catching up is asked abo
 	await host.context().setOffline(false);
 	await expect.poll(() => host.evaluate(() => window.__held.length), { timeout: 30_000 }).toBe(1);
 
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players.map((p) => p.name)).toEqual(['Bo']);
 	expect(await confirms(host), 'nothing is asked while the canvas is catching up').toEqual([]);
 
 	await host.evaluate(() => window.__held.forEach((release) => release()));
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the session. Remove their token from the board?']);
+	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
 	await expectSameCanvas([host, bo], 0);
 });

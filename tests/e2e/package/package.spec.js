@@ -11,7 +11,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const id = await createSession(host, app.url, 'Dana', 'Icons');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'players', exact: true }).click();
+	await host.getByRole('button', { name: 'Players', exact: true }).click();
 	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
@@ -33,10 +33,14 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
-	await host.getByRole('button', { name: 'Close Players in Session' }).click();
-	await host.getByRole('button', { name: /^chat/ }).click();
+	await host.getByRole('button', { name: 'Close Players' }).click();
+	await host.getByRole('button', { name: /^Chat/ }).click();
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
+
+/** A portal toast, pushed as the Portal's own code pushes one (the form's errors are told at its fields). @param {import('@playwright/test').Page} page */
+const pushToast = (page) =>
+	page.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toast.push('A toast', { classes: ['error'] }));
 
 test('the portal brings its own toast region, in the portal, and its toasts go to it', async ({
 	participant,
@@ -44,23 +48,21 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await host.getByLabel('Your Name').fill('Dana');
-	// A portal toast: a portal named with spaces only is refused by the form.
-	await host.getByLabel('Portal Name').fill('  ');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await pushToast(host);
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
 	// The page has no region of its own: the portal's is the only one.
 	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
 });
 
-test('a refused join is told at the Portal ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
+test('a refused join is told at the Table ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join`);
 	await guest.getByLabel('Your Name').fill('Dana');
-	await guest.getByLabel('Portal ID').fill('no-such-session');
-	await guest.getByRole('button', { name: 'Connect', exact: true }).click();
-	const field = guest.getByLabel('Portal ID');
+	await guest.getByLabel('Table ID').fill('no-such-session');
+	await guest.getByRole('button', { name: 'Join', exact: true }).click();
+	const field = guest.getByLabel('Table ID');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toBeVisible();
 	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
@@ -105,7 +107,7 @@ for (const width of [1100, 375]) {
 	test(`the 3D dice cover the whole portal in a session, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		const size = (page) =>
 			page.evaluate(() => {
@@ -131,9 +133,7 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	const host = await participant('host');
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
-	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Portal Name').fill('  ');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await pushToast(host);
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
 		const header = document.createElement('div');
@@ -276,15 +276,15 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	});
 	await createSession(host, app.url, 'Dana', 'First');
 	const roll = async (count) => {
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		await expect
 			.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 })
 			.toBeGreaterThanOrEqual(count);
 	};
 	await roll(1);
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);
 	expect(await host.evaluate(() => window.__webgl)).toBe(1);
@@ -328,7 +328,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 test('the package entry exports invitedPortalId, and it cannot be set', async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(`${app.url}/?mode=join&session=abcdefghijklmnop`);
-	await expect(host.getByLabel('Portal ID')).toBeVisible();
+	await expect(host.getByText('You are invited to this table.')).toBeVisible();
 	const seen = await host.evaluate(async () => {
 		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
 		let value;
