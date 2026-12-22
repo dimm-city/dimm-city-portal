@@ -239,3 +239,16 @@ test('a file that is not a saved scene is refused in words that name no game', a
 	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
 	await expect.poll(async () => (await toasts(host)).join('\n')).toContain('That file is not a scene saved by Save scene.');
 });
+
+test('the page menu says nothing untrue of the table: no Grid box left unticked under a drawn grid, no drawing library’s credits', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const page = host.getByRole('button', { name: 'Page', exact: true });
+	await page.click();
+	const menu = host.locator('.toolbar-edgemenu');
+	if (!(await menu.isVisible())) await page.click();
+	await expect(menu.getByLabel('Background color')).toBeVisible();
+	await expect(menu.getByLabel('Auto-resize')).toBeVisible();
+	await expect(menu.getByLabel('Grid', { exact: true })).toHaveCount(0);
+	await expect(menu.getByRole('button', { name: 'About' })).toHaveCount(0);
+});

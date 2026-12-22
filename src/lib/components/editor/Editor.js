@@ -18,7 +18,9 @@ import Editor, {
 	Erase,
 	Color4,
 	Viewport,
-	BackgroundComponentBackgroundType
+	BackgroundComponentBackgroundType,
+	DocumentPropertiesWidget,
+	InsertImageWidget
 } from 'js-draw';
 import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
@@ -80,6 +82,22 @@ function restrictToolsForPlayer(_editor) {
 	// @ts-ignore
 	const all = /** @type {import('js-draw').BaseTool[]} */ ([...controller.tools]);
 	controller.removeAndDestroyTools(all.filter((tool) => !allowed.some((kind) => tool instanceof kind)));
+}
+
+/**
+ * js-draw's page menu without two lines that were not true of the table: its Grid box, never ticked, since the grid
+ * is the table's own layer and always drawn, and About, the drawing library's credits.
+ */
+class PageWidget extends DocumentPropertiesWidget {
+	/** @param {HTMLElement} dropdown @param {any} helpDisplay */
+	fillDropdown(dropdown, helpDisplay) {
+		const filled = super.fillDropdown(dropdown, helpDisplay);
+		dropdown.querySelector('.about-button')?.remove();
+		for (const label of dropdown.querySelectorAll('label')) {
+			if (label.textContent === this.localizationTable.useGridOption) label.parentElement?.remove();
+		}
+		return filled;
+	}
 }
 
 /**
@@ -514,7 +532,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				}
 			})
 		);
-		toolbar.addDefaultEditorControlWidgets();
+		toolbar.addWidget(new PageWidget(_editor, _editor.localization));
+		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
 		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
