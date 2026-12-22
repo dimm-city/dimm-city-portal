@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, joinIn, joinSession, state, toasts } from '../helpers/portal.js';
 
 // What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
 
@@ -346,4 +346,21 @@ test('the text tool’s icon, drawn in the text’s colour, has the pens’ outl
 	const pen = await filterOf('pen');
 	expect(pen).toContain('drop-shadow');
 	expect(await filterOf('text-tool-widget')).toBe(pen);
+});
+
+test('a name someone at the table already has is refused at the name field, and another name joins', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Morgan', 'Friday Game');
+	const twin = await participant('twin');
+	await twin.goto(`${app.url}/?mode=join&session=${id}`);
+	const name = twin.getByLabel('Your Name');
+	await name.fill(' morgan ');
+	await twin.getByRole('button', { name: 'Join', exact: true }).click();
+	await expect(twin.getByRole('alert').filter({ hasText: 'Someone at this table already has that name. Choose another.' })).toBeVisible();
+	await expect(name).toHaveAttribute('aria-invalid', 'true');
+	await expect(name).toBeFocused();
+	// The invite form stays the invite form: no Table ID field.
+	await expect(twin.getByLabel('Table ID')).toHaveCount(0);
+	await joinIn(twin, 'Morgan 2');
+	expect((await state(twin)).sessionId).toBe(id);
 });

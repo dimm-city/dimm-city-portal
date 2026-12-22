@@ -57,6 +57,9 @@ export const notice = writable('');
 /** The hub's last error while the form is in join mode, shown at the Table ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
 
+/** The hub's refusal of the name typed in the form ('' when there is none), shown at the name field. Cleared by a new join and an edit of the name. */
+export const nameRefusal = writable('');
+
 /** True while stored credentials are being tried after a page load. */
 export const rejoining = writable(false);
 
@@ -542,9 +545,15 @@ function onSittingStarted(data) {
 	diceOptions.set(diceOptionsFor(data.ruleset));
 }
 
-/** @param {{ message: string; } | undefined} [error] */
+/** @param {{ message: string, field?: string } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
+	// A refusal of the name typed is told at the name field.
+	if (!get(inSession) && error?.field === 'name' && error.message) {
+		nameRefusal.set(error.message);
+		if (inFlight.length) releaseRequest(inFlight[0]);
+		return;
+	}
 	// Every hub error in join mode, outside a session, is told at the Table ID field; any other error is a toast.
 	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
 	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
@@ -1064,6 +1073,7 @@ export function handleCreateSession(sessionData) {
 export function handleJoinSession(sessionData) {
 	notice.set('');
 	joinRefusal.set('');
+	nameRefusal.set('');
 	if (leaving) {
 		afterLeave = () => handleJoinSession(sessionData);
 		connectAgain();

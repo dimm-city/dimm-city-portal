@@ -14,6 +14,18 @@ import { cleanName } from './values.js';
 import { playersView } from './views.js';
 import { randomBytes } from 'crypto';
 
+/** A name someone at the table already has, told at the name field. */
+const NAME_TAKEN = 'Someone at this table already has that name. Choose another.';
+
+/**
+ * Whether a seat at the table has `name`, case and surrounding spaces aside. @param {SessionRecord} session @param {string} name
+ */
+const nameTaken = (session, name) => {
+	const key = name.trim().toLocaleLowerCase();
+	for (const p of session.players.values()) if (p.name.trim().toLocaleLowerCase() === key) return true;
+	return false;
+};
+
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -168,6 +180,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				const playerName = user ? user.name : cleanName(data?.player?.name);
 				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
 				if (!seat && user?.person && listFull(user.id)) return sendError(LIST_FULL);
+				// A typed name is the person's own choice: two at one table could not be told apart.
+				if (!seat && !user && nameTaken(session, playerName)) return sendError(NAME_TAKEN, { field: 'name' });
 
 				const announce = (/** @type {PlayerRecord} */ player, /** @type {string|undefined} */ secret) => {
 					bind(socket, session, player);
@@ -190,6 +204,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');
+					if (!user && nameTaken(session, playerName)) return sendError(NAME_TAKEN, { field: 'name' });
 					return store(
 						session,
 						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] }), false),

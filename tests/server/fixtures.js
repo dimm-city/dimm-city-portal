@@ -179,7 +179,9 @@ export const PICTURE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x
  * @param {string} sessionId
  * @param {string} [playerName]
  */
-export async function joinSession(socket, sessionId, playerName = 'Player') {
+let joined = 0;
+/** Join as a new seat; with no name given each is a name of its own, as two people at one table must have. */
+export async function joinSession(socket, sessionId, playerName = `Player ${++joined}`) {
 	const p = once(socket, 'sessionJoined');
 	socket.emit('joinSession', { sessionId, player: { name: playerName } });
 	return /** @type {Promise<any>} */ (p);

@@ -11,6 +11,7 @@
 		connectionStatus,
 		refusal,
 		joinRefusal,
+		nameRefusal,
 		signedIn
 	} from './PortalStore.js';
 	import { tick } from 'svelte';
@@ -32,6 +33,11 @@
 	let idError = $state('');
 	/** @type {HTMLFormElement | undefined} */
 	let form = $state();
+
+	// A name the hub refused: the keyboard goes to the field that says why
+	$effect(() => {
+		if ($nameRefusal) tick().then(() => form?.querySelector('[aria-invalid="true"]')?.focus());
+	});
 
 	/** Says what is missing; true when the form can be sent. */
 	function check() {
@@ -75,8 +81,11 @@
 						bind:value={$player.name}
 						placeholder="Enter your name"
 						hint="Up to 60 characters."
-						error={nameError}
-						oninput={() => (nameError = '')}
+						error={nameError || $nameRefusal}
+						oninput={() => {
+							nameError = '';
+							$nameRefusal = '';
+						}}
 						maxlength={60}
 						required
 					/>
@@ -120,6 +129,7 @@
 							type="button"
 							onclick={() => {
 								$joinRefusal = '';
+								$nameRefusal = '';
 								nameError = tableError = idError = '';
 								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
 							}}

@@ -12,7 +12,8 @@ import {
 	post,
 	addElement,
 	strokeElem,
-	fenceOf
+	fenceOf,
+	until
 } from '../fixtures.js';
 
 const noSecretsIn = (value, secrets) => {
@@ -54,6 +55,27 @@ describe('identity and payload shapes', () => {
 		host.emit('endSession');
 		await once(host, 'sessionEnded');
 		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: false, error: 'That table has ended.' });
+	});
+
+	test('a name someone at the table has is refused at the name field, case and spaces aside; the seat it belongs to is taken back', async () => {
+		const host = await t.connect();
+		const created = await createSession(host, 'Names', 'Morgan');
+		for (const name of ['Morgan', ' morgan ', 'MORGAN']) {
+			const twin = await t.connect();
+			const refused = once(twin, 'error');
+			twin.emit('joinSession', { sessionId: created.sessionId, player: { name } });
+			assert.deepEqual(await refused, { message: 'Someone at this table already has that name. Choose another.', field: 'name' });
+		}
+		const pat = await joinSession(await t.connect(), created.sessionId, 'Pat');
+		assert.equal(pat.player.name, 'Pat');
+		const twin = await t.connect();
+		const refused = once(twin, 'error');
+		twin.emit('joinSession', { sessionId: created.sessionId, player: { name: 'pat' } });
+		assert.equal((await refused).field, 'name');
+		// Pat's own page takes the seat back by its handshake.
+		const back = await t.connect({ sessionId: created.sessionId, playerId: pat.player.id, secret: pat.secret });
+		await until(() => received(back, 'sessionJoined').length, 'the seat taken back');
+		assert.equal(received(back, 'sessionJoined')[0][0].player.id, pat.player.id);
 	});
 
 	test('createSession can never overwrite an existing session', async () => {
@@ -551,8 +573,9 @@ describe('presence, rejoin and cleanup', () => {
 		await errJoin;
 		const e = await t.connect();
 		const pj = once(e, 'sessionJoined');
-		e.emit('joinSession', { sessionId: created.sessionId, player: { name: ok } });
-		assert.equal((await pj).player.name, ok);
+		const other = 'm'.repeat(60); // the host has `ok`
+		e.emit('joinSession', { sessionId: created.sessionId, player: { name: `  ${other}  ` } });
+		assert.equal((await pj).player.name, other);
 	});
 
 	test('a session holds at most 64 players; leaving frees a seat', async () => {
