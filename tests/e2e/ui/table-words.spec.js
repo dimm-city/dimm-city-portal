@@ -252,3 +252,17 @@ test('the page menu says nothing untrue of the table: no Grid box left unticked 
 	await expect(menu.getByLabel('Grid', { exact: true })).toHaveCount(0);
 	await expect(menu.getByRole('button', { name: 'About' })).toHaveCount(0);
 });
+
+test('the Select menu’s actions say what they do in words, without a hover', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const button = host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Select' });
+	const menu = host.locator('.toolbar-edgemenu');
+	await button.click();
+	if (!(await menu.isVisible())) await button.click();
+	for (const name of ['Delete selection', 'Duplicate selection', 'Resize image to selection']) {
+		const label = menu.locator('.toolbar-button-grid button label', { hasText: name });
+		await expect(label).toBeVisible();
+		await expect.poll(() => label.evaluate((l) => getComputedStyle(l).opacity), name).toBe('1');
+	}
+});

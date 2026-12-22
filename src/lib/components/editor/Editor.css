@@ -346,3 +346,21 @@
     transition: none;
     opacity: 1;
 }
+
+/* The Select menu's actions say what they do under their icons: js-draw showed the words only on hover, and hid them on
+   keyboard focus */
+.portal-container div.toolbar-edgemenu-container .toolbar-button-grid button>label {
+    position: static;
+    opacity: 1;
+    animation: none;
+    transition: none;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: var(--dc-type-small);
+}
+.portal-container div.toolbar-edgemenu-container .toolbar-button-grid button:is(:focus-visible, .focus-visible, :has(:focus-visible))>label {
+    animation: none;
+    opacity: 1;
+}
