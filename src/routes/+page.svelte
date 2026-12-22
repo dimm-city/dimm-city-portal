@@ -66,7 +66,12 @@
 		<p class="tables"><a href="/tables">Your tables</a></p>
 		{#if ruleSetNames.length}
 			<div class="rule-set">
-				<Field control="select" label="Rule set for a new table" bind:value={ruleSet}>
+				<Field
+					control="select"
+					label="Rule set for a new table"
+					hint="A rule set gives the table its dice. Character sheets and gifts are put on a table by a site that runs it or by the operator, not here."
+					bind:value={ruleSet}
+				>
 					<option value="">None (plain dice)</option>
 					{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 				</Field>
