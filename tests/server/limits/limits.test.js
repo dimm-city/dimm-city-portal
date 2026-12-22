@@ -245,6 +245,19 @@ describe('canvas commands', () => {
 		slow(await post(host, addElement(stroke('h5'))));
 	});
 
+	test('a scene load takes from the host\'s command rule: past it the load is refused and no seat is asked for a token', async () => {
+		const t = await hubWith({ hostCommands: never(4) });
+		const { host, player } = await hostAndPlayer(t);
+		// The rule's bucket is the one the host's other table writes take from too: load until it is empty
+		let loaded = 0;
+		let answer;
+		while ((answer = await emitAck(host, 'sceneLoaded')).ok && loaded < 5) assert.equal(answer.scene, ++loaded);
+		slow(answer);
+		assert.ok(loaded >= 1 && loaded <= 4);
+		await settle(30);
+		assert.equal(received(player, 'tokenWanted').length, loaded, 'the refused load asked nobody');
+	});
+
 	test('the count belongs to the seat: a new socket does not reset it', async () => {
 		const t = await hubWith({ playerCommands: never(2), chat: never(2) });
 		const { player, joined } = await hostAndPlayer(t);

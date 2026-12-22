@@ -270,6 +270,8 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host loads a scene.' });
+			const wait = seatWait(ctx.player, 'api', rules.hostCommands);
+			if (wait) return reply(ack, refusal(wait));
 			const { session } = ctx;
 			inOrder(session, () => {
 				session.scene += 1;
