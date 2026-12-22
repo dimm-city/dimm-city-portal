@@ -40,6 +40,7 @@ import {
 	departures,
 	canvasCurrent,
 	snapshotWanted,
+	tokenWanted,
 	sendSnapshot,
 	setRebuildHandler
 } from '../PortalStore.js';
@@ -359,6 +360,17 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	if (!isHost) {
 		restrictToolsForPlayer(_editor);
+
+		// The hub asks for this seat's token on the scene the host loaded (M16): placed once the canvas has caught up
+		const wanted = derived([tokenWanted, canvasCurrent], ([want, current]) => want && current);
+		listeners.push({
+			remove: wanted.subscribe((now) => {
+				if (!now || !tokens || destroyed) return;
+				tokenWanted.set(false);
+				const shown = canvasComponents(_editor, chrome);
+				if (shown.length) tokens.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox())));
+			})
+		});
 
 		// A player may select only their own token, however they got there (tap, band, select all).
 		let filtering = false;

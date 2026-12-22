@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures.js';
 import {
 	createSession,
@@ -236,4 +237,48 @@ test('a player with no token image of their own gets the core\'s neutral token (
 	expect(asked).toContain('/assets/token.svg');
 	expect(asked.filter((p) => p.includes('missing-image'))).toEqual([]);
 	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).toBeTruthy();
+});
+
+/** The host loads a scene of one stroke from a file. */
+async function loadAScene(host, testInfo) {
+	const file = testInfo.outputPath('scene.json');
+	const stroke = { name: 'stroke', zIndex: 1, id: 'scene-1', loadSaveData: {}, data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l200,100' }] };
+	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [stroke] }));
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles(file);
+	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded 1 item/.test(t))).toBe(true);
+}
+
+/** Whether the player's token is on its canvas. */
+const hasToken = async (page) => {
+	const t = await tokenInfo(page);
+	return !!t.tokenComponentId && t.images.some((i) => i.id === t.tokenComponentId);
+};
+
+test('a player seated when a scene loads, and one who joins it, each get a token without asking; one the host removes is not put back on reload (M16)', async ({ participant, app }, testInfo) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// No scene yet: no token
+	await expect.poll(() => inApp(ari, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
+	expect(await hasToken(ari)).toBe(false);
+	await loadAScene(host, testInfo);
+	await expect.poll(() => hasToken(ari)).toBe(true);
+	const bo = await participant('bo');
+	await joinSession(bo, app.url, id, 'Bo');
+	await expect.poll(() => hasToken(bo)).toBe(true);
+	// Two tokens, not on one spot
+	const [a, b] = await Promise.all([ari, bo].map((p) => inApp(p, ({ ed, g, m }) => ed.image.lookupElement(g(m.player).tokenComponentId).getBBox().center.xy)));
+	expect(a).not.toEqual(b);
+	// The host takes Bo's token away; Bo's reload does not put it back
+	const boToken = (await tokenInfo(bo)).tokenComponentId;
+	await expect.poll(() => inApp(host, ({ ed }, tokenId) => !!ed.image.lookupElement(tokenId), boToken)).toBe(true);
+	const elem = await inApp(host, ({ ed }, tokenId) => ed.image.lookupElement(tokenId).serialize(), boToken);
+	expect((await rawPost(host, { commandType: 'erase', data: [elem] }, { clientId: 'host-erase' })).ok).toBe(true);
+	await expect.poll(async () => (await state(host)).players.find((p) => p.name === 'Bo')?.tokenComponentId).toBe(null);
+	await bo.reload();
+	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
+	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.tokenWanted))).toBe(false);
+	expect(await hasToken(bo)).toBe(false);
 });

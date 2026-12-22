@@ -11,7 +11,7 @@ import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DE
 import { refusal } from './limitsOption.js';
 import { pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON } from './roomExport.js';
-import { seatWait, shareOf } from './seats.js';
+import { seatWait, shareOf, wantsToken } from './seats.js';
 import { costOf, countJsonNodes, digestOf, fogCost, isPlainObject, jsonBytes } from './values.js';
 
 const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start again.';
@@ -36,8 +36,8 @@ const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start aga
  */
 export function createBoardHandlers({ io, tables, sockets, writing, storage, files, rules, maxCommands, compactAfterCommands }) {
 	const { boundOf, overTotal, sharing, maxLogBytes } = tables;
-	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted } = sockets;
-	const { inOrder, store, queueFull, QUEUE_FULL, persist, metaOf } = writing;
+	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted, socketsInRoom } = sockets;
+	const { inOrder, store, queueFull, QUEUE_FULL, persist, persistMeta, metaOf } = writing;
 	const { boardFiles, takenFiles } = files;
 
 	/** @param {import('./connection.js').Connection} connection */
@@ -179,6 +179,11 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 							console.error('Portal broadcast failed', e);
 						}
 						applyAccepted(session, player, judged);
+						// A token placed is this seat's for the scene: one the host removes later is not asked for again (M16)
+						if (!player.host && player.tokenComponentId !== null && player.tokenScene !== session.scene) {
+							player.tokenScene = session.scene;
+							persistMeta(session);
+						}
 						answer({ ok: true, id: command.id });
 						persist(session);
 						if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
@@ -258,5 +263,23 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 		});
 
 		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
+
+		// The host has loaded a scene: the next scene number, and each seat at the table with no token is asked for one (M16)
+		on('sceneLoaded', (...args) => {
+			const ack = args.at(-1);
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
+			if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host loads a scene.' });
+			const { session } = ctx;
+			inOrder(session, () => {
+				session.scene += 1;
+				persistMeta(session);
+				for (const s of socketsInRoom(session.sessionId)) {
+					const seat = session.players.get(s.data.playerId);
+					if (seat && wantsToken(session, seat)) s.emit('tokenWanted', { scene: session.scene });
+				}
+				reply(ack, { ok: true, scene: session.scene });
+			});
+		});
 	};
 }

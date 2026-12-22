@@ -4,6 +4,7 @@
  */
 
 import { MAX_PLAYER_COMMAND_JSON, MAX_RULESET_TEXT } from './limits.js';
+import { wantsToken } from './seats.js';
 import { sessionState } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -62,7 +63,9 @@ export function createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot }) {
 			...(secret ? { secret } : {}),
 			rejoined,
 			limits: limits(player.host),
-			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {})
+			...(player.host && wantsSnapshot(session) ? { snapshotWanted: true } : {}),
+			// The seat has no token on the scene the host loaded: its page places one (M16)
+			...(wantsToken(session, player) ? { tokenWanted: true } : {})
 		};
 	}
 

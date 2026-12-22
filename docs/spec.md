@@ -224,7 +224,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secretHash, userId, person, personSecret, tokenComponentId, diceState, connections, sequences }`
+- The server stores only `{ id, name, host, secretHash, userId, person, personSecret, tokenComponentId, tokenScene, diceState, connections, sequences }`
   per player (`person` and `personSecret` are the person the seat's invite secret stands for and the secret hash it was remembered under, see "Who a seat's holder is" below; `diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
   command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
   It never stores or echoes other client-supplied player fields.
@@ -264,6 +264,7 @@ SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], d
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret?,                                         // the recipient's rejoin secret: only when the seat was just made
+                 tokenWanted?,                                    // true: a player seat with no token on the scene the host last loaded (4.7a)
                  epoch,                                           // random; new each time the session is created or loaded into memory
                  now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
                  rejoined: boolean,
@@ -307,6 +308,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
+| `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a Load scene that put something on the board: the table's scene number (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
 | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -545,6 +547,15 @@ loop forever.
   `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
   host's command re-adds an id owned by a player who currently has no token, it becomes that
   player's `tokenComponentId` again.
+- **A token on joining (4.7a, M16).** A player seat is asked for its token (`wantsToken`, seats.js) when a scene has been loaded
+  (`scene > 0`), it has no token on the board, and it has not placed one on this scene: the hub keeps on each seat the scene it
+  last placed its token on (`tokenScene`, stored with the seats), set when a token the seat adds is accepted. The join payload
+  says `tokenWanted: true`, at every join and reconnect until a token is placed, and `sceneLoaded` tells the seats seated
+  then (`tokenWanted`). The page then places the token itself once its canvas has caught up, with the same placement as Player
+  token (`TokenController.placeOnScene`): from the top left of the board's contents, at the first spot along the top that no
+  other seat's token stands on. Its picture is the person's chosen or configured token, else the core's neutral token. The host
+  moves or removes it as any token; a removed one is not asked for again on that scene. A table with no scene loaded asks for
+  none. An imported room starts at scene 0.
 - A compaction never forgets or changes an entry (not for an erased element, not for a player who
   left): the ids stay taken, so nobody can address a snapshot element they do not own. Ids in a
   snapshot the hub had no entry for are recorded as the host's and live. The snapshot has no

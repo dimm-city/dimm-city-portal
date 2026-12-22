@@ -65,6 +65,7 @@ export function createWriters({ storage }) {
 		change ??= {};
 		const meta = {
 			name: change.name ?? session.name,
+			scene: session.scene,
 			hostId: session.host.id,
 			sittingId: change.sittingId ?? session.sittingId,
 			sittingEnded: change.sittingEnded ?? session.sittingEnded,
@@ -90,7 +91,8 @@ export function createWriters({ storage }) {
 				secretHash: p.secretHash,
 				userId: p.userId,
 				...(p.personSecret ? { person: p.person ?? null, personSecret: p.personSecret } : {}),
-				diceState: p.diceState
+				diceState: p.diceState,
+				...(p.tokenScene ? { tokenScene: p.tokenScene } : {})
 			})),
 			diceRolls: change.diceRolls ?? session.diceRolls,
 			chat: change.chat ?? session.chat,

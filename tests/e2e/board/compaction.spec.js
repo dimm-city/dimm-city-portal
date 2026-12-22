@@ -306,8 +306,10 @@ test('a compaction that falls due while the host drags a selection waits for the
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
+	// 19 strokes and the scene's 3, with Ari's, Bo's and Cy's tokens, which each places on the loaded scene (M16)
+	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(25);
 	const same = await expectSameStack([host, ari, late]);
-	expect(same).toHaveLength(22);
+	expect(same).toHaveLength(25);
 	bare.close();
 });
 
@@ -428,8 +430,10 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
+	// 19 strokes and the scene's 3, with Ari's, Bo's and Cy's tokens, which each places on the loaded scene (M16)
+	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(25);
 	const same = await expectSameStack([host, ari, late]);
-	expect(same).toHaveLength(22);
+	expect(same).toHaveLength(25);
 	bare.close();
 });
 

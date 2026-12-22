@@ -115,7 +115,8 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, second, 'Bo');
-	await expectSameCanvas([host, bo], 2);
+	// The two strokes and Bo's token, placed on the loaded scene (M16)
+	await expectSameCanvas([host, bo], 3);
 	// A loaded scene gets new element ids, so compare positions.
 	const places = (list) =>
 		list
@@ -166,8 +167,10 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, (await state(host)).sessionId, 'Bo');
-	await expectSameCanvas([host, bo], 3);
-	const seen = await elements(bo);
+	// The file's three and Bo's token, placed on the loaded scene (M16), which the rest leaves out
+	await expectSameCanvas([host, bo], 4);
+	const token = (await state(bo)).player.tokenComponentId;
+	const seen = (await elements(bo)).filter((e) => e.id !== token);
 	expect(seen.map((e) => e.kind).sort()).toEqual(['ImageComponent', 'Stroke', 'TextComponent']);
 	const of = (kind) => seen.find((e) => e.kind === kind);
 	expect(of('Stroke')).toMatchObject({ x: 448, y: 199 });
@@ -179,11 +182,15 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 	expect(saved.elements.map((e) => e.name)).toEqual(['stroke', 'text', 'image-component']);
 	expect(saved.elements[1].data.style).toEqual({ size: 32, fontFamily: 'sans-serif', renderingStyle: { fill: '#803380' } });
 	for (const page of [host, bo]) {
-		const arrived = await inApp(page, ({ ed }) =>
-			ed.image
-				.getAllElements()
-				.map((e) => e.serialize())
-				.sort((a, b) => a.zIndex - b.zIndex)
+		const arrived = await inApp(
+			page,
+			({ ed }, tokenId) =>
+				ed.image
+					.getAllElements()
+					.filter((e) => e.getId() !== tokenId)
+					.map((e) => e.serialize())
+					.sort((a, b) => a.zIndex - b.zIndex),
+			token
 		);
 		expect(arrived.map((e) => e.name)).toEqual(saved.elements.map((e) => e.name));
 		// A picture of an old scene file is put as a file of the table when it is loaded, and the board names the file.

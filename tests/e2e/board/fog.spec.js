@@ -5,6 +5,7 @@ import {
 	drag,
 	drawStroke,
 	elements,
+	elementsOfKind,
 	inApp,
 	joinSession,
 	placeToken,
@@ -495,7 +496,8 @@ test('a scene load gives a connected player the fog of the file before the first
 		host.getByRole('button', { name: 'Load scene' }).click()
 	]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await elements(ari)).length, { timeout: 60_000 }).toBe(12);
+	// The scene's strokes (Ari's own token is placed on the scene too, M16)
+	await expect.poll(async () => (await elementsOfKind(ari, 'Stroke')).length, { timeout: 60_000 }).toBe(12);
 	const order = await ari.evaluate(() => window.__order);
 	expect(order.filter((e) => e === 'map').length).toBeGreaterThan(0);
 	expect(order[0]).toBe('fog load');

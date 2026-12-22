@@ -1,5 +1,5 @@
 import { AbstractComponent, uniteCommands } from 'js-draw';
-import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sessionName } from '../PortalStore.js';
+import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneLoaded, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from './tokens.js';
 import { inlinePictures } from '../pictureFit.js';
@@ -247,7 +247,11 @@ export async function loadScene(editor, chrome, host) {
 		return;
 	}
 
-	if (added) host.fit();
+	if (added) {
+		host.fit();
+		// A new scene: each player seat with no token is asked to place one on it (M16)
+		sceneLoaded();
+	}
 	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];
 	if (skipped) {
 		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);

@@ -1,7 +1,7 @@
-import { Erase, ImageComponent, Mat33, SelectionTool, uniteCommands } from 'js-draw';
+import { Erase, ImageComponent, Mat33, SelectionTool, Vec2, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
-import { player, putPicture } from '../PortalStore.js';
+import { player, players, putPicture } from '../PortalStore.js';
 import { SafeImageComponent } from './SafeImageComponent.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
@@ -19,6 +19,8 @@ const MIN_PLACED_SIDE = 24;
 const TOKEN_WAIT_MS = 2500;
 /** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
 const TOKEN_LABEL_PREFIX = 'Token: ';
+/** How many spots along the top of the board a token placed on joining tries before it stands on another. */
+const MAX_SPOTS = 10;
 
 /**
  * Is `src` something an <img> can load? A page's `player.token.src` is used only when it is.
@@ -196,6 +198,32 @@ export class TokenController {
 	}
 
 	/**
+	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot along the top of the
+	 * board's contents, from its left edge, unless the seat has one already.
+	 * @param {import('js-draw').Rect2} board - what the board holds, the tokens included
+	 */
+	async placeOnScene(board) {
+		if (this.busy || this.getToken()) return;
+		this.busy = true;
+		try {
+			const comp = await this.#makeComponent();
+			if (!comp || this.getToken()) return;
+			// Where the others' tokens stand, so this one is put beside them
+			const others = get(players)
+				.map((p) => (typeof p.tokenComponentId === 'string' ? this.editor.image.lookupElement(p.tokenComponentId)?.getBBox() : null))
+				.filter((box) => !!box);
+			const bbox = comp.getBBox();
+			const side = Math.max(bbox.width, bbox.height) * this.#scaleOf(comp);
+			let at = board.topLeft.plus(Vec2.of(side / 2, side / 2));
+			for (let tries = 0; tries < MAX_SPOTS && others.some((box) => box?.containsPoint(at)); tries++) at = at.plus(Vec2.of(side * 1.25, 0));
+			this.pendingId = comp.getId();
+			await this.editor.dispatch(this.#placement(comp, at));
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	/**
 	 * Let the player pick an image file, remember it, and use it for the token.
 	 * @returns {Promise<boolean>} True when a new image is now in use.
 	 */
@@ -280,6 +308,17 @@ export class TokenController {
 		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
 	}
 
+	/** How much a token is scaled when placed: a sixth of the view's shorter side, never under MIN_PLACED_SIDE. @param {ImageComponent} comp */
+	#scaleOf(comp) {
+		const bbox = comp.getBBox();
+		const visible = this.editor.viewport.visibleRect;
+		const wanted = Math.min(visible.width, visible.height) / 6;
+		const longest = Math.max(bbox.width, bbox.height);
+		const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
+		const scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
+		return Math.max(scale, MIN_PLACED_SIDE / shortest);
+	}
+
 	/**
 	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
 	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
@@ -288,13 +327,8 @@ export class TokenController {
 	 */
 	#placement(comp, at) {
 		const bbox = comp.getBBox();
-		const visible = this.editor.viewport.visibleRect;
-		const wanted = Math.min(visible.width, visible.height) / 6;
-		const longest = Math.max(bbox.width, bbox.height);
-		const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
-		let scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
-		scale = Math.max(scale, MIN_PLACED_SIDE / shortest);
-		const target = at ?? visible.center;
+		const scale = this.#scaleOf(comp);
+		const target = at ?? this.editor.viewport.visibleRect.center;
 		const transform = Mat33.translation(target.minus(bbox.center)).rightMul(
 			Mat33.scaling2D(scale, bbox.center)
 		);

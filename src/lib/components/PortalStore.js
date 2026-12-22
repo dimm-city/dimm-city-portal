@@ -166,6 +166,8 @@ export const canvasCurrent = writable(false);
 
 /** Host only: the hub wants a snapshot of the canvas, to drop the commands it covers. */
 export const snapshotWanted = writable(false);
+/** The hub asks this player seat to place its token on the scene the host loaded (M16): the editor places it and lets this go. */
+export const tokenWanted = writable(false);
 
 /**
  * The players of the current roster that `next` no longer has, and that had a token.
@@ -388,6 +390,7 @@ export function connectPortal(config = {}) {
 	s.on('rejoinUnavailable', onRejoinUnavailable);
 	s.on('playersUpdated', onPlayersUpdated);
 	s.on('snapshotWanted', onSnapshotWanted);
+	s.on('tokenWanted', () => tokenWanted.set(true));
 	s.on('fogChanged', onFogChanged);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('sittingStarted', onSittingStarted);
@@ -760,6 +763,7 @@ function onSessionStarted(data) {
 		diceNextSeq = rollSeq;
 	}
 	snapshotWanted.set(data.snapshotWanted === true);
+	tokenWanted.set(data.tokenWanted === true);
 	connectionStatus.set('connected');
 
 	if (data.rejoined) {
@@ -1714,6 +1718,11 @@ function onFogChanged(change) {
 	else if (change?.type === 'undo') fog.update((ops) => ops.slice(0, -1));
 	else if (change?.type === 'clear') fog.set([]);
 	else if (change?.type === 'load' && Array.isArray(change.ops)) fog.set(change.ops);
+}
+
+/** The host has loaded a scene: the hub counts it and asks the seats with no token to place one (M16). */
+export function sceneLoaded() {
+	if (socket?.connected && !dropped) socket.emit('sceneLoaded', () => {});
 }
 
 /**

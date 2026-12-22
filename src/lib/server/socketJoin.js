@@ -100,6 +100,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				epochs: new Map(),
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
+				scene: 0,
 				host,
 				players: new Map([[host.id, host]]),
 				diceRolls: [],

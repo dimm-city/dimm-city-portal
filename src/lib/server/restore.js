@@ -39,6 +39,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
 			tokenComponentId: tokens[p.id] ?? null,
+			tokenScene: p.tokenScene,
 			diceState: p.diceState,
 			connections: 0,
 			sequences: new Map()
@@ -69,6 +70,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		epochs: new Map(meta.epochs),
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
+		scene: meta.scene,
 		host,
 		players,
 		diceRolls: meta.diceRolls,

@@ -21,6 +21,7 @@
  * @property {string|null} [person] - the person the seat's invite secret stands for (`linkPerson`, seats.js): a site's ticket named them while `personSecret` was the seat's secret; null when nobody is, or when tickets under that secret named two people. Never sent to a client, never exported
  * @property {string|null} [personSecret] - the `secretHash` under which `person` was remembered: a new invite makes it stale, so the new link stands for nobody until a ticket names someone
  * @property {string|null} tokenComponentId
+ * @property {number} [tokenScene] - the scene (`SessionRecord.scene`) this seat last placed its token on; none before its first
  * @property {number} connections
  * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number, digest: string }>} sequences - per client id: the last `seq` (the operation id) processed, its answer, the id of the last command accepted from that client id (0 when none) and a digest of what it asked, oldest use first. Stored with the change, so a repeat is answered the same after a restart
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
@@ -80,6 +81,7 @@
  * @property {boolean} sittingEnded - set when the sitting ends (`endSession`, the host leaving); a command queued for it is refused
  * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
+ * @property {number} scene - each Load scene of the host's advances it; 0 before the first. A seat with no token for it is asked to place one (M16)
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS

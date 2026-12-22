@@ -101,6 +101,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			epochs: new Map([['host', 1]]),
 			epoch: randomBytes(12).toString('base64url'),
 			name: settings.name ?? p.room,
+			scene: 0,
 			host,
 			players: new Map([[host.id, host]]),
 			diceRolls: [],
@@ -204,6 +205,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			autoDeleteDays: given.autoDeleteDays === undefined ? (caller.kind === 'site' ? null : autoDeleteDays) : given.autoDeleteDays,
 			privateForGuests: given.privateForGuests ?? privateForGuests,
 			activeAt: Date.now(),
+			// The board is the export's: it carries no scene number, so its seats are asked for a token at the next Load scene
+			scene: 0,
 			targets: doc.targets,
 			gifts: doc.gifts,
 			epochs: doc.epochs,
