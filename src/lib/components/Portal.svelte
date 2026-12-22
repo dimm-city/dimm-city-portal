@@ -140,8 +140,8 @@
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
 	{/if}
-	<!-- The dice belong to a table: their faded layer is not left over the form after it -->
-	{#if DiceRoller && $inSession}<DiceRoller bind:this={$roller} />{/if}
+	<!-- One dice box for the portal's life; away from a table its layer is hidden and cleared -->
+	{#if DiceRoller}<DiceRoller bind:this={$roller} shown={!!$inSession} />{/if}
 </div>
 
 <style>

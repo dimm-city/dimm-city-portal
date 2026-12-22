@@ -1143,7 +1143,7 @@ Code: `src/lib/server/accounts/`.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
   The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
-  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
+  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; away from a table its layer is hidden and its dice cleared, so nothing of them stands over the form; neither is imported statically, so
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
   mounted `Portal` renders a placeholder (`.portal-loading`, "Loading..."), and a
   session without the editor loaded yet shows "Loading the canvas...".

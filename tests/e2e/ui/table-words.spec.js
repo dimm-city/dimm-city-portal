@@ -283,7 +283,7 @@ test('the end of a table is said once, on the form, and the table’s dice are n
 		await expect.poll(async () => (await state(page)).inSession).toBe(false);
 		await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible();
 		expect(await toasts(page)).not.toContain(words);
-		await expect(page.locator('.dice-container')).toHaveCount(0);
+		await expect(page.locator('.dice-container')).toBeHidden();
 	}
 });
 

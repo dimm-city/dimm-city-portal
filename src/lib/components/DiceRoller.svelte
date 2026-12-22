@@ -12,10 +12,11 @@
 	/**
 	 * @typedef {Object} Props
 	 * @property {string} [diceSize]
+	 * @property {boolean} [shown] false away from a table: the layer is hidden and its dice cleared
 	 */
 
 	/** @type {Props} */
-	let { diceSize = 'medium' } = $props();
+	let { diceSize = 'medium', shown = true } = $props();
 
 	// $: diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
 	// $: scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
@@ -100,9 +101,12 @@
 	onMount(() => {
 		initDiceBox();
 	});
+	$effect(() => {
+		if (!shown) clear();
+	});
 </script>
 
-<div id={containerId} class="dice-container" class:rolling bind:this={container}></div>
+<div id={containerId} class="dice-container" class:rolling class:away={!shown} bind:this={container}></div>
 
 <style>
 	.dice-container {
@@ -127,6 +131,10 @@
 		transition-delay: 0ms;
 		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
 		transition-timing-function: linear;
+	}
+	/* Away from a table the layer is not left over the form; hidden, not removed, as below */
+	.dice-container.away {
+		visibility: hidden;
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the faded dice between rolls are ambient; a roll still shows. Hidden, not removed:
 	   the box measures its container when a roll starts. */
