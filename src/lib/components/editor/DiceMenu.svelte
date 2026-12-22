@@ -7,6 +7,7 @@
 
 	// The common dice, with how many of them: the hub rolls 1 to 50 at once
 	const plain = $derived($diceOptions === PLAIN_DICE);
+	const COUNTS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 	let count = $state('1');
 	/** @param {string} value */
 	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}` : value);
@@ -25,7 +26,7 @@
 	{/if}
 	{#if plain}
 		<Field label="How many dice" control="select" value={count} onchange={(v) => (count = v)}>
-			{#each { length: 50 }, i (i)}<option value={String(i + 1)}>{i + 1}</option>{/each}
+			{#each COUNTS as n (n)}<option value={n}>{n}</option>{/each}
 		</Field>
 	{/if}
 	<ul class="choices">
