@@ -13,6 +13,8 @@ const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
 const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
+/** How long a request to the hub waits for its answer before it is told the hub did not answer. */
+const ANSWER_MS = 30000;
 const MAX_DICE_ROLLS = 50;
 const MAX_CHAT_MESSAGES = 100;
 /** A roll is shown when its dice settle, or after this long if they do not. */
@@ -692,7 +694,7 @@ function onSessionStarted(data) {
 		outbox.resume();
 		if (endWhenBack) {
 			endWhenBack = false;
-			socket?.emit('endSession');
+			sendEnd();
 		}
 	}
 	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
@@ -775,10 +777,10 @@ export async function showSheet(target) {
 async function changeItem(event, fields) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
 	try {
-		const result = await socket.emitWithAck(event, { op: randomId(), ...fence, ...fields });
+		const result = await socket.timeout(ANSWER_MS).emitWithAck(event, { op: randomId(), ...fence, ...fields });
 		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };
 	} catch {
-		return { ok: false, error: 'The connection dropped; the change may or may not have reached the hub.' };
+		return { ok: false, error: 'The hub did not answer; the change may or may not have reached it.' };
 	}
 }
 
@@ -795,10 +797,10 @@ export async function putPicture(blob) {
 	if (!fitted.ok) return fitted;
 	const file = randomId();
 	try {
-		const result = await socket.emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
+		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
 		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
 	} catch {
-		return { ok: false, error: 'The connection dropped; the picture may or may not have reached the hub.' };
+		return { ok: false, error: 'The hub did not answer; the picture may or may not have reached it.' };
 	}
 }
 
@@ -838,7 +840,7 @@ export function pictureUrl(file) {
 /** @param {string} file @param {number} [tries] - asked again after the wait the hub names, while it is over the seat's read rate */
 async function readPicture(file, tries = 5) {
 	if (!socket?.connected) throw new Error('Offline');
-	const answer = await socket.emitWithAck('fileGet', { file });
+	const answer = await socket.timeout(ANSWER_MS).emitWithAck('fileGet', { file });
 	if (!answer?.ok && tries > 1 && typeof answer?.retryAfterMs === 'number') {
 		await new Promise((resolve) => setTimeout(resolve, answer.retryAfterMs));
 		return readPicture(file, tries - 1);
@@ -1050,11 +1052,19 @@ export function leaveSession() {
 	sessionMode.set('create');
 }
 
-/** Host only: end the session for everyone. The hub answers with `sessionEnded`. */
+/** Host only: end the session for everyone. The hub tells everyone with `sessionEnded`; a refusal is shown to the host. */
 export function endSession() {
 	// Not back in: the hub would drop it, so it goes once the rejoin is answered.
 	if (dropped) endWhenBack = true;
-	else socket?.emit('endSession');
+	else sendEnd();
+}
+
+/** Send End and show what refused it: the hub answers only through the acknowledgement. */
+async function sendEnd() {
+	const s = socket;
+	if (!s) return;
+	const answer = await s.timeout(ANSWER_MS).emitWithAck('endSession').catch(() => ({ ok: false, error: 'The hub did not answer; the session may not have ended.' }));
+	if (answer?.ok === false) toast.push(answer.error ?? 'The session could not be ended.', { classes: ['error'] });
 }
 
 /** @param {string | null} [id] */
