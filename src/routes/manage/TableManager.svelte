@@ -297,7 +297,7 @@
 			<!-- The table's id is the operator's to know; a host is shown the table by its name -->
 			<p>
 				{#if operator}<code>{room}</code> ·{/if}
-				<strong data-testid="state" data-state={view.state}>{STATE_WORDS[view.state] ?? view.state}</strong>
+				<strong>{STATE_WORDS[view.state] ?? view.state}</strong>
 			</p>
 			<!-- The host's way back to the table, as Your tables opens it -->
 			{#if !operator && sitting !== 'closed'}<p><a href="/?mode=join&session={encodeURIComponent(room)}">Open the table</a></p>{/if}
