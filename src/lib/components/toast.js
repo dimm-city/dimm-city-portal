@@ -20,3 +20,8 @@ export const toast = {
 		return toasts.push(String(message), { tone, action: options.action });
 	}
 };
+
+/** An error belongs to the screen it was shown on: leaving that screen takes its error toasts with it. */
+export function clearErrors() {
+	for (const item of toasts.items) if (item.tone === 'error') toasts.dismiss(item.id);
+}

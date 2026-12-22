@@ -30,7 +30,7 @@
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
-	import { toast, toasts } from './toast.js';
+	import { clearErrors, toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -71,6 +71,14 @@
 		$inSession;
 		$sessionId;
 		cancelQuestions();
+	});
+	// Going between the form and the table leaves the error toasts of the screen left behind
+	/** @type {boolean | undefined} */
+	let screen;
+	$effect(() => {
+		const now = $inSession;
+		if (screen !== undefined && now !== screen) untrack(clearErrors);
+		screen = now;
 	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it

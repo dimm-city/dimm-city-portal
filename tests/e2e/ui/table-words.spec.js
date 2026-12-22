@@ -259,6 +259,21 @@ test('a file that is not a saved scene is refused in words that name no game', a
 	await expect.poll(async () => (await toasts(host)).join('\n')).toContain('That file is not a scene saved by Save scene.');
 });
 
+test('an error toast does not follow the person off the screen it was shown on', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+	const error = host.locator('.dcg-toast--error', { hasText: 'That file is not a scene saved by Save scene.' });
+	await expect(error).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	// Gone from the queue at once, not timed out (an error stays 10 s)
+	const queued = await host.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toasts.items.map((t) => t.message));
+	expect(queued).not.toContain('That file is not a scene saved by Save scene.');
+	await expect(error).toHaveCount(0);
+});
+
 test('the page menu says nothing untrue of the table: no Grid box left unticked under a drawn grid, no drawing library’s credits', async ({ participant, app }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
