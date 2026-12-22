@@ -409,7 +409,8 @@ There is no other trigger.
   with 1 <= count <= 50, 2 <= sides <= 1000 and a modifier from -1000 to +1000 (`2d6+3`, `1d20-1`; `+0` is written as none).
   A modifier is added to the total: the roll carries it as `modifier` (only when it is not 0), its `expression` says it, its
   record line's `data` has it too, and the roll's sentence says it ("Morgan rolled 2d6+3: 4 + 5 + 3 = 12."). The `result`
-  stays the dice alone, which is what the 3D roller draws. A rule set's roll and an action's rolls take none: a rule set's
+  stays the dice alone, which is what the 3D roller draws. A rule set's roll and an action's rolls take none: one asked with
+  a modifier at a rule-set table is refused ("A roll at this table takes no modifier.") before the rule set is asked, and a rule set's
   `resolve` that returns one is a failure of the rule set, as any bad expression is, since its `read` gives the total.
 - `result` is a string, which the 3D roller consumes:
   `${count}d${sides}${modifiers}@${v1},${v2},...` using `crypto.randomInt`.

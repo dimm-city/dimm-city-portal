@@ -58,6 +58,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				let extra = null;
 				let nextState = player.diceState;
 				const rules = diceOf(session);
+				// A rule set's roll is totalled by its `read`: a modifier is refused before it is asked, as no failure of it
+				if (rules && asked.modifier) return sendError('A roll at this table takes no modifier.');
 				if (rules) {
 					try {
 						const who = { host: player.host };
