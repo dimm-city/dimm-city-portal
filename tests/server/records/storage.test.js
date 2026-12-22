@@ -185,6 +185,25 @@ describe('what a stop leaves behind is removed later', () => {
 		await until(async () => !(await fs.stat(record).catch(() => null)), 'the record to be removed');
 		await t.close();
 	});
+	test('an acknowledged record, left by a removal that failed, goes when the table is next loaded', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		let failing = true;
+		const storage = { ...real, removeRecord: async (...a) => (failing ? Promise.reject(new Error('disk gone')) : real.removeRecord(...a)) };
+		const t = await world({ storage });
+		assert.equal((await t.register('hero')).status, 200);
+		const record = path.join(await tableDir(dir), 'records', `${t.table.sitting}.ndjson`);
+		assert.equal((await t.end()).status, 200);
+		const { header } = await t.read();
+		const ack = { op: opId(), generation: header.generation, finalSeq: header.finalSeq, digest: header.digest };
+		assert.equal((await t.api.call(t.site.key, 'POST', `/rooms/c12/sittings/${t.table.sitting}/ack`, ack)).body.state, 'acknowledged');
+		failing = false;
+		await t.restart();
+		assert.ok(await fs.stat(record), 'still there after the failed removal');
+		assert.equal((await t.read()).header.state, 'acknowledged');
+		await until(async () => !(await fs.stat(record).catch(() => null)), 'the record to be removed');
+		await t.close();
+	});
 });
 
 describe('where a record is kept', () => {

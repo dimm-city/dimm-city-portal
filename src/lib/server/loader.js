@@ -34,8 +34,10 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 	async function load(sessionId, attempt) {
 		const session = await readStored(sessionId);
 		if (!session || attempt.abandoned) return null;
-		// The record a close discarded is removed at the close; one whose removal failed goes now.
-		if (session.closed?.discarded && session.closed.sitting) storage?.removeRecord?.(sessionId, session.closed.sitting).catch((e) => console.error('Portal could not remove a record', e));
+		// The record a close discarded, and an acknowledged one, are removed then; one whose removal failed goes now.
+		const gone = [...session.records].filter(([, rec]) => rec.state === 'acknowledged').map(([sitting]) => sitting);
+		if (session.closed?.discarded && session.closed.sitting) gone.push(session.closed.sitting);
+		for (const sitting of gone) storage?.removeRecord?.(sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 		sessions.set(sessionId, session);
 		trackWriter(session);
 		return afterLoad(session);
