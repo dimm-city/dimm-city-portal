@@ -70,14 +70,23 @@
 		const done = await removeSeat(p.id);
 		toast.push(done.ok ? `${p.name} was removed.` : done.error, done.ok ? {} : { classes: ['warning'] });
 		if (!done.ok) return;
-		// The roster drops the row when the hub's next roster comes, which may be after the answer.
-		await new Promise((/** @type {(v?: unknown) => void} */ resolve) => {
-			const stop = players.subscribe((list) => {
-				if (list.some((q) => q.id === p.id) && get(inSession)) return;
-				resolve();
-				queueMicrotask(() => stop());
-			});
+		// The roster drops the row when the hub's next roster comes, which may be after the answer. The wait ends too when the
+		// dialog closes or the session ends (that roster may never come), and then the keyboard is left where it is.
+		const gone = await new Promise((/** @type {(v: boolean) => void} */ resolve) => {
+			/** @type {(() => void)[]} */
+			const stops = [];
+			let over = false;
+			const check = () => {
+				if (over) return;
+				const left = !get(players).some((q) => q.id === p.id);
+				if (!left && get(inSession) && get(showPlayerList)) return;
+				over = true;
+				resolve(left && !!get(inSession) && get(showPlayerList));
+				queueMicrotask(() => stops.forEach((stop) => stop()));
+			};
+			for (const store of [players, inSession, showPlayerList]) stops.push(store.subscribe(check));
 		});
+		if (!gone) return;
 		await tick();
 		// The question's dialog may still be fading out over this one, which takes no focus until it has closed.
 		const own = roster?.closest('dialog');
