@@ -29,19 +29,15 @@
 		});
 	});
 
-	/** True while a message is on its way. */
-	let sending = $state(false);
-
 	/** @param {SubmitEvent} event */
 	async function submit(event) {
 		event.preventDefault();
-		if (offline || sending || !text.trim()) return;
-		// The text stays in the box until the table has it: one the hub refuses (sent too fast, the sitting paused) is there to send again.
+		if (offline || !text.trim()) return;
 		const sent = text;
-		sending = true;
-		if ((await sendChat(sent)) && text === sent) text = '';
-		sending = false;
+		text = '';
 		input?.focus();
+		// A message the hub refuses (sent too fast, the sitting paused) comes back to the box to send again, unless another is being typed.
+		if (!(await sendChat(sent)) && !text) text = sent;
 	}
 
 	/** @param {KeyboardEvent} event */

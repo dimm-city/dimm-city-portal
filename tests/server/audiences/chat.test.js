@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once, until } from '../fixtures.js';
+import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once, until, emitAck } from '../fixtures.js';
 
 describe('chat', () => {
 	/** @type {Awaited<ReturnType<typeof startHub>>} */
@@ -43,9 +43,8 @@ describe('chat', () => {
 		for (const payload of bad) {
 			const before = received(player, 'error').length;
 			player.emit('sendChat', payload);
-			const refused = await once(player, 'error');
+			await once(player, 'error');
 			assert.equal(received(player, 'error').length, before + 1, JSON.stringify(payload));
-			assert.equal(refused.action, 'sendChat', 'the refusal names the message, so the page keeps its text');
 		}
 		// a missing ack or an ack function changes nothing
 		const ack = once(host, 'chatMessage');
@@ -58,13 +57,20 @@ describe('chat', () => {
 		assert.equal(received(host, 'chatMessage').length, 3, 'only the valid messages were broadcast');
 	});
 
+	test('a message with an ack is answered: ok once stored, the refusal when it is refused, so the page keeps that text', async () => {
+		const { host, player } = await hostAndPlayer(t);
+		assert.deepEqual(await emitAck(player, 'sendChat', { text: 'kept' }), { ok: true });
+		assert.equal(received(host, 'chatMessage').at(-1)?.[0].text, 'kept', 'stored and shown before the answer');
+		const bad = await emitAck(player, 'sendChat', { text: '' });
+		assert.equal(bad.ok, false);
+		assert.match(bad.error, /1 to 500/);
+	});
+
 	test('a socket in no session is refused', async () => {
 		const loose = await t.connect();
 		const p = once(loose, 'error');
 		loose.emit('sendChat', { text: 'hello' });
-		const refused = await p;
-		assert.match(refused.message, /session/i);
-		assert.equal(refused.action, 'sendChat');
+		assert.match((await p).message, /session/i);
 		const { host } = await hostAndPlayer(t);
 		await settle();
 		assert.equal(received(host, 'chatMessage').length, 0);

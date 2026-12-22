@@ -418,6 +418,9 @@ describe('dice, chat and fog', () => {
 		assert.deepEqual(received(host, 'chatMessage').map((a) => a[0].text), ['a', 'b']);
 		const late = await t.connect();
 		assert.deepEqual((await joinSession(late, created.sessionId)).chat.map((m) => m.text), ['a', 'b']);
+		// With an ack, the refusal is the answer too: the page keeps that text.
+		const answer = await player.timeout(2000).emitWithAck('sendChat', { text: 'd' });
+		assert.deepEqual([answer.ok, typeof answer.retryAfterMs], [false, 'number']);
 		tick(1000);
 		player.emit('sendChat', { text: 'd' });
 		assert.equal((await once(player, 'chatMessage')).text, 'd');

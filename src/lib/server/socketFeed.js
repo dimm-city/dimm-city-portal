@@ -5,7 +5,9 @@
 
 import { isFiniteNumber } from './boardCommands.js';
 import { CODES } from './codes.js';
+import { reply } from './connection.js';
 import { parseDice } from './dice.js';
+import { refusal } from './limitsOption.js';
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
 import { actorOf } from './records.js';
 import { newOpaqueId, seatWait } from './seats.js';
@@ -179,14 +181,21 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 			});
 		});
 
-		on('sendChat', (data) => {
-			// Every refusal of a message names it (`action`), so the sender's page keeps the text to send again.
-			const refuse = (/** @type {string} */ message, /** @type {Record<string, any>} */ more = {}) => sendError(message, { action: 'sendChat', ...more });
+		on('sendChat', (data, ack) => {
+			// A message with an ack is answered too, `{ ok: true }` once it is stored or `{ ok: false, error }`, so the sender's page
+			// keeps the text of one that was refused.
+			const refuse = (/** @type {string} */ message, /** @type {Record<string, any>} */ more = {}) => {
+				sendError(message, more);
+				reply(ack, { ok: false, error: message, ...more });
+			};
 			const ctx = context(socket);
 			if (!ctx) return refuse('Not in a session.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'chat', chatRule);
-			if (wait) return tooFast('sendChat', wait);
+			if (wait) {
+				tooFast('sendChat', wait);
+				return reply(ack, refusal(wait));
+			}
 			inOrder(session, () => {
 				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
 				if (session.paused) return refuse('The sitting is paused.', { code: CODES.sittingPaused });
@@ -214,6 +223,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						session.chat = chat;
 						session.chatId = chatId;
 						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+						reply(ack, { ok: true });
 					},
 					() => refuse('That message could not be saved. Try again.')
 				);
