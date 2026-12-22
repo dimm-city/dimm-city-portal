@@ -7,6 +7,7 @@
 	import { itemParts } from './participationView.js';
 	import { toast } from './toast.js';
 	import { click } from './attach.js';
+	import { tick } from 'svelte';
 
 	let title = $state('');
 	let text = $state('');
@@ -32,6 +33,24 @@
 	// gives one (labels and fields by path, a picture by file id, a safe link) and as a plain entry when it does not.
 	/** @param {any} item */
 	const partsOf = (item) => itemParts($ruleSet?.views?.items?.[item.type], item);
+	// A player is told when the host shows them an item or takes one back, and the fold opens on a new one. What is there when
+	// the panel is drawn (a reload, a rejoin) is not news.
+	let opened = $state(false);
+	/** @type {Map<string, string> | null} */
+	let seen = null;
+	$effect(() => {
+		const now = new Map($items.map((item) => [item.id, partsOf(item).title]));
+		const before = seen;
+		seen = now;
+		if (!before || $isHost) return;
+		const added = [...now].filter(([id]) => !before.has(id));
+		for (const [, title] of added) toast.push(`${title} was shown to you: it is under Shown to you.`, {});
+		for (const [id, title] of before) if (!now.has(id)) toast.push(`${title} is no longer shown to you.`, {});
+		if (added.length) {
+			opened = false;
+			tick().then(() => (opened = true));
+		}
+	});
 	/** @param {any} item */
 	const sharedWith = (item) =>
 		item.audience === 'everyone'
@@ -42,7 +61,7 @@
 </script>
 
 {#if $isHost || $items.length}
-	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" data-panel="">
+	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" open={opened} data-panel="">
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}
