@@ -134,6 +134,8 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	// Another seat sees the name and nothing else of the character.
 	await expect(bo.locator('[data-target="rook"] strong').first()).toHaveText('Rook');
 	await expect(bo.locator('[data-target="rook"] [data-value]')).toHaveCount(0);
+	await expect(bo.locator('[data-target="rook"]')).toContainText('Its sheet is not shown to you.');
+	await expect(ana.locator('[data-target="rook"]')).not.toContainText('not shown to you');
 	expect(await bo.locator('body').innerText()).not.toContain('MK_GEAR');
 
 	// The record holds what happened, with who did it.

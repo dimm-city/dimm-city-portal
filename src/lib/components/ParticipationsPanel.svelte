@@ -104,6 +104,8 @@
 						{#each (view.basics ?? []).slice(1) as field (field.field)}
 							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
 						{/each}
+						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
+						{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
 						{#if reads}
 							<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
 								{#each view.values as v (v.field)}
