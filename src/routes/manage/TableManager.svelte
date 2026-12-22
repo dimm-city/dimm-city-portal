@@ -420,7 +420,12 @@
 						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
-					<Switch label="Private messages and rolls for guests" bind:checked={guestsPrivate} layout="row" />
+					<Switch
+						label="Private messages and rolls for guests"
+						hint="For a client that sends to chosen seats, such as a site's own. This Portal's table sends every message and roll to everyone."
+						bind:checked={guestsPrivate}
+						layout="row"
+					/>
 					<Field label="End a session after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
 					<Field label="Delete the table after no change (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoDelete} error={settingsError} />
 					<Button type="submit" busy={busy === 'settings'}>Save settings</Button>
