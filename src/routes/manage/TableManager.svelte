@@ -6,6 +6,7 @@
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import { call, hostLink, opId, playLink, readText, write } from './api.js';
+	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
 	/** @type {{ room: string, role: 'operator'|'host', onleft?: () => void, onexpired?: () => void }} */
 	let { room, role, onleft, onexpired } = $props();
@@ -31,9 +32,7 @@
 	/** @type {string[]} */
 	let ruleSetNames = $state([]);
 
-	let seatId = $state('');
 	let seatName = $state('');
-	let seatIdError = $state('');
 	let seatNameError = $state('');
 	/** The new name typed for each seat, by id. @type {Record<string, string>} */
 	let renames = $state({});
@@ -174,17 +173,26 @@
 		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays: end, autoDeleteDays: del, ruleset: ruleset || null } }), 'Saved.');
 	}
 
+	/**
+	 * A new seat's id, made from its name: its letters and digits, with a number after it when another seat has that id.
+	 * @param {string} typed
+	 */
+	function seatIdFor(typed) {
+		const plain = typed.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+		const base = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'seat';
+		const taken = new Set(view.seats.map((/** @type {{ id: string }} */ s) => s.id));
+		let id = base;
+		for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+		return id;
+	}
+
 	/** @param {SubmitEvent} event */
 	async function addSeat(event) {
 		event.preventDefault();
-		seatIdError = /^[A-Za-z0-9_-]{1,64}$/.test(seatId.trim()) ? '' : 'Use letters, digits, - and _ only, up to 64.';
 		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
-		if (seatIdError || seatNameError) return;
-		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatId.trim())}`, view, { name: seatName.trim() }), 'The seat is added.');
-		if (answer?.ok) {
-			seatId = '';
-			seatName = '';
-		}
+		if (seatNameError) return;
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatIdFor(seatName.trim()))}`, view, { name: seatName.trim() }), 'The seat is added.');
+		if (answer?.ok) seatName = '';
 	}
 
 	/** @param {{ id: string, name: string }} seat */
@@ -197,7 +205,7 @@
 	async function dropSeat(seat) {
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}`,
-			message: `Removing ${seat.name} (${seat.id}) disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same id.${view.managed ? '' : ' The table’s invite link still lets anyone join, them included.'}`,
+			message: `Removing ${seat.name}${operator ? ` (${seat.id})` : ''} disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same name.${view.managed ? '' : ' The table’s invite link still lets anyone join, them included.'}`,
 			yes: `Remove ${seat.name}`
 		});
 		if (yes) await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
@@ -249,6 +257,8 @@
 	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
 	/** @param {string} at */
 	const when = (at) => (at ? new Date(at).toLocaleString() : '');
+	/** The table's state in words. @type {Record<string, string>} */
+	const STATE_WORDS = { none: 'Not started', active: 'Running', paused: 'Paused', ended: 'Ended', closed: 'Closed' };
 	/** @param {any} actor */
 	const who = (actor) => actor?.seat ?? actor?.caller ?? '';
 </script>
@@ -263,8 +273,10 @@
 	<div class="manager" data-table={room}>
 		<header>
 			<h2>{view.name}</h2>
+			<!-- The table's id is the operator's to know; a host is shown the table by its name -->
 			<p>
-				<code>{room}</code> · <strong data-testid="state">{view.state}</strong>
+				{#if operator}<code>{room}</code> ·{/if}
+				<strong data-testid="state" data-state={view.state}>{STATE_WORDS[view.state] ?? view.state}</strong>
 			</p>
 		</header>
 		{#if error}<p class="refusal" role="alert">{error}</p>{/if}
@@ -302,7 +314,7 @@
 					{#each view.seats as seat (seat.id)}
 						<li data-seat={seat.id}>
 							<span class="seat-name">{seat.name}</span>
-							<small>{seat.id}{seat.host ? ' · host' : ''} · {seat.connected ? 'here' : 'away'}</small>
+							<small>{operator ? `${seat.id} · ` : ''}{seat.host ? 'host · ' : ''}{seat.connected ? 'here' : 'away'}</small>
 							<ButtonRow>
 								{#if canLink && !(seat.host && !operator)}
 									<!-- The seat's name is in the button's accessible name; on screen it stands at the row's head -->
@@ -337,7 +349,6 @@
 				{/if}
 				{#if canSeat}
 					<form class="add-seat" novalidate onsubmit={addSeat}>
-						<Field label="Seat id" hint="Letters, digits, - and _, up to 64." maxlength={64} autocomplete="off" bind:value={seatId} error={seatIdError} oninput={() => (seatIdError = '')} required />
 						<Field label="Seat name" hint="Up to 60 characters." maxlength={60} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required />
 						<Button type="submit" busy={busy === 'seat'}>Add seat</Button>
 					</form>
@@ -362,9 +373,15 @@
 				<ol class="operations" aria-label="Log">
 					{#each events as event (event.id)}
 						<li>
-							<strong>{event.name}</strong>
-							<small>{event.type === 'roll' ? 'rolled' : 'said'}{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
-							<span>{event.type === 'roll' ? `${event.data.expression}: ${event.data.outcome || event.data.result}` : event.data.text}</span>
+							{#if event.type === 'roll'}
+								<!-- As the table tells it -->
+								<span>{rollText(rollParts({ ...event.data, playerName: event.name }))}</span>
+								<small>{event.data.to ? 'privately · ' : ''}{when(event.at)}</small>
+							{:else}
+								<strong>{event.name}</strong>
+								<small>said{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
+								<span>{event.data.text}</span>
+							{/if}
 						</li>
 					{/each}
 				</ol>

@@ -5,6 +5,7 @@ import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
+import { rollParts, rollText } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
@@ -1515,46 +1516,17 @@ let rollsShowing = 0;
 const reveals = new Map();
 
 /**
- * Shape a hub roll for the toast and the list. A hub without a ruleset sends only the expression
- * and the result, so the dice and their total are read from the result string.
+ * Shape a hub roll for the toast and the list: its parts (`rollParts`), and what this page orders and finds it by.
  * @param {any} roll
  */
 function describeRoll(roll) {
-	const [expression = '', values = ''] = String(roll?.result ?? '').split('@');
-	const dice = Array.isArray(roll?.dice)
-		? roll.dice
-		: values.split(',').map(Number).filter((v) => Number.isFinite(v));
 	return {
 		key: `${roll?.playerId}:${roll?.at}:${roll?.result}`,
 		seq: ++rollSeq,
 		playerId: roll?.playerId,
-		playerName: roll?.playerName ?? 'Someone',
-		name: roll?.name ?? (roll?.expression ?? expression).replace(/\{[^}]*\}/g, ''),
-		note: roll?.note ?? '',
-		dice,
-		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((sum, v) => sum + v, 0),
-		picked: roll?.picked === true,
-		outcome: roll?.outcome ?? '',
-		description: roll?.description ?? '',
-		next: roll?.next ?? '',
-		at: roll?.at
+		at: roll?.at,
+		...rollParts(roll)
 	};
-}
-
-/**
- * The one line a roll is told in, in the toast and in the list: `Morgan rolled 2d20: 4 + 13 = 17.`, or
- * `Ari rolled Lucid (Lucid carried over): 6, 15, kept 15. Success. You do it.` What the next roll will be is
- * told only on a roll that has an outcome.
- * @param {ReturnType<typeof describeRoll>} r
- */
-export function rollText(r) {
-	const numbers =
-		r.dice.length < 2 ? `${r.kept}` : r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')} = ${r.kept}`;
-	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: ${numbers}.`;
-	if (r.outcome) text += ` ${r.outcome}.`;
-	if (r.description) text += ` ${r.description}.`;
-	if (r.next && r.outcome) text += ` Next roll is ${r.next}.`;
-	return text;
 }
 
 /** The hub's order, which a page's own numbering loses when it rejoins while a roll is being shown. */

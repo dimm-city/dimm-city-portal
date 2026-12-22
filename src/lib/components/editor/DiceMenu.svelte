@@ -1,7 +1,8 @@
 <script>
 	import { Button } from '@dimm-city/ui';
 	import { click } from '../attach.js';
-	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy, rollText } from '../PortalStore.js';
+	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	import { rollText } from '../rolls.js';
 	let { hideDropdown } = $props();
 
 	/** @param {string} value */

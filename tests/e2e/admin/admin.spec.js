@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state, toasts } from '../helpers/portal.js';
 
 // The built-in screens: the operator's page, a table's page, the host's page. Each is a user of the API (docs/contract-design.md,
 // section 10, step 5): nothing here is seeded through the hub's own functions but the credentials a person would be handed.
@@ -66,7 +66,7 @@ test.describe('the operator signs in with the key the Portal made', () => {
 		await operatorSignsIn(operator, app);
 		await openTable(operator, 'hostside', 'Host side');
 		await operator.getByRole('button', { name: 'Start a session' }).click();
-		await expect(stateOf(operator)).toHaveText('active');
+		await expect(stateOf(operator)).toHaveAttribute('data-state', 'active');
 		await operator.getByRole('button', { name: /^New host links/ }).click();
 		const hostLink = await operator.getByLabel('Host panel link').inputValue();
 		const host = await participant('host');
@@ -93,12 +93,11 @@ test.describe('a table, from open to delete', () => {
 		const page = await participant('operator', { manualConfirm: true });
 		await operatorSignsIn(page, app);
 		await openTable(page, 'friday', 'Friday Game');
-		await expect(stateOf(page)).toHaveText('none');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'none');
 		await expect(page.getByText('Start or resume a session to add or change seats')).toBeVisible();
 
 		await page.getByRole('button', { name: 'Start a session' }).click();
-		await expect(stateOf(page)).toHaveText('active');
-		await page.getByLabel('Seat id').fill('ana');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'active');
 		await page.getByLabel('Seat name').fill('Ana');
 		await page.getByRole('button', { name: 'Add seat' }).click();
 		await expect(page.locator('[data-seat="ana"]')).toContainText('Ana');
@@ -128,18 +127,18 @@ test.describe('a table, from open to delete', () => {
 		await expect(page.getByRole('heading', { name: 'Friday Night', exact: true })).toBeVisible();
 
 		await page.getByRole('button', { name: 'Pause', exact: true }).click();
-		await expect(stateOf(page)).toHaveText('paused');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'paused');
 		await page.getByRole('button', { name: 'Resume', exact: true }).click();
-		await expect(stateOf(page)).toHaveText('active');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'active');
 
 		// Ending is named: the dialog says which table, and Keep it leaves the sitting alone.
 		await page.getByRole('button', { name: 'End the session' }).click();
 		await expect(dialog(page)).toContainText('Friday Night');
 		await answer(page, 'Keep it');
-		await expect(stateOf(page)).toHaveText('active');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'active');
 		await page.getByRole('button', { name: 'End the session' }).click();
 		await answer(page, 'End the session at Friday Night');
-		await expect(stateOf(page)).toHaveText('ended');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'ended');
 
 		await expect(page.locator('[data-record="ended"]')).toBeVisible();
 		await page.getByRole('button', { name: 'Read the operations' }).click();
@@ -165,14 +164,14 @@ test.describe('a table, from open to delete', () => {
 		await page.getByRole('button', { name: 'Close friday-again' }).click();
 		await expect(dialog(page)).toContainText('discards the unfinished session');
 		await answer(page, 'Close friday-again');
-		await expect(stateOf(page)).toHaveText('closed');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'closed');
 		// A closed table is drawn from its receipt alone: no seats, log or settings.
 		await expect(page.locator('[data-receipt="friday-again"]')).toContainText('Discarded');
 		await expect(page.getByRole('button', { name: 'Save settings' })).toHaveCount(0);
 		await page.getByRole('button', { name: 'Delete friday-again' }).click();
 		await expect(dialog(page)).toContainText('friday-again');
 		await answer(page, 'Keep it');
-		await expect(stateOf(page)).toHaveText('closed');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'closed');
 		await page.getByRole('button', { name: 'Delete friday-again' }).click();
 		await answer(page, 'Delete friday-again');
 		await expect(page.getByRole('heading', { name: 'Portal admin' })).toBeVisible();
@@ -223,7 +222,7 @@ test.describe('on a phone', () => {
 		await operatorSignsIn(page, app);
 		await openTable(page, 'phone-table-with-a-rather-long-id', 'A table with a rather long name to wrap');
 		await page.getByRole('button', { name: 'Start a session' }).click();
-		await expect(stateOf(page)).toHaveText('active');
+		await expect(stateOf(page)).toHaveAttribute('data-state', 'active');
 		const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 		expect(await fits()).toBe(true);
 		await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
@@ -240,14 +239,14 @@ test.describe('a host is handed a link before the first Start', () => {
 		const operator = await participant('operator');
 		await operatorSignsIn(operator, app);
 		await openTable(operator, 'early', 'Early Table');
-		await expect(stateOf(operator)).toHaveText('none');
+		await expect(stateOf(operator)).toHaveAttribute('data-state', 'none');
 		await operator.getByRole('button', { name: 'New host links' }).click();
 		const hostLink = await operator.getByLabel('Host panel link').inputValue();
 		const host = await participant('host');
 		await host.goto(hostLink);
 		await expect(host.getByRole('heading', { name: 'Early Table', exact: true })).toBeVisible();
 		await host.getByRole('button', { name: 'Start a session' }).click();
-		await expect(stateOf(host)).toHaveText('active');
+		await expect(stateOf(host)).toHaveAttribute('data-state', 'active');
 	});
 });
 
@@ -302,19 +301,41 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('button', { name: 'Remove Ari' })).toHaveCount(0);
 	});
 
-	test('the host panel tells a wrong seat id and an empty seat name at their fields', async ({ participant, app }) => {
+	test('the host panel tells an empty seat name at its field, and asks for no seat id: it is made from the name', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await visitor.goto(app.url + '/tables');
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
-		await visitor.getByLabel('Seat id').fill('not ok!');
+		await expect(visitor.getByLabel('Seat id')).toHaveCount(0);
 		await visitor.getByRole('button', { name: 'Add seat' }).click();
-		await expect(visitor.getByLabel('Seat id')).toHaveAccessibleDescription(/Use letters, digits, - and _ only/);
 		await expect(visitor.getByLabel('Seat name')).toHaveAccessibleDescription(/Enter the seat’s name\./);
-		await visitor.getByLabel('Seat id').fill('ana');
-		await visitor.getByLabel('Seat name').fill('Ana');
-		await visitor.getByRole('button', { name: 'Add seat' }).click();
-		await expect(visitor.getByRole('button', { name: 'Remove Ana' })).toBeVisible();
+		for (const name of ['Ana Lúcia', 'Ana Lucia']) {
+			await visitor.getByLabel('Seat name').fill(name);
+			await visitor.getByRole('button', { name: 'Add seat' }).click();
+			await expect(visitor.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
+		}
+		await expect(visitor.locator('[data-seat="ana-lucia"]')).toContainText('Ana Lúcia');
+		await expect(visitor.locator('[data-seat="ana-lucia-2"]')).toContainText('Ana Lucia');
+	});
+
+	test('the host panel shows no ids: the table by its name and state in words, a seat by its name, a roll as the table tells it', async ({ participant, app }) => {
+		const visitor = await participant('visitor');
+		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table', 'dimm-city');
+		const ari = await participant('ari');
+		await joinSession(ari, app.url, id, 'Ari');
+		await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await ari.getByRole('button', { name: '2d20', exact: true }).click();
+		await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBe(1);
+		const told = (await toasts(ari)).find((t) => /rolled/.test(t));
+		await visitor.goto(app.url + '/tables');
+		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await expect(stateOf(visitor)).toHaveText('Running');
+		const panel = visitor.locator('.manager');
+		await expect(panel.locator('code')).toHaveCount(0);
+		await expect(panel).not.toContainText(id);
+		const seatId = (await state(ari)).player.id;
+		await expect(panel.locator('.seats')).not.toContainText(seatId);
+		await expect(visitor.getByRole('list', { name: 'Log' }).getByRole('listitem').filter({ hasText: 'rolled' })).toContainText(told);
 	});
 
 	test('the operator page says no rule set as the front page does', async ({ participant, app }) => {
@@ -372,11 +393,11 @@ test.describe('a table a site runs', () => {
 		const started = await api.sittings.start(asSite, { room: 'sited', op: 'site-start-1' });
 		expect(started.ok).toBe(true);
 		await host.reload();
-		await expect(stateOf(host)).toHaveText('active');
+		await expect(stateOf(host)).toHaveAttribute('data-state', 'active');
 		await expect(host.getByRole('button', { name: 'Pause' })).toBeVisible();
 		// Paused, it is the site that resumes it: neither page offers Resume.
 		await host.getByRole('button', { name: 'Pause' }).click();
-		await expect(stateOf(host)).toHaveText('paused');
+		await expect(stateOf(host)).toHaveAttribute('data-state', 'paused');
 		await expect(host.getByTestId('site-resumes')).toContainText('The site that runs this table resumes the session');
 		await expect(host.getByRole('button', { name: 'Resume' })).toHaveCount(0);
 		await operator.reload();
