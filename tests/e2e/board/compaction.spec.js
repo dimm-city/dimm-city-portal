@@ -306,10 +306,9 @@ test('a compaction that falls due while the host drags a selection waits for the
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
-	// 19 strokes and the scene's 3, with Ari's, Bo's and Cy's tokens, which each places on the loaded scene (M16)
-	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(25);
+	// No scene is loaded, so nobody is given a token (M16): the 22 strokes alone
 	const same = await expectSameStack([host, ari, late]);
-	expect(same).toHaveLength(25);
+	expect(same).toHaveLength(22);
 	bare.close();
 });
 
