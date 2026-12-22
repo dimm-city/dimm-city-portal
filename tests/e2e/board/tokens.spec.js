@@ -117,23 +117,46 @@ test('a player leaves and the host dismisses the toast: the token stays on every
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(2);
 });
 
-test('each leaver is offered once, and a toast left unanswered removes nothing', async ({ participant, app }) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await placeToken(bo);
-	await expectSameCanvas([host, ari, bo], 2);
+test('every leaver is named in one toast, offered once, and the table\'s other toasts still show', async ({ participant, app }) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	for (const page of [ari, bo, cy]) await placeToken(page);
+	await expectSameCanvas([host, ari, bo, cy], 3);
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(1);
 	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await cy.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 
-	// The roster has changed, and each leaver was offered exactly once; both toasts wait for an answer.
-	await expect.poll(() => offers(host)).toEqual([ARI_LEFT, 'Bo left the table.']);
-	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(2);
-	await expectSameCanvas([host], 2);
+	// A further leaver replaces the toast with one that names them too: one toast, one action, for all three.
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Ari, Bo and Cy left the table.']);
+	await expect(host.getByRole('button', { name: 'Remove tokens' })).toHaveCount(1);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(0);
+	// Left unanswered, it removes nothing, and a roll's toast is still shown beside it.
 	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.locator('.dice-menu').getByRole('button', { name: '1d20', exact: true }).click();
+	await expect(host.locator('.dcg-toast', { hasText: 'Dana rolled 1d20' })).toBeVisible({ timeout: 45_000 });
+
+	await host.getByRole('button', { name: 'Remove tokens' }).click();
+	await expectSameCanvas([host], 0);
+});
+
+test('a leaver after the toast was dismissed gets a toast of their own', async ({ participant, app }) => {
+	const { host, ari, bo } = await table(participant, app);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Bo left the table.']);
+	await offer(host, 'Bo').getByRole('button', { name: 'Remove token', exact: true }).click();
+	await expectSameCanvas([host], 1);
 });
 
 test('a host who was offline while the player left is offered it once they are back', async ({ participant, app }) => {

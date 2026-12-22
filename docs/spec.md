@@ -1505,10 +1505,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
   checked again when given: the fog is cleared and the session ended or left only if the page is still in the session the
   question was asked in.
-- **A player who left.** The host is told in a toast, "<name> left the table.", with the action Remove token, and the
-  table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
-  is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
-  still on the board and the editor is the live one; the toasts go with the editor.
+- **A player who left.** The host is told in one toast, "<name> left the table." ("Ari, Bo and Cy left the table." for
+  several), with the action Remove token (Remove tokens for several), and the table goes on: no dialog. The toast names
+  every leaver not yet dealt with: a further leaver replaces it with one that names them too, so the leavers take one
+  place in the toasts and the table's other toasts are still shown. The toast stays until it is answered or dismissed;
+  dismissing it keeps the tokens. Each leaver is offered once, once the host's canvas has caught up with the hub. Remove
+  tokens takes off those still on the board, if the editor is the live one; the toast goes with the editor.
 - **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
   window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
   view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is

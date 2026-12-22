@@ -79,6 +79,10 @@ const DATA_IMAGE = /^data:image\//;
 /** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
 const SNAPSHOT_POLL_MS = 500;
 
+/** "Ari", "Ari and Bo", "Ari, Bo and Cy". @param {string[]} names */
+const nameList = (names) =>
+	names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
  * shortcuts that act on those. Everything else, drawing, erasing, text, paste, is removed.
@@ -395,28 +399,41 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	if (isHost) {
-		// A player left for good: a toast offers to take their token off the board, once the canvas has caught up with
-		// the hub (a fresh editor is empty until then). Offered once: the store is emptied as it is read. The toasts go
-		// with the editor.
+		// Players left for good: one toast names every leaver not yet dealt with and offers to take their tokens off the
+		// board, once the canvas has caught up with the hub (a fresh editor is empty until then). A further leaver
+		// replaces that toast with one that names them too; a toast with an action stays until it is answered, so one
+		// toast for all of them leaves room for the table's other toasts. Offered once: the store is emptied as it is
+		// read, and answering or dismissing the toast deals with everyone it named. The toast goes with the editor.
 		canvasCurrent.set(false);
-		/** @type {number[]} */
-		const offers = [];
-		listeners.push({ remove: () => offers.forEach((id) => toasts.dismiss(id)) });
+		/** @type {{ name: string, tokenComponentId: string }[]} */
+		let leavers = [];
+		/** @type {number | null} */
+		let offerId = null;
+		listeners.push({ remove: () => offerId !== null && toasts.dismiss(offerId) });
 		const unsubscribe = derived([departures, canvasCurrent], ([left, current]) => (current ? left : [])).subscribe(
 			(left) => {
 				if (left.length === 0) return;
 				departures.set([]);
-				for (const { name, tokenComponentId } of left) {
-					// With two host tabs the first one may already have removed it.
-					const comp = _editor.image.lookupElement(tokenComponentId);
-					if (!comp || destroyed) continue;
-					const offer = () => {
-						// Pressed while the page went on: the token may be gone.
-						const still = _editor.image.lookupElement(tokenComponentId);
-						if (!destroyed && still) _editor.dispatch(new Erase([still]));
-					};
-					offers.push(toast.push(`${name} left the table.`, { action: { label: 'Remove token', onaction: offer } }));
-				}
+				if (destroyed) return;
+				// The toast was answered or dismissed: those it named are dealt with.
+				if (!toasts.items.some((item) => item.id === offerId)) leavers = [];
+				// With two host tabs the first one may already have removed a token.
+				const added = left.filter(({ tokenComponentId }) => _editor.image.lookupElement(tokenComponentId));
+				if (added.length === 0) return;
+				leavers = [...leavers, ...added];
+				const named = leavers;
+				const offer = () => {
+					leavers = [];
+					// Pressed while the page went on: a token may be gone.
+					const still = named
+						.map(({ tokenComponentId }) => _editor.image.lookupElement(tokenComponentId))
+						.filter((comp) => comp !== null);
+					if (!destroyed && still.length) _editor.dispatch(new Erase(still));
+				};
+				if (offerId !== null) toasts.dismiss(offerId);
+				offerId = toast.push(`${nameList(named.map(({ name }) => name))} left the table.`, {
+					action: { label: named.length === 1 ? 'Remove token' : 'Remove tokens', onaction: offer }
+				});
 			}
 		);
 		listeners.push({ remove: unsubscribe });
