@@ -379,7 +379,7 @@
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
 					<Field label="Rule set" control="select" hint="The next session plays by it; the one under way keeps its own." bind:value={ruleset}>
-						<option value="">No rule set</option>
+						<option value="">No rule set (plain dice)</option>
 						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />

@@ -311,6 +311,13 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('button', { name: 'Remove Ana' })).toBeVisible();
 	});
 
+	test('the operator page says no rule set as the front page does', async ({ participant, app }) => {
+		const op = await participant('operator');
+		await operatorSignsIn(op, app);
+		await openTable(op, 'rules', 'Rules Table');
+		await expect(op.getByLabel('Rule set').locator('option').first()).toHaveText('No rule set (plain dice)');
+	});
+
 	test('the host panel says that ending a table opened in the browser deletes it, and says so after', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');

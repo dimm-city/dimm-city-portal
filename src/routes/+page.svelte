@@ -75,7 +75,7 @@
 					hint="A rule set gives the table its dice. Character sheets and gifts are put on a table by a site that runs it or by the operator, not here."
 					bind:value={ruleSet}
 				>
-					<option value="">None (plain dice)</option>
+					<option value="">No rule set (plain dice)</option>
 					{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 				</Field>
 			</div>
