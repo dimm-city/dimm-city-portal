@@ -1107,7 +1107,7 @@ let SerializableCommand = null;
 /** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
-const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 /** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
 let fence = { sitting: '', generation: '' };
 /**

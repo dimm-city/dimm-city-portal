@@ -5,7 +5,7 @@
  */
 
 import { applyAccepted, interpret, tokenKey, cleanFogOp } from './boardCommands.js';
-import { CODES, endedCode, frozenCode } from './codes.js';
+import { CODES, endedCode, frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
 import { refusal } from './limitsOption.js';
@@ -203,7 +203,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				const { session } = ctx;
 				inOrder(session, () => {
 					// A frozen sitting's export must stay the bytes its record names: an API table's fog waits for the Resume too.
-					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, error: 'The sitting is paused.', code: frozenCode(session) });
+					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, ...frozenRefusal(session) });
 					const result = apply(session, args[0]);
 					if ('error' in result) return reply(ack, { ok: false, error: result.error });
 					return store(

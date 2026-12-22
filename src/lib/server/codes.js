@@ -28,5 +28,6 @@ export const CODES = Object.freeze({
  */
 export const endedCode = (session, sitting) => (sitting === session.sittingId ? CODES.sittingEnded : CODES.staleGeneration);
 
-/** The code of a socket's "The sitting is paused." on a sitting that is paused or, on an API table, ended. @param {SessionRecord} session */
-export const frozenCode = (session) => (session.paused ? CODES.sittingPaused : CODES.sittingEnded);
+/** A socket's refusal on a sitting that is paused or, on an API table, ended: its words and its code. @param {SessionRecord} session */
+export const frozenRefusal = (session) =>
+	session.paused ? { error: 'The sitting is paused.', code: CODES.sittingPaused } : { error: 'That sitting has ended.', code: CODES.sittingEnded };

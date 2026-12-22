@@ -12,7 +12,7 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 const USERS = { ada: { id: 'u-ada', name: 'Ada' }, bo: { id: 'u-bo', name: 'Bo' } };
 test.use({ hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token], storage: createFileStorage(dir) } });
 
-const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+const RESTARTED = 'The portal was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 
 /** The page as a signed-in site would open it: sign in, with the invite's id as `portalId`. */
 async function open(page, url, token, id) {

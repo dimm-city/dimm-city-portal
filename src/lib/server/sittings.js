@@ -41,7 +41,8 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 	 * @param {SessionRecord} session @param {Record<string, any>} p
 	 */
 	function decideStart(session, p) {
-		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
+		if (!session.api) return { error: 'A table opened in a browser has no sittings to start.', status: 409 };
+		if (!session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
 		if (!keepsRecords) return { error: 'This Portal\u2019s storage cannot keep a sitting\u2019s record.', status: 501 };
 		// The table's chosen rule set gives the pin unless the Start names a version of it (another rule set than the table's is refused).
 		const pin = p.ruleset ?? (session.ruleSetName ? newestPin(ruleSets, session.ruleSetName) ?? undefined : undefined);

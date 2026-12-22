@@ -2,7 +2,9 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw } from './recordFixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
-import { received } from '../fixtures.js';
+import { received, createSession } from '../fixtures.js';
+import { startApi } from '../apiFixtures.js';
+import { CODES, frozenRefusal } from '../../../src/lib/server/codes.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
 after(removeTmpDirs);
@@ -463,5 +465,19 @@ describe('a closed table', () => {
 		assert.equal((await closing).status, 200);
 		await t.hub.flush();
 		assert.deepEqual((await real.load(hold.id))?.meta.chat.map((/** @type {any} */ m) => m.text), ['before']);
+	});
+});
+
+describe('the words of a refusal', () => {
+	test('a socket’s refusal on an ended sitting says it has ended, and a Start on a browser’s table says it has none to start', async () => {
+		// End drops the seats' sockets: what a socket sends after it is what was queued behind the End.
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: false, sittingEnded: true })), { error: 'That sitting has ended.', code: CODES.sittingEnded });
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: true })), { error: 'The sitting is paused.', code: CODES.sittingPaused });
+
+		const api = await startApi();
+		const created = await createSession(await api.connect());
+		const start = await api.call(api.operator, 'POST', `/rooms/${created.sessionId}/sittings`, { op: opId() });
+		assert.deepEqual([start.status, start.body.error], [409, 'A table opened in a browser has no sittings to start.']);
+		await api.close();
 	});
 });
