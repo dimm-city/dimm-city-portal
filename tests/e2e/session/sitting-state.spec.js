@@ -53,3 +53,18 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 		await expect.poll(async () => (await toasts(page)).includes('The sitting has resumed.')).toBe(true);
 	}
 });
+
+test('an End shows on every seat’s table until a new sitting starts', async ({ participant, app }) => {
+	const { api, as, fence, host, ana } = await managedTable(participant, app, 'e1');
+	const endedLine = (page) => page.getByRole('status').filter({ hasText: 'The sitting has ended.' });
+	for (const page of [host, ana]) await expect(endedLine(page)).toHaveCount(0);
+
+	const ended = await api.sittings.end(as, { ...fence, op: 'e1-end' });
+	expect(ended.state, JSON.stringify(ended)).toBe('ended');
+	for (const page of [host, ana]) await expect(endedLine(page)).toBeVisible();
+
+	// The site starts the next sitting at the same table: the line goes.
+	const next = await api.sittings.start(as, { room: fence.room, op: 'e1-start-2' });
+	expect(next.ok, JSON.stringify(next)).not.toBe(false);
+	for (const page of [host, ana]) await expect(endedLine(page)).toHaveCount(0);
+});

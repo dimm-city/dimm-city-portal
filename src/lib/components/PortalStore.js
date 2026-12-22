@@ -116,6 +116,8 @@ export const ruleSet = writable(null);
 export const chatOpen = writable(false);
 /** Whether the table's sitting is paused, as the hub last said: every seat's table shows it. */
 export const sittingPaused = writable(false);
+/** Whether the table's sitting has ended, as the hub last said: every seat's table shows it until a new sitting starts. */
+export const sittingEnded = writable(false);
 
 /** How many messages arrived while the panel was closed. */
 export const chatUnread = writable(0);
@@ -539,6 +541,7 @@ function resetSession() {
 	chatAnnouncement.set('');
 	chatAnswered(false);
 	sittingPaused.set(false);
+	sittingEnded.set(false);
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -1126,12 +1129,14 @@ export const commandFence = () => fence;
 
 /**
  * Tell the embedding page where the table's sitting stands, as the hub said it (`config.onSitting`): on joining, at a Start and
- * at each Pause, Resume and End. A page tells a Pause from a lost connection by it. The table shows a Pause too, and says when it resumes.
+ * at each Pause, Resume and End. A page tells a Pause from a lost connection by it. The table shows a Pause and an End too, and says
+ * when a Pause is over.
  * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
  */
 function tellSitting(data) {
 	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The sitting has resumed.', {});
 	sittingPaused.set(!!data?.paused);
+	sittingEnded.set(!!data?.ended);
 	portalConfig.onSitting?.({ sitting: data?.sitting ?? null, generation: data?.generation ?? null, paused: !!data?.paused, ended: !!data?.ended });
 }
 

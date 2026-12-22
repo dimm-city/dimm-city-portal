@@ -23,6 +23,7 @@
 		sessionId,
 		sessionName,
 		showSessionDetails,
+		sittingEnded,
 		sittingPaused
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
@@ -122,7 +123,8 @@
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
-				{#if $sittingPaused}<Notice tone="warning" role="status">The sitting is paused.</Notice>{/if}
+				{#if $sittingEnded}<Notice tone="warning" role="status">The sitting has ended. Nothing more can be played at this table until a new one starts.</Notice>
+				{:else if $sittingPaused}<Notice tone="warning" role="status">The sitting is paused.</Notice>{/if}
 				<ItemsPanel />
 				<GiftsPanel />
 				<ParticipationsPanel />
