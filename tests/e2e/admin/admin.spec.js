@@ -355,6 +355,11 @@ test.describe('your tables, for a visitor with no key', () => {
 		const seatId = (await state(ari)).player.id;
 		await expect(panel.locator('.seats')).not.toContainText(seatId);
 		await expect(visitor.getByRole('list', { name: 'Log' }).getByRole('listitem').filter({ hasText: 'rolled' })).toContainText(told);
+		// Two button looks, the main action and the rest, and a way back to the table (Minor 22)
+		await expect(panel.locator('.dc-button--secondary')).toHaveCount(0);
+		await visitor.getByRole('link', { name: 'Open the table' }).click();
+		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);
+		expect((await state(visitor)).isHost).toBe(true);
 	});
 
 	test('the operator page says no rule set as the front page does', async ({ participant, app }) => {

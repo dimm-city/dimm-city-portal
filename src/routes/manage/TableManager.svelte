@@ -295,6 +295,8 @@
 				{#if operator}<code>{room}</code> ·{/if}
 				<strong data-testid="state" data-state={view.state}>{STATE_WORDS[view.state] ?? view.state}</strong>
 			</p>
+			<!-- The host's way back to the table, as Your tables opens it -->
+			{#if !operator && sitting !== 'closed'}<p><a href="/?mode=join&session={encodeURIComponent(room)}">Open the table</a></p>{/if}
 		</header>
 		{#if error}<p class="refusal" role="alert">{error}</p>{/if}
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
@@ -314,7 +316,7 @@
 						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a session</Button>
 					{:else}
 						{#if sitting === 'active'}
-							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
+							<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
 						{:else if view.managed}
 							<p data-testid="site-resumes">The site that runs this table resumes the session.</p>
 						{:else}
@@ -335,7 +337,7 @@
 							<ButtonRow>
 								{#if canLink && !(seat.host && !operator)}
 									<!-- The seat's name is in the button's accessible name; on screen it stands at the row's head -->
-									<Button variant="secondary" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
+									<Button variant="outline" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
 								{/if}
 								{#if canSeat && !seat.host}
 									<Button variant="outline" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
@@ -405,7 +407,7 @@
 			{:else}
 				<p>Nothing yet.</p>
 			{/if}
-			<ButtonRow><Button variant="secondary" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
+			<ButtonRow><Button variant="outline" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
 		</Card>
 		{/if}
 
@@ -434,8 +436,8 @@
 						<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
 					</dl>
 					<ButtonRow>
-						<Button variant="secondary" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
-						<Button variant="secondary" {...click(download)}>Download the export</Button>
+						<Button variant="outline" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
+						<Button variant="outline" {...click(download)}>Download the export</Button>
 						{#if record.state === 'ended'}<Button variant="outline" {...click(acknowledge)}>Acknowledge the record</Button>{/if}
 					</ButtonRow>
 					{#if operations.length}
