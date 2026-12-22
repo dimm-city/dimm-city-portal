@@ -9,7 +9,7 @@ export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 export { CONTRACT } from './limits.js';
 
-import { addressReader, addressWait, limitConnections } from './connections.js';
+import { addressBlocked, addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { importLimit } from './roomExport.js';
 import { installRuleSets, pinKey } from './rulesets.js';
@@ -317,6 +317,15 @@ export function createPortalServer(io, options = {}) {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
 		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
 	};
+	// A request whose credential does not hold, or that names a table with none, may load that table from disk: such requests
+	// are limited by address with the same rule, so a loop of guesses cannot fill the memory with tables. `take` counts one.
+	/** @type {Map<string, Bucket>} */
+	const failedBuckets = new Map();
+	const failedWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote, /** @type {boolean} */ take) => {
+		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
+		if (!address || address === 'undefined') return 0;
+		return take ? addressWait(failedBuckets, lim.joinSession, address) : addressBlocked(failedBuckets, lim.joinSession, address);
+	};
 	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */
 	let accountRoutesOf = null;
 	const accountRoutes = async (/** @type {Request} */ request, /** @type {string[]} */ parts, /** @type {any} */ where) => {
@@ -326,7 +335,7 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
 		version: '0.1.0',

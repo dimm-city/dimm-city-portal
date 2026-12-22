@@ -38,6 +38,17 @@ export function addressWait(buckets, rule, address) {
 }
 
 /**
+ * What `addressWait` would answer now, taking nothing: 0 when the address has a token left.
+ * @param {Map<string, Bucket>} buckets @param {Rule|null} rule @param {string} address
+ */
+export function addressBlocked(buckets, rule, address) {
+	const bucket = rule && buckets.get(address);
+	if (!rule || !bucket) return 0;
+	const tokens = Math.min(rule.burst, bucket.tokens + (Math.max(0, Date.now() - bucket.at) * rule.perSecond) / 1000);
+	return tokens >= 1 ? 0 : Math.ceil(((1 - tokens) * 1000) / rule.perSecond);
+}
+
+/**
  * Bound the connections an engine takes, in all and per address, and what it holds for connections that do not read.
  * @param {import('socket.io').Server} io
  * @param {Limits} lim

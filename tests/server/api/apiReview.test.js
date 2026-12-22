@@ -371,3 +371,26 @@ describe('the socket path is the same path', () => {
 		await t.close();
 	});
 });
+
+describe('refused credentials from one address', () => {
+	test('past the address’s share, a request that names a table with a credential that does not hold is refused before the table is looked at', async () => {
+		let loads = 0;
+		const real = createFileStorage(await tmpDir());
+		const storage = { ...real, load: (...a) => (loads++, real.load(...a)) };
+		const api = await startApi({ storage, limits: { joinSession: { burst: 2, perSecond: 0.01 } } });
+		const site = await newSite(api);
+		await openTable(api, site, 'c12');
+		await api.hub.flush();
+		const ask = (address, header) => api.hub.handler(new Request('http://portal.test/api/rooms/c12', { headers: { authorization: header } }), { base: '/api', address });
+		const statuses = [];
+		for (let i = 0; i < 4; i++) statuses.push((await ask('203.0.113.9', `Seat c12:host:wrong${i}`)).status);
+		assert.deepEqual(statuses, [401, 401, 429, 429]);
+		const counted = loads;
+		assert.equal((await ask('203.0.113.9', 'Seat c12:host:wrong')).status, 429);
+		assert.equal(loads, counted, 'a refused request loads nothing');
+		assert.equal((await ask('198.51.100.7', 'Seat c12:host:wrong')).status, 401, 'another address has its own share');
+		assert.equal((await ask('203.0.113.9', 'Bearer not-a-ticket')).status, 429, 'any other credential from there waits');
+		assert.equal((await ask('203.0.113.9', `Bearer ${site.key}`)).status, 200, 'a site’s key loads nothing to check and does not wait');
+		await api.close();
+	});
+});

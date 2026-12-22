@@ -81,15 +81,16 @@ async function bodyBytes(request, max) {
 const ownOrigin = (request, url) => `${request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol}//${url.host}`;
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, importBytes: number, accountRoutes?: (request: Request, parts: string[], where: { base: string, origin: string, address?: string }) => Promise<Response|null>, signIns?: ReturnType<typeof createSignIns>, operatorHeader?: () => string }} deps
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, failedWait: (headers: Headers, address: string|undefined, take: boolean) => number, importBytes: number, accountRoutes?: (request: Request, parts: string[], where: { base: string, origin: string, address?: string }) => Promise<Response|null>, signIns?: ReturnType<typeof createSignIns>, operatorHeader?: () => string }} deps
  *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read;
  *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit;
+ *   `failedWait`: the same for a request that identified as nobody and named a credential or a table (`take` counts one);
  *   `signIns`: where the operator's sign-ins are kept (`signins.js`; in memory when none is given);
  *   `operatorHeader`: the `Authorization` value of the operator key, which an operator's sign-in stands for and `identify` checks again;
  *   `importBytes`: the most a room export of this Portal can be (`importLimit`, roomExport.js), what `PUT …/export` reads;
  *   `accountRoutes`: the sign-in's two navigations (accounts/routes.js), where accounts are on
  */
-export function createApiHandler({ api, identify, mayUpload, portal, signInWait, importBytes, accountRoutes, signIns = createSignIns(), operatorHeader = () => '' }) {
+export function createApiHandler({ api, identify, mayUpload, portal, signInWait, failedWait, importBytes, accountRoutes, signIns = createSignIns(), operatorHeader = () => '' }) {
 	/**
 	 * A host link's sign-in: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on
 	 * every request. The value is a credential, so it is kept in memory only and a restart ends these. The operator's sign-ins are
@@ -293,7 +294,13 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			if (cookie && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}
+			// A credential that does not hold, and a table named with none, may load a table: limited by address (`failedWait`). A site's
+			// or the operator's key is checked in memory and loads nothing, so it never waits for others' refusals.
+			const keyed = /^Bearer dc[os]_/.test(given ?? '');
+			const blocked = keyed ? 0 : failedWait(request.headers, address, false);
+			if (blocked) return reply(429, { ok: false, error: 'Too many requests that were refused from here. Try again in a moment.', retryAfterMs: blocked }, { 'retry-after': String(Math.ceil(blocked / 1000)) });
 			const caller = await identify(given ?? cookie);
+			if (!keyed && caller.kind === 'none' && (given !== null || (parts[0] === 'rooms' && parts.length > 1))) failedWait(request.headers, address, true);
 			const denied = picture || whole ? await mayUpload(picture ? 'files.put' : 'rooms.import', caller, parts[1]) : null;
 			if (denied) return reply(denied.status, { ok: false, error: denied.error }, denied.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
 			const max = picture ? MAX_FILE_BYTES : whole ? importBytes : MAX_BODY_BYTES;

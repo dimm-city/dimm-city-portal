@@ -756,7 +756,9 @@ room no site owns (the operator's, or opened in a browser) is started and resume
 Resume. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
 content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (a picture 5 MB, a room import what an export can be), read no further, 415 a body that is not
-`application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit. No CORS header is sent: the API
+`application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit (with `Retry-After`; requests from one client address
+whose credential does not hold, or that name a table with none, share that address's `joinSession` rule, a site's or the operator's
+key excepted). No CORS header is sent: the API
 answers its own origin only. The operator key is made on first start and kept in `DATA_DIR/admin.json` (mode 0600, set again on
 every write); it is never logged. Only a SHA-256 hash of each site key is kept for checking it, plus the secret tickets are signed with
 (an HMAC of the key, which does not give the key back: whoever reads it can sign tickets for that site's tables, but cannot call the
