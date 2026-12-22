@@ -315,7 +315,7 @@ export function createPortalServer(io, options = {}) {
 	const signInBuckets = new Map();
 	const signInWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote) => {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
-		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
+		return address === null ? 0 : addressWait(signInBuckets, lim.joinSession, address);
 	};
 	// A request whose credential does not hold, or that names a table with none, may load that table from disk: such requests
 	// are limited by address with the same rule, so a loop of guesses cannot fill the memory with tables. `take` counts one.
@@ -323,7 +323,7 @@ export function createPortalServer(io, options = {}) {
 	const failedBuckets = new Map();
 	const failedWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote, /** @type {boolean} */ take) => {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
-		if (!address || address === 'undefined') return 0;
+		if (address === null) return 0;
 		return take ? addressWait(failedBuckets, lim.joinSession, address) : addressBlocked(failedBuckets, lim.joinSession, address);
 	};
 	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */

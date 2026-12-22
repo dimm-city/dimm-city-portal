@@ -11,16 +11,19 @@ import { boundUnread } from './unreadBound.js';
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
 /** @typedef {ReturnType<typeof import('./limitsOption.js').resolveLimits>} Limits */
 
+/** @param {unknown} a */
+const known = (a) => (a === undefined || a === null ? null : String(a));
 /**
- * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own.
+ * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own. Null when none
+ * is known (a request handed to the API in-process with no address).
  * @param {Limits} lim
- * @returns {(socket: { handshake: any }) => string}
+ * @returns {(socket: { handshake: any }) => string|null}
  */
 export const addressReader = (lim) => (socket) => {
 	try {
-		return String(lim.address(socket.handshake));
+		return known(lim.address(socket.handshake));
 	} catch {
-		return String(socket.handshake?.address);
+		return known(socket.handshake?.address);
 	}
 };
 
@@ -52,7 +55,7 @@ export function addressBlocked(buckets, rule, address) {
  * Bound the connections an engine takes, in all and per address, and what it holds for connections that do not read.
  * @param {import('socket.io').Server} io
  * @param {Limits} lim
- * @param {(socket: { handshake: any }) => string} addressOf
+ * @param {(socket: { handshake: any }) => string|null} addressOf
  */
 export function limitConnections(io, lim, addressOf) {
 	// Engine.IO connections, counted when the handshake request arrives: before Socket.IO's connect, and

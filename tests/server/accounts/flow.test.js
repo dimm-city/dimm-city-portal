@@ -216,6 +216,14 @@ describe('the sign-in flow', () => {
 		assert.equal((await t.http('GET', '/accounts/google/start', { address: '10.0.0.10' })).status, 303, 'another address is not held back');
 	});
 
+	test('an address that reads "undefined" is an address like any other, and is throttled', async () => {
+		const t = await accounts({ limits: { joinSession: { burst: 1, perSecond: 0.001 }, address: () => 'undefined' } });
+		await t.turnOn();
+		const go = () => t.http('GET', '/accounts/google/start', { address: '10.0.0.9' });
+		assert.equal((await go()).status, 303);
+		assert.equal((await go()).status, 429);
+	});
+
 	test('a failure never shows what the provider gave: the secret and the code are in no answer', async () => {
 		const t = await accounts();
 		await t.turnOn();

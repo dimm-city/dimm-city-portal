@@ -37,7 +37,7 @@ export function reply(fn, value) {
 
 /**
  * @param {import('socket.io').Socket} socket
- * @param {{ addressOf: (socket: import('socket.io').Socket) => string, seatCaller: (session: SessionRecord, player: PlayerRecord, person: string|null) => Caller }} deps
+ * @param {{ addressOf: (socket: import('socket.io').Socket) => string|null, seatCaller: (session: SessionRecord, player: PlayerRecord, person: string|null) => Caller }} deps
  * @returns {Connection}
  */
 export function openConnection(socket, { addressOf, seatCaller }) {
