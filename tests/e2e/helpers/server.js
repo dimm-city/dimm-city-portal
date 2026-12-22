@@ -83,9 +83,12 @@ export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheD
 	});
 	// Every test of a worker uses this hub from one address, and the suite creates far more than 10 sessions an
 	// hour that way (`createSession`), and an empty session stays live for 2 hours, so one address would hold more
-	// than its 50 live sessions (`sessions`): those two limits are off here. Every other limit is the default unless
-	// a spec sets it.
-	const limits = hubOptions.limits === false ? false : { createSession: Infinity, sessions: Infinity, ...hubOptions.limits };
+	// than its 50 live sessions (`sessions`). Every participant of every test joins from that address too, each
+	// join by an invite link counted twice (its table's name, then the join), so a file of quick tests joins faster
+	// than one address's 0.5 a second after its 30 (`joinSession`): a join is refused and the test waits for a table
+	// that never opens. Those three limits are off here (the hub's limits tests hold them). Every other limit is the
+	// default unless a spec sets it.
+	const limits = hubOptions.limits === false ? false : { createSession: Infinity, sessions: Infinity, joinSession: Infinity, ...hubOptions.limits };
 	// What Socket.IO itself put on the Engine.IO server: a hub adds its own `connection` listeners and `use` functions to it.
 	const engineListeners = io.engine.listeners('connection');
 	const engineMiddlewares = io.engine.middlewares.length;
