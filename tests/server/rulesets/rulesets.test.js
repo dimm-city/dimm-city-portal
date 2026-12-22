@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
 import { table, SAMPLES, REF, NO_COST, opId, dimmCity, testRuleSet } from './rulesetFixtures.js';
 import { startApi, newSite, getRaw, ticketFor } from '../apiFixtures.js';
-import { received, emitAck, fenceOf } from '../fixtures.js';
+import { received, emitAck, fenceOf, caughtUp } from '../fixtures.js';
 import { tmpDir, removeTmpDirs } from '../storeFixtures.js';
 import { createFileStorage, createPortalServer } from '../../../src/lib/server/PortalServer.js';
 
@@ -282,7 +282,7 @@ describe('the Dimm City rule set at a table', () => {
 		// a seat acts through its socket, with the fence it was told
 		const done = await emitAck(ana, 'actionUse', { op: opId(), ...fenceOf(ana), target: 'hero', action: 'dimm-city/spend', input: { ap: 1 } });
 		assert.deepEqual([done.ok, done.values.ap, done.rev], [true, 3, 2], JSON.stringify(done));
-		await new Promise((r) => setTimeout(r, 100));
+		await Promise.all([ana, host, bo].map(caughtUp));
 		assert.deepEqual(received(ana, 'targetChanged').at(-1)[0].values.ap, 3);
 		assert.equal(received(host, 'targetChanged').at(-1)[0].values.ap, 3);
 		assert.equal(received(bo, 'targetChanged').length, 0, 'a seat outside the audience is told nothing');

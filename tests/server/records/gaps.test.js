@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw, putFile, png, SHEET } from './recordFixtures.js';
 import { startApi } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
-import { received } from '../fixtures.js';
+import { received, caughtUp } from '../fixtures.js';
 import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
@@ -260,17 +260,17 @@ describe('public dice rolls', () => {
 	test('a roll that waited behind the End is refused: the ended sitting’s record does not change', async () => {
 		const dir = await tmpDir();
 		const base = createFileStorage(dir);
-		const gate = { open: null };
-		const storage = new Proxy(base, { get: (o, k) => (k === 'saveMeta' ? async (...a) => { await gate.open; return o.saveMeta(...a); } : o[k]?.bind?.(o) ?? o[k]) });
+		const gate = { open: null, waiting: false };
+		const storage = new Proxy(base, { get: (o, k) => (k === 'saveMeta' ? async (...a) => { if (a[1]?.sittingEnded) gate.waiting = true; await gate.open; return o.saveMeta(...a); } : o[k]?.bind?.(o) ?? o[k]) });
 		const t = await world({ storage });
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
 		await until(() => received(ana, 'sessionJoined').length, 'ana to join');
 		let release;
 		gate.open = new Promise((r) => (release = r));
 		const ending = t.end();
-		await new Promise((r) => setTimeout(r, 50));
+		await until(() => gate.waiting, 'the End to be writing');
 		ana.emit('requestDiceRoll', { expression: '1d6' });
-		await new Promise((r) => setTimeout(r, 50));
+		await caughtUp(ana); // the roll has been handled: it waits behind the End
 		release();
 		assert.equal((await ending).status, 200);
 		await t.api.hub.flush();

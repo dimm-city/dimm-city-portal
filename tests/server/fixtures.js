@@ -147,6 +147,13 @@ export function emitAck(socket, event, payload) {
 }
 
 /**
+ * Resolves once the hub has answered a question this socket asks now, which it answers at once (`commandsSince` with no id):
+ * a socket's messages arrive in order, so everything the hub sent it before has arrived. What proves an absence without a wait.
+ * @param {import('socket.io-client').Socket} socket
+ */
+export const caughtUp = (socket) => emitAck(socket, 'commandsSince', -1);
+
+/**
  * Create a session as host; resolves with the JoinPayload.
  * @param {import('socket.io-client').Socket} socket
  * @param {string} [name]

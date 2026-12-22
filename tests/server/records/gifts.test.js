@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, importOn, opId, SHEET } from './recordFixtures.js';
-import { emitAck, received } from '../fixtures.js';
+import { emitAck, received, caughtUp } from '../fixtures.js';
 import { tmpDir, until } from '../storeFixtures.js';
 import { MAX_ITEM_OPS } from '../../../src/lib/server/items.js';
 
@@ -194,7 +194,8 @@ describe('Show', () => {
 		bo.disconnect();
 		const back = await t.sit('bo', t.bo.incarnation, 'p-bo');
 		const later = await t.sit('host', 1, 'p-host');
-		await new Promise((r) => setTimeout(r, 100));
+		await until(() => received(back, 'sessionJoined').length && received(later, 'sessionJoined').length, 'both to join');
+		await Promise.all([back, later].map(caughtUp));
 		assert.deepEqual(Object.keys(received(back, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero')), ['id', 'basics'], 'a reconnect is sent basics');
 		assert.equal(received(back, 'targetShown').length + received(later, 'targetShown').length, 0, 'nothing replayed');
 		const view = (await t.api.call(t.asBo(), 'GET', `/rooms/${t.room}`)).body.targets.find((x) => x.id === 'hero');
