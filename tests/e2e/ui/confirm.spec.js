@@ -13,7 +13,7 @@ const WAYS_TO_SAY_NO = {
 	'the No button': (page) => no(page).click(),
 	Escape: (page) => page.keyboard.press('Escape'),
 	'a click on the backdrop': (page) => page.mouse.click(5, 5),
-	'the close button': (page) => open(page).getByRole('button', { name: /^Close/ }).click()
+	'the close button': (page) => open(page).getByRole('button', { name: 'Close', exact: true }).click()
 };
 
 /** The dialog is the library's ConfirmDialog: open, modal, with the question and the two labels. */
@@ -260,7 +260,7 @@ test('the token is already gone when yes is pressed: nothing happens and no page
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(0);
 });
 
-test('focus is on the dialog when the question opens and back on the toolbar button when it closes', async ({
+test('focus is on Cancel when the question opens and back on the toolbar button when it closes', async ({
 	participant,
 	app
 }) => {
@@ -270,7 +270,8 @@ test('focus is on the dialog when the question opens and back on the toolbar but
 	await leave.focus();
 	await leave.click();
 	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
-	await expect(open(ari)).toBeFocused();
+	await expect(no(ari)).toBeFocused();
+	await expect(no(ari)).toHaveText('Cancel');
 	await ari.keyboard.press('Escape');
 	await expect(open(ari)).toHaveCount(0);
 	await expect(leave).toBeFocused();

@@ -167,7 +167,7 @@ test.describe('a table, from open to delete', () => {
 		await expect(page.locator('[data-seat="ana"]')).toContainText('Ana');
 
 		// Close and delete are named, and a refused one changes nothing.
-		await page.getByRole('button', { name: 'Close friday-again' }).click();
+		await page.getByRole('button', { name: 'Close friday-again', exact: true }).click();
 		await expect(dialog(page)).toContainText('discards the unfinished session');
 		await answer(page, 'Close friday-again');
 		await expect(stateOf(page)).toHaveAttribute('data-state', 'closed');

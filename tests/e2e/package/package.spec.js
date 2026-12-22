@@ -33,7 +33,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
-	await host.getByRole('button', { name: 'Close Players' }).click();
+	await host.getByRole('button', { name: 'Close', exact: true }).click();
 	await host.getByRole('button', { name: /^Chat/ }).click();
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
