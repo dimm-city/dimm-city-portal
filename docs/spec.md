@@ -1491,6 +1491,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
+- **More (a phone).** The toolbar's secondary entries (the host's End session, Save scene, Load scene, Players, Invite,
+  Manage table and Fit to window; a player's Leave table, Players and Fit to window) are added with `addSecondary`. Where the
+  editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) they are not shown in the toolbar
+  and stand, in the same order, in one menu, More, the library's `Menu` at the end of the action row; the drawing tools,
+  Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to More, then does what the button does. Wider,
+  More is not shown.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the

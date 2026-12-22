@@ -69,6 +69,8 @@ import { ask, cancelQuestions } from '../confirm.js';
 import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
+import { Menu } from '@dimm-city/ui/game';
+import { mount, unmount } from 'svelte';
 
 /** A picture written into a command or an element, as js-draw's Insert image and paste make one. */
 const DATA_IMAGE = /^data:image\//;
@@ -515,16 +517,26 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	toolbar = makeEdgeToolbar(_editor);
+	/** The toolbar's secondary entries: on a phone they stand in one menu, More, and not in the toolbar (Editor.css). */
+	const secondary = /** @type {{ label: string, onselect: () => void }[]} */ ([]);
+	/** @param {string} label @param {Element} icon @param {() => void} onselect @param {string[]} [tags] */
+	const addSecondary = (label, icon, onselect, tags) => {
+		const widget = tags
+			? toolbar.addTaggedActionButton(tags, { label, icon }, onselect)
+			: toolbar.addActionButton({ label, icon }, onselect);
+		widget.addCSSClassToContainer('portal-secondary');
+		secondary.push({ label, onselect });
+	};
 	// What ending loses, said before it is lost: Save scene keeps the board
 	const END_QUESTION =
 		'End this session for everyone? Everyone leaves the table, and a table created in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
-		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, () => {
+		addSecondary('End session', EndIcon, () => {
 			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());
 		});
-		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
+		addSecondary('Save scene', SaveIcon, () => saveScene(_editor, chrome));
 		// A loaded scene is shown whole
-		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
+		addSecondary('Load scene', LoadIcon, () =>
 			loadScene(_editor, chrome, {
 				fit: () => fitBoard(),
 				isDestroyed: () => destroyed,
@@ -548,13 +560,11 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
-		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
-			showPlayerList.set(true);
-		});
-		toolbar.addTaggedActionButton(['invite'], { label: 'Invite', icon: ShareIcon }, copySessionUrl);
+		addSecondary('Players', PeopleIcon, () => showPlayerList.set(true), ['players']);
+		addSecondary('Invite', ShareIcon, copySessionUrl, ['invite']);
 		// The host's page for this table, in a tab of its own, where the site serves it
 		const manage = hostPageLink();
-		if (manage) toolbar.addActionButton({ label: 'Manage table', icon: ManageIcon }, () => window.open(manage, '_blank', 'noopener'));
+		if (manage) addSecondary('Manage table', ManageIcon, () => window.open(manage, '_blank', 'noopener'));
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
@@ -563,12 +573,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			}
 		);
 	} else {
-		toolbar.addActionButton({ label: 'Leave table', icon: LeaveIcon }, () => {
+		addSecondary('Leave table', LeaveIcon, () => {
 			ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
 		});
-		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
-			showPlayerList.set(true);
-		});
+		addSecondary('Players', PeopleIcon, () => showPlayerList.set(true), ['players']);
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
@@ -589,7 +597,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		if (!shown.length || destroyed) return;
 		_editor.dispatchNoAnnounce(_editor.viewport.zoomTo(Rect2.union(...shown.map((comp) => comp.getBBox()))));
 	}
-	toolbar.addActionButton({ label: 'Fit to window', icon: FitIcon }, fitBoard);
+	addSecondary('Fit to window', FitIcon, fitBoard);
 	// A seat's view opens fitted to the board once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
 		let fitted = false;
@@ -627,6 +635,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		}
 	);
 	toolbar.addWidget(new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
+	// More: the secondary entries in one menu, at the end of the action row, shown on a phone only (Editor.css)
+	const more = document.createElement('div');
+	more.className = 'portal-more';
+	_editor.getRootElement().querySelector('.toolbar-action-row')?.append(more);
+	const moreMenu = mount(Menu, { target: more, props: { label: 'More', items: secondary } });
+	listeners.push({ remove: () => unmount(moreMenu) });
 
 	editor.set(_editor);
 

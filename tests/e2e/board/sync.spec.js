@@ -336,6 +336,8 @@ test('a seat opens with the board fitted to its window, and Fit to window brings
 		ed.queueRerender();
 	});
 	expect(await onScreen(ari, 'far-map')).toBe(false);
-	await ari.getByRole('button', { name: 'Fit to window' }).click();
+	// At 375 px Fit to window stands in More
+	await ari.getByRole('button', { name: 'More', exact: true }).click();
+	await ari.getByRole('menuitem', { name: 'Fit to window' }).click();
 	await expect.poll(() => onScreen(ari, 'far-map')).toBe(true);
 });

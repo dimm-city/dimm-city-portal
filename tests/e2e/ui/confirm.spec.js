@@ -170,7 +170,9 @@ test('at 320 px the dialog and both buttons are inside the window', async ({ par
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { manualConfirm: true, viewport: { width: 320, height: 640 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// At 320 px Leave table stands in More
+	await ari.getByRole('button', { name: 'More', exact: true }).click();
+	await ari.getByRole('menuitem', { name: 'Leave table' }).click();
 	await expect(message(ari)).toHaveText('Are you sure you want to leave?');
 	await ari.waitForTimeout(600); // the slide-in has finished
 	for (const box of [open(ari), no(ari), yes(ari)]) {

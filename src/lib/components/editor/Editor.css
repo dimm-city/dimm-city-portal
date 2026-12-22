@@ -170,6 +170,23 @@
 
 }
 
+/* On a phone the secondary entries stand in one menu, More (Editor.js); elsewhere More is not shown. In em, so text
+   made larger takes the menu too. */
+:where(.portal-container) .toolbar-edge-toolbar .portal-more {
+    display: none;
+}
+
+@container (max-width: 37.5em) {
+    :where(.portal-container) .toolbar-edge-toolbar .portal-secondary {
+        display: none;
+    }
+
+    :where(.portal-container) .toolbar-edge-toolbar .portal-more {
+        display: flex;
+        align-items: center;
+    }
+}
+
 /*Dialog */
 :where(.portal-container) .toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
     width: min-content;
