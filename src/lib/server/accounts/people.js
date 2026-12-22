@@ -30,21 +30,14 @@ export async function openPeople(directory) {
 	/** @type {Map<string, string>} */
 	const bySubject = new Map();
 	const key = (/** @type {string} */ provider, /** @type {string} */ subject) => `${provider}\n${subject}`;
-	try {
-		for (const p of JSON.parse(await readFile(file, 'utf8')).people ?? []) {
-			byId.set(p.id, p);
-			bySubject.set(key(p.provider, p.subject), p.id);
-		}
-	} catch (e) {
-		if (/** @type {any} */ (e)?.code !== 'ENOENT') throw e;
-	}
 	/** The tables each person has a seat at, so "Your tables" finds them on any device: person id to table ids. @type {Map<string, Set<string>>} */
 	const tables = new Map();
-	try {
-		for (const [id, rooms] of Object.entries(JSON.parse(await readFile(file, 'utf8')).tables ?? {})) tables.set(id, new Set(/** @type {string[]} */ (rooms)));
-	} catch {
-		// read above: a missing file is no tables
+	const stored = await readFile(file, 'utf8').then(JSON.parse, (e) => (e?.code === 'ENOENT' ? {} : Promise.reject(e)));
+	for (const p of stored.people ?? []) {
+		byId.set(p.id, p);
+		bySubject.set(key(p.provider, p.subject), p.id);
 	}
+	for (const [id, rooms] of Object.entries(stored.tables ?? {})) tables.set(id, new Set(/** @type {string[]} */ (rooms)));
 	let tail = Promise.resolve();
 	const save = () => {
 		const run = tail.then(async () => {
