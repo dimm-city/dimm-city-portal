@@ -1,7 +1,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
-import { received } from '../fixtures.js';
+import { received, createSession } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
@@ -159,6 +159,22 @@ describe('section 8: settings of a table', () => {
 		const header = (await api.call(site.key, 'GET', `/rooms/theirs/sittings/${theirs.sitting}/record`)).body;
 		await api.call(site.key, 'POST', `/rooms/theirs/sittings/${theirs.sitting}/ack`, { op: opId(), generation: header.generation, finalSeq: header.finalSeq, digest: header.digest });
 		assert.deepEqual((await api.hub.sweep(Date.now() + 50 * day)).deleted, ['theirs']);
+	});
+
+	test('the sweep and the list load no table that is not due: a stored table stays out of memory and out of the limits', async () => {
+		const dir = await tmpDir();
+		const first = await startApi({ storage: createFileStorage(dir) });
+		await openTable(first, { key: first.operator, id: null }, 'one');
+		await openTable(first, { key: first.operator, id: null }, 'two');
+		await first.hub.flush();
+		await first.close();
+		const api = await open({ storage: createFileStorage(dir), limits: { sessions: 1, addressShare: 1 } });
+		assert.deepEqual(await api.hub.sweep(), { ended: [], deleted: [] });
+		const listed = await api.call(api.operator, 'GET', '/rooms');
+		assert.deepEqual(listed.body.rooms.map((/** @type {any} */ r) => [r.room, r.state]).sort(), [['one', 'active'], ['two', 'active']], 'each with where it stands');
+		// Neither is held: a browser may still open the one table this hub allows.
+		const created = await createSession(await api.connect());
+		assert.ok(created.sessionId);
 	});
 
 	test('private messages and rolls follow the table\u2019s own setting', async () => {

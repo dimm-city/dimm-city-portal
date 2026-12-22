@@ -32,17 +32,26 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 	 * @returns {Promise<SessionRecord|null>}
 	 */
 	async function load(sessionId, attempt) {
-		const stored = await storage?.load(sessionId);
-		if (!stored || attempt.abandoned) return null;
-		// What is stored under a key is that key's table only: an API table's files are never another id's table.
-		if ((stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
-		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
-		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
-		const session = restore(sessionId, { ...stored, record });
+		const read = await readStored(sessionId);
+		if (!read || attempt.abandoned) return null;
+		const { session, stored } = read;
 		sessions.set(sessionId, session);
 		trackWriter(session);
 		if (typeof stored.meta.sittingId !== 'string' || typeof stored.meta.generation !== 'string') persistMeta(session);
 		return afterLoad(session);
+	}
+
+	/**
+	 * A session as storage holds it, made from its files but not put in memory. Null when storage has none; rejects when it cannot be read.
+	 * @param {string} sessionId
+	 */
+	async function readStored(sessionId) {
+		const stored = await storage?.load(sessionId);
+		// What is stored under a key is that key's table only: an API table's files are never another id's table.
+		if (!stored || (stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
+		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
+		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
+		return { session: restore(sessionId, { ...stored, record }), stored };
 	}
 
 	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
@@ -82,5 +91,20 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		return loadingOf(sessionId);
 	}
 
-	return { loads, fetchSession, loadingOf, loadable };
+	/**
+	 * The session an id names as storage holds it, read without loading it: the hub keeps nothing of it, so a look at every table
+	 * (the sweep, the list) holds none of them and counts none against the limits. One in memory is that one. Null when there is none;
+	 * rejects when storage cannot be read.
+	 * @param {string} sessionId
+	 * @returns {Promise<SessionRecord|null>}
+	 */
+	async function peekSession(sessionId) {
+		await opening.get(sessionId);
+		const live = sessions.get(sessionId);
+		if (live) return live;
+		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
+		return (await readStored(sessionId))?.session ?? null;
+	}
+
+	return { loads, fetchSession, peekSession, loadingOf, loadable };
 }

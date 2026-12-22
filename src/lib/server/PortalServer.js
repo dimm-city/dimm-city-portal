@@ -162,10 +162,10 @@ export function createPortalServer(io, options = {}) {
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { loads, fetchSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
+	const { loads, fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad: leaving.afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
-	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
+	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
@@ -259,14 +259,24 @@ export function createPortalServer(io, options = {}) {
 		await ready;
 		const operator = /** @type {Caller} */ ({ kind: 'operator' });
 		const done = { ended: /** @type {string[]} */ ([]), deleted: /** @type {string[]} */ ([]) };
+		/** What is due of a table: its sitting ends, it is deleted, or nothing. @param {SessionRecord} session */
+		const dueOf = (session) => {
+			const idle = now - session.activeAt;
+			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) return 'end';
+			if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) return 'delete';
+			return null;
+		};
 		for (const room of [...admin.rooms.keys()]) {
+			// Decided from what is stored, so a table that is not due is not loaded and stays out of memory; one that is, is loaded and checked again.
+			const stored = await peekSession(room).catch(() => null);
+			if (!stored || !dueOf(stored)) continue;
 			const session = await fetchSession(room).catch(() => null);
 			if (!session || hasBoundSockets(session)) continue;
-			const idle = now - session.activeAt;
-			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) {
+			const due = dueOf(session);
+			if (due === 'end') {
 				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
 				if (ended.ok !== false) done.ended.push(room);
-			} else if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) {
+			} else if (due === 'delete') {
 				if ((await api('rooms.delete', operator, { room })).ok) done.deleted.push(room);
 			}
 		}

@@ -28,14 +28,14 @@ import { randomBytes } from 'crypto';
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
  *   sessions: Map<string, SessionRecord>,
  *   restore: (sessionId: string, stored: any) => SessionRecord,
- *   fetchSession: (sessionId: string) => Promise<SessionRecord|null>,
+ *   peekSession: (sessionId: string) => Promise<SessionRecord|null>,
  *   exportDoc: ReturnType<typeof import('./sittings.js').createSittings>['exportDoc'],
  *   personRooms: ReturnType<typeof import('./tablePeople.js').createTablePeople>['personRooms'],
  *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,
  *   defaults: { autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean }
  * }} deps - `defaults`: what a table opened without its own settings is given (dispatch.js asks again a command for an id another request is opening)
  */
-export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, fetchSession, exportDoc, personRooms, ruleSets, defaults }) {
+export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults }) {
 	const { inOrder, store, metaOf, trackWriter, persistSnapshot, writers } = writing;
 	const { admin, apiIds, opening, saveAdmin } = adminState;
 	const { storage, fileBytes, keepsRecords } = roomStorage;
@@ -339,13 +339,13 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		if (denied) return fail(denied.status, denied.error);
 		if (caller.kind === 'person') return personRooms(caller.person);
 		const listed = [...admin.rooms].filter(([, r]) => caller.kind === 'operator' || (caller.kind === 'site' && r.owner === caller.site));
-		// Each with where it stands, so a screen needs no read of each table; one that cannot be loaded now has no state.
-		const rooms = await Promise.all(
-			listed.map(async ([room, r]) => {
-				const session = await fetchSession(room).catch(() => null);
-				return { room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) };
-			})
-		);
+		// Each with where it stands, so a screen needs no read of each table; one that cannot be read now has no state. Read one at a
+		// time from what is stored (`peekSession`): the list loads no table and holds no more than one read at once.
+		const rooms = [];
+		for (const [room, r] of listed) {
+			const session = await peekSession(room).catch(() => null);
+			rooms.push({ room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) });
+		}
 		if (caller.kind !== 'operator') return { ok: true, rooms };
 		// The operator sees every table: the ones a browser opened too, with no owner. One in memory is read there; a stored one from its
 		// metadata alone, so the list loads no table (a loaded table is held, and the sweep would keep it).
