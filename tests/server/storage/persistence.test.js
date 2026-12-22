@@ -509,7 +509,7 @@ describe('the file store', () => {
 		const loaded = await store.load(id);
 		assert.deepEqual(loaded.commands.map((c) => c.id), [4, 5]);
 		assert.equal(loaded.snapshot.uptoId, 3);
-		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.(nd)?json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
 	});
 
 	test('a durable write is synced to the disk: each part, meta.json before its rename and the folder after, a record line; a command and a write not durable are not', async () => {
@@ -547,6 +547,29 @@ describe('the file store', () => {
 		} finally {
 			sync.mock.restore();
 		}
+	});
+
+	test('the operations remembered are appended, a line each, and a line meta.json does not count is not read', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir);
+		const op = (/** @type {number} */ n) => [`op-${n}`, { digest: `d${n}`, sitting: 'sitting-1' }];
+		const ops = [op(1)];
+		await store.saveMeta(id, { ...meta, itemOps: ops }, true);
+		const file = path.join(dir, id, 'itemOps.1.ndjson');
+		for (let n = 2; n <= 50; n++) {
+			ops.push(op(n));
+			await store.saveMeta(id, { ...meta, itemOps: ops }, true);
+		}
+		const names = await fs.readdir(path.join(dir, id));
+		assert.deepEqual(names.filter((n) => n.startsWith('itemOps.')), ['itemOps.1.ndjson'], 'one file, appended to');
+		assert.equal((await fs.stat(file)).size, ops.reduce((n, o) => n + 1 + JSON.stringify(o).length, 0), 'fifty lines, each written once');
+		// What a write cut short by a crash leaves: a line appended that meta.json does not count.
+		await fs.appendFile(file, '\n' + JSON.stringify(op(51)));
+		assert.deepEqual((await createFileStorage(dir).load(id)).meta.itemOps, ops);
+		// A list that lost entries at its start is written whole to a new file; the one before goes.
+		await store.saveMeta(id, { ...meta, itemOps: ops.slice(10) }, true);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => n.startsWith('itemOps.')), ['itemOps.2.ndjson']);
+		assert.deepEqual((await store.load(id)).meta.itemOps, ops.slice(10));
 	});
 
 	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {

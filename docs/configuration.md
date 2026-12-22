@@ -162,7 +162,10 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `load` gives the metadata back whole, the parts in it. `loadMeta(sessionId)` gives the small fields alone (null for a table it does
   not have): the hourly sweep and the room list decide from them and read no part, snapshot, log or record. The file storage writes each part given to a new file of its own
   (`<part>.<n>.json`), then replaces `meta.json`, which names those files, in one step (a temporary file, then a rename), and
-  removes the files it no longer names: a crash before the rename leaves the table as it was. A write a site or a host relies on
+  removes the files it no longer names: a crash before the rename leaves the table as it was. The operations remembered
+  (`itemOps`, every one of the sitting) are `itemOps.<n>.ndjson`, a line each: a write that only adds operations appends their
+  lines to the file `meta.json` names, and `meta.json` counts the lines (`opsCount`), so a line a crash left is not read; a list
+  that changed otherwise (earlier sittings' operations dropped), or the first write after a start, goes to a new file whole. A write a site or a host relies on
   surviving a power loss is synced to the disk before it is renamed or answered, and its folder after a rename or a new entry: a
   sitting's Start, Pause, Resume, End and close and every other site or operator call (`saveMeta` with `durable` true), a record's
   lines, a table's files, its creation, `admin.json` and the accounts' and sign-ins' files. A fog stroke, a board command, a snapshot,
