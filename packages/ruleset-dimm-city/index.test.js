@@ -136,14 +136,23 @@ describe('views', () => {
 	test('are data: they survive a JSON round trip and hold no function', () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(dimmCity.views)), dimmCity.views);
 	});
-	test('every action a view names is one of the rule set\u2019s', () => {
-		const named = [...view.actions.map((a) => a.action), ...view.lists.flatMap((l) => (l.actions ? [l.actions.use, l.actions.adjust.action] : []))];
+	test('every action a form or a list names is one of the rule set\u2019s', () => {
+		const named = [...view.forms.flatMap((f) => f.actions.map((a) => a.action)), ...view.lists.flatMap((l) => [l.actions?.use, l.remove?.action].filter(Boolean))];
 		for (const name of named) assert.ok(Object.hasOwn(dimmCity.actions, name), name);
+		assert.deepEqual(new Set(named), new Set(Object.keys(dimmCity.actions)), 'and every action has a way to be taken');
 	});
-	test('every field of an action is a tracked value of the view, or a note or reason', () => {
+	test('the host\u2019s forms are few and each says what it does; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
+		const host = view.forms.filter((f) => f.actions.some((a) => dimmCity.actions[a.action].who.includes('host')));
+		assert.deepEqual(host.map((f) => f.label), ['Damage', 'Change values', 'Add a card', 'Add an effect']);
+		for (const f of view.forms) assert.match(f.about, /^[A-Z].*\.$/, f.label);
+		const add = view.forms.find((f) => f.label === 'Add a card');
+		assert.deepEqual(add.inputs.map((i) => [i.name, i.kind]), [['kind', 'choice'], ['ref', 'choice']]);
+		assert.equal(add.inputs[1].from, 'gifts');
+		for (const l of view.lists) assert.equal(l.remove.action, 'dimm-city/remove', l.title);
+	});
+	test('every input of a form is a tracked value of the view, a note, a reason, an amount, a kind, a reference or the card\u2019s action', () => {
 		const tracked = new Set(view.values.map((v) => v.field));
-		const fields = [...view.actions.flatMap((a) => a.fields), ...view.lists.flatMap((l) => l.actions?.adjust.fields ?? [])];
-		for (const f of fields) assert.ok(['note', 'reason', 'amount', 'kind', 'ref'].includes(f.name) || tracked.has(f.name.replace(/^debit\./, '')), f.name);
+		for (const f of view.forms) for (const i of f.inputs ?? []) assert.ok(['note', 'reason', 'amount', 'kind', 'ref', 'action'].includes(i.name) || tracked.has(i.name), i.name);
 	});
 });
 

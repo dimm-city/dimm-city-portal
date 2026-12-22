@@ -86,12 +86,45 @@ text is 1 to 200 characters:
 - `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label }]` — the tracked values, for
   those who may read them; `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
   or a path of this site, with no white space or backslash, and opened with `rel="noopener noreferrer"`).
-- `lists`: `[{ title, path, label, key?, revision?, actions? }]` — lists in the sheet (`path`), each entry
-  named by `label`; `actions` is `{ path, key, label, cost, use, adjust? }` (it needs the list's `key` and
-  `revision`): `use` is the action to run on an entry, `cost` where its cost is in the entry (a number, a
-  `{ min, max }` range, or none for "no set cost"), `adjust` `{ action, label, fields }` the owner's adjust-spend.
-- `actions`: `[{ action, label, fields: [{ name, label, kind }] }]` — table-level actions (damage, spend, award,
-  adjust); `kind` is `number` or `text`; a dotted `name` (`debit.ap`) is an object path of the input.
+- `lists`: `[{ title, path, label, key?, revision?, actions?, remove?, picture? }]` — lists in the sheet (`path`), each
+  entry named by `label`. `actions` is `{ path, key, label, cost, use }` (it needs the list's `key` and `revision`): `use` is
+  the action a card's action runs, `cost` where its cost is in the entry (a number, a `{ min, max }` range the seat is asked
+  for, or none for "no set cost"). `remove` puts a Remove button on each entry (see "Forms").
+- `forms`: the forms a seat acts on a character with (see "Forms").
+
+### Forms
+
+A form is data: what it asks and which action it sends. The Portal draws it with the UI library's controls and knows no
+game word. A seat sees a form when it may take one of its actions; with more than one form, it picks one from a list.
+
+```js
+forms: [{
+  label: 'Change values',                         // the form's name, in the list of forms
+  about: 'Adds to or takes away from the values.', // one plain sentence under it: what it does
+  inputs: [                                       // the controls, in order; `name` is the input's path (dotted: `a.b`)
+    { name: 'hp', label: 'HP', kind: 'whole', min: 1, max: 99 }, // a whole number; min and max optional
+    { name: 'note', label: 'Note', kind: 'text', max: 200 },     // a line of text; max (characters) optional
+    { name: 'kind', label: 'Kind', kind: 'choice', options: [{ value: 'aug', label: 'Aug' }] }, // a fixed list
+    { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts' }, // the sitting's prepared gifts, by name (the host's)
+    { name: 'card', label: 'Action', kind: 'entry', list: 'cards' } // one of the character's own card actions: sent as `ref`
+  ],
+  actions: [                                      // one or more; with more, the seat chooses one before sending
+    { action: 'game/award', label: 'Add' },
+    { action: 'game/adjust', label: 'Take away', input: { hp: 'debit.hp' }, fixed: { reason: 'table' } }
+  ]
+}]
+```
+
+- An input left empty is not sent. A whole number is sent as a number, anything else as the text typed or the value chosen.
+  `input` maps an input's name to another path for that action; `fixed` adds values the action is always sent with.
+- An `entry` input (at most one a form) lists the actions on the entries of the list at `list` (a list with `actions`)
+  and is sent as the action's `ref`, the same `ref` a card's Use sends.
+- The seat is told at the field what the Portal can check itself (a whole number, its range, a choice); the action's own
+  refusal is shown in the form. An action with no inputs is its button alone. Nothing else is read: the record line is
+  `{ action, ref?, input }` exactly as before.
+- `remove` on a list is `{ action, fixed?, entry: { <input path>: [<entry field>, …] } }`: Remove on an entry, after the
+  library's confirm, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
+  value. An entry with none of them has no Remove.
 
 Who is offered an action is the action's `who`, which the Portal sends with the views as
 `{ action: [roles] }`; the hub enforces it again on every run. The Portal reads no number out of a sheet or a
@@ -119,7 +152,7 @@ the viewer's own view of it (`targetChanged`, with `mine` for its owner): values
 audience, basics for the others. The seat runs an action with the socket event `actionUse`
 (`{ target, action, ref?, input }`) or `api.actions.use`; the result is applied and recorded as one operation and
 delivered as a values change to the seats that may read the participation. A refusal goes to the caller alone.
-The owner's "Correct a value" is the existing `values.correct`.
+The owner's "Correct a value" is the existing `values.correct`, drawn as the last of the owner's forms.
 
 ## The Dimm City rule set
 
@@ -140,6 +173,12 @@ result below zero (409):
   text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
 - `dimm-city/remove` (host): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
   An unknown entry or prepared card is a 404.
+
+Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a
+list, the card by name from the prepared gifts) and Add an effect; the owner's Damage, Spend and Pay another amount (the card's
+action chosen from the sheet, sent as `adjust-spend`'s `ref`). Every list has Remove on its entries (`remove`, `{ kind, ref }`):
+an ability by its `abilityId`, gear and an aug by the prepared card it came from or else its own `id`, an effect by its text. The
+inputs each sends are the ones above, unchanged.
 
 Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). The sheet a sitting returns is the one admitted, plus what a Give and the host's add and remove did.
 
