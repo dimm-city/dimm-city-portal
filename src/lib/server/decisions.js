@@ -42,7 +42,8 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 	/** The values of `expression`'s dice as they fell, or null for an expression that is not dice. @param {string} expression */
 	function rollValues(expression) {
 		const rolled = parseDice(expression);
-		return 'error' in rolled ? null : Array.from({ length: rolled.count }, () => randomInt(1, rolled.sides + 1));
+		// An action's rolls are dice alone: what is added to them is the rule set's to decide
+		return 'error' in rolled || rolled.modifier ? null : Array.from({ length: rolled.count }, () => randomInt(1, rolled.sides + 1));
 	}
 
 	/**

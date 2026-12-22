@@ -70,6 +70,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
 						const parsed = parseDice(resolved.expression);
 						if ('error' in parsed) throw new Error(parsed.error);
+						// A rule set's roll is totalled by its `read`: what it rolls is dice alone
+						if (parsed.modifier) throw new Error('a rule set rolls no modifier');
 						rolled = parsed;
 					} catch (e) {
 						console.error('Portal dice rules failed', e);
@@ -78,7 +80,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				}
 				const values = [];
 				for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
-				const result = `${rolled.expression}@${values.join(',')}`;
+				// The result is what the 3D roller draws: the dice and their values. A modifier is the roll's own field.
+				const result = `${rolled.count}d${rolled.sides}${rolled.expression.replace(/^[^{]*/, '')}@${values.join(',')}`;
 				if (rules) {
 					try {
 						const who = { host: player.host };
@@ -143,6 +146,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					playerName: player.name,
 					expression: rolled.expression,
 					result,
+					...(rolled.modifier ? { modifier: rolled.modifier } : {}),
 					diceTheme,
 					at: feedTime(session),
 					...(extra ?? {}),
@@ -155,7 +159,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				/** @type {string|null} */
 				let line = null;
 				if (session.api && !to) {
-					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
+					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result, ...(rolled.modifier ? { modifier: rolled.modifier } : {}) } });
 					if (!added) {
 						const flagged = reductionsOnlyIn(session, records);
 						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });

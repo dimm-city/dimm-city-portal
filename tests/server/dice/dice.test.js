@@ -118,6 +118,25 @@ describe('dice', () => {
 		assert.equal(received(host, 'error').length, 0, 'errors go to the caller only');
 	});
 
+	test('a whole-number modifier is added to the total: it is in the expression and the roll, never in the dice the roller draws (M28)', async () => {
+		const { host, player } = await hostAndPlayer(t);
+		const up = await roll(player, host, { expression: '2d6+3' });
+		assert.equal(up.expression, '2d6+3');
+		assert.equal(up.modifier, 3);
+		assert.match(up.result, /^2d6@\d,\d$/);
+		const down = await roll(player, host, { expression: '1D20-1{L}' });
+		assert.deepEqual([down.expression, down.modifier], ['1d20-1{l}', -1]);
+		assert.match(down.result, /^1d20\{l\}@\d+$/);
+		const none = await roll(player, host, { expression: '1d20+0' });
+		assert.deepEqual([none.expression, 'modifier' in none], ['1d20', false]);
+		assert.equal((await roll(player, host, { expression: '1d4+1000' })).modifier, 1000);
+		for (const expression of ['1d20+1001', '1d20-1001', '1d20+', '1d20++1', '1d20+1.5', '1d20+1+1', '1d20{l}+1']) {
+			const err = once(player, 'error');
+			player.emit('requestDiceRoll', { expression });
+			assert.equal(typeof (await err).message, 'string', expression);
+		}
+	});
+
 	test('expressions are case-insensitive and normalised', async () => {
 		const { host, player } = await hostAndPlayer(t);
 		const r = await roll(player, host, { expression: '2D20{Success}' });

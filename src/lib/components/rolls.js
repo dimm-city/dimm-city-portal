@@ -17,7 +17,8 @@ export function rollParts(roll) {
 		name: roll?.name ?? (roll?.expression ?? expression).replace(/\{[^}]*\}/g, ''),
 		note: roll?.note ?? '',
 		dice,
-		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((/** @type {number} */ sum, /** @type {number} */ v) => sum + v, 0),
+		modifier: Number.isFinite(roll?.modifier) ? roll.modifier : 0,
+		kept: Number.isFinite(roll?.kept) ? roll.kept : dice.reduce((/** @type {number} */ sum, /** @type {number} */ v) => sum + v, Number.isFinite(roll?.modifier) ? roll.modifier : 0),
 		picked: roll?.picked === true,
 		outcome: roll?.outcome ?? '',
 		description: roll?.description ?? '',
@@ -26,14 +27,15 @@ export function rollParts(roll) {
 }
 
 /**
- * The one line a roll is told in: `Morgan rolled 2d20: 4 + 13 = 17.`, or
+ * The one line a roll is told in: `Morgan rolled 2d20: 4 + 13 = 17.`, `Morgan rolled 2d6+3: 4 + 5 + 3 = 12.`, or
  * `Ari rolled Lucid (Lucid carried over): 6, 15, kept 15. Success. You do it.` What the next roll will be is told only on
  * a roll that has an outcome.
  * @param {ReturnType<typeof rollParts>} r
  */
 export function rollText(r) {
+	const added = r.modifier ? ` ${r.modifier > 0 ? '+' : '-'} ${Math.abs(r.modifier)}` : '';
 	const numbers =
-		r.dice.length < 2 ? `${r.kept}` : r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')} = ${r.kept}`;
+		r.dice.length < 2 && !added ? `${r.kept}` : r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')}${added} = ${r.kept}`;
 	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: ${numbers}.`;
 	if (r.outcome) text += ` ${r.outcome}.`;
 	if (r.description) text += ` ${r.description}.`;

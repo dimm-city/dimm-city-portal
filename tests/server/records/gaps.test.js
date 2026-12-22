@@ -246,13 +246,16 @@ describe('public dice rolls', () => {
 		await until(() => received(ana, 'sessionJoined').length, 'ana to join');
 		await roll(t, ana, { expression: '2d6' });
 		await roll(t, ana, { expression: '1d20', to: ['bo'] });
+		await roll(t, ana, { expression: '2d6+3' });
 		await t.pause();
 		const { ops, header } = await t.read();
 		const rolls = ops.filter((o) => o.type === 'dice.roll');
-		assert.equal(rolls.length, 1, 'only the public roll');
+		assert.equal(rolls.length, 2, 'only the public rolls');
 		assert.deepEqual([rolls[0].actor, rolls[0].data.expression, /^2d6@\d,\d$/.test(rolls[0].data.result)], [{ seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana' }, '2d6', true]);
 		assert.ok(!(await t.read()).text.includes('1d20'), 'the private roll is nowhere in it');
 		assert.equal(header.count, ops.length);
+		const withModifier = rolls[1];
+		assert.deepEqual([withModifier.data.expression, withModifier.data.modifier, /^2d6@\d,\d$/.test(withModifier.data.result)], ['2d6+3', 3, true], 'a modifier is in the line');
 		assert.deepEqual(ops.map((o) => o.n), ops.map((_, i) => i + 1));
 		await t.close();
 	});
