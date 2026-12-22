@@ -191,8 +191,12 @@
 		event.preventDefault();
 		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
 		if (seatNameError) return;
-		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatIdFor(seatName.trim()))}`, view, { name: seatName.trim() }), 'The seat is added.');
-		if (answer?.ok) seatName = '';
+		const seat = { id: seatIdFor(seatName.trim()), name: seatName.trim(), host: false };
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }), 'The seat is added.');
+		if (!answer?.ok) return;
+		seatName = '';
+		// A new seat is sent its link: it is shown at once
+		await makeLink(seat, `${seat.name} is added. Send them this link; it is shown once.`);
 	}
 
 	/** @param {{ id: string, name: string }} seat */
@@ -208,15 +212,28 @@
 			message: `Removing ${seat.name}${operator ? ` (${seat.id})` : ''} disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same name.${view.managed ? '' : ' The table’s invite link still lets anyone join, them included.'}`,
 			yes: `Remove ${seat.name}`
 		});
-		if (yes) await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+		if (!yes) return;
+		const answer = await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+		// The link shown for a removed seat no longer opens anything
+		if (answer?.ok && links?.seat === seat.id) links = null;
 	}
 
-	/** @param {{ id: string, name: string, host: boolean }} seat */
+	/** A new link for a seat, which ends the one it has: asked first. @param {{ id: string, name: string, host: boolean }} seat */
 	async function invite(seat) {
+		const yes = await ask.confirm({
+			title: seat.host ? `New host links for ${seat.name}` : `New link for ${seat.name}`,
+			message: `The link${seat.host ? 's' : ''} ${seat.name} has now stop${seat.host ? '' : 's'} working at once, and ${seat.name} will need the new one.`,
+			yes: seat.host ? 'Make new host links' : 'Make a new link'
+		});
+		if (yes) await makeLink(seat, `A new link for ${seat.name}. It is shown once, and the old one has stopped working.`);
+	}
+
+	/** @param {{ id: string, name: string, host: boolean }} seat @param {string} said */
+	async function makeLink(seat, said) {
 		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
 		if (!answer?.ok) return;
 		links = { seat: seat.id, name: seat.name, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
-		notice = `A new link for ${seat.name}. It is shown once, and the old one has stopped working.`;
+		notice = said;
 	}
 
 	/** @param {string} line */

@@ -106,7 +106,13 @@ test.describe('a table, from open to delete', () => {
 		// The visible words are short; the seat's name is in the accessible name
 		await expect(page.getByRole('button', { name: 'New link for Ana' })).toHaveText('New link');
 		await expect(page.getByRole('button', { name: 'Remove Ana' })).toHaveText('Remove');
+		// A new seat's link is shown at once; a new link asks first, as it ends the one the seat has (Minor 20)
+		const first = await page.getByLabel('Play link for Ana').inputValue();
+		expect(first).toMatch(/#seat=ana&secret=/);
 		await page.getByRole('button', { name: 'New link for Ana' }).click();
+		await expect(dialog(page)).toContainText('The link Ana has now stops working at once');
+		await answer(page, 'Make a new link');
+		await expect(page.getByLabel('Play link for Ana')).not.toHaveValue(first);
 		const link = await page.getByLabel('Play link for Ana').inputValue();
 		expect(link).toMatch(/\/\?mode=join&session=friday#seat=ana&secret=/);
 		const ana = await participant('ana');
@@ -299,6 +305,19 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(dialog(visitor)).toContainText('The table’s invite link still lets anyone join, them included.');
 		await answer(visitor, 'Remove Ari');
 		await expect(visitor.getByRole('button', { name: 'Remove Ari' })).toHaveCount(0);
+	});
+
+	test('the link shown for a seat goes when the seat is removed', async ({ participant, app }) => {
+		const visitor = await participant('visitor');
+		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await visitor.getByLabel('Seat name').fill('Bo');
+		await visitor.getByRole('button', { name: 'Add seat' }).click();
+		await expect(visitor.getByLabel('Play link for Bo')).toBeVisible();
+		await visitor.getByRole('button', { name: 'Remove Bo' }).click();
+		await expect(visitor.getByRole('button', { name: 'Remove Bo' })).toHaveCount(0);
+		await expect(visitor.getByLabel('Play link for Bo')).toHaveCount(0);
 	});
 
 	test('the host panel tells an empty seat name at its field, and asks for no seat id: it is made from the name', async ({ participant, app }) => {
