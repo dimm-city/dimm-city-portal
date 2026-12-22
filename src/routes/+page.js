@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/public';
+import { hostPage } from './manage/api.js';
 
 
 export const load = async () => {
@@ -10,7 +11,7 @@ export const load = async () => {
 	const portalConfig = {
 		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
 		backgroundImageUrl: '',
-		hostPage: true // this app serves /tables/<table>, the host's page
+		hostPage // this app serves the host's page of a table
 		// No rule set and no dice of the page's own: a table opened here plays by none (plain dice) unless the person opening it picks
 		// one the hub has installed (+page.svelte), and then has that rule set's dice.
 	};

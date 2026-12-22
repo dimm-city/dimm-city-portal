@@ -45,8 +45,11 @@ export const write = (method, path, room, body = {}) => call(method, path, { op:
 export const playLink = (room, seat, secret) =>
 	`${location.origin}/?mode=join&session=${encodeURIComponent(room)}#seat=${encodeURIComponent(seat)}&secret=${encodeURIComponent(secret)}`;
 
+/** The address of the host's page for a table: the one builder of it, which the Portal's config is given as `hostPage`. @param {string} room */
+export const hostPage = (room) => `/tables/${encodeURIComponent(room)}`;
+
 /** Where a host manages the table: the host link. @param {string} room @param {string} seat @param {string} secret */
-export const hostLink = (room, seat, secret) => `${location.origin}/tables/${encodeURIComponent(room)}#${encodeURIComponent(seat)}:${encodeURIComponent(secret)}`;
+export const hostLink = (room, seat, secret) => `${location.origin}${hostPage(room)}#${encodeURIComponent(seat)}:${encodeURIComponent(secret)}`;
 
 /**
  * A GET whose answer is text (a sitting's operations as NDJSON, a room export), not one JSON document.

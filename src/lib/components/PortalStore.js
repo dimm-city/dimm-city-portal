@@ -259,13 +259,14 @@ export function acceptInvite(id, fragment) {
 }
 
 /**
- * The host's own page for this table, signed in by the host's seat (`/tables/<table>#<seat>:<secret>`), where the page's site
- * serves it (`hostPage` in the config: the standalone app does). Null for anyone else, and on a site that does not.
+ * The host's own page for this table, signed in by the host's seat (`<page>#<seat>:<secret>`), where the page's site serves it:
+ * `hostPage` in the config gives the page's address for a table (the standalone app passes one). Null for anyone else, and on a
+ * site that does not.
  * @returns {string | null}
  */
 export function hostPageLink() {
-	if (!portalConfig.hostPage || !seat || !get(isHost)) return null;
-	return `/tables/${encodeURIComponent(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
+	if (typeof portalConfig.hostPage !== 'function' || !seat || !get(isHost)) return null;
+	return `${portalConfig.hostPage(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
 }
 
 /**
