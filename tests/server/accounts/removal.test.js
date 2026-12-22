@@ -1,7 +1,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession, once, emitAck, until } from '../fixtures.js';
-import { removeTmpDirs } from '../storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { startAccounts } from './fixtures.js';
 
 // A browser's table: the host's Remove keeps a signed-in person out until the host lets them back in, and the host's lock keeps
@@ -137,4 +138,37 @@ test('a removed person cannot take a guest seat back into their account by claim
 	assert.deepEqual((await claim()).body, { ok: true, claimed: 0 }, 'removed: the guest seat stays a guest’s');
 	assert.equal((await readmit(host, seat)).ok, true);
 	assert.deepEqual((await claim()).body, { ok: true, claimed: 1 }, 'let back in: the same claim binds it');
+});
+
+test('a join that waits in the table\u2019s write queue behind a lock is refused once the lock is applied', async () => {
+	const real = createFileStorage(await tmpDir());
+	// The next write the table makes once armed is held until released: the lock's.
+	const hold = { armed: false, release: /** @type {null|(() => void)} */ (null) };
+	const storage = {
+		...real,
+		saveMeta: async (/** @type {string} */ id, /** @type {any} */ meta, /** @type {any} */ ...rest) => {
+			if (hold.armed) {
+				hold.armed = false;
+				await new Promise((r) => (hold.release = () => r(undefined)));
+			}
+			return real.saveMeta(id, meta, ...rest);
+		}
+	};
+	const t = await startAccounts({ storage });
+	open.push(t);
+	await t.turnOn();
+	const host = await t.connect();
+	const created = await createSession(host, 'Night');
+	const room = created.sessionId;
+
+	hold.armed = true;
+	const locked = lock(host, true);
+	await until(() => hold.release, 'the lock\u2019s write has started');
+	// The table is not locked yet, so the join passes its first look and waits behind the lock.
+	const pip = await t.connect();
+	const answer = join(pip, room, 'Pip');
+	assert.equal((await emitAck(pip, 'tableName', { sessionId: room })).ok, true, 'the join has been looked at and queued');
+	hold.release?.();
+	assert.deepEqual(await locked, { ok: true, locked: true });
+	assert.deepEqual(await answer, { error: LOCKED }, 'looked at again in the queue, after the lock');
 });
