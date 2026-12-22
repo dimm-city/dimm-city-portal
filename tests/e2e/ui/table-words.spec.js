@@ -298,3 +298,18 @@ test('a seat opened in a second tab is not taken silently: the first tab is told
 	await expect.poll(async () => await toasts(ari)).toContain(told);
 	expect(await toasts(host)).not.toContain(told);
 });
+
+test('the about page says what the Portal is, in a main landmark and a title of its own; an unknown address says so', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(`${app.url}/about`);
+	await expect(page).toHaveTitle('About · Dimm City Portal');
+	await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(/Dimm City Portal/);
+	await expect(page.getByRole('main')).toContainText('for any tabletop roleplaying game');
+	await expect(page.getByText(/innovative|seamless|Check out the demo/i)).toHaveCount(0);
+
+	await page.goto(`${app.url}/no-such-page`);
+	await expect(page).toHaveTitle('Page not found · Dimm City Portal');
+	await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+	await page.getByRole('link', { name: 'Go to the front page' }).click();
+	await expect(page.getByLabel('Your Name')).toBeVisible();
+});
