@@ -527,6 +527,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addActionButton({ label: 'Leave Table', icon: LeaveIcon }, () => {
 			ask('Are you sure you want to leave?', 'Leave Table', 'Cancel').then((yes) => yes && leaveSession());
 		});
+		toolbar.addTaggedActionButton(['players'], { label: 'players', icon: PeopleIcon }, () => {
+			showPlayerList.set(true);
+		});
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
