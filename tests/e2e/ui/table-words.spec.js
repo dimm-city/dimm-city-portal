@@ -345,15 +345,21 @@ test('the footer’s links say where they go in words, each the same size, on on
 	expect(new Set(boxes.map(([, size]) => size)).size).toBe(1);
 });
 
-test('the line above the front page’s title is as large as the body text', async ({ participant, app }) => {
+test('the line above the front page’s title is the library\'s lead role, larger than the body text', async ({ participant, app }) => {
 	const page = await participant('visitor', { viewport: { width: 375, height: 812 } });
 	await page.goto(app.url);
 	await expect(page.locator('h1 > small')).toHaveText(/Welcome to the/i);
-	const sizes = await page.evaluate(() => [
-		parseFloat(getComputedStyle(document.querySelector('h1 > small')).fontSize),
-		parseFloat(getComputedStyle(document.body).fontSize)
-	]);
-	expect(sizes[0]).toBeGreaterThanOrEqual(sizes[1]);
+	const [line, lead, body] = await page.evaluate(() => {
+		const probe = document.createElement('p');
+		probe.style.font = 'var(--dc-type-lead)';
+		document.body.append(probe);
+		const font = (el) => { const cs = getComputedStyle(el); return [parseFloat(cs.fontSize), cs.fontFamily, cs.fontWeight, cs.lineHeight]; };
+		const answer = [font(document.querySelector('h1 > small')), font(probe), font(document.body)];
+		probe.remove();
+		return answer;
+	});
+	expect(line).toEqual(lead);
+	expect(line[0]).toBeGreaterThan(body[0]);
 });
 
 test('the text tool’s icon, drawn in the text’s colour, has the pens’ outline in the toolbar’s text colour, so it shows on a dark toolbar', async ({ participant, app }) => {
