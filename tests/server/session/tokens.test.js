@@ -29,12 +29,15 @@ describe('token ids in the roster', () => {
 		const { host, player, created, joined } = await hostAndPlayer(t);
 		assert.equal(created.host.tokenComponentId, null);
 		assert.deepEqual(joined.players, [
-			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null, guest: true }
+			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }
 		]);
 		await post(player, placeToken('tok1'));
 		await settle();
 		assert.equal(lastRoster(host)[0].tokenComponentId, 'tok1');
 		assert.equal(received(host, 'playersUpdated').at(-1)[0].host.tokenComponentId, null);
+		// The host's roster says which seats are guests'; a player's says nobody's.
+		assert.equal(lastRoster(host)[0].guest, true);
+		assert.ok(!('guest' in received(player, 'playersUpdated').at(-1)[0].host));
 		const late = await t.connect();
 		const second = await joinSession(late, created.sessionId, 'Late');
 		const pip = second.players.find((p) => p.name === 'Pip');

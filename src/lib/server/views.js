@@ -20,17 +20,20 @@ export function publicPlayer(p) {
 		id: p.id,
 		name: p.name,
 		connected: p.connections > 0,
-		tokenComponentId: p.host ? null : p.tokenComponentId,
-		// Whether the seat has no user (a guest): the host's Remove asks about the table's lock for a guest alone.
-		guest: !p.userId
+		tokenComponentId: p.host ? null : p.tokenComponentId
 	};
 }
 
-/** The roster, and whether the table is locked (anyone may know that much). @param {SessionRecord} session */
-export function playersView(session) {
+/**
+ * The roster, and whether the table is locked (anyone may know that much), as `seat` is shown it: the host is also told which
+ * seats have no user (`guest`), which the host's Remove question needs; nobody else learns who is signed in.
+ * @param {SessionRecord} session @param {PlayerRecord|undefined} seat
+ */
+export function playersView(session, seat) {
+	const shown = seat?.host ? (/** @type {PlayerRecord} */ p) => ({ ...publicPlayer(p), guest: !p.userId }) : publicPlayer;
 	return {
-		host: publicPlayer(session.host),
-		players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer),
+		host: shown(session.host),
+		players: [...session.players.values()].filter((p) => !p.host).map(shown),
 		locked: session.locked
 	};
 }
@@ -123,7 +126,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		ended: session.sittingEnded,
 		name: session.name,
 		apiTable: !!session.api,
-		...playersView(session),
+		...playersView(session, seat),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
 		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),

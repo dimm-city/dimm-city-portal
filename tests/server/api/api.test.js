@@ -468,7 +468,8 @@ describe('a change stored but not applied', () => {
 	test('a throw while applying a stored change answers 500, and the table takes the next change', async (ctx) => {
 		const api = await startApi({ storage: createFileStorage(await tmpDir()) });
 		const table = await openTable(api, await newSite(api), 'c12');
-		const tell = ctx.mock.method(api.io, 'to');
+		// Telling the table starts by looking up who is in its room.
+		const tell = ctx.mock.method(api.io.sockets.adapter.rooms, 'get');
 		tell.mock.mockImplementationOnce(() => {
 			throw new Error('telling the table failed');
 		});
@@ -481,7 +482,7 @@ describe('a change stored but not applied', () => {
 	test('the change keeps its number and its line: the next takes the next, and a retry is answered as stored, not made again', async (ctx) => {
 		const t = await recordWorld();
 		try {
-			const tell = ctx.mock.method(t.api.io, 'to');
+			const tell = ctx.mock.method(t.api.io.sockets.adapter.rooms, 'get');
 			tell.mock.mockImplementationOnce(() => {
 				throw new Error('telling the table failed');
 			});

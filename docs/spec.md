@@ -254,10 +254,11 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 ### 4.2 Shapes
 
 ```
-PublicPlayer = { id, name, connected, tokenComponentId, guest }
+PublicPlayer = { id, name, connected, tokenComponentId, guest? }
                                                   // connected = at least one socket bound;
                                                   // tokenComponentId = the player's token element, null when none (always null for the host);
-                                                  // guest = the seat has no user (not signed in, no site's user): the host's Remove asks about the lock
+                                                  // guest = the seat has no user (not signed in, no site's user), in the host's roster only
+                                                  // (join payload and playersUpdated): the host's Remove question needs it; nobody else is told
 SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);

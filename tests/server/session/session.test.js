@@ -138,9 +138,11 @@ describe('identity and payload shapes', () => {
 				assert.ok(!(key in payload), `${key} must not be in the payload`);
 			}
 		}
-		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null, guest: true });
-		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null, guest: true }]);
+		// Only the host is told which seats are guests' (the Remove question needs it): a player learns nobody's.
+		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null });
+		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }]);
 		assert.deepEqual(created.players, []);
+		assert.equal(created.host.guest, true);
 	});
 
 	test('limits.maxCommandBytes follows maxHttpBufferSize minus 16384', async () => {
@@ -177,7 +179,7 @@ describe('identity and payload shapes', () => {
 			for (const e of received(sock, 'playersUpdated')) noSecretsIn(e, [...others, own]);
 		}
 		assert.ok(received(host, 'playersUpdated').length >= 2);
-		// The stored fields are exactly the public ones.
+		// The stored fields are exactly the public ones, and the host's roster also says which seats are guests'.
 		for (const e of received(host, 'playersUpdated')) {
 			for (const p of [e[0].host, ...e[0].players]) {
 				assert.deepEqual(Object.keys(p).sort(), ['connected', 'guest', 'id', 'name', 'tokenComponentId']);
@@ -207,7 +209,7 @@ describe('identity and payload shapes', () => {
 		const joined = await p;
 		assert.notEqual(joined.player.id, 'forged');
 		assert.equal(joined.player.host, false);
-		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'guest', 'id', 'name', 'tokenComponentId']);
+		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
 		assert.equal(joined.host.id, created.player.id);
 	});
 

@@ -7,7 +7,6 @@
 import { reply } from './connection.js';
 import { seatOf, socketPerson } from './seats.js';
 import { isPlainObject, secretMatches } from './values.js';
-import { playersView } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -31,7 +30,7 @@ import { playersView } from './views.js';
  */
 export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson }) {
 	const { loadingOf, loadable } = loader;
-	const { bind, context } = sockets;
+	const { bind, context, broadcastPlayers } = sockets;
 	const { ticketSeat, ticketHolds } = identity;
 	const { leave, leaveLater } = leaving;
 
@@ -64,10 +63,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 			// A holder by the seat's invite secret is the person that secret stands for (`socketPerson`), as long as it stays.
 			if (!mine) socket.data.secretHash = player.secretHash;
 			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data)));
-			socket.to(session.sessionId).emit('playersUpdated', {
-				sessionId: session.sessionId,
-				...playersView(session)
-			});
+			broadcastPlayers(session, socket);
 		}, true);
 	}
 
@@ -102,7 +98,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 						persistMeta(session);
 					}
 					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
-					socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
+					broadcastPlayers(session, socket);
 				});
 			},
 			(e) => {

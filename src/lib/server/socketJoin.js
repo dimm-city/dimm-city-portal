@@ -11,7 +11,6 @@ import { LIST_FULL, MAX_PLAYERS } from './limits.js';
 import { newestPin } from './rulesets.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
 import { cleanName } from './values.js';
-import { playersView } from './views.js';
 import { randomBytes } from 'crypto';
 
 /** A person the host removed, trying to take a new seat. */
@@ -62,7 +61,7 @@ const nameTaken = (session, name) => {
 export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
 	const { sessions } = tables;
 	const { inOrder, store, metaOf, trackWriter, writers } = writing;
-	const { bind, unbind } = sockets;
+	const { bind, unbind, broadcastPlayers } = sockets;
 	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
 	/** @type {Map<string, Bucket>} */
 	const createBuckets = new Map();
@@ -203,10 +202,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					bind(socket, session, player);
 					if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);
 					socket.emit('sessionJoined', joinPayload(session, player, secret === undefined, secret, socket.data.person ?? null));
-					socket.to(session.sessionId).emit('playersUpdated', {
-						sessionId: session.sessionId,
-						...playersView(session)
-					});
+					broadcastPlayers(session, socket);
 				};
 				if (seat) return announce(seat, undefined);
 				// A new seat is stored before the player is told they have it.

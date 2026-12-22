@@ -40,12 +40,15 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		}
 	}
 
-	/** @param {SessionRecord} session */
-	function broadcastPlayers(session) {
-		io.to(session.sessionId).emit('playersUpdated', {
-			sessionId: session.sessionId,
-			...playersView(session)
-		});
+	/**
+	 * Send each socket at the table the roster as its seat is shown it (`playersView`).
+	 * @param {SessionRecord} session
+	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
+	 */
+	function broadcastPlayers(session, except) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			if (s !== except) s.emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session, session.players.get(s.data.playerId)) });
+		}
 	}
 
 	/** Tell the host's sockets who is removed from the table now (`removedView`): nobody else is told. @param {SessionRecord} session */
