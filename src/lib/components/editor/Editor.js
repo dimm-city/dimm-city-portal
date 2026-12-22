@@ -560,12 +560,13 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	// What ending loses, said before it is lost: Save scene keeps the board
 	if (isHost) {
 		addSecondary('End session', EndIcon, async () => {
-			// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A site's table is kept.
+			// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A table a site or
+			// the operator made is kept by them.
 			if (get(managedTable)) {
-				if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by the site that runs it.', 'End session', 'Cancel')) endSession();
+				if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.', 'End session', 'Cancel')) endSession();
 				return;
 			}
-			const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', 'Save and end');
+			const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', { also: 'Save and end', title: 'End session' });
 			if (said === 'also') {
 				try {
 					await saveScene(_editor, chrome);

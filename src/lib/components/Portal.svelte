@@ -90,7 +90,7 @@
 	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
-	/** @type {{ text: string, yes: string, no: string, also?: string } | null} */
+	/** @type {{ text: string, yes: string, no: string, also?: string, title?: string } | null} */
 	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
@@ -102,15 +102,15 @@
 	<ToastRegion {toasts} placement="top" max={2} />
 	<ConfirmDialog
 		bind:open={asking}
-		title={asked?.yes ?? ''}
+		title={asked?.title ?? asked?.yes ?? ''}
 		message={asked?.text ?? ''}
 		confirmLabel={asked?.yes}
 		cancelLabel={asked?.no}
+		alternateLabel={asked?.also}
 		onconfirm={() => answer(true)}
+		onalternate={() => answer('also')}
 		oncancel={() => answer(false)}
-	>
-		{#if asked?.also}<Button variant="secondary" onclick={() => answer('also')}>{asked.also}</Button>{/if}
-	</ConfirmDialog>
+	/>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading...</p>
 	{:else if $inSession == false}

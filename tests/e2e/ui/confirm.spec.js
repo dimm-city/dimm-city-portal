@@ -19,15 +19,18 @@ const WAYS_TO_SAY_NO = {
 	'the close button': (page) => open(page).getByRole('button', { name: 'Close', exact: true }).click()
 };
 
-/** The dialog is the library's ConfirmDialog: open, modal, with the question and the two labels. */
-async function expectAsking(page, text, yes, no) {
+/**
+ * The dialog is the library's ConfirmDialog: open, modal, with the question and its answers, no first and yes last,
+ * `also` between them. It is named by its title, the yes label unless `title` says otherwise.
+ */
+async function expectAsking(page, text, yes, no, { also, title = yes } = {}) {
 	await expect(open(page)).toBeVisible();
 	expect(await open(page).evaluate((d) => d.matches(':modal'))).toBe(true);
 	await expect(message(page)).toHaveText(text);
-	// The dialog is named by its title, the confirming label; the question is its message
-	await expect(page.getByRole('dialog', { name: yes })).toBeVisible();
-	await expect(buttons(page)).toHaveText([no, yes]);
+	await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+	await expect(buttons(page)).toHaveText(also ? [no, also, yes] : [no, yes]);
 }
+const END_ANSWERS = { also: 'Save and end', title: 'End session' };
 
 /** A host and players in one session; `manual` pages leave the Portal's questions to the test. */
 async function table(participant, app, names = ['Ari'], manual = []) {
@@ -86,7 +89,7 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await host.getByRole('button', { name: 'End session' }).click();
-		await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel');
+		await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await state(host)).inSession, way).toBe(true);
@@ -94,10 +97,33 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 	}
 
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel');
+	await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
 	await yes(host).click();
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
+});
+
+test('on a table a site or the operator runs, End session says only that whoever runs it keeps the record', async ({
+	participant,
+	app
+}) => {
+	await app.hub.ready;
+	const { api, callers } = app.hub;
+	const as = callers.operator;
+	expect((await api.rooms.put(as, { room: 'run', name: 'Run table' })).ok).toBe(true);
+	const started = await api.sittings.start(as, { room: 'run', op: 'run-start' });
+	const invite = await api.seats.invite(as, { room: 'run', sitting: started.sitting, generation: started.generation, op: 'run-invite', seat: 'host' });
+	const host = await participant('host', { manualConfirm: true });
+	await host.goto(`${app.url}/?mode=join&session=run#seat=host&secret=${encodeURIComponent(invite.secret)}`);
+	await expect.poll(async () => (await state(host)).isHost).toBe(true);
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expectAsking(
+		host,
+		'End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.',
+		'End session',
+		'Cancel'
+	);
+	await no(host).click();
 });
 
 test('Leave table asks in the Portal dialog: yes leaves, every way of saying no stays', async ({ participant, app }) => {
@@ -168,24 +194,37 @@ test('a question open on a player\'s page closes when the host ends the session,
 	expect(id).not.toBe(second);
 });
 
-test('at 320 px the dialog and both buttons are inside the window', async ({ participant, app }) => {
-	const host = await participant('host');
+test('at 320 px the dialog and every answer are inside the window, the three of End session too', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true, viewport: { width: 320, height: 640 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { manualConfirm: true, viewport: { width: 320, height: 640 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	// At 320 px Leave table stands in More
+	const inside = async (page) => {
+		await expect(open(page)).toBeVisible();
+		// The slide-in has finished
+		await open(page).evaluate((d) => Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished)));
+		for (const box of [open(page), ...(await buttons(page).all())]) {
+			const b = await box.boundingBox();
+			expect(b.x).toBeGreaterThanOrEqual(0);
+			expect(b.x + b.width).toBeLessThanOrEqual(320);
+			expect(b.y).toBeGreaterThanOrEqual(0);
+			expect(b.y + b.height).toBeLessThanOrEqual(640);
+		}
+	};
+	// At 320 px Leave table and End session stand in More
 	await ari.getByRole('button', { name: 'More', exact: true }).click();
 	await ari.getByRole('menuitem', { name: 'Leave table' }).click();
 	await expect(message(ari)).toHaveText('Are you sure you want to leave?');
-	await ari.waitForTimeout(600); // the slide-in has finished
-	for (const box of [open(ari), no(ari), yes(ari)]) {
-		const b = await box.boundingBox();
-		expect(b.x).toBeGreaterThanOrEqual(0);
-		expect(b.x + b.width).toBeLessThanOrEqual(320);
-		expect(b.y).toBeGreaterThanOrEqual(0);
-		expect(b.y + b.height).toBeLessThanOrEqual(640);
-	}
+	await inside(ari);
 	await no(ari).click();
+
+	await host.getByRole('button', { name: 'More', exact: true }).click();
+	await host.getByRole('menuitem', { name: 'End session' }).click();
+	// The question first, then Cancel, Save and end, End without saving
+	await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
+	expect(await open(host).evaluate((d) => d.querySelector('.dcg-confirm__message').compareDocumentPosition(d.querySelector('.dcg-dialog__footer')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+	await inside(host);
+	await no(host).click();
 });
 
 test('the player list is the library\'s Dialog, named by its title', async ({
