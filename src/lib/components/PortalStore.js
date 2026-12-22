@@ -128,8 +128,8 @@ export const chatOpen = writable(false);
 export const sittingPaused = writable(false);
 /** Whether the table's sitting has ended, as the hub last said: every seat's table shows it until a new sitting starts. */
 export const sittingEnded = writable(false);
-/** Whether this table is run by a site (or the operator): its End keeps the table, where a table opened in the browser is deleted. */
-export const managedTable = writable(false);
+/** Whether this table was opened over the API (by a site or the operator: the session state's `apiTable`): its End keeps the table, where a table opened in the browser is deleted. */
+export const apiTable = writable(false);
 
 /** How many messages arrived while the panel was closed. */
 export const chatUnread = writable(0);
@@ -619,7 +619,7 @@ function resetSession() {
 	chatAnnouncement.set('');
 	sittingPaused.set(false);
 	sittingEnded.set(false);
-	managedTable.set(false);
+	apiTable.set(false);
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -697,7 +697,7 @@ function onSessionStarted(data) {
 		generation: typeof data.generation === 'string' ? data.generation : ''
 	};
 	tellSitting(data);
-	managedTable.set(data.managed === true);
+	apiTable.set(data.apiTable === true);
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;

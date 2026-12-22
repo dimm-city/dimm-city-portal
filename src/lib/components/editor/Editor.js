@@ -28,7 +28,7 @@ import {
 	copySessionUrl,
 	hostPageLink,
 	endSession,
-	managedTable,
+	apiTable,
 	leaveSession,
 	showPlayerList,
 	postSerializedCommand,
@@ -544,7 +544,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	if (isHost) {
 		addSecondary('End session', EndIcon, async () => {
 			// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A site's table is kept.
-			if (get(managedTable)) {
+			if (get(apiTable)) {
 				if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by the site that runs it.', 'End session', 'Cancel')) endSession();
 				return;
 			}

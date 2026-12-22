@@ -38,7 +38,7 @@ describe('identity and payload shapes', () => {
 
 	test('the session state says whether a site runs the table: a table opened here is not managed (M29)', async () => {
 		const a = await t.connect();
-		assert.equal((await createSession(a)).managed, false);
+		assert.equal((await createSession(a)).apiTable, false);
 	});
 
 	test('the join payload carries the hub clock, for the age of its rolls', async () => {

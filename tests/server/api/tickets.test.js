@@ -117,7 +117,7 @@ describe('seat tickets', () => {
 	test('an End tells each seat let in by a ticket that the session has ended', async () => {
 		const t = await world();
 		const { socket } = await sitWith(t, ticketFor(t.table, 'ana', t.inc, 'p'));
-		assert.equal(received(socket, 'sessionJoined')[0][0].managed, true, 'a site runs this table (M29)');
+		assert.equal(received(socket, 'sessionJoined')[0][0].apiTable, true, 'a table opened over the API (M29)');
 		assert.equal((await t.table.send('PATCH', `/sittings/${t.table.sitting}`, { state: 'ended' })).status, 200);
 		await until(() => !socket.connected, 'the socket to be disconnected');
 		assert.deepEqual(received(socket, 'ticketEnded').map(([d]) => d.reason), ['The session has ended.']);

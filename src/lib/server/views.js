@@ -116,7 +116,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		paused: session.paused,
 		ended: session.sittingEnded,
 		name: session.name,
-		managed: !!session.api,
+		apiTable: !!session.api,
 		...playersView(session),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
