@@ -21,7 +21,7 @@ test('the session ends while a player is reconnecting: on the form the page is c
 	const fns = app.hub.io.of('/')._fns;
 	fns.splice(fns.indexOf(slow), 1);
 	expect(await status(ari)).toMatchObject({ connection: 'connected', connected: true });
-	expect(await ari.locator('.notice').allTextContents()).not.toContain('Cannot reach the portal hub. Retrying...');
+	expect(await ari.locator('.notice').allTextContents()).not.toContain('Cannot reach the server. Retrying...');
 	expect((await toasts(ari)).length).toBeGreaterThan(0);
 });
 

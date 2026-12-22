@@ -41,7 +41,7 @@ test('connected but not back in: Leave pressed after the hub bound the rejoin, b
 		next();
 	});
 	await expect.poll(() => ariSockets().some((s) => s.data.sessionId), { timeout: 20_000, intervals: [20] }).toBe(true);
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave Table' }).click();
 	await ari.waitForTimeout(4000);
 	expect((await state(ari)).inSession).toBe(false);
 	expect((await state(host)).players).toEqual([]);

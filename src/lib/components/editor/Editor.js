@@ -368,7 +368,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					// With two host tabs the first one may already have removed it.
 					const comp = _editor.image.lookupElement(tokenComponentId);
 					if (!comp || destroyed) continue;
-					ask(`${name} left the session. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
+					ask(`${name} left the table. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
 						// Asked while the page went on: the token may be gone, or this editor.
 						const still = _editor.image.lookupElement(tokenComponentId);
 						if (yes && !destroyed && still) _editor.dispatch(new Erase([still]));
@@ -385,7 +385,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	listeners.push({
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
-			showWarning(message ?? 'The canvas was reloaded: the session history was compacted while you were away.');
+			showWarning(message ?? 'The canvas was reloaded: the table’s history was compacted while you were away.');
 			rebuild(_editor.viewport.transform);
 		})
 	});
@@ -529,8 +529,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			}
 		);
 	} else {
-		toolbar.addActionButton({ label: 'Leave Session', icon: LeaveIcon }, () => {
-			ask('Are you sure you want to leave?', 'Leave Session', 'Cancel').then((yes) => yes && leaveSession());
+		toolbar.addActionButton({ label: 'Leave Table', icon: LeaveIcon }, () => {
+			ask('Are you sure you want to leave?', 'Leave Table', 'Cancel').then((yes) => yes && leaveSession());
 		});
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })

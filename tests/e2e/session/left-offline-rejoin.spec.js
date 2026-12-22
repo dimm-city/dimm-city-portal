@@ -16,7 +16,7 @@ test('left offline, joined the same portal again, then the connection drops: bac
 	app.hub.io.of('/').use(slow);
 	dropAll(app, ariId);
 	await expect.poll(async () => (await status(ari)).connected).toBe(false);
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
+	await ari.getByRole('button', { name: 'Leave Table' }).click();
 	await expect.poll(async () => (await status(ari)).inSession).toBe(false);
 	await expect.poll(async () => (await status(ari)).connected, { timeout: 10_000 }).toBe(true);
 	await expect.poll(async () => (await state(host)).players.length, { timeout: 10_000 }).toBe(0);

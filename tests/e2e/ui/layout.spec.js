@@ -7,7 +7,7 @@ test('at 375 px wide a player still has a visible Roll Dice button', async ({ pa
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect(ari.getByRole('button', { name: 'Roll Dice', exact: true })).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Leave Session' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
 	await expect(ari.getByRole('button', { name: 'Player Token' })).toBeVisible();
 });
 
@@ -32,13 +32,13 @@ for (const width of [375, 700, 1100, 1280]) {
 		const viewport = { width, height: 700 };
 		const host = await participant('host', { viewport });
 		await host.goto(app.url);
-		await expectFormFits(host, 'Portal Creation');
+		await expectFormFits(host, 'Open a table');
 		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 		await expectFits(host);
 
 		const ari = await participant('ari', { viewport });
 		await ari.goto(`${app.url}/?mode=join&session=${id}`);
-		await expectFormFits(ari, 'Portal Connection');
+		await expectFormFits(ari, 'Join a table');
 		await joinIn(ari, 'Ari');
 		await expectFits(ari);
 	});
@@ -135,11 +135,11 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const viewport = { width: 320, height: 700 };
 	const host = await participant('host', { viewport });
 	await host.goto(app.url);
-	await expectFormFits(host, 'Portal Creation');
+	await expectFormFits(host, 'Open a table');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
-	await expectFormFits(ari, 'Portal Connection');
+	await expectFormFits(ari, 'Join a table');
 });
 
 test('a wrapped heading has room: the title\'s lines stand clear of each other at every width', async ({ participant, app }) => {
@@ -223,7 +223,7 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 	expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('32px');
 	expect(await pageWidth(page)).toBe(375);
 	await page.goto(`${app.url}/?mode=join`);
-	await expect(page.getByRole('heading', { name: 'Portal Connection' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Join a table' })).toBeVisible();
 	expect(await pageWidth(page)).toBe(375);
 	await page.goto(`${app.url}/about`);
 	expect(await pageWidth(page)).toBe(375);

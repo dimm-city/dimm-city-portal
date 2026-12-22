@@ -53,7 +53,7 @@
 	/** @param {unknown} e */
 	function loadFailed(e) {
 		console.error('The portal could not load a part of itself', e);
-		toast.push('Part of the portal could not be loaded. Reload the page to try again.', { classes: ['error'] });
+		toast.push('Part of the table could not be loaded. Reload the page to try again.', { classes: ['error'] });
 	}
 
 	onMount(() => {
@@ -92,15 +92,15 @@
 		oncancel={() => answer(false)}
 	/>
 	{#if !mounted}
-		<p class="portal-loading" role="status">Loading the portal...</p>
+		<p class="portal-loading" role="status">Loading...</p>
 	{:else if $inSession == false}
 		{#if $rejoining}
-			<p class="rejoining" role="status">Rejoining your session...</p>
+			<p class="rejoining" role="status">Rejoining your table...</p>
 		{:else}
 			<SessionManager />
 		{/if}
 	{:else if $inSession}
-		<Dialog bind:open={$showPlayerList} title="Players in Session">
+		<Dialog bind:open={$showPlayerList} title="Players">
 			<ul class="roster">
 				<li class:offline={$host && !$host.connected}>
 					{$host?.name} (Dream Master)
@@ -123,8 +123,8 @@
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
-				{#if $sittingEnded}<Notice tone="warning" role="status">The sitting has ended. Nothing more can be played at this table until a new one starts.</Notice>
-				{:else if $sittingPaused}<Notice tone="warning" role="status">The sitting is paused.</Notice>{/if}
+				{#if $sittingEnded}<Notice tone="warning" role="status">The session has ended. Nothing more can be played at this table until a new one starts.</Notice>
+				{:else if $sittingPaused}<Notice tone="warning" role="status">The session is paused.</Notice>{/if}
 				<ItemsPanel />
 				<GiftsPanel />
 				<ParticipationsPanel />

@@ -16,7 +16,7 @@ export default async function globalSetup() {
 		const page = await browser.newPage();
 		await page.goto(app.url);
 		await page.getByLabel('Your Name').fill('Warm');
-		await page.getByLabel('Portal Name').fill('Warm up');
+		await page.getByLabel('Table Name').fill('Warm up');
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await page.locator(editorSelector).waitFor();
 		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();

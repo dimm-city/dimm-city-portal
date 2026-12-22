@@ -49,7 +49,7 @@ export const invitedPortalId = writable('');
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
-/** The hub's last error while the form is in join mode, shown at the Portal ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
+/** The hub's last error while the form is in join mode, shown at the Table ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
 
 /** True while stored credentials are being tried after a page load. */
@@ -507,7 +507,7 @@ function onSittingStarted(data) {
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
-	// Every hub error in join mode, outside a session, is told at the Portal ID field; any other error is a toast.
+	// Every hub error in join mode, outside a session, is told at the Table ID field; any other error is a toast.
 	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
 	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
@@ -592,7 +592,7 @@ function onSessionStarted(data) {
 	}
 	if (data.rejoined && pending) {
 		pending = null;
-		toast.push('You still have a seat in this session. Leave it to create or join another.', {});
+		toast.push('You still have a seat at this table. Leave it to create or join another.', {});
 	}
 	notice.set('');
 	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
@@ -1119,7 +1119,7 @@ export const commandFence = () => fence;
  * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
  */
 function tellSitting(data) {
-	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The sitting has resumed.', {});
+	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The session has resumed.', {});
 	sittingPaused.set(!!data?.paused);
 	// Only a sitting that was started can have ended: a site's table before its first Start has no sitting.
 	sittingEnded.set(!!data?.ended && !!data?.sitting);
@@ -1293,7 +1293,7 @@ function onNewCommand(command) {
  */
 export async function postSerializedCommand(data) {
 	try {
-		if (!clientId) return { ok: false, error: 'Not connected to a session.' };
+		if (!clientId) return { ok: false, error: 'Not connected to a table.' };
 		const json = JSON.stringify(data);
 		// The hub's limit is in bytes of the packet, which is UTF-8: count bytes, not characters.
 		const bytes = new TextEncoder().encode(json).length;

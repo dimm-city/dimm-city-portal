@@ -61,7 +61,7 @@
 	async function end(table) {
 		const yes = await ask.confirm({
 			title: `End ${table.name}`,
-			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its sitting: its board, chat and rolls.`,
+			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its session: its board, chat and rolls.`,
 			yes: `End ${table.name}`
 		});
 		if (!yes) return;

@@ -122,7 +122,7 @@ export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
 	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByLabel('Portal Name').fill(portal);
+	await page.getByLabel('Table Name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
 }
@@ -137,7 +137,7 @@ export async function joinSession(page, url, sessionId, name) {
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
 	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByRole('button', { name: 'Connect', exact: true }).click();
+	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await editorReady(page);
 }
 

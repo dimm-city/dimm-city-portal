@@ -33,7 +33,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
-	await host.getByRole('button', { name: 'Close Players in Session' }).click();
+	await host.getByRole('button', { name: 'Close Players' }).click();
 	await host.getByRole('button', { name: /^chat/ }).click();
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
@@ -46,7 +46,7 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 	await host.goto(app.url);
 	await host.getByLabel('Your Name').fill('Dana');
 	// A portal toast: a portal named with spaces only is refused by the form.
-	await host.getByLabel('Portal Name').fill('  ');
+	await host.getByLabel('Table Name').fill('  ');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
@@ -54,13 +54,13 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 	await expect(host.locator('.dcg-toasts')).toHaveCount(1);
 });
 
-test('a refused join is told at the Portal ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
+test('a refused join is told at the Table ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join`);
 	await guest.getByLabel('Your Name').fill('Dana');
-	await guest.getByLabel('Portal ID').fill('no-such-session');
-	await guest.getByRole('button', { name: 'Connect', exact: true }).click();
-	const field = guest.getByLabel('Portal ID');
+	await guest.getByLabel('Table ID').fill('no-such-session');
+	await guest.getByRole('button', { name: 'Join', exact: true }).click();
+	const field = guest.getByLabel('Table ID');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toBeVisible();
 	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
@@ -132,7 +132,7 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
 	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Portal Name').fill('  ');
+	await host.getByLabel('Table Name').fill('  ');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
@@ -284,7 +284,7 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	};
 	await roll(1);
 	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);
 	expect(await host.evaluate(() => window.__webgl)).toBe(1);
@@ -328,7 +328,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 test('the package entry exports invitedPortalId, and it cannot be set', async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(`${app.url}/?mode=join&session=abcdefghijklmnop`);
-	await expect(host.getByLabel('Portal ID')).toBeVisible();
+	await expect(host.getByLabel('Table ID')).toBeVisible();
 	const seen = await host.evaluate(async () => {
 		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
 		let value;

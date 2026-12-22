@@ -35,7 +35,7 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	app.hub.io.of('/').use(slow);
 	for (const s of app.hub.io.of('/').sockets.values()) if (s.handshake.auth?.token === 'bo') s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { intervals: [50] }).toBe(false);
-	await bo.getByRole('button', { name: 'Leave Session' }).click();
+	await bo.getByRole('button', { name: 'Leave Table' }).click();
 	await expect.poll(async () => (await status(bo)).inSession).toBe(false);
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
 	const fns = app.hub.io.of('/')._fns;
@@ -44,9 +44,9 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	await expect.poll(async () => (await state(host)).inSession && (await status(host)).connection, { timeout: 20_000 }).toBe('connected');
 	control.loadDelayMs = 0;
 	// Bo joins the same portal again.
-	await bo.getByRole('button', { name: 'connect mode' }).click();
-	await bo.getByLabel('Portal ID').fill(id);
-	await bo.getByRole('button', { name: 'Connect', exact: true }).click();
+	await bo.getByRole('button', { name: 'join a table' }).click();
+	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByRole('button', { name: 'Join', exact: true }).click();
 	await bo.waitForTimeout(4000);
 	expect(await status(bo)).toMatchObject({ inSession: true, connection: 'connected' });
 });

@@ -24,11 +24,11 @@
 	function createSession() {
 		const playerName = ($player?.name ?? '').trim();
 		if (!playerName && !$signedIn) {
-			toast.push(`You must provide your name to create a portal.`, { classes: ['error'] });
+			toast.push(`You must provide your name to open a table.`, { classes: ['error'] });
 			return;
 		}
 		if (!portalName.trim()) {
-			toast.push(`You must provide a name to create a portal.`, { classes: ['error'] });
+			toast.push(`You must provide a name to open a table.`, { classes: ['error'] });
 			return;
 		}
 		handleCreateSession({ name: portalName.trim(), player: { name: playerName } });
@@ -37,11 +37,11 @@
 	function joinSession() {
 		const playerName = ($player?.name ?? '').trim();
 		if (!portalId || portalId.trim().length < 1) {
-			toast.push(`You must provide an ID to enter a portal.`, { classes: ['error'] });
+			toast.push(`You must provide a table ID to join a table.`, { classes: ['error'] });
 			return;
 		}
 		if (!playerName && !$signedIn) {
-			toast.push(`You must provide your name to enter a portal.`, { classes: ['error'] });
+			toast.push(`You must provide your name to join a table.`, { classes: ['error'] });
 			return;
 		}
 		handleJoinSession({ sessionId: portalId.trim(), player: { name: playerName } });
@@ -57,16 +57,16 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<Card title={$sessionMode === 'join' ? 'Portal Connection' : 'Portal Creation'} headingLevel={3}>
+		<Card title={$sessionMode === 'join' ? 'Join a table' : 'Open a table'} headingLevel={3}>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
 			{/if}
 			{#if $connectionStatus === 'refused'}
 				<p class="notice" role="status">
-					The portal hub refused the connection{$refusal ? `: ${$refusal}` : ''}.
+					The server refused the connection{$refusal ? `: ${$refusal}` : ''}.
 				</p>
 			{:else if !$notice && $connectionStatus === 'offline'}
-				<p class="notice" role="status">Cannot reach the portal hub. Retrying...</p>
+				<p class="notice" role="status">Cannot reach the server. Retrying...</p>
 			{/if}
 			<form onsubmit={submit}>
 				{#if !$signedIn}
@@ -81,29 +81,29 @@
 				{/if}
 				{#if $sessionMode === 'join'}
 					<Field
-						label="Portal ID"
+						label="Table ID"
 						name="portal-id"
 						bind:value={portalId}
-						placeholder="Enter Portal ID"
+						placeholder="Enter the table ID"
 						error={$joinRefusal}
 						oninput={() => ($joinRefusal = '')}
 						required
 					/>
 				{:else}
 					<Field
-						label="Portal Name"
+						label="Table Name"
 						name="portal-name"
 						bind:value={portalName}
-						placeholder="Enter a portal name"
+						placeholder="Enter a table name"
 						maxlength={60}
 						required
 					/>
 				{/if}
 
 				<footer>
-					<Button type="submit" --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Connect' : 'Create'}</Button>
+					<Button type="submit" --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Join' : 'Create'}</Button>
 					<small>
-						Switch to
+						Or
 						<button
 							data-dc-focus
 							class="switch-mode"
@@ -113,7 +113,7 @@
 								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
 							}}
 						>
-							{$sessionMode === 'join' ? 'create mode' : 'connect mode'}
+							{$sessionMode === 'join' ? 'open a table' : 'join a table'}
 						</button>
 					</small>
 				</footer>

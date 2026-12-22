@@ -110,23 +110,23 @@
 	}
 
 	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
-	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The sitting has started.');
+	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The session has started.');
 	/** @param {'paused'|'active'|'ended'} state @param {string} done */
 	const change = (state, done) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done);
 
 	async function end() {
 		const yes = await ask.confirm({
-			title: `End the sitting at ${view.name}`,
-			message: `The sitting at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
-			yes: `End the sitting at ${view.name}`
+			title: `End the session at ${view.name}`,
+			message: `The session at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
+			yes: `End the session at ${view.name}`
 		});
-		if (yes) await change('ended', 'The sitting has ended.');
+		if (yes) await change('ended', 'The session has ended.');
 	}
 
 	async function close() {
 		const yes = await ask.confirm({
 			title: `Close ${view.name}`,
-			message: `Closing “${view.name}” refuses every later command and discards the unfinished sitting, its record and its Pauses. Only a receipt is kept. It cannot be undone.`,
+			message: `Closing “${view.name}” refuses every later command and discards the unfinished session, its record and its Pauses. Only a receipt is kept. It cannot be undone.`,
 			yes: `Close ${view.name}`
 		});
 		if (yes) await act('close', () => call('PATCH', base, { op: opId(), state: 'closed' }), 'The table is closed.');
@@ -254,30 +254,30 @@
 			<Card title="Sitting" headingLevel={3}>
 				<p>
 					{#if sitting === 'none'}No sitting has been played at this table.
-					{:else if sitting === 'ended'}The last sitting has ended.
-					{:else if sitting === 'paused'}The sitting is paused: nothing is accepted until it is resumed.
+					{:else if sitting === 'ended'}The last session has ended.
+					{:else if sitting === 'paused'}The session is paused: nothing is accepted until it is resumed.
 					{:else}A sitting is under way.{/if}
 				</p>
 				<ButtonRow>
 					{#if (sitting === 'none' || sitting === 'ended') && view.managed}
-						<p data-testid="site-starts">The site that runs this table starts its next sitting.</p>
+						<p data-testid="site-starts">The site that runs this table starts its next session.</p>
 					{:else if sitting === 'none' || sitting === 'ended'}
-						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a sitting</Button>
+						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a session</Button>
 					{:else}
 						{#if sitting === 'active'}
-							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The sitting is paused.'))}>Pause</Button>
+							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
 						{:else if view.managed}
-							<p data-testid="site-resumes">The site that runs this table resumes the sitting.</p>
+							<p data-testid="site-resumes">The site that runs this table resumes the session.</p>
 						{:else}
-							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The sitting is resumed.'))}>Resume</Button>
+							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The session is resumed.'))}>Resume</Button>
 						{/if}
-						<Button variant="outline" {...click(end)}>End the sitting</Button>
+						<Button variant="outline" {...click(end)}>End the session</Button>
 					{/if}
 				</ButtonRow>
 			</Card>
 
 			<Card title="Seats" headingLevel={3}>
-				{#if !canSeat}<p>Start or resume a sitting to add or change seats.</p>{/if}
+				{#if !canSeat}<p>Start or resume a session to add or change seats.</p>{/if}
 				<ul class="seats">
 					{#each view.seats as seat (seat.id)}
 						<li data-seat={seat.id}>
@@ -329,7 +329,7 @@
 				<p>This table was closed and accepts nothing more. Only the receipt is kept.</p>
 				<dl class="facts" data-receipt={room}>
 					<div><dt>At</dt><dd>{when(view.receipt?.at)}</dd></div>
-					<div><dt>Sitting</dt><dd>{view.receipt?.sitting ?? 'none'}</dd></div>
+					<div><dt>Session</dt><dd>{view.receipt?.sitting ?? 'none'}</dd></div>
 					<div><dt>Last number</dt><dd>{view.receipt?.finalSeq}</dd></div>
 					<div><dt>Discarded</dt><dd>{view.receipt?.discarded ? 'yes' : 'no'}</dd></div>
 				</dl>
@@ -358,20 +358,20 @@
 			<Card title="Settings" headingLevel={3}>
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
-					<Field label="Rule set" control="select" hint="The next sitting plays by it; the one under way keeps its own." bind:value={ruleset}>
+					<Field label="Rule set" control="select" hint="The next session plays by it; the one under way keeps its own." bind:value={ruleset}>
 						<option value="">No rule set</option>
 						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
 					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
 					<Switch label="Private messages and rolls for guests" bind:checked={guestsPrivate} layout="row" />
-					<Field label="End a sitting after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
+					<Field label="End a session after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
 					<Field label="Delete the table after no change (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoDelete} error={settingsError} />
 					<Button type="submit" busy={busy === 'settings'}>Save settings</Button>
 				</form>
 			</Card>
 
 			{#if record}
-				<Card title="Record of the sitting" headingLevel={3}>
+				<Card title="Record of the session" headingLevel={3}>
 					<dl class="facts" data-record={record.state}>
 						<div><dt>State</dt><dd>{record.state}</dd></div>
 						<div><dt>At</dt><dd>{when(record.at)}</dd></div>
@@ -401,7 +401,7 @@
 
 		{#if operator}
 			<Card title="Close or delete" headingLevel={3}>
-				<p>Closing discards the unfinished sitting. Deleting removes the table and its id for good.</p>
+				<p>Closing discards the unfinished session. Deleting removes the table and its id for good.</p>
 				<ButtonRow>
 					{#if sitting !== 'closed'}<Button variant="outline" {...click(close)}>Close {view.name}</Button>{/if}
 					<Button variant="outline" {...click(remove)}>Delete {view.name}</Button>
