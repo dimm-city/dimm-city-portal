@@ -15,7 +15,7 @@
  * @property {string | null} [mode] - `'join'` opens the session form in join mode; anything else is create mode. A `portalId` means join mode whatever this says.
  * @property {string} [backgroundImageUrl] - An image placed behind the canvas.
  * @property {string} [assetsBase] - Where the files in the package's `assets` and `dice` folders are served, without a trailing slash. Defaults to `''` (the site root: `/assets/...`, `/dice/...`). The icon sprite has to be on the page's own origin.
- * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Missing or empty: the table's rule set's dice (`views.dice`), else a single plain `1d20`.
+ * @property {Array<{ label: string; value: string }>} [diceOptions] - Dice choices offered by the toolbar, each with a 'label' and a 'value' (a dice expression such as `2d20{success}{l}`). Missing or empty: the table's rule set's dice (`views.dice`), else the common dice, d4 to d100, with how many of them (`PLAIN_DICE`).
  * @property {string} [ruleSet] - The name of the rule set a table opened from this page plays by (the hub must have it installed: `createPortalServer(io, { ruleSets })`). Missing: a table with no rule set, which rolls what it is asked.
  * @property {(sitting: { sitting: string|null, generation: string|null, paused: boolean, ended: boolean }) => void} [onSitting] - Called with where the table's sitting stands, as the hub says it: on joining, at a Start and at each Pause, Resume and End. It is not called for a lost connection, so a page tells the two apart.
  */
