@@ -134,7 +134,13 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }), true);
 					},
 					() => {
-						decided.apply();
+						// Stored, so not "try again": a throw here is a bug, and memory may now differ from the disk until the table is loaded again.
+						try {
+							decided.apply();
+						} catch (e) {
+							console.error('Portal bug: a stored change could not be applied', e);
+							return done(fail(500, 'Something went wrong.'));
+						}
 						Object.assign(session, { itemOps, seq, records });
 						done(answer);
 					},

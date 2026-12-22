@@ -462,3 +462,18 @@ describe('the browser keeps working beside the API', () => {
 		await api.close();
 	});
 });
+
+describe('a change stored but not applied', () => {
+	test('a throw while applying a stored change answers 500, and the table takes the next change', async (ctx) => {
+		const api = await startApi({ storage: createFileStorage(await tmpDir()) });
+		const table = await openTable(api, await newSite(api), 'c12');
+		const tell = ctx.mock.method(api.io, 'to');
+		tell.mock.mockImplementationOnce(() => {
+			throw new Error('telling the table failed');
+		});
+		const refused = await table.send('PUT', '/seats/ana', { name: 'Ana' });
+		assert.deepEqual([refused.status, refused.body], [500, { ok: false, error: 'Something went wrong.' }]);
+		assert.equal((await table.send('PUT', '/seats/bo', { name: 'Bo' })).status, 200, 'the queue is not held');
+		await api.close();
+	});
+});
