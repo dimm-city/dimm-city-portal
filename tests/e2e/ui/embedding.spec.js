@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createIn, inApp, joinSession, state } from '../helpers/portal.js';
+import { createIn, inApp, joinSession, state, invited } from '../helpers/portal.js';
 
 // The standalone page imports the Portal only from the package entry (`src/lib/index.js`), as a
 // site that embeds the package does. These tests cover what that page does with `invitedPortalId`
@@ -36,7 +36,7 @@ test('a refusal in the middle of a session keeps the invite link in the address,
 	refuse = true;
 	await inApp(page, ({ m }) => m.socket.io.engine.close());
 	await expect(page.getByText('refused the connection')).toBeVisible();
-	await expect(page.getByLabel('Table ID')).toHaveValue(id);
+	await expect.poll(() => invited(page)).toBe(id);
 	expect((await state(page)).inSession).toBe(false);
 	await page.waitForTimeout(500);
 	expect(bare(page)).toBe(`/?mode=join&session=${id}`);
@@ -66,7 +66,8 @@ test('?mode=join without a session opens the form in join mode', async ({ partic
 test('a session id opens join mode whatever mode says', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(`${app.url}/?mode=create&session=abcdefghijklmnop`);
-	await expect(page.getByLabel('Table ID')).toHaveValue('abcdefghijklmnop');
+	await expect(page.getByText('You are invited to this table.')).toBeVisible();
+	await expect.poll(() => invited(page)).toBe('abcdefghijklmnop');
 	await expect(page.getByLabel('Table Name')).toHaveCount(0);
 });
 

@@ -10,8 +10,7 @@ import {
 	inApp,
 	joinSession,
 	state,
-	toasts
-} from '../helpers/portal.js';
+	toasts, invited } from '../helpers/portal.js';
 
 test('create and join: names, no password, address bar', { tag: '@smoke' }, async ({ participant, app }) => {
 	const host = await participant('host');
@@ -29,7 +28,7 @@ test('create and join: names, no password, address bar', { tag: '@smoke' }, asyn
 
 	// No password in join mode either.
 	await form.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect(form.getByLabel('Table ID')).toHaveValue(id);
+	await expect.poll(() => invited(form)).toBe(id);
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 });
 

@@ -85,6 +85,9 @@ export const tokenInfo = (page) =>
 		return { tokenComponentId: id, images };
 	});
 
+/** The table an invite link named, as the form holds it ('' when none). @param {import('@playwright/test').Page} page */
+export const invited = (page) => inApp(page, ({ m, g }) => g(m.invitedPortalId));
+
 /** Every toast shown on this page so far, oldest first. @param {import('@playwright/test').Page} page */
 export const toasts = (page) =>
 	page.evaluate(async () => {

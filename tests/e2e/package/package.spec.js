@@ -328,7 +328,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 test('the package entry exports invitedPortalId, and it cannot be set', async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(`${app.url}/?mode=join&session=abcdefghijklmnop`);
-	await expect(host.getByLabel('Table ID')).toBeVisible();
+	await expect(host.getByText('You are invited to this table.')).toBeVisible();
 	const seen = await host.evaluate(async () => {
 		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
 		let value;

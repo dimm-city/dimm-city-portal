@@ -20,6 +20,8 @@
 		if ($invitedPortalId) portalId = $invitedPortalId;
 	});
 	let portalName = $state('');
+	// An invite link names the table: while nothing has gone wrong, the person is asked only for a name
+	const invitedView = $derived(!!$invitedPortalId && !$joinRefusal && $connectionStatus !== 'refused');
 
 	function createSession() {
 		const playerName = ($player?.name ?? '').trim();
@@ -79,7 +81,9 @@
 						required
 					/>
 				{/if}
-				{#if $sessionMode === 'join'}
+				{#if $sessionMode === 'join' && invitedView}
+					<p class="invited">You are invited to this table.</p>
+				{:else if $sessionMode === 'join'}
 					<Field
 						label="Table ID"
 						name="portal-id"
@@ -102,7 +106,7 @@
 
 				<footer>
 					<Button type="submit" --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Join' : 'Create'}</Button>
-					<small>
+					{#if !invitedView}<small>
 						Or
 						<button
 							data-dc-focus
@@ -115,7 +119,7 @@
 						>
 							{$sessionMode === 'join' ? 'open a table' : 'join a table'}
 						</button>
-					</small>
+					</small>{/if}
 				</footer>
 			</form>
 		</Card>
@@ -179,6 +183,9 @@
 	.notice {
 		text-align: center;
 		color: var(--dc-accent);
+	}
+	.invited {
+		text-align: center;
 	}
 	footer small {
 		padding-inline: var(--dc-space-xs);

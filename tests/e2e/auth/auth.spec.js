@@ -10,8 +10,7 @@ import {
 	signIn,
 	state,
 	toasts,
-	tokenInfo
-} from '../helpers/portal.js';
+	tokenInfo, invited } from '../helpers/portal.js';
 
 const STROKE = [
 	[450, 250],
@@ -62,7 +61,7 @@ test('the same token in two browsers is one seat, another token is another playe
 		const page = await participant(name);
 		await page.goto(`${app.url}/?mode=join&session=${id}`);
 		await signIn(page, token, id);
-		await expect(page.getByLabel('Table ID')).toHaveValue(id);
+		await expect.poll(() => invited(page)).toBe(id);
 		await expect(page.getByLabel('Your Name')).toHaveCount(0);
 		await joinIn(page, null);
 		return page;

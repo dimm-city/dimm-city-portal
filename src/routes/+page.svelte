@@ -1,7 +1,7 @@
 <script>
 	import { Field } from '@dimm-city/ui';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
-	import { acceptInvite, signedIn } from '../lib/components/PortalStore.js';
+	import { acceptInvite, sessionMode, signedIn } from '../lib/components/PortalStore.js';
 	import { providersOn, whoAmI } from './manage/account.js';
 	import { call } from './manage/api.js';
 	import { page } from '$app/state';
@@ -64,7 +64,7 @@
 	{#if !inSession}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
 		<p class="tables"><a href="/tables">Your tables</a></p>
-		{#if ruleSetNames.length}
+		{#if ruleSetNames.length && $sessionMode !== 'join'}
 			<div class="rule-set">
 				<Field
 					control="select"
