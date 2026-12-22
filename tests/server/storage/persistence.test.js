@@ -206,7 +206,7 @@ describe('loading', () => {
 			inFlight += 1;
 			peak = Math.max(peak, inFlight);
 			try {
-				if (delay) await new Promise((r) => setTimeout(r, delay).unref());
+				if (delay) await new Promise((r) => setTimeout(r, delay));
 				if (fail) throw new Error(`${name} is down`);
 				return await inner[name](...args);
 			} finally {
@@ -344,7 +344,7 @@ describe('writing', () => {
 			calls.push(name === 'appendCommand' ? [name, args[1].id] : [name]);
 			inFlight += 1;
 			state.peak = Math.max(state.peak, inFlight);
-			await new Promise((r) => setTimeout(r, delay).unref());
+			await new Promise((r) => setTimeout(r, delay));
 			inFlight -= 1;
 			if (fail) throw new Error(`${name} failed`);
 		};
