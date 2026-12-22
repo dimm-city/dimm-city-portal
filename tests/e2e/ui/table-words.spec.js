@@ -104,3 +104,16 @@ test('everyone already at the table is told when someone joins', async ({ partic
 	expect(await toasts(bo)).not.toContain('Bo joined.');
 	expect(await toasts(bo)).not.toContain('Ari joined.');
 });
+
+test('a tool menu stands on a solid surface, so its words are read over a map', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
+	const menu = host.locator('.toolbar-edgemenu', { has: host.locator('.fog-menu') });
+	await expect(menu).toBeVisible();
+	const background = await menu.evaluate((m) => getComputedStyle(m).backgroundColor);
+	// rgba(r, g, b, a), or color(srgb r g b / a)
+	const alpha = background.includes('/') ? Number(background.split('/')[1].replace(')', '')) : background.startsWith('rgba') ? Number(background.match(/[\d.]+/g)[3]) : 1;
+	// The kit's raised surface (its paper look is 97% opaque)
+	expect(alpha, background).toBeGreaterThanOrEqual(0.97);
+});

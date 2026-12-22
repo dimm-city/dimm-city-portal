@@ -222,7 +222,6 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
-    background-color: var(--color-bg-transparent);
     padding-inline: var(--dc-space-sm);
     width: min(400px, 90vw);
     box-sizing: border-box;
@@ -239,6 +238,8 @@
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
     max-height: calc(100% - var(--portal-toolbar-bottom, 150px) - 4rem);
     overflow-y: auto;
+    /* A solid surface, as the chat's: a menu's labels are read over a map or fog */
+    background-color: var(--dc-surface-raised);
     touch-action: pan-y;
     /* js-draw's edge is a 1px blurred shadow, too faint over the canvas: the library's accent rule instead
        (the side padding gives up the line's width, so the menu keeps its inner width) */
@@ -247,11 +248,7 @@
     padding-inline: calc(var(--dc-space-sm) - 1px);
 }
 
-/* The dice tray sits on a solid surface, as the chat panel does: the board's grid showed through the menu's transparent
-   fill. Its name is its heading, so the button's loose name is not shown while it is open. */
-.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu:has(.dice-menu) {
-    background-color: var(--dc-surface-raised);
-}
+/* The dice tray's name is its heading, so the button's loose name is not shown while it is open. */
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.dropdownVisible>.toolbar-button>label {
     display: none;
 }
