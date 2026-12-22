@@ -22,6 +22,17 @@
 		notice = '';
 	});
 
+	/** The sheets this seat has shown, this time at the table. @type {string[]} */
+	let shownNow = $state([]);
+	/** @param {string} id */
+	async function show(id) {
+		busy = `${id}|show`;
+		const result = await showSheet(id);
+		busy = '';
+		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
+		if (!shownNow.includes(id)) shownNow = [...shownNow, id];
+	}
+
 	/** @param {unknown} v */
 	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 	/** @param {any} item @param {string} field */
@@ -172,9 +183,10 @@
 							{/if}
 						{/each}
 
-						{#if target.shown}<small>Shown to you once by its player.</small>{/if}
+						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
-							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => run(`${target.id}|show`, 'Shown to the table', () => showSheet(target.id)))}>Show my sheet to the table</Button>
+							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+							{#if shownNow.includes(target.id)}<small role="status">Shown to the seats here now, as it is now. A seat that joins later does not see it; show it again for them or after a change.</small>{/if}
 						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}

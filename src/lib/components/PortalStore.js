@@ -740,7 +740,9 @@ function onTargetShown(shown) {
 	if (!get(sessionId) || typeof shown?.id !== 'string') return;
 	const { id, values, rev, sheet } = shown;
 	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
-	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? get(targets).find((t) => t.id === id)?.basics);
+	const own = get(targets).find((t) => t.id === id);
+	if (own?.mine) return; // the owner's panel already says it was shown
+	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? own?.basics);
 	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
 }
 
