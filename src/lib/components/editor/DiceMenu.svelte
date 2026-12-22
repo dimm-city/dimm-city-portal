@@ -74,9 +74,9 @@
 		margin: 0 0 var(--dc-space-sm);
 		color: var(--dc-accent);
 	}
+	/* No scroll box of its own: a list cut off inside the menu, which scrolls as a whole, hid its last
+	   lines */
 	.rolls {
-		max-height: 12rem;
-		overflow-y: auto;
 		font: var(--dc-type-small);
 		border-top: var(--border-width) solid var(--dc-border);
 	}

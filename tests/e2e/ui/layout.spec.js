@@ -107,6 +107,8 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	}));
 	expect(fit.over, JSON.stringify(fit)).toBe(0);
 	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.box);
+	// The list is not cut off in a scroll box of its own inside the menu, which scrolls as a whole (Minor 7)
+	expect(await rolls.evaluate((l) => [l.scrollHeight - l.clientHeight, getComputedStyle(l).overflowY])).toEqual([0, 'visible']);
 });
 
 test('the dialog opens with the library\'s own entrance, and the page asks for no animation stylesheet', async ({ participant, app }) => {
