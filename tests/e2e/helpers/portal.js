@@ -150,6 +150,23 @@ export async function joinIn(page, name) {
  * @param {[number, number][]} points
  */
 export async function drag(page, points) {
+	// A toast's words let a press through to the board, its buttons take it (Dismiss): a person draws past a
+	// toast's button, not on it, so wait until none stands over the path
+	const xs = points.map((p) => p[0]);
+	const ys = points.map((p) => p[1]);
+	const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(b) =>
+					[...document.querySelectorAll('.dcg-toast button')].some((t) => {
+						const r = t.getBoundingClientRect();
+						return r.left <= b.right && r.right >= b.left && r.top <= b.bottom && r.bottom >= b.top;
+					}),
+				box
+			)
+		)
+		.toBe(false);
 	await page.mouse.move(points[0][0], points[0][1]);
 	await page.mouse.down();
 	for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 8 });
