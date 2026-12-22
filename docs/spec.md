@@ -1631,8 +1631,6 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   Chromium: the `dev` project in three shards and the `production` project alone (`--no-deps`), each
   uploading the Playwright report when it fails.
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
-  Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
-  implemented.
 
 **Pictures.** Every picture the Portal shows is a file of the table's files, named by its id: a map or board image, a token or
 portrait, a handout's image, a picture in an item or in a participation's basics or copy. None travels as a data URL inside a board

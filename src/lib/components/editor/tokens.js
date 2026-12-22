@@ -21,8 +21,7 @@ const TOKEN_WAIT_MS = 2500;
 const TOKEN_LABEL_PREFIX = 'Token: ';
 
 /**
- * Is `src` something an <img> can load? The default `player.token.src` is a CSS class
- * (`bi bi-person`), which is not.
+ * Is `src` something an <img> can load? A page's `player.token.src` is used only when it is.
  * @param {unknown} src
  * @returns {src is string}
  */
