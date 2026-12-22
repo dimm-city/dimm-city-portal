@@ -125,7 +125,7 @@ export async function loadScene(editor, chrome, host) {
 		elements = scene.elements;
 		if (Array.isArray(scene.fog)) fogOps = scene.fog;
 	} catch {
-		showError('That file is not a Dimm City scene.');
+		showError('That file is not a scene saved by Save scene.');
 		return;
 	}
 
