@@ -1121,7 +1121,8 @@ export const commandFence = () => fence;
 function tellSitting(data) {
 	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The sitting has resumed.', {});
 	sittingPaused.set(!!data?.paused);
-	sittingEnded.set(!!data?.ended);
+	// Only a sitting that was started can have ended: a site's table before its first Start has no sitting.
+	sittingEnded.set(!!data?.ended && !!data?.sitting);
 	portalConfig.onSitting?.({ sitting: data?.sitting ?? null, generation: data?.generation ?? null, paused: !!data?.paused, ended: !!data?.ended });
 }
 

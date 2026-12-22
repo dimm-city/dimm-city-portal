@@ -68,3 +68,16 @@ test('an End shows on every seat’s table until a new sitting starts', async ({
 	expect(next.ok, JSON.stringify(next)).not.toBe(false);
 	for (const page of [host, ana]) await expect(endedLine(page)).toHaveCount(0);
 });
+
+test('a table whose first sitting has not started yet shows no ended line', async ({ participant, app }) => {
+	await app.hub.ready;
+	const { api, callers } = app.hub;
+	const as = callers.operator;
+	expect((await api.rooms.put(as, { room: 'n1', name: 'Not started' })).ok).toBe(true);
+	const invite = await api.seats.invite(as, { room: 'n1', op: 'n1-invite', seat: 'host' });
+	expect(invite.ok, JSON.stringify(invite)).toBe(true);
+	const host = await participant('host');
+	await host.goto(`${app.url}/?mode=join&session=n1#seat=host&secret=${encodeURIComponent(invite.secret)}`);
+	await expect.poll(async () => (await state(host)).inSession).toBe(true);
+	await expect(host.getByRole('status').filter({ hasText: 'The sitting has ended.' })).toHaveCount(0);
+});
