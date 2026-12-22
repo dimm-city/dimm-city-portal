@@ -125,6 +125,31 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 	expect(places(await elements(bo))).toEqual(places(strokes));
 });
 
+test('a loaded scene is shown whole on the host\'s window, wherever the view was (M27)', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Old scene');
+	await inApp(host, ({ ed }) => {
+		const Mat33 = ed.viewport.transform.constructor;
+		ed.viewport.resetTransform(new Mat33(1, 0, -5000, 0, 1, -5000, 0, 0, 1));
+		ed.queueRerender();
+	});
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
+	await expect.poll(async () => (await elements(host)).length).toBe(3);
+	await expect
+		.poll(() =>
+			inApp(host, ({ ed }) => {
+				const { width, height } = ed.getRootElement().getBoundingClientRect();
+				return ed.image.getAllElements().filter((c) => !c.isBackground()).every((c) => {
+					const box = c.getBBox();
+					const [a, b] = [ed.viewport.canvasToScreen(box.topLeft), ed.viewport.canvasToScreen(box.bottomRight)];
+					return a.x >= 0 && a.y >= 0 && b.x <= width && b.y <= height;
+				});
+			})
+		)
+		.toBe(true);
+});
+
 test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image reach everyone', async ({
 	participant,
 	app

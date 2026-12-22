@@ -20,7 +20,8 @@ import Editor, {
 	Viewport,
 	BackgroundComponentBackgroundType,
 	DocumentPropertiesWidget,
-	InsertImageWidget
+	InsertImageWidget,
+	Rect2
 } from 'js-draw';
 import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
@@ -46,6 +47,7 @@ import {
 	ChatIcon,
 	DiceIcon,
 	EndIcon,
+	FitIcon,
 	LeaveIcon,
 	LoadIcon,
 	PeopleIcon,
@@ -519,8 +521,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
+		// A loaded scene is shown whole
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
 			loadScene(_editor, chrome, {
+				fit: () => fitBoard(),
 				isDestroyed: () => destroyed,
 				hold: () => {
 					loading++;
@@ -573,6 +577,24 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		if (!primaryPanZoomTool) throw new Error('No primary pan-zoom tool found');
 		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, getLocalizationTable(['en'])));
 		primaryPanZoomTool.setEnabled(true);
+	}
+	// Fit to window, for both roles: the board's contents fill the window, centred (M27). Only this seat's view moves.
+	function fitBoard() {
+		const shown = canvasComponents(_editor, chrome);
+		if (!shown.length || destroyed) return;
+		_editor.dispatchNoAnnounce(_editor.viewport.zoomTo(Rect2.union(...shown.map((comp) => comp.getBBox()))));
+	}
+	toolbar.addActionButton({ label: 'Fit to window', icon: FitIcon }, fitBoard);
+	// A seat's view opens fitted to the board once its canvas has caught up with the hub; a rebuild keeps the view it had
+	if (!viewport) {
+		let fitted = false;
+		listeners.push({
+			remove: canvasCurrent.subscribe((current) => {
+				if (!current || fitted) return;
+				fitted = true;
+				fitBoard();
+			})
+		});
 	}
 	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
 	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.

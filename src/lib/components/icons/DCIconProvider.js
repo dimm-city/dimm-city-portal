@@ -43,3 +43,5 @@ export const LoadIcon = spriteIcon('folder2-open');
 export const EndIcon = spriteIcon('power');
 
 export const FogIcon = spriteIcon('cloud-fog');
+
+export const FitIcon = spriteIcon('arrows-fullscreen');

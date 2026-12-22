@@ -1448,6 +1448,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
   is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
   still on the board and the editor is the live one; the toasts go with the editor.
+- **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
+  window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
+  view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is
+  fitted after Load scene has added anything.
 - **Tool menus.** A tool's menu (js-draw's edge menu) takes presses on itself only: a press beside it reaches the
   toolbar or the board, so one press on another tool chooses that tool (and closes the open menu). Escape, the menu's
   close button or its tool's button closes it.
