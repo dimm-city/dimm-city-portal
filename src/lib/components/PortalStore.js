@@ -10,7 +10,9 @@ import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
-const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
+/** A table with no rule set and no configured dice: the common dice, one of each (the dice menu sets how many). */
+export const PLAIN_DICE = [4, 6, 8, 10, 12, 20, 100].map((sides) => ({ label: `1d${sides}`, value: `1d${sides}` }));
+const DEFAULT_DICE_OPTIONS = PLAIN_DICE;
 const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;

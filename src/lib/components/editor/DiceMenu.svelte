@@ -1,9 +1,15 @@
 <script>
-	import { Button } from '@dimm-city/ui';
+	import { Button, Field } from '@dimm-city/ui';
 	import { click } from '../attach.js';
-	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	import { PLAIN_DICE, diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
 	import { rollText } from '../rolls.js';
 	let { hideDropdown } = $props();
+
+	// The common dice, with how many of them: the hub rolls 1 to 50 at once
+	const plain = $derived($diceOptions === PLAIN_DICE);
+	let count = $state('1');
+	/** @param {string} value */
+	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}` : value);
 
 	/** @param {string} value */
 	function roll(value) {
@@ -17,10 +23,15 @@
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
+	{#if plain}
+		<Field label="How many dice" control="select" value={count} onchange={(v) => (count = v)}>
+			{#each { length: 50 }, i (i)}<option value={String(i + 1)}>{i + 1}</option>{/each}
+		</Field>
+	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
+				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(expressionOf(option.value)))}>{plain ? expressionOf(option.value) : option.label}</Button>
 			</li>
 		{/each}
 	</ul>

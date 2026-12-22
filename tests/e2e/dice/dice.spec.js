@@ -32,7 +32,10 @@ function hubClockFrom(at) {
 test('the front page opens a table with no rule set and plain dice; picking an installed rule set gives its dice', async ({ participant, app }) => {
 	const plain = await participant('plain');
 	const plainId = await createSession(plain, app.url, 'Dana', 'Plain Game');
-	expect(await inApp(plain, ({ m, g }) => [g(m.ruleSet), g(m.diceOptions)])).toEqual([null, [{ label: '1d20', value: '1d20' }]]);
+	expect(await inApp(plain, ({ m, g }) => [g(m.ruleSet), g(m.diceOptions).map((o) => o.value)])).toEqual([
+		null,
+		['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']
+	]);
 	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: plainId })).ruleset).toBeNull();
 
 	const dc = await participant('dc');
@@ -44,6 +47,21 @@ test('the front page opens a table with no rule set and plain dice; picking an i
 	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
 	expect(await inApp(dc, ({ m, g }) => g(m.diceOptions).map((o) => o.label))).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
 	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: dcId })).ruleset.name).toBe('dimm-city');
+});
+
+test('with no rule set the dice menu offers d4 to d100 and how many, and rolls that through the hub', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = host.locator('.dice-menu');
+	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
+	await menu.getByLabel('How many dice').selectOption('3');
+	await expect(menu.getByRole('button')).toHaveText(['3d4', '3d6', '3d8', '3d10', '3d12', '3d20', '3d100']);
+	await menu.getByRole('button', { name: '3d6', exact: true }).click();
+	// The hub rolled three six-sided dice, and the other seat is told
+	await expect.poll(async () => (await toasts(ari)).find((t) => t.startsWith('Dana rolled 3d6')), { timeout: 45_000 }).toMatch(/^Dana rolled 3d6: [1-6] \+ [1-6] \+ [1-6] = \d+/);
 });
 
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', { tag: '@smoke' }, async ({

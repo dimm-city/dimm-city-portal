@@ -1112,7 +1112,7 @@ Code: `src/lib/server/accounts/`.
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
   standalone app), `mode` (`'join'` opens the form in join mode, anything else is create mode; a `portalId`
   means join mode whatever `mode` says; `connectPortal` sets the `sessionMode` store from the two), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
-  expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
+  expression; default the common dice, `1d4`, `1d6`, `1d8`, `1d10`, `1d12`, `1d20` and `1d100`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
   sent; when set the session form does not ask for a name). When `auth` is a function that throws or rejects, no
@@ -1392,7 +1392,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
 - Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
   hub's result string.
-- When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route
+- When no `diceOptions` are configured and the table has no rule set (or one with no dice of its own), the menu offers
+  the common dice (`PLAIN_DICE`: d4, d6, d8, d10, d12, d20 and d100) with How many dice (1 to 50, the hub's limit):
+  each button names and rolls that many, `3d6`, through `requestDiceRoll`. A modifier is not offered: the hub's dice
+  expressions have none. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
 
