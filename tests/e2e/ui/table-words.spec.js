@@ -163,6 +163,8 @@ test('the table is a page a screen reader can find: a main landmark with the tab
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await expect(host.getByRole('main').getByRole('heading', { level: 1, name: 'Friday Game' })).toHaveCount(1);
+	// The tab is named by the table too (Polish 7)
+	await expect(host).toHaveTitle('Friday Game · Dimm City Portal');
 });
 
 test('the chat log is a list in a log the keyboard can reach, and its Close and Send are 44 px targets', async ({ participant, app }) => {

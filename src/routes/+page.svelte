@@ -58,7 +58,8 @@
 </script>
 
 <svelte:head>
-	<title>Dimm City Portal</title>
+	<!-- At a table, the tab is named by the table -->
+	<title>{inSession && $sessionName ? `${$sessionName} · Dimm City Portal` : 'Dimm City Portal'}</title>
 </svelte:head>
 <main class:in-session={inSession}>
 	{#if inSession}
