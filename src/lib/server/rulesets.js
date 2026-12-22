@@ -35,11 +35,16 @@ const MAX_ERROR_LENGTH = 300;
 const DICE_FUNCTIONS = ['resolve', 'read', 'after', 'label'];
 /** A rule set's name and version: they are in every export and record header. */
 const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
+/** What a rule set's `title` may be. */
+const MAX_TITLE = 60;
+
+/** The name people are shown for a rule set: its `title`, else its `name`. @param {{ name: string, title?: string }} set */
+export const titleOf = (set) => set.title ?? set.name;
 
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -50,6 +55,7 @@ export function installRuleSets(list) {
 	for (const set of /** @type {any[]} */ (list)) {
 		if (!set || !PIN_PART.test(set.name) || !PIN_PART.test(set.version)) throw bad('each need a name and a version: 1 to 64 letters, digits, ., _ or -');
 		if (sets.has(pinKey(set))) throw bad(`${pinKey(set)} twice`);
+		if (set.title !== undefined && (typeof set.title !== 'string' || !set.title.trim() || set.title.length > MAX_TITLE)) throw bad(`${pinKey(set)}: title, the name people are shown, is 1 to ${MAX_TITLE} characters`);
 		const actions = set.actions;
 		if (!actions || typeof actions !== 'object') throw bad(`${pinKey(set)} needs actions`);
 		for (const [name, a] of Object.entries(actions)) {
@@ -140,7 +146,7 @@ export function newestPin(sets, name) {
 
 /** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
 export const ruleSetFor = (set) =>
-	set ? { name: set.name, version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
+	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
 
 /** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
 const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;

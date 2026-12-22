@@ -21,7 +21,8 @@ server install it and choose it as the default of a browser-made table.
 
 ```js
 export default {
-  name: 'dimm-city',            // letters, digits, '.', '_' and '-', 1 to 64 (no '@')
+  name: 'dimm-city',            // letters, digits, '.', '_' and '-', 1 to 64 (no '@'): the id a table and a pin name
+  title: 'Dimm City',           // optional: the name people are shown, 1 to 60 characters; without it they are shown `name`
   version: '1.0.0',             // a string of the same letters
   dice: { resolve, read, after, label },   // optional: the table's dice (docs/spec.md 4.7)
   actions: {

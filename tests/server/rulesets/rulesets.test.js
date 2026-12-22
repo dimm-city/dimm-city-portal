@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
 import { table, SAMPLES, REF, NO_COST, opId, dimmCity, testRuleSet } from './rulesetFixtures.js';
 import { startApi, newSite, getRaw, ticketFor } from '../apiFixtures.js';
-import { received, emitAck, fenceOf, caughtUp } from '../fixtures.js';
+import { received, emitAck, fenceOf, caughtUp, once } from '../fixtures.js';
 import { tmpDir, removeTmpDirs } from '../storeFixtures.js';
 import { createFileStorage, createPortalServer } from '../../../src/lib/server/PortalServer.js';
 
@@ -143,9 +143,21 @@ describe('the rule set\u2019s dice are the table\u2019s dice', () => {
 		await api.close();
 	});
 
+	test('people are shown a rule set by its title, or by its name when it has none: in GET /portal and at the table', async () => {
+		const api = await startApi({ ruleSets: [dimmCity, testRuleSet] });
+		const listed = (await api.call(null, 'GET', '/portal')).body.ruleSets;
+		assert.deepEqual(listed.map((/** @type {any} */ r) => [r.name, r.title]), [['dimm-city', 'Dimm City'], [testRuleSet.name, testRuleSet.name]]);
+		const host = await api.connect();
+		const created = once(host, 'sessionCreated');
+		host.emit('createSession', { name: 'T', player: { name: 'H' }, ruleset: 'dimm-city' });
+		await created;
+		assert.equal(received(host, 'sessionCreated')[0][0].ruleset.title, 'Dimm City');
+		await api.close();
+	});
+
 	test('rule sets that are not rule sets are refused at startup', () => {
 		const base = { name: 'g', version: '1', actions: {} };
-		for (const bad of [{ ...base, dice: {} }, { ...base, dice: { resolve() {} } }, { ...base, views: [] }, { ...base, views: { f() {} } }, { ...base, views: { big: 'x'.repeat(21000) } }, { ...base, name: 'a@b' }, { ...base, actions: { x: { who: ['nobody'], act() {} } } }]) {
+		for (const bad of [{ ...base, dice: {} }, { ...base, dice: { resolve() {} } }, { ...base, views: [] }, { ...base, views: { f() {} } }, { ...base, views: { big: 'x'.repeat(21000) } }, { ...base, name: 'a@b' }, { ...base, title: '' }, { ...base, title: 5 }, { ...base, title: 'x'.repeat(61) }, { ...base, actions: { x: { who: ['nobody'], act() {} } } }]) {
 			assert.throws(() => createPortalServer(new Server(), { ruleSets: [bad] }), TypeError, JSON.stringify(Object.keys(bad)));
 		}
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: { participation: { values: [] } } }] }));

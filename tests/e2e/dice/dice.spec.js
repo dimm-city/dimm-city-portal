@@ -38,7 +38,8 @@ test('the front page opens a table with no rule set and plain dice; picking an i
 	const dc = await participant('dc');
 	await dc.goto(app.url);
 	await expect(dc.getByLabel('Rule set for a new table')).toHaveValue('');
-	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['No rule set (plain dice)', 'dimm-city']);
+	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['No rule set (plain dice)', 'Dimm City']);
+	await expect(dc.getByLabel('Rule set for a new table').locator('option').last()).toHaveAttribute('value', 'dimm-city'); // shown by its title, picked by its name (Minor 3)
 	// What the pick does, and where sheets and gifts come from: a table opened here has none (B1).
 	await expect(dc.getByLabel('Rule set for a new table')).toHaveAccessibleDescription(/gives the table its dice.*sheets and gifts are put on a table by a site that runs it or by the operator, not here/);
 	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');

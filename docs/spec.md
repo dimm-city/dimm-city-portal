@@ -55,7 +55,9 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   and `types.js`.
 
 `options`:
-- `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
+- `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md). People are
+  shown a rule set by its `title` (its `name` when it has none): the hub sends `title` with each in `GET /portal`'s `ruleSets` and
+  in a seat's `ruleset`, and the front page's and the table manager's lists show it.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
   functions `load`, `loadMeta`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes

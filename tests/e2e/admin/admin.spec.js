@@ -367,6 +367,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await operatorSignsIn(op, app);
 		await openTable(op, 'rules', 'Rules Table');
 		await expect(op.getByLabel('Rule set').locator('option').first()).toHaveText('No rule set (plain dice)');
+		await expect(op.getByLabel('Rule set').locator('option[value="dimm-city"]')).toHaveText('Dimm City'); // by its title (Minor 3)
 		// A setting the table here does not use says who it is for (Polish 11)
 		await expect(op.getByRole('switch', { name: 'Private messages and rolls for guests' })).toHaveAccessibleDescription(/sends every message and roll to everyone/);
 	});

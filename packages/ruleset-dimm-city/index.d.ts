@@ -3,6 +3,7 @@
 
 export interface DimmCityRuleSet {
 	name: 'dimm-city';
+	title: 'Dimm City';
 	version: string;
 	dice: Record<'resolve' | 'read' | 'after' | 'label', (...args: any[]) => any>;
 	actions: Record<

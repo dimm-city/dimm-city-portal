@@ -31,6 +31,8 @@
 	let ruleset = $state('');
 	/** @type {string[]} */
 	let ruleSetNames = $state([]);
+	/** The name people are shown for each, by name (`title`). @type {Record<string, string>} */
+	let ruleSetTitles = $state({});
 
 	let seatName = $state('');
 	let seatNameError = $state('');
@@ -77,7 +79,11 @@
 		}
 	}
 	onMount(() => {
-		call('GET', '/portal').then((portal) => (ruleSetNames = [...new Set((portal.ruleSets ?? []).map((/** @type {{ name: string }} */ r) => r.name))]));
+		call('GET', '/portal').then((portal) => {
+			const sets = /** @type {{ name: string, title: string }[]} */ (portal.ruleSets ?? []);
+			ruleSetNames = [...new Set(sets.map((r) => r.name))];
+			ruleSetTitles = Object.fromEntries(sets.map((r) => [r.name, r.title]));
+		});
 		load();
 	});
 
@@ -417,7 +423,7 @@
 					<Field label="Table name" maxlength={60} bind:value={name} required />
 					<Field label="Rule set" control="select" hint="The next session plays by it; a running one keeps its own." bind:value={ruleset}>
 						<option value="">No rule set (plain dice)</option>
-						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
+						{#each ruleSetNames as name (name)}<option value={name}>{ruleSetTitles[name]}</option>{/each}
 					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
 					<Switch
