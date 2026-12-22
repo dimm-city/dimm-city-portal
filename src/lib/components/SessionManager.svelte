@@ -12,7 +12,7 @@
 		joinRefusal,
 		signedIn
 	} from './PortalStore.js';
-	import { toast } from './toast.js';
+	import { tick } from 'svelte';
 
 	let portalId = $state('');
 	// The invite link is only known once the connection is set up.
@@ -23,37 +23,31 @@
 	// An invite link names the table: while nothing has gone wrong, the person is asked only for a name
 	const invitedView = $derived(!!$invitedPortalId && !$joinRefusal && $connectionStatus !== 'refused');
 
-	function createSession() {
-		const playerName = ($player?.name ?? '').trim();
-		if (!playerName && !$signedIn) {
-			toast.push(`You must provide your name to open a table.`, { classes: ['error'] });
-			return;
-		}
-		if (!portalName.trim()) {
-			toast.push(`You must provide a name to open a table.`, { classes: ['error'] });
-			return;
-		}
-		handleCreateSession({ name: portalName.trim(), player: { name: playerName } });
-	}
+	// A field left empty is told at the field, and the keyboard goes to the first one
+	let nameError = $state('');
+	let tableError = $state('');
+	let idError = $state('');
+	/** @type {HTMLFormElement | undefined} */
+	let form = $state();
 
-	function joinSession() {
-		const playerName = ($player?.name ?? '').trim();
-		if (!portalId || portalId.trim().length < 1) {
-			toast.push(`You must provide a table ID to join a table.`, { classes: ['error'] });
-			return;
-		}
-		if (!playerName && !$signedIn) {
-			toast.push(`You must provide your name to join a table.`, { classes: ['error'] });
-			return;
-		}
-		handleJoinSession({ sessionId: portalId.trim(), player: { name: playerName } });
+	/** Says what is missing; true when the form can be sent. */
+	function check() {
+		const join = $sessionMode === 'join';
+		nameError = !($player?.name ?? '').trim() && !$signedIn ? 'Enter your name.' : '';
+		tableError = !join && !portalName.trim() ? 'Enter a name for the table.' : '';
+		idError = join && !invitedView && !portalId.trim() ? 'Enter the table ID.' : '';
+		if (!nameError && !tableError && !idError) return true;
+		tick().then(() => form?.querySelector('[aria-invalid="true"]')?.focus());
+		return false;
 	}
 
 	/** @param {SubmitEvent} event */
 	function submit(event) {
 		event.preventDefault();
-		if ($sessionMode === 'join') joinSession();
-		else createSession();
+		if (!check()) return;
+		const who = { name: ($player?.name ?? '').trim() };
+		if ($sessionMode === 'join') handleJoinSession({ sessionId: portalId.trim(), player: who });
+		else handleCreateSession({ name: portalName.trim(), player: who });
 	}
 </script>
 
@@ -70,13 +64,15 @@
 			{:else if !$notice && $connectionStatus === 'offline'}
 				<p class="notice" role="status">Cannot reach the server. Retrying...</p>
 			{/if}
-			<form onsubmit={submit}>
+			<form novalidate onsubmit={submit} bind:this={form}>
 				{#if !$signedIn}
 					<Field
 						label="Your Name"
 						name="player-name"
 						bind:value={$player.name}
 						placeholder="Enter your name"
+						error={nameError}
+						oninput={() => (nameError = '')}
 						maxlength={60}
 						required
 					/>
@@ -89,8 +85,11 @@
 						name="portal-id"
 						bind:value={portalId}
 						placeholder="Enter the table ID"
-						error={$joinRefusal}
-						oninput={() => ($joinRefusal = '')}
+						error={idError || $joinRefusal}
+						oninput={() => {
+							idError = '';
+							$joinRefusal = '';
+						}}
 						required
 					/>
 				{:else}
@@ -99,6 +98,8 @@
 						name="portal-name"
 						bind:value={portalName}
 						placeholder="Enter a table name"
+						error={tableError}
+						oninput={() => (tableError = '')}
 						maxlength={60}
 						required
 					/>
@@ -114,6 +115,7 @@
 							type="button"
 							onclick={() => {
 								$joinRefusal = '';
+								nameError = tableError = idError = '';
 								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
 							}}
 						>

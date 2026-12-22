@@ -57,3 +57,21 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).sessionId).toBe(id);
 });
+
+test('a field left empty is told at the field, not in a toast that follows the person to the table', async ({ participant, app }) => {
+	const page = await participant('host');
+	await page.goto(app.url);
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	const name = page.getByLabel('Your Name');
+	await expect(name).toHaveAccessibleDescription(/Enter your name\./);
+	await expect(name).toBeFocused();
+	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription(/Enter a name for the table\./);
+	expect(await toasts(page)).toEqual([]);
+
+	await name.fill('Dana');
+	await expect(name).not.toHaveAccessibleDescription(/Enter your name/);
+	await page.getByLabel('Table Name').fill('Friday Game');
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect.poll(async () => (await state(page)).inSession).toBe(true);
+	expect(await toasts(page)).toEqual([]);
+});

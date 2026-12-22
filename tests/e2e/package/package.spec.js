@@ -38,16 +38,18 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
 
+/** A portal toast, pushed as the Portal's own code pushes one (the form's errors are told at its fields). @param {import('@playwright/test').Page} page */
+const pushToast = (page) =>
+	page.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toast.push('A toast', { classes: ['error'] }));
+
 test('the portal brings its own toast region, in the portal, and its toasts go to it', async ({
 	participant,
 	app
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await host.getByLabel('Your Name').fill('Dana');
-	// A portal toast: a portal named with spaces only is refused by the form.
-	await host.getByLabel('Table Name').fill('  ');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await pushToast(host);
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
 	// The page has no region of its own: the portal's is the only one.
@@ -131,9 +133,7 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	const host = await participant('host');
 	await host.goto(app.url);
 	await expect(host.getByLabel('Your Name')).toBeVisible();
-	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Table Name').fill('  ');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await pushToast(host);
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
 		const header = document.createElement('div');
