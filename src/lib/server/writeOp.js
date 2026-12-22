@@ -134,6 +134,9 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }), true);
 					},
 					() => {
+						// The operation is stored: memory holds its id, its number and its line whatever applying it does, so the next operation
+						// takes the next number and a retry is answered as stored.
+						Object.assign(session, { itemOps, seq, records });
 						// Stored, so not "try again": a throw here is a bug, and memory may now differ from the disk until the table is loaded again.
 						try {
 							decided.apply();
@@ -141,7 +144,6 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 							console.error('Portal bug: a stored change could not be applied', e);
 							return done(fail(500, 'Something went wrong.'));
 						}
-						Object.assign(session, { itemOps, seq, records });
 						done(answer);
 					},
 					() => done(fail(503, 'That change could not be saved. Try again.'))

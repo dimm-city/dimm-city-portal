@@ -1,5 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { world as recordWorld } from '../records/recordFixtures.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
@@ -475,5 +476,28 @@ describe('a change stored but not applied', () => {
 		assert.deepEqual([refused.status, refused.body], [500, { ok: false, error: 'Something went wrong.' }]);
 		assert.equal((await table.send('PUT', '/seats/bo', { name: 'Bo' })).status, 200, 'the queue is not held');
 		await api.close();
+	});
+
+	test('the change keeps its number and its line: the next takes the next, and a retry is answered as stored, not made again', async (ctx) => {
+		const t = await recordWorld();
+		try {
+			const tell = ctx.mock.method(t.api.io, 'to');
+			tell.mock.mockImplementationOnce(() => {
+				throw new Error('telling the table failed');
+			});
+			const first = opId();
+			assert.equal((await t.table.send('PUT', '/seats/cy', { name: 'Cy', op: first })).status, 500);
+			const next = await t.table.send('PUT', '/seats/dee', { name: 'Dee' });
+			assert.equal(next.status, 200, JSON.stringify(next));
+			const again = await t.table.send('PUT', '/seats/cy', { name: 'Cy', op: first });
+			assert.equal(again.status, 200, JSON.stringify(again));
+			await t.pause();
+			const seats = (await t.read()).ops.filter((o) => o.type === 'seat.put' && ['cy', 'dee'].includes(o.data.seat));
+			assert.deepEqual(seats.map((o) => o.data.seat), ['cy', 'dee'], 'both lines are in the record, once each');
+			assert.equal(new Set(seats.map((o) => o.n)).size, 2, 'each with its own number');
+			assert.equal(new Set(seats.map((o) => o.seq)).size, 2, 'and its own seq');
+		} finally {
+			await t.close();
+		}
 	});
 });
