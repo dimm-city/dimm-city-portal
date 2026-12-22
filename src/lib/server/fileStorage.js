@@ -129,9 +129,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async loadMeta(id) {
 			const core = await readJson(path.join(dirOf(id), 'meta.json'));
 			if (!core) return null;
-			const { parts, ...meta } = core;
-			void parts;
-			return meta;
+			delete core.parts;
+			return core;
 		},
 		/**
 		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
