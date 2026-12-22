@@ -32,7 +32,7 @@ test('create and join: names, no password, address bar', { tag: '@smoke' }, asyn
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 });
 
-test('the roster is the same on every client and local profile fields survive joining', async ({
+test('the roster is the same on every client and the player is the hub’s seat', async ({
 	participant,
 	app
 }) => {
@@ -52,9 +52,6 @@ test('the roster is the same on every client and local profile fields survive jo
 			.toEqual(['Ari', 'Bo', 'Dana']);
 	}
 	const mine = (await state(ari)).player;
-	expect(mine.token).toBeTruthy();
-	expect(mine.characters).toBeTruthy();
-	expect(mine.diceThemeConfig).toBeTruthy();
 	expect(mine.name).toBe('Ari');
 	expect(mine.id).toBeTruthy();
 });

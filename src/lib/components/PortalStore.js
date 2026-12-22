@@ -656,7 +656,7 @@ function onSessionStarted(data) {
 	host.set({ ...data.host });
 	players.set([...(data.players ?? [])]);
 	fog.set(Array.isArray(data.fog) ? [...data.fog] : []);
-	// Server fields are merged in; the local profile (token, characters, dice themes) survives.
+	// Server fields are merged in; the page's own (its token) survive.
 	player.update((p) => ({ ...p, ...data.player }));
 	const seeded = [...(data.diceRolls ?? [])]
 		.slice(-MAX_DICE_ROLLS)
