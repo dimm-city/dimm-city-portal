@@ -22,6 +22,17 @@
 		notice = '';
 	});
 
+	/** The sheets this seat has shown, this time at the table. @type {string[]} */
+	let shownNow = $state([]);
+	/** @param {string} id */
+	async function show(id) {
+		busy = `${id}|show`;
+		const result = await showSheet(id);
+		busy = '';
+		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
+		if (!shownNow.includes(id)) shownNow = [...shownNow, id];
+	}
+
 	/** @param {unknown} v */
 	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 	/** @param {any} item @param {string} field */
@@ -82,16 +93,21 @@
 			{#each $targets as target (target.id)}
 				{@const reads = !!target.values}
 				<li data-target={target.id}>
-					<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
-					{#each (view.basics ?? []).slice(1) as field (field.field)}
-						{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
-					{/each}
+					<!-- The character's name and values stay in view while its sheet scrolls under them -->
+					<div class="sheet-head">
+						<strong>{textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}</strong>
+						{#each (view.basics ?? []).slice(1) as field (field.field)}
+							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
+						{/each}
+						{#if reads}
+							<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
+								{#each view.values as v (v.field)}
+									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+								{/each}
+							</dl>
+						{/if}
+					</div>
 					{#if reads}
-						<dl class="values" aria-label="Values of {textAt(target.basics, view.basics?.[0]?.field ?? '') || target.id}">
-							{#each view.values as v (v.field)}
-								<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-							{/each}
-						</dl>
 						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
 						{#each view.lists ?? [] as list (list.path)}
@@ -167,9 +183,10 @@
 							{/if}
 						{/each}
 
-						{#if target.shown}<small>Shown to you once by its player.</small>{/if}
+						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
-							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => run(`${target.id}|show`, 'Shown to the table', () => showSheet(target.id)))}>Show my sheet to the table</Button>
+							<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+							{#if shownNow.includes(target.id)}<small role="status">Shown to the seats here now, as it is now. A seat that joins later does not see it; show it again for them or after a change.</small>{/if}
 						{/if}
 						{#if target.mine}
 							{@const form = `${target.id}|correct`}
@@ -209,6 +226,22 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 		overflow-wrap: anywhere;
+	}
+	.sheet-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-xs);
+		padding-block: var(--dc-space-xs);
+		/* The panel's own surface, so what scrolls under it does not show through */
+		background: var(--dcg-surface-panel);
+	}
+	@media (forced-colors: active) {
+		.sheet-head {
+			background: Canvas;
+		}
 	}
 	.values {
 		display: flex;

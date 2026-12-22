@@ -57,3 +57,76 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).sessionId).toBe(id);
 });
+
+test('a field left empty is told at the field, not in a toast that follows the person to the table', async ({ participant, app }) => {
+	const page = await participant('host');
+	await page.goto(app.url);
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	const name = page.getByLabel('Your Name');
+	await expect(name).toHaveAccessibleDescription(/Enter your name\./);
+	await expect(name).toBeFocused();
+	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription(/Enter a name for the table\./);
+	expect(await toasts(page)).toEqual([]);
+
+	await name.fill('Dana');
+	await expect(name).not.toHaveAccessibleDescription(/Enter your name/);
+	await page.getByLabel('Table Name').fill('Friday Game');
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect.poll(async () => (await state(page)).inSession).toBe(true);
+	expect(await toasts(page)).toEqual([]);
+});
+
+test('the name fields say their limit', async ({ participant, app }) => {
+	const page = await participant('host');
+	await page.goto(app.url);
+	await expect(page.getByLabel('Your Name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription('Up to 60 characters.');
+});
+
+test('a player can see who is at the table', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await ari.getByRole('button', { name: 'players' }).click();
+	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
+});
+
+test('everyone already at the table is told when someone joins', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect.poll(async () => await toasts(host)).toContain('Ari joined.');
+	const bo = await participant('bo');
+	await joinSession(bo, app.url, id, 'Bo');
+	for (const page of [host, ari]) await expect.poll(async () => await toasts(page)).toContain('Bo joined.');
+	expect(await toasts(bo)).not.toContain('Bo joined.');
+	expect(await toasts(bo)).not.toContain('Ari joined.');
+});
+
+test('a tool menu stands on a solid surface, so its words are read over a map', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
+	const menu = host.locator('.toolbar-edgemenu', { has: host.locator('.fog-menu') });
+	await expect(menu).toBeVisible();
+	const background = await menu.evaluate((m) => getComputedStyle(m).backgroundColor);
+	// rgba(r, g, b, a), or color(srgb r g b / a)
+	const alpha = background.includes('/') ? Number(background.split('/')[1].replace(')', '')) : background.startsWith('rgba') ? Number(background.match(/[\d.]+/g)[3]) : 1;
+	// The kit's raised surface (its paper look is 97% opaque)
+	expect(alpha, background).toBeGreaterThanOrEqual(0.97);
+});
+
+test('Escape closes the Select menu, as it closes the others', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const button = host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Select' });
+	const menu = host.locator('.toolbar-edgemenu');
+	await button.click();
+	if (!(await menu.isVisible())) await button.click();
+	await expect(menu).toBeVisible();
+	await expect(host.locator('.toolbar-edgemenu > button.drag-elem')).toBeFocused();
+	await host.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+});

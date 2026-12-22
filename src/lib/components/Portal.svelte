@@ -192,6 +192,10 @@
 		.table-panels {
 			max-height: 40%;
 		}
+		/* An open character sheet takes the height under the toolbar: it is read and used, not glanced at */
+		.table-panels:has(:global(details[open] [data-target])) {
+			max-height: calc(100% - var(--portal-toolbar-window-bottom, 0px));
+		}
 		/* A tool's menu (the dice tray) and the chat stand where the panels do: they give way while either is open */
 		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels,
 		.portal-container:has(:global(.chat-panel)) .table-panels {

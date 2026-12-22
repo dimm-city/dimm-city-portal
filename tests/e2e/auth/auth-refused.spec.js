@@ -151,8 +151,8 @@ test('config.auth as an async function: fresh on each connect, and the hub names
 	});
 	await expect.poll(() => seen.length).toBeGreaterThan(0);
 	expect(seen.at(-1)).toEqual({ token: 'bo' });
-	// no "you are no longer in that session" from fields the hub took for a rejoin
-	await expect(page.getByText('no longer in that session')).toHaveCount(0);
+	// no "you are no longer at that table" from fields the hub took for a rejoin
+	await expect(page.getByText('no longer at that table')).toHaveCount(0);
 	await expect(page.getByText('refused the connection')).toHaveCount(0);
 
 	await createIn(page, null, 'My Table');
@@ -224,7 +224,7 @@ test('the old session ended while the user was refused: asking to join another o
 		await joinIn(bo, null);
 		expect((await state(bo)).sessionId).toBe(other);
 		await expect(bo.getByText('no longer valid')).toHaveCount(0);
-		await expect(bo.getByText('You are no longer in that session')).toHaveCount(0);
+		await expect(bo.getByText('You are no longer at that table')).toHaveCount(0);
 
 		// the request is spent: a later reconnect does not send it again or tell the user about a seat
 		const handshakes = seen.length;
@@ -267,7 +267,7 @@ test('a Create pressed while refused does not fire later, when the kept seat tur
 		await bo.getByRole('button', { name: 'join a table' }).click();
 		await bo.getByLabel('Table ID').fill(id);
 		await bo.getByRole('button', { name: 'Join', exact: true }).click();
-		await expect(bo.getByText('You are no longer in that session; it may have ended. Create a new portal or join another one.')).toBeVisible();
+		await expect(bo.getByText('You are no longer at that table; it may have ended. Open a new table or join another one.')).toBeVisible();
 		await bo.waitForTimeout(500); // only to show that no Create follows
 		expect((await state(bo)).inSession).toBe(false);
 		expect(created).toBe(0);

@@ -101,8 +101,21 @@
 		});
 	}
 
+	// Escape closes every tool menu: js-draw closes one on Escape unless a tool took the key first, and the selection tool
+	// takes it (to clear the selection) while its own menu is open. The menu's close button does what js-draw's Escape does.
+	/** @param {KeyboardEvent} event */
+	function escapeCloses(event) {
+		if (event.key !== 'Escape' || !(event.target instanceof Element)) return;
+		const menu = event.target.closest('.toolbar-edgemenu');
+		const close = menu?.querySelector(':scope > button.drag-elem');
+		if (!(close instanceof HTMLElement)) return;
+		event.stopPropagation();
+		close.click();
+	}
+
 	onMount(() => {
 		start();
+		editorElement.addEventListener('keyup', escapeCloses, { capture: true });
 		// js-draw sets the box's size and lift when it opens and as it is typed in
 		editorElement.addEventListener('focusin', frameTextBox);
 		editorElement.addEventListener('input', frameTextBox);
@@ -125,6 +138,7 @@
 			removeEventListener('resize', placeLabels);
 			editorElement.removeEventListener('focusin', frameTextBox);
 			editorElement.removeEventListener('input', frameTextBox);
+			editorElement.removeEventListener('keyup', escapeCloses, { capture: true });
 			instance?.destroy();
 			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-window-bottom');
 		};
