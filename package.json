@@ -51,11 +51,11 @@
 		"static/assets/token.svg"
 	],
 	"peerDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#d72cb57e3ba8a10fdee2992b0055a1c6b10f7534",
+		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#d72cb57e3ba8a10fdee2992b0055a1c6b10f7534",
+		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
