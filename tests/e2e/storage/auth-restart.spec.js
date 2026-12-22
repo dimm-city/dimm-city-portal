@@ -48,7 +48,7 @@ test('a signed-in user who left and joined again is put back in the seat on a re
 	const bo = await participant('bo');
 	await open(bo, app.url, 'bo', id);
 	await joinIn(bo, null);
-	await bo.getByRole('button', { name: 'Leave Table' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect(bo.getByLabel('Table Name')).toBeVisible();
 	await bo.getByRole('button', { name: 'join a table' }).click();
 	await bo.getByLabel('Table ID').fill(id);

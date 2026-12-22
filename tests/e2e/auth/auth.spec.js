@@ -109,10 +109,10 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	const before = { id: (await state(bo)).player.id, token: (await tokenInfo(bo)).tokenComponentId };
 	expect(before.token).toBeTruthy();
 
-	await bo.getByRole('button', { name: 'Leave Table' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect(bo.getByLabel('Table Name')).toBeVisible();
 	// the other browser of the same user goes back to the form too
-	await expect(phone.getByRole('button', { name: 'Leave Table' })).toHaveCount(0);
+	await expect(phone.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
 	await expect(phone.getByLabel('Table Name')).toBeVisible();
 	// the seat is still on the roster, not connected
 	await expect

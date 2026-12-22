@@ -39,7 +39,7 @@ async function table(participant, app) {
 	return { host, ari, id };
 }
 
-test('Leave Table pressed while the restarted hub is loading the session leaves the seat', async ({ participant, app }) => {
+test('Leave table pressed while the restarted hub is loading the session leaves the seat', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app);
 	control.loadDelayMs = 4000;
 	await app.restartHub();
@@ -47,7 +47,7 @@ test('Leave Table pressed while the restarted hub is loading the session leaves 
 	await expect.poll(() => inApp(ari, ({ m }) => m.socket?.connected), { intervals: [50] }).toBe(true);
 	await expect.poll(() => control.loads, { intervals: [50] }).toBeGreaterThan(0);
 	expect(await connection(ari)).toBe('offline');
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	// The form shows at once, as connected as the socket is.
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	expect(await connection(ari)).toBe('connected');
@@ -114,7 +114,7 @@ test('Leave pressed while the page waits to retry a failed load leaves the seat 
 	control.failLoad = true;
 	await app.restartHub();
 	await offline([host, ari]);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	control.failLoad = false;
 	await expect.poll(() => connection(host), { timeout: 20_000 }).toBe('connected');
@@ -133,7 +133,7 @@ test('Leave pressed while the retry is still connecting leaves the seat, and Cre
 	const slow = (socket, next) => setTimeout(next, 3000);
 	app.hub.io.of('/').use(slow);
 	await expect.poll(() => inApp(ari, ({ m }) => m.socket?.connected), { timeout: 10_000, intervals: [50] }).toBe(false);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	await ari.waitForTimeout(4000);
 	const fns = app.hub.io.of('/')._fns;
@@ -146,7 +146,7 @@ test('Leave pressed while the retry is still connecting leaves the seat, and Cre
 	await expect.poll(async () => (await state(ari)).inSession, { timeout: 10_000 }).toBe(true);
 });
 
-test('End Session pressed while not back in is sent once the page is back in', async ({ participant, app }) => {
+test('End session pressed while not back in is sent once the page is back in', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app);
 	control.failLoad = true;
 	await app.restartHub();
@@ -219,7 +219,7 @@ test('Leave pressed while a retry is connecting and the load hangs: Create goes 
 	control.failLoad = false;
 	control.loadDelayMs = 60_000;
 	await expect.poll(() => inApp(ari, ({ m }) => m.socket?.connected), { timeout: 10_000, intervals: [50] }).toBe(false);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	// The answered question fades out and the page is inert until it is gone.
 	await expect(ari.locator('dialog[open]')).toHaveCount(0);

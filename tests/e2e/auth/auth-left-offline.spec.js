@@ -35,7 +35,7 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	app.hub.io.of('/').use(slow);
 	for (const s of app.hub.io.of('/').sockets.values()) if (s.handshake.auth?.token === 'bo') s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { intervals: [50] }).toBe(false);
-	await bo.getByRole('button', { name: 'Leave Table' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await status(bo)).inSession).toBe(false);
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
 	const fns = app.hub.io.of('/')._fns;

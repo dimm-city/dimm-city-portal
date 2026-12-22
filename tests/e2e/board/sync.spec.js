@@ -296,10 +296,10 @@ test('two tabs of one player share a seat, and leaving in one returns the other 
 	await expect.poll(async () => (await state(second)).inSession).toBe(true);
 	expect((await state(second)).player.id).toBe((await state(ari)).player.id);
 
-	await second.getByRole('button', { name: 'Leave Table' }).click();
+	await second.getByRole('button', { name: 'Leave table' }).click();
 	await expect(second.getByLabel('Your Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toHaveCount(0);
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
 		.toEqual(['Bo']);

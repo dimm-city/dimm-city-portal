@@ -304,7 +304,7 @@ function handshakeAuth(cb, s) {
 let rejoinTimer = /** @type {any} */ (null);
 /** The one pending try again after the hub could not load the session. */
 let retryTimer = /** @type {any} */ (null);
-/** End Session pressed while not back in: sent once the hub has answered the rejoin. */
+/** End session pressed while not back in: sent once the hub has answered the rejoin. */
 let endWhenBack = false;
 /** True when the connection dropped while in a session and has not come back yet. */
 let dropped = false;

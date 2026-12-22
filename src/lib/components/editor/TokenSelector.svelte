@@ -19,7 +19,7 @@
 	<ul>
 		<li>
 			<button data-dc-focus onclick={place} title="Place your token, or select it if it is already placed">
-				<img src={$preview} alt="Player Token" />
+				<img src={$preview} alt="Player token" />
 			</button>
 		</li>
 		<li>

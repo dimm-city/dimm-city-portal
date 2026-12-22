@@ -11,7 +11,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const id = await createSession(host, app.url, 'Dana', 'Icons');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'players', exact: true }).click();
+	await host.getByRole('button', { name: 'Players', exact: true }).click();
 	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
@@ -34,7 +34,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	}
 	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
 	await host.getByRole('button', { name: 'Close Players' }).click();
-	await host.getByRole('button', { name: /^chat/ }).click();
+	await host.getByRole('button', { name: /^Chat/ }).click();
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
 
@@ -107,7 +107,7 @@ for (const width of [1100, 375]) {
 	test(`the 3D dice cover the whole portal in a session, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		const size = (page) =>
 			page.evaluate(() => {
@@ -276,14 +276,14 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	});
 	await createSession(host, app.url, 'Dana', 'First');
 	const roll = async (count) => {
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		await expect
 			.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 })
 			.toBeGreaterThanOrEqual(count);
 	};
 	await roll(1);
-	await host.getByRole('button', { name: 'End Session' }).click();
+	await host.getByRole('button', { name: 'End session' }).click();
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);

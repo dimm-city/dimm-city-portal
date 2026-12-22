@@ -9,7 +9,7 @@ test('the host is named the host, never by one game’s word', async ({ particip
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
-	await host.getByRole('button', { name: 'players' }).click();
+	await host.getByRole('button', { name: 'Players' }).click();
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await expect(roster.getByRole('listitem').first()).toHaveText(/^Dana \(host\)/);
 	await expect(roster).not.toContainText('Dream Master');
@@ -18,14 +18,14 @@ test('the host is named the host, never by one game’s word', async ({ particip
 test('the host’s toolbar has one way to the invite link: no settings button that opens only the link', async ({ participant, app }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await expect(host.getByRole('button', { name: /^invite$/i })).toHaveCount(1);
+	await expect(host.getByRole('button', { name: /^Invite$/ })).toHaveCount(1);
 	await expect(host.getByRole('button', { name: /^settings$/i })).toHaveCount(0);
 });
 
 test('invite says the link was copied, and the link is what was copied', async ({ participant, app }) => {
 	const host = await participant('host', { permissions: ['clipboard-read', 'clipboard-write'] });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
-	await host.getByRole('button', { name: /^invite$/i }).click();
+	await host.getByRole('button', { name: /^Invite$/ }).click();
 	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('Invite link copied.');
 	expect(await host.evaluate(() => navigator.clipboard.readText())).toContain(`session=${id}`);
 });
@@ -88,7 +88,7 @@ test('a player can see who is at the table', async ({ participant, app }) => {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await ari.getByRole('button', { name: 'players' }).click();
+	await ari.getByRole('button', { name: 'Players' }).click();
 	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
 });
 
@@ -154,7 +154,7 @@ test('a player who leaves is told which table they left', async ({ participant, 
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	await expect(ari.getByRole('status').filter({ hasText: 'You left Friday Game.' })).toBeVisible();
 });
@@ -168,7 +168,7 @@ test('the table is a page a screen reader can find: a main landmark with the tab
 test('the chat log is a list in a log the keyboard can reach, and its Close and Send are 44 px targets', async ({ participant, app }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await host.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	await host.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const log = host.getByRole('log', { name: 'Chat messages' });
 	await expect(log.getByRole('list').getByRole('listitem')).toHaveCount(1);
 	expect(await log.getAttribute('tabindex')).toBe('0');
@@ -187,4 +187,20 @@ test('the front page’s links are 44 px targets', async ({ participant, app }) 
 		expect(box.width).toBeGreaterThanOrEqual(44);
 		expect(box.height).toBeGreaterThanOrEqual(44);
 	}
+});
+
+test('a toolbar button’s name shows at once on hover and on keyboard focus, in sentence case', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const players = host.getByRole('button', { name: 'Players', exact: true });
+	const label = players.locator('label');
+	await players.hover();
+	await expect(label).toHaveText('Players');
+	expect(await label.evaluate((l) => [getComputedStyle(l).opacity, getComputedStyle(l).animationName])).toEqual(['1', 'none']);
+	await host.mouse.move(5, 400);
+	await players.focus();
+	await host.keyboard.press('Shift+Tab');
+	await host.keyboard.press('Tab');
+	await expect(players).toBeFocused();
+	expect(await label.evaluate((l) => getComputedStyle(l).opacity)).toBe('1');
 });

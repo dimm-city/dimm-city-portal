@@ -108,7 +108,7 @@ for (const [mode, transport] of [
 		await expect.poll(() => warnings.length).toBeGreaterThanOrEqual(3);
 
 		// still in the session, not on the form, offline, and the manager keeps retrying
-		await expect(page.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
 		await expect(page.getByLabel('Table Name')).toHaveCount(0);
 		expect(await status(page)).toMatchObject({ connection: 'offline', inSession: true, connected: false, active: true });
 		// nothing is left open between attempts: the hub counts no connection of this page
@@ -124,7 +124,7 @@ for (const [mode, transport] of [
 		expect((await state(page)).player.id).toBe(seat);
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		expect(seen.slice(handshakes).every((auth) => auth.token === 'ada' && auth.sessionId === id)).toBe(true);
-		await expect(page.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
 	});
 }
 

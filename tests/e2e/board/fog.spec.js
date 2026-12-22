@@ -380,7 +380,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	await download.saveAs(scenePath);
 	expect(JSON.parse(await fs.readFile(scenePath, 'utf8')).fog).toEqual(list);
 
-	await host.getByRole('button', { name: 'End Session' }).click();
+	await host.getByRole('button', { name: 'End session' }).click();
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);

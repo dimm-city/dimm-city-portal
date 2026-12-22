@@ -269,8 +269,8 @@ export const drawnPixels = (page) =>
  * @param {import('@playwright/test').Page} page
  */
 export async function placeToken(page) {
-	await page.getByRole('button', { name: 'Player Token' }).first().click();
-	await page.getByRole('button', { name: 'Player Token' }).last().click();
+	await page.getByRole('button', { name: 'Player token' }).first().click();
+	await page.getByRole('button', { name: 'Player token' }).last().click();
 	await expect
 		.poll(async () => {
 			const t = await tokenInfo(page);

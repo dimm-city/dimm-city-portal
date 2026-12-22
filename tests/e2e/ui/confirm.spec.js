@@ -82,7 +82,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 	await expect.poll(() => fogList(host)).toEqual([]);
 });
 
-test('End Session asks in the Portal dialog: yes ends it for everyone, every way of saying no keeps it', async ({
+test('End session asks in the Portal dialog: yes ends it for everyone, every way of saying no keeps it', async ({
 	participant,
 	app
 }) => {
@@ -90,36 +90,36 @@ test('End Session asks in the Portal dialog: yes ends it for everyone, every way
 	const [ari] = players;
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
-		await host.getByRole('button', { name: 'End Session' }).click();
-		await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End Session', 'Cancel');
+		await host.getByRole('button', { name: 'End session' }).click();
+		await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await state(host)).inSession, way).toBe(true);
 		expect((await state(ari)).inSession, way).toBe(true);
 	}
 
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End Session', 'Cancel');
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expectAsking(host, 'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.', 'End session', 'Cancel');
 	await yes(host).click();
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 });
 
-test('Leave Table asks in the Portal dialog: yes leaves, every way of saying no stays', async ({ participant, app }) => {
+test('Leave table asks in the Portal dialog: yes leaves, every way of saying no stays', async ({ participant, app }) => {
 	const { host, players } = await table(participant, app, ['Ari'], ['Ari']);
 	const [ari] = players;
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
-		await ari.getByRole('button', { name: 'Leave Table' }).click();
-		await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Table', 'Cancel');
+		await ari.getByRole('button', { name: 'Leave table' }).click();
+		await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 		await say(ari);
 		await expect(open(ari), way).toHaveCount(0);
 		expect((await state(ari)).inSession, way).toBe(true);
 		expect((await state(host)).players.map((p) => p.name), way).toEqual(['Ari']);
 	}
 
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Table', 'Cancel');
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 	await yes(ari).click();
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
@@ -131,7 +131,7 @@ async function playerLeaves(participant, app, id, name) {
 	await joinSession(page, app.url, id, name);
 	await placeToken(page);
 	const { tokenComponentId } = await inApp(page, ({ m, g }) => g(m.player));
-	await page.getByRole('button', { name: 'Leave Table' }).click();
+	await page.getByRole('button', { name: 'Leave table' }).click();
 	return tokenComponentId;
 }
 
@@ -175,9 +175,9 @@ test('window.confirm is never called by any of the four questions', async ({ par
 	await host.getByRole('button', { name: 'Clear fog' }).click();
 	await expect.poll(() => fogList(host)).toEqual([]);
 	await placeToken(ari);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => host.evaluate(() => window.__confirms.length)).toBe(2);
-	await host.getByRole('button', { name: 'End Session' }).click();
+	await host.getByRole('button', { name: 'End session' }).click();
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	expect(await host.evaluate(() => window.__confirms)).toEqual([
 		'Clear all the fog for everyone?',
@@ -197,8 +197,8 @@ test('two players leave together: two questions, the second after the first is a
 	const asked = (name) => `${name} left the table. Remove their token from the board?`;
 	// Both leave while the host's page holds its answer back.
 	await Promise.all([
-		ari.getByRole('button', { name: 'Leave Table' }).click(),
-		bo.getByRole('button', { name: 'Leave Table' }).click()
+		ari.getByRole('button', { name: 'Leave table' }).click(),
+		bo.getByRole('button', { name: 'Leave table' }).click()
 	]);
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 	const first = await message(host).textContent();
@@ -219,17 +219,17 @@ test('a question open on a player\'s page closes when the host ends the session,
 }) => {
 	const { host, players, id } = await table(participant, app, ['Ari'], ['Ari']);
 	const [ari] = players;
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Table', 'Cancel');
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 
-	await host.getByRole('button', { name: 'End Session' }).click(); // answered yes by the fixture
+	await host.getByRole('button', { name: 'End session' }).click(); // answered yes by the fixture
 	await expect(ari.getByLabel('Your Name')).toBeVisible();
 	await expect(open(ari)).toHaveCount(0);
 
 	// A new session on the same page: nothing is asked.
 	const second = await createSession(host, app.url, 'Dana', 'Second Game');
 	await joinSession(ari, app.url, second, 'Ari');
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
 	await expect(open(ari)).toHaveCount(0);
 	expect(id).not.toBe(second);
 });
@@ -248,7 +248,7 @@ test('the token is already gone when yes is pressed: nothing happens and no page
 	await expect.poll(() => hostHas(tab, tokenComponentId)).toBe(true);
 	await tab.evaluate(() => (window.__confirmAnswer = 'yes'));
 
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect(open(host)).toBeVisible();
 	// The second tab removes the token (it answers yes by itself), then the first answers yes.
 	await expect.poll(() => hostHas(tab, tokenComponentId)).toBe(false);
@@ -266,10 +266,10 @@ test('focus is on the dialog when the question opens and back on the toolbar but
 }) => {
 	const { players } = await table(participant, app, ['Ari'], ['Ari']);
 	const [ari] = players;
-	const leave = ari.getByRole('button', { name: 'Leave Table' });
+	const leave = ari.getByRole('button', { name: 'Leave table' });
 	await leave.focus();
 	await leave.click();
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave Table', 'Cancel');
+	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
 	await expect(open(ari)).toBeFocused();
 	await ari.keyboard.press('Escape');
 	await expect(open(ari)).toHaveCount(0);
@@ -286,7 +286,7 @@ test('at 320 px the dialog and both buttons are inside the window, and a name wi
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, name);
 	await placeToken(ari);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	const text = `${name} left the table. Remove their token from the board?`;
 	await expect(message(host)).toHaveText(text);
 	expect(await message(host).locator('b').count()).toBe(0);

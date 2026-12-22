@@ -489,8 +489,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const END_QUESTION =
 		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
-		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
-			ask(END_QUESTION, 'End Session', 'Cancel').then((yes) => yes && endSession());
+		toolbar.addActionButton({ label: 'End session', icon: EndIcon }, () => {
+			ask(END_QUESTION, 'End session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>
@@ -515,10 +515,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		toolbar.addDefaultEditorControlWidgets();
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
-		toolbar.addTaggedActionButton(['players'], { label: 'players', icon: PeopleIcon }, () => {
+		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
 			showPlayerList.set(true);
 		});
-		toolbar.addTaggedActionButton(['invite'], { label: 'invite', icon: ShareIcon }, copySessionUrl);
+		toolbar.addTaggedActionButton(['invite'], { label: 'Invite', icon: ShareIcon }, copySessionUrl);
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
@@ -527,14 +527,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			}
 		);
 	} else {
-		toolbar.addActionButton({ label: 'Leave Table', icon: LeaveIcon }, () => {
-			ask('Are you sure you want to leave?', 'Leave Table', 'Cancel').then((yes) => yes && leaveSession());
+		toolbar.addActionButton({ label: 'Leave table', icon: LeaveIcon }, () => {
+			ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
 		});
-		toolbar.addTaggedActionButton(['players'], { label: 'players', icon: PeopleIcon }, () => {
+		toolbar.addTaggedActionButton(['players'], { label: 'Players', icon: PeopleIcon }, () => {
 			showPlayerList.set(true);
 		});
 		toolbar.addWidget(
-			new SvelteWidget(_editor, 'Player Token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
+			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
 		if (!selectionTool) throw new Error('No selection tool found');
 		toolbar.addWidget(
@@ -549,7 +549,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
 	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
-	const chatButton = toolbar.addActionButton({ label: 'chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
+	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
 	let chatWasOpen = false;
 	listeners.push(
 		{
@@ -558,9 +558,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				else chatButton.removeCSSClassFromContainer('has-unread');
 				// The mark is a dot; the accessible name says it too.
 				const button = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find(
-					(b) => b.querySelector('label')?.textContent === 'chat'
+					(b) => b.querySelector('label')?.textContent === 'Chat'
 				);
-				if (unread > 0) button?.setAttribute('aria-label', `chat, ${unread} unread`);
+				if (unread > 0) button?.setAttribute('aria-label', `Chat, ${unread} unread`);
 				else button?.removeAttribute('aria-label');
 			})
 		},
@@ -572,7 +572,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			})
 		}
 	);
-	toolbar.addWidget(new SvelteWidget(_editor, 'Roll Dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
+	toolbar.addWidget(new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
 
 	editor.set(_editor);
 

@@ -338,3 +338,11 @@
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-internalWidgetId--pen>.toolbar-button>svg.toolbar-icon {
     filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
 }
+
+/* A button's name shows at once, on hover and on keyboard focus: js-draw faded it in after a second on hover, and hid it
+   again on focus */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-element .toolbar-toolContainer .toolbar-button:is(:hover, :focus-visible)>label {
+    animation: none;
+    transition: none;
+    opacity: 1;
+}

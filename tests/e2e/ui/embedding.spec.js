@@ -44,8 +44,8 @@ test('a refusal in the middle of a session keeps the invite link in the address,
 	// connected again, then the session is ended: the bare path
 	refuse = false;
 	await page.getByRole('button', { name: 'Join', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'End Session' })).toBeVisible();
-	await page.getByRole('button', { name: 'End Session' }).click();
+	await expect(page.getByRole('button', { name: 'End session' })).toBeVisible();
+	await page.getByRole('button', { name: 'End session' }).click();
 	await expect.poll(() => bare(page)).toBe('/');
 });
 
@@ -82,7 +82,7 @@ test('a player who joins by the invite link has it in the address, and a leave g
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect.poll(() => bare(ari)).toBe(`/?mode=join&session=${id}`);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect(ari.getByLabel('Table Name')).toBeVisible();
 	await expect.poll(() => bare(ari)).toBe('/');
 });
