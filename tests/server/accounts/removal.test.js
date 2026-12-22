@@ -120,3 +120,21 @@ test('a locked table takes nobody new, guest or signed in, while a seat held com
 	assert.deepEqual(await lock(host, false), { ok: true, locked: false });
 	assert.ok((await join(await t.connect(), room, 'Pip')).joined, 'unlocked');
 });
+
+test('a removed person cannot take a guest seat back into their account by claiming it, until the host lets them back in', async () => {
+	const t = await accounts();
+	const host = await t.connect(await as(t, 'Hana'));
+	const created = await createSession(host, 'Night');
+	const room = created.sessionId;
+	// Bo holds a guest seat's credentials in one browser and joins with the account in another.
+	const guest = (await join(await t.connect(), room, 'Bobby')).joined;
+	const boCookie = await as(t, 'Bo');
+	const seat = (await join(await t.connect(boCookie), room)).joined.player.id;
+	assert.equal((await remove(host, created, seat)).ok, true);
+	await until(() => lastRemoved(host)?.length === 1, 'the host to be told');
+
+	const claim = () => t.http('POST', '/accounts/claim', { cookie: boCookie, body: { seats: [{ room, seat: guest.player.id, secret: guest.secret }] } });
+	assert.deepEqual((await claim()).body, { ok: true, claimed: 0 }, 'removed: the guest seat stays a guest’s');
+	assert.equal((await readmit(host, seat)).ok, true);
+	assert.deepEqual((await claim()).body, { ok: true, claimed: 1 }, 'let back in: the same claim binds it');
+});
