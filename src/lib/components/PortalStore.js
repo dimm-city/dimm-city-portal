@@ -493,7 +493,6 @@ function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
 	leftId = ''; // an acknowledgement lost with the connection
 	if (get(sessionId)) {
-		if (!dropped) toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 		dropped = true;
 		clearTimeout(retryTimer); // the reconnect that follows is answered, and that answer sets the next one
 		connectionStatus.set('offline'); // the chat box waits for the connection

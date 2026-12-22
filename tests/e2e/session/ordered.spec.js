@@ -200,7 +200,7 @@ test('a change over the byte limit but under it in characters is refused on the 
 	expect(answer.ok).toBe(false);
 	expect(answer.error).toMatch(/too large/);
 	expect(await inApp(host, ({ m }) => m.socket.connected)).toBe(true);
-	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/Connection lost/));
+	await expect(host.getByRole('status').filter({ hasText: 'You are offline' })).toHaveCount(0);
 
 	await drawStroke(host, stroke(1));
 	await expectSameCanvas([host, ari], 2);

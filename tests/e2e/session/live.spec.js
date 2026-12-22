@@ -36,6 +36,9 @@ test('a player who goes offline catches up, and the roster follows', { tag: '@sm
 	await ari.context().setOffline(true);
 	await inApp(ari, ({ m }) => m.socket.io.engine.close());
 	await expect.poll(() => connectedOf(host, 'Ari')).toBe(false);
+	// A standing mark while the connection is out, until it is back (Minor 18)
+	const offline = ari.getByRole('status').filter({ hasText: 'You are offline. Reconnecting...' });
+	await expect(offline).toBeVisible();
 	await drawStroke(host, [
 		[600, 400],
 		[700, 450]
@@ -48,6 +51,7 @@ test('a player who goes offline catches up, and the roster follows', { tag: '@sm
 	await expect
 		.poll(async () => (await toasts(ari)).some((t) => /back in the session/.test(t)), { timeout: 20_000 })
 		.toBe(true);
+	await expect(offline).toHaveCount(0);
 });
 
 for (const action of ['Join', 'Create']) {
