@@ -1,6 +1,7 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
+	import { Button } from '@dimm-city/ui';
 	import { ConfirmDialog, Dialog, Notice, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
@@ -11,6 +12,7 @@
 
 	import {
 		connectPortal,
+		copySessionUrl,
 		disconnectPortal,
 		host,
 		inSession,
@@ -20,6 +22,7 @@
 		rejoining,
 		showPlayerList,
 		sessionId,
+		sessionName,
 		sittingEnded,
 		sittingPaused
 	} from './PortalStore.js';
@@ -116,6 +119,13 @@
 			<div class="table-panels">
 				{#if $sittingEnded}<Notice tone="warning" role="status">The session has ended. Nothing more can be played at this table until a new one starts.</Notice>
 				{:else if $sittingPaused}<Notice tone="warning" role="status">The session is paused.</Notice>{/if}
+				<!-- Until someone else is at the table, the host is told the first step -->
+				{#if $isHost && $players.length === 0}
+					<div class="first-step">
+						<Notice>{$sessionName}: no one else is here yet. Invite players with the link.</Notice>
+						<Button variant="primary" onclick={copySessionUrl}>Copy invite link</Button>
+					</div>
+				{/if}
 				<ItemsPanel />
 				<GiftsPanel />
 				<ParticipationsPanel />
@@ -136,6 +146,11 @@
 	/* The toasts stand under the toolbar (its bottom in the window, measured by the editor), clear of the footer and the chat */
 	.portal-container {
 		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
+	}
+	.first-step {
+		display: grid;
+		gap: var(--dc-space-xs);
+		justify-items: start;
 	}
 	.rejoining,
 	.portal-loading {

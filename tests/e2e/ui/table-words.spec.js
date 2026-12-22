@@ -29,3 +29,16 @@ test('invite says the link was copied, and the link is what was copied', async (
 	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('Invite link copied.');
 	expect(await host.evaluate(() => navigator.clipboard.readText())).toContain(`session=${id}`);
 });
+
+test('an empty table tells the host its name and the first step, until a player joins', async ({ participant, app }) => {
+	const host = await participant('host', { permissions: ['clipboard-read', 'clipboard-write'] });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.getByText('Friday Game: no one else is here yet.')).toBeVisible();
+	await host.getByRole('button', { name: 'Copy invite link' }).click();
+	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('Invite link copied.');
+
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect(host.getByText('Friday Game: no one else is here yet.')).toHaveCount(0);
+	await expect(ari.getByText('no one else is here yet', { exact: false })).toHaveCount(0);
+});
