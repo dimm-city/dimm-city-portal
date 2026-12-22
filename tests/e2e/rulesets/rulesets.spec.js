@@ -26,12 +26,14 @@ const SHEET = {
 	}
 };
 
-/** Open table t1 as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links. */
-async function setUp(app) {
+/**
+ * Open the table as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links.
+ * Each test names a table of its own: a worker's tests share one hub, and an invite asked again under the same `op` has no secret.
+ */
+async function setUp(app, room) {
 	await app.hub.ready;
 	const { api, callers } = app.hub;
 	const as = callers.operator;
-	const room = 't1';
 	const opened = await api.rooms.put(as, { room, name: 'Rule table', settings: { ruleset: 'dimm-city' } });
 	expect(opened.ok, JSON.stringify(opened)).toBe(true);
 	const started = await api.sittings.start(as, { room, op: 'start-1' });
@@ -72,7 +74,7 @@ async function enter(participant, name, url) {
 const value = (page, field) => page.locator(`[data-target="rook"] [data-value="${field}"]`);
 
 test('a player spends and uses a card, a refusal says why, and the host awards: each result arrives at the seats that may see it', async ({ participant, app }) => {
-	const links = await setUp(app);
+	const links = await setUp(app, 't1');
 	const ana = await enter(participant, 'ana', links.ana);
 	const host = await enter(participant, 'host', links.host);
 	const bo = await enter(participant, 'bo', links.bo);
@@ -128,7 +130,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 });
 
 test('at 375px with the text twice its size the panel fits the window, every control is large enough and each field has its visible label', async ({ participant, app }) => {
-	const links = await setUp(app);
+	const links = await setUp(app, 't2');
 	const ana = await participant('ana', { viewport: { width: 375, height: 700 } });
 	// The browser's text size at twice its default, as a visitor would set it.
 	await (await ana.context().newCDPSession(ana)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
@@ -157,7 +159,7 @@ test('at 375px with the text twice its size the panel fits the window, every con
 });
 
 test('on a phone an open sheet takes the height under the toolbar, and its name and values stay in view as it scrolls', async ({ participant, app }) => {
-	const links = await setUp(app);
+	const links = await setUp(app, 't3');
 	const ana = await participant('ana', { viewport: { width: 375, height: 812 } });
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
