@@ -1430,15 +1430,19 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
 - Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
-- **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
+- **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
-  `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
-  End Session / Cancel, Leave Session / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, with the back mark), Escape, a
-  click on the backdrop and the close button are no. Focus is on the dialog when it opens (the library's Dialog) and returns to where it
+  `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
+  End session / Cancel, Leave table / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, the quiet outline with the back mark), Escape, a
+  click on the backdrop and the close button ("Close") are no. Focus is on Cancel when it opens (the library's ConfirmDialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
-  checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
-  is cleared and the session ended or left only if the page is still in the session the question was asked in.
+  checked again when given: the fog is cleared and the session ended or left only if the page is still in the session the
+  question was asked in.
+- **A player who left.** The host is told in a toast, "<name> left the table.", with the action Remove token, and the
+  table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
+  is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
+  still on the board and the editor is the live one; the toasts go with the editor.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not

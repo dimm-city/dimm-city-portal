@@ -11,14 +11,15 @@ import {
 	placeToken,
 	rawPost,
 	state,
-	tokenInfo
+	tokenInfo,
+	toasts
 } from '../helpers/portal.js';
 
 // A real, decodable one-pixel image.
 const PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-const ASK_ARI = 'Ari left the table. Remove their token from the board?';
+const ARI_LEFT = 'Ari left the table.';
 
 /** A host and two players in one session. */
 async function table(participant, app) {
@@ -31,18 +32,10 @@ async function table(participant, app) {
 	return { host, ari, bo, id };
 }
 
-/**
- * Answer every question the Portal asks on the page with `answer` and keep what was asked in `window.__confirms`,
- * so a test reads the record instead of racing the dialog.
- */
-function answerConfirms(page, answer) {
-	return page.evaluate((yes) => {
-		window.__confirms = [];
-		window.__confirmAnswer = yes ? 'yes' : 'no';
-	}, answer);
-}
-
-const confirms = (page) => page.evaluate(() => window.__confirms.slice());
+/** The toasts on the page that say a player left. @param {import('@playwright/test').Page} page */
+const offers = async (page) => (await toasts(page)).filter((t) => t.endsWith(' left the table.'));
+/** The toast that says `name` left. @param {import('@playwright/test').Page} page @param {string} name */
+const offer = (page, name) => page.locator('.dcg-toast', { hasText: `${name} left the table.` });
 
 test('a saved scene leaves out tokens by id: a host image labelled like a token stays', async ({
 	participant,
@@ -71,7 +64,7 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 	expect(saved.elements.map((e) => e.id)).toEqual(['host-image']);
 });
 
-test('a player leaves and the host accepts the prompt: the token goes from every client', async ({
+test('a player leaves and the host presses Remove token in the toast: the token goes from every client', async ({
 	participant,
 	app
 }) => {
@@ -84,10 +77,12 @@ test('a player leaves and the host accepts the prompt: the token goes from every
 	await expect
 		.poll(async () => (await state(bo)).players.find((p) => p.name === 'Ari')?.tokenComponentId)
 		.toBe(tokenComponentId);
-	await answerConfirms(host, true);
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
+	// A toast with its action, not a dialog: the table goes on
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
+	await expect(host.locator('dialog[open]')).toHaveCount(0);
 	await expect.poll(async () => (await elements(host)).length).toBe(1);
 	await expectSameCanvas([host, bo], 1);
 	expect((await elements(bo)).map((e) => e.id)).not.toContain(tokenComponentId);
@@ -98,7 +93,7 @@ test('a player leaves and the host accepts the prompt: the token goes from every
 	expect((await elements(bo)).map((e) => e.id)).toContain(tokenComponentId);
 });
 
-test('a player leaves and the host declines: the token stays on every client', async ({
+test('a player leaves and the host dismisses the toast: the token stays on every client', async ({
 	participant,
 	app
 }) => {
@@ -107,67 +102,63 @@ test('a player leaves and the host declines: the token stays on every client', a
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
 	const { tokenComponentId } = await tokenInfo(ari);
-	await answerConfirms(host, false);
-	await answerConfirms(bo, true);
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
-	await expect.poll(() => confirms(host)).toHaveLength(1);
+	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
 		.toEqual(['Bo']);
 	await expectSameCanvas([host, bo], 2);
 	expect((await elements(host)).map((e) => e.id)).toContain(tokenComponentId);
-	// Only the host is asked.
-	expect(await confirms(bo)).toEqual([]);
+	// Only the host is offered it.
+	expect(await offers(bo)).toEqual([]);
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(2);
 });
 
-test('a question the host declined is not asked again when the next player leaves', async ({ participant, app }) => {
+test('each leaver is offered once, and a toast left unanswered removes nothing', async ({ participant, app }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
-	await answerConfirms(host, false);
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
-	await expect.poll(() => confirms(host)).toEqual([ASK_ARI]);
+	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
 	await bo.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 
-	// The roster has changed, and the question about each leaver was asked exactly once.
-	expect(await confirms(host)).toEqual([ASK_ARI, 'Bo left the table. Remove their token from the board?']);
+	// The roster has changed, and each leaver was offered exactly once; both toasts wait for an answer.
+	await expect.poll(() => offers(host)).toEqual([ARI_LEFT, 'Bo left the table.']);
+	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(2);
 	await expectSameCanvas([host], 2);
 	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
 });
 
-test('a host who was offline while the player left is asked once they are back', async ({ participant, app }) => {
+test('a host who was offline while the player left is offered it once they are back', async ({ participant, app }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 1);
-	await answerConfirms(host, true);
 
 	await host.context().setOffline(true);
 	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await confirms(host)).toEqual([]);
+	expect(await offers(host)).toEqual([]);
 
 	await host.context().setOffline(false);
-	await expect.poll(() => confirms(host), { timeout: 30_000 }).toEqual([
-		'Ari left the table. Remove their token from the board?'
-	]);
+	await expect.poll(() => offers(host), { timeout: 30_000 }).toEqual([ARI_LEFT]);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expectSameCanvas([host, bo], 0);
 });
 
-test('a departure that arrives while the host canvas is catching up is asked about once the catch-up is done', async ({
+test('a departure that arrives while the host canvas is catching up is offered once the catch-up is done', async ({
 	participant,
 	app
 }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 1);
-	await answerConfirms(host, true);
 
 	// Hold the host's next catch-up (the one after the reconnect) until the test lets it go.
 	await inApp(host, ({ m }) => {
@@ -185,9 +176,51 @@ test('a departure that arrives while the host canvas is catching up is asked abo
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await confirms(host), 'nothing is asked while the canvas is catching up').toEqual([]);
+	expect(await offers(host), 'nothing is offered while the canvas is catching up').toEqual([]);
 
 	await host.evaluate(() => window.__held.forEach((release) => release()));
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
+	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expectSameCanvas([host, bo], 0);
+});
+
+test('the token is already gone when Remove token is pressed: nothing happens and no page error is raised', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, id } = await table(participant, app);
+	await placeToken(ari);
+	const { tokenComponentId } = await tokenInfo(ari);
+	const tab = await host.context().newPage();
+	await tab.goto(`${app.url}/?session=${id}`);
+	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
+	const has = (page) => inApp(page, ({ ed }, tid) => !!ed?.image.lookupElement(tid), tokenComponentId);
+	await expect.poll(() => has(tab)).toBe(true);
+
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// The second tab removes the token, then the first presses Remove token.
+	await offer(tab, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect.poll(() => has(host)).toBe(false);
+	const before = await inApp(host, ({ ed }) => ed.history.undoStackSize);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
+	expect(await inApp(host, ({ ed }) => ed.history.undoStackSize)).toBe(before);
+});
+
+test('a leaver\'s name with markup is shown as text in the toast, and the toast goes when the host ends the session', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const name = '<b>Ari</b>';
+	await joinSession(ari, app.url, id, name);
+	await placeToken(ari);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expect(offer(host, name)).toBeVisible();
+	await expect(offer(host, name).locator('b')).toHaveCount(0);
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
 });

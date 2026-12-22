@@ -41,6 +41,7 @@ import {
 	setRebuildHandler
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
+import { toast, toasts } from '../toast.js';
 import {
 	ChatIcon,
 	DiceIcon,
@@ -375,9 +376,13 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	if (isHost) {
-		// A player left for good: offer to take their token off the board, once the canvas has caught up with
-		// the hub (a fresh editor is empty until then). Asked once: the store is emptied as it is read.
+		// A player left for good: a toast offers to take their token off the board, once the canvas has caught up with
+		// the hub (a fresh editor is empty until then). Offered once: the store is emptied as it is read. The toasts go
+		// with the editor.
 		canvasCurrent.set(false);
+		/** @type {number[]} */
+		const offers = [];
+		listeners.push({ remove: () => offers.forEach((id) => toasts.dismiss(id)) });
 		const unsubscribe = derived([departures, canvasCurrent], ([left, current]) => (current ? left : [])).subscribe(
 			(left) => {
 				if (left.length === 0) return;
@@ -386,11 +391,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					// With two host tabs the first one may already have removed it.
 					const comp = _editor.image.lookupElement(tokenComponentId);
 					if (!comp || destroyed) continue;
-					ask(`${name} left the table. Remove their token from the board?`, 'Remove Token', 'Keep Token').then((yes) => {
-						// Asked while the page went on: the token may be gone, or this editor.
+					const offer = () => {
+						// Pressed while the page went on: the token may be gone.
 						const still = _editor.image.lookupElement(tokenComponentId);
-						if (yes && !destroyed && still) _editor.dispatch(new Erase([still]));
-					});
+						if (!destroyed && still) _editor.dispatch(new Erase([still]));
+					};
+					offers.push(toast.push(`${name} left the table.`, { action: { label: 'Remove token', onaction: offer } }));
 				}
 			}
 		);
