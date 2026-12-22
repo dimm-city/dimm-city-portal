@@ -81,3 +81,21 @@ test('a table whose first sitting has not started yet shows no ended line', asyn
 	await expect.poll(async () => (await state(host)).inSession).toBe(true);
 	await expect(host.getByRole('status').filter({ hasText: 'The sitting has ended.' })).toHaveCount(0);
 });
+
+test('two messages sent at once and both refused are both kept in the box', async ({ participant, app }) => {
+	const { api, as, fence, ana } = await managedTable(participant, app, 'p2');
+	expect((await api.sittings.pause(as, { ...fence, op: 'p2-pause' })).state).toBe('paused');
+	await expect(pausedLine(ana)).toBeVisible();
+	await ana.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
+	// Both are sent before the hub answers the first.
+	await box.evaluate((el) => {
+		const input = /** @type {HTMLInputElement} */ (el);
+		for (const text of ['first one', 'second one']) {
+			input.value = text;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.form?.requestSubmit();
+		}
+	});
+	await expect(box).toHaveValue('first one second one');
+});

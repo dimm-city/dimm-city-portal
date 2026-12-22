@@ -36,8 +36,9 @@
 		const sent = text;
 		text = '';
 		input?.focus();
-		// A message the hub refuses (sent too fast, the sitting paused) comes back to the box to send again, unless another is being typed.
-		if (!(await sendChat(sent)) && !text) text = sent;
+		// A message the hub refuses (sent too fast, the sitting paused) comes back to the box to send again, after what is there:
+		// nothing typed is lost.
+		if (!(await sendChat(sent))) text = text ? `${text} ${sent}` : sent;
 	}
 
 	/** @param {KeyboardEvent} event */

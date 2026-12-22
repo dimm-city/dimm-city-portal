@@ -67,14 +67,15 @@ test('a message the hub refuses stays in the box to send again', async ({ partic
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await openChat(host);
-	// A seat may send a burst of 10, then one every 2 seconds: send until the hub refuses one.
-	const refused = async () => (await toasts(host)).some((t) => /Too many requests/.test(t));
+	// A seat may send a burst of 10, then one every 2 seconds: send until the hub refuses one. Each is answered before the next:
+	// it is in the log, or back in the box.
 	let n = 0;
 	for (; n < 20; n++) {
 		await say(host, `line ${n}`);
-		await expect.poll(async () => (await textbox(host).inputValue()) === '' || (await refused())).toBe(true);
+		await expect.poll(async () => (await log(host).locator('p').count()) === n + 1 || (await textbox(host).inputValue()) !== '').toBe(true);
 		if ((await textbox(host).inputValue()) !== '') break;
 	}
+	expect((await toasts(host)).some((t) => /Too many requests/.test(t))).toBe(true);
 	expect(n).toBeLessThan(20);
 	await expect(textbox(host)).toHaveValue(`line ${n}`);
 	await expect(log(host).locator('p')).not.toContainText([`line ${n}`]);
