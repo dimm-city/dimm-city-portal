@@ -1434,7 +1434,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
+- Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
 - **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
@@ -1492,10 +1492,6 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
-- **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
-  element is on the host's canvas, the host is asked in the question dialog (above): "<name> left the session. Remove their
-  token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
-  stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
   what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
   the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
