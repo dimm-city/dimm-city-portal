@@ -459,3 +459,21 @@ test('on a 320 px phone at twice the text size the Pen menu opens under the tool
 	await menu.evaluate((m) => (m.scrollTop = m.scrollHeight));
 	await expect(menu.locator('button').last()).toBeInViewport();
 });
+
+test('on a 1440 px window a tool’s menu opens under the toolbar, at the end where the tools are', async ({ participant, app }) => {
+	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = page.locator('.toolbar-edgemenu');
+	await expect(page.locator('.dice-menu')).toBeVisible();
+	const toolbarBottom = await page.locator('.toolbar-root').evaluate((t) => t.getBoundingClientRect().bottom);
+	await expect
+		.poll(async () => {
+			const box = await menu.boundingBox();
+			return box.y >= toolbarBottom && box.y < toolbarBottom + 40 && box.x + box.width > 1440 - 48;
+		})
+		.toBe(true);
+	// The drag handle still closes it
+	await page.locator('.toolbar-edgemenu > button.drag-elem').click();
+	await expect(page.locator('.dice-menu')).toBeHidden();
+});

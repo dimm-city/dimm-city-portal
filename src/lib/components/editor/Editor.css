@@ -365,3 +365,14 @@
     animation: none;
     opacity: 1;
 }
+
+/* On a wide window a tool's menu opens under the toolbar, at the end where the tools are, not as a sheet at the bottom
+   centre far from its button. On a phone it stays js-draw's sheet at the bottom, under the thumb. */
+@media (min-width: 64em) {
+    .portal-container div.toolbar-edgemenu-container {
+        flex-direction: column;
+        align-items: flex-end;
+        padding-block-start: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
+        padding-inline-end: var(--dc-space-md);
+    }
+}
