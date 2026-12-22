@@ -302,9 +302,9 @@
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 		{#if sitting !== 'closed'}
-			<Card title="Sitting" headingLevel={3}>
+			<Card title="Session" headingLevel={3}>
 				<p>
-					{#if sitting === 'none'}No sitting has been played at this table.
+					{#if sitting === 'none'}No session has been played at this table.
 					{:else if sitting === 'ended'}The last session has ended.
 					{:else if sitting === 'paused'}The session is paused: nothing is accepted until it is resumed.
 					{:else}A session is running.{/if}

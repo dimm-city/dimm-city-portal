@@ -150,7 +150,7 @@
 			<form onsubmit={importTable}>
 				<Field label="Id for the imported table" hint="The table is opened from the export under this id." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={importId} required />
 				<label class="file">
-					Room export (a JSON file)
+					Table export (a JSON file)
 					<input type="file" accept="application/json,.json" bind:files={importFiles} required />
 				</label>
 				<Button type="submit">Import the table</Button>

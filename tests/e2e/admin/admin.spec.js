@@ -161,7 +161,7 @@ test.describe('a table, from open to delete', () => {
 		await page.getByRole('link', { name: 'All tables' }).click();
 		await expect(page.getByRole('list', { name: 'Tables' })).toContainText('Friday Night');
 		await page.getByLabel('Id for the imported table').fill('friday-again');
-		await page.getByLabel('Room export (a JSON file)').setInputFiles(exported);
+		await page.getByLabel('Table export (a JSON file)').setInputFiles(exported);
 		await page.getByRole('button', { name: 'Import the table' }).click();
 		await expect(page.getByRole('heading', { name: 'friday-again', exact: true })).toBeVisible();
 		await expect(page.locator('[data-seat="ana"]')).toContainText('Ana');
@@ -246,6 +246,9 @@ test.describe('a host is handed a link before the first Start', () => {
 		await operatorSignsIn(operator, app);
 		await openTable(operator, 'early', 'Early Table');
 		await expect(stateOf(operator)).toHaveAttribute('data-state', 'none');
+		// The table's play is a session, in the card's title and its words
+		await expect(operator.getByRole('heading', { name: 'Session', exact: true })).toBeVisible();
+		await expect(operator.getByText('No session has been played at this table.')).toBeVisible();
 		await operator.getByRole('button', { name: 'New host links' }).click();
 		const hostLink = await operator.getByLabel('Host panel link').inputValue();
 		const host = await participant('host');
