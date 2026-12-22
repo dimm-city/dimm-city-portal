@@ -508,6 +508,19 @@ describe('the file store', () => {
 		assert.deepEqual((await fs.readdir(path.join(dir, id))).sort(), ['chat.1.json', 'commands.ndjson', 'diceRolls.1.json', 'fog.1.json', 'meta.json', 'snapshot.json']);
 	});
 
+	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir);
+		await store.saveMeta(id, meta);
+		await fs.writeFile(path.join(dir, id, 'chat.9.json'), '[]'); // written before a crash, never named by meta.json
+		await fs.mkdir(path.join(dir, id, 'diceRolls.4.json')); // cannot be removed as a file
+		await store.saveMeta(id, { ...meta, chat: [{ id: 1, text: 'hi' }] });
+		const names = (await fs.readdir(path.join(dir, id))).sort();
+		assert.deepEqual(names.filter((n) => n.startsWith('chat.')), ['chat.2.json']);
+		assert.deepEqual(names.filter((n) => n.startsWith('diceRolls.')), ['diceRolls.2.json', 'diceRolls.4.json']);
+		assert.deepEqual((await store.load(id)).meta.chat, [{ id: 1, text: 'hi' }]);
+	});
+
 	test('a cut-off last line is ignored, and the next command is not lost to it', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);

@@ -128,7 +128,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		/**
 		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
 		 * the file of each part, replaced in one step. That rename is the write: a crash before it leaves the files `meta.json` named
-		 * before, and a part the write does not carry keeps its file. The files it no longer names go after it.
+		 * before, and a part the write does not carry keeps its file. The files of a part written that `meta.json` no longer names go
+		 * after it; that cleanup cannot fail the write, and one a crash left behind goes with the part's next write.
 		 * @param {string} id @param {Record<string, any>} meta
 		 */
 		async saveMeta(id, meta) {
@@ -146,7 +147,12 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 				delete core[part];
 			}
 			await replace(file, { ...core, parts });
-			for (const part of META_PARTS) if (part in meta && before[part]) await rm(path.join(dir, `${part}.${before[part]}.json`), { force: true });
+			const written = META_PARTS.filter((part) => part in meta);
+			const stale = (await readdir(dir).catch(() => [])).filter((name) => {
+				const [part, n] = name.split('.');
+				return written.includes(/** @type {any} */ (part)) && name === `${part}.${n}.json` && Number(n) !== parts[part];
+			});
+			await Promise.all(stale.map((name) => rm(path.join(dir, name), { force: true }).catch(() => {})));
 		},
 		/** Each command starts a new line, so a line cut off by a crash cannot swallow the next one. @param {string} id @param {Record<string, any>} command */
 		async appendCommand(id, command) {
