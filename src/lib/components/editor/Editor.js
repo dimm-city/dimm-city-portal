@@ -97,7 +97,9 @@ function restrictToolsForPlayer(_editor) {
 export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
-		iconProvider: new BootstrapIconProvider()
+		iconProvider: new BootstrapIconProvider(),
+		// The image menu's button says what it does
+		localization: { submit: 'Place on the board' }
 	});
 
 	let destroyed = false;

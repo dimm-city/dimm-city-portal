@@ -218,3 +218,16 @@ test('the rule set field is as wide as the card under it, with room under Your t
 	const label = await page.locator('.rule-set label').first().boundingBox();
 	expect(label.y - (link.y + link.height)).toBeGreaterThanOrEqual(8);
 });
+
+test('the image menu’s button says it places the picture on the board', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const image = host.getByRole('button', { name: 'Image', exact: true });
+	await image.click();
+	if (!(await host.locator('.toolbar-edgemenu').isVisible())) await image.click();
+	// A 1x1 PNG: the button shows once a picture is chosen
+	const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+	await host.locator('.toolbar-edgemenu input[type="file"]').setInputFiles({ name: 'map.png', mimeType: 'image/png', buffer: png });
+	await expect(host.locator('.toolbar-edgemenu').getByRole('button', { name: 'Place on the board' })).toBeVisible();
+	await expect(host.locator('.toolbar-edgemenu').getByRole('button', { name: 'Submit' })).toHaveCount(0);
+});
