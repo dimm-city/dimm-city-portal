@@ -183,6 +183,13 @@ export function createPortalServer(io, options = {}) {
 			return createAccounts({ signIns });
 		});
 		await readAdmin();
+		// A table deleted is gone from the admin state before its folder is removed: a stop in between leaves the folder, which no
+		// sweep looks at (an API table's is the site's). Each start removes the folders of the ids that are gone.
+		for (const id of admin.gone.keys()) {
+			adminState.apiIds.add(id);
+			await storage?.remove(id).catch((e) => console.error('Portal could not remove a deleted table', e));
+			adminState.apiIds.delete(id);
+		}
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 

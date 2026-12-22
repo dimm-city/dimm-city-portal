@@ -114,6 +114,44 @@ describe('a table’s parts in files of their own', () => {
 	});
 });
 
+describe('what a stop leaves behind is removed later', () => {
+	test('a deleted table whose folder was not removed loses it at the next start', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		let removals = 0;
+		let failing = true;
+		const storage = { ...real, remove: async (id) => (removals++, failing ? Promise.reject(new Error('disk gone')) : real.remove(id)) };
+		const t = await world({ storage });
+		const room = await tableDir(dir);
+		void t.api.call(t.site.key, 'DELETE', '/rooms/c12');
+		await until(() => removals > 0, 'the removal to be tried');
+		failing = false;
+		assert.ok(await fs.stat(room), 'the folder is still there');
+		await t.restart();
+		await t.api.hub.ready;
+		await assert.rejects(fs.stat(room), { code: 'ENOENT' });
+		await t.close();
+	});
+
+	test('the record a close discarded, left by a removal that failed, goes when the table is next loaded', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		let failing = true;
+		const storage = { ...real, removeRecord: async (...a) => (failing ? Promise.reject(new Error('disk gone')) : real.removeRecord(...a)) };
+		const t = await world({ storage });
+		assert.equal((await t.register('hero')).status, 200);
+		const record = path.join(await tableDir(dir), 'records', `${t.table.sitting}.ndjson`);
+		assert.ok(await fs.stat(record));
+		assert.equal((await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' })).status, 200);
+		failing = false;
+		await t.restart();
+		assert.ok(await fs.stat(record), 'still there after the failed removal');
+		assert.equal((await t.view()).state, 'closed');
+		await until(async () => !(await fs.stat(record).catch(() => null)), 'the record to be removed');
+		await t.close();
+	});
+});
+
 describe('where a record is kept', () => {
 	test('a sitting’s operations are appended to a file of their own, the bytes served, and the table’s metadata does not hold them', async () => {
 		const dir = await tmpDir();
