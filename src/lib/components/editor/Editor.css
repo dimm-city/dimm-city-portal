@@ -333,9 +333,10 @@
     }
 }
 
-/* js-draw paints a pen's icon in the pen's colour (an inline style): a light pen (yellow) all but disappears on the
-   light board, so every pen icon gets a thin outline in the toolbar's own text colour */
-.portal-container .editor-container .toolbar-edge-toolbar .toolbar-internalWidgetId--pen>.toolbar-button>svg.toolbar-icon {
+/* js-draw paints a pen's icon, and the text tool's, in its colour (an inline style): a light pen (yellow) all but
+   disappears on the light board, the dark purple text on the dark one, so each gets a thin outline in the toolbar's own
+   text colour */
+.portal-container .editor-container .toolbar-edge-toolbar :is(.toolbar-internalWidgetId--pen, .toolbar-internalWidgetId--text-tool-widget)>.toolbar-button>svg.toolbar-icon {
     filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
 }
 

@@ -336,3 +336,12 @@ test('the line above the front page’s title is as large as the body text', asy
 	]);
 	expect(sizes[0]).toBeGreaterThanOrEqual(sizes[1]);
 });
+
+test('the text tool’s icon, drawn in the text’s colour, has the pens’ outline in the toolbar’s text colour, so it shows on a dark toolbar', async ({ participant, app }) => {
+	const host = await participant('host', { colorScheme: 'dark' });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const filterOf = (widget) => host.locator(`.toolbar-internalWidgetId--${widget} > .toolbar-button > svg.toolbar-icon`).first().evaluate((i) => getComputedStyle(i).filter);
+	const pen = await filterOf('pen');
+	expect(pen).toContain('drop-shadow');
+	expect(await filterOf('text-tool-widget')).toBe(pen);
+});
