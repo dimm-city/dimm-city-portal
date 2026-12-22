@@ -117,23 +117,46 @@ test('a player leaves and the host dismisses the toast: the token stays on every
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(2);
 });
 
-test('each leaver is offered once, and a toast left unanswered removes nothing', async ({ participant, app }) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await placeToken(bo);
-	await expectSameCanvas([host, ari, bo], 2);
+test('every leaver is named in one toast, offered once, and the table\'s other toasts still show', async ({ participant, app }) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	for (const page of [ari, bo, cy]) await placeToken(page);
+	await expectSameCanvas([host, ari, bo, cy], 3);
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
 
 	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(1);
 	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await cy.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 
-	// The roster has changed, and each leaver was offered exactly once; both toasts wait for an answer.
-	await expect.poll(() => offers(host)).toEqual([ARI_LEFT, 'Bo left the table.']);
-	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(2);
-	await expectSameCanvas([host], 2);
+	// A further leaver replaces the toast with one that names them too: one toast, one action, for all three.
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Ari, Bo and Cy left the table.']);
+	await expect(host.getByRole('button', { name: 'Remove tokens' })).toHaveCount(1);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(0);
+	// Left unanswered, it removes nothing, and a roll's toast is still shown beside it.
 	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.locator('.dice-menu').getByRole('button', { name: '1d20', exact: true }).click();
+	await expect(host.locator('.dcg-toast', { hasText: 'Dana rolled 1d20' })).toBeVisible({ timeout: 45_000 });
+
+	await host.getByRole('button', { name: 'Remove tokens' }).click();
+	await expectSameCanvas([host], 0);
+});
+
+test('a leaver after the toast was dismissed gets a toast of their own', async ({ participant, app }) => {
+	const { host, ari, bo } = await table(participant, app);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Bo left the table.']);
+	await offer(host, 'Bo').getByRole('button', { name: 'Remove token', exact: true }).click();
+	await expectSameCanvas([host], 1);
 });
 
 test('a host who was offline while the player left is offered it once they are back', async ({ participant, app }) => {
@@ -281,4 +304,52 @@ test('a player seated when a scene loads, and one who joins it, each get a token
 	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
 	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.tokenWanted))).toBe(false);
 	expect(await hasToken(bo)).toBe(false);
+});
+
+/** The names drawn on the board in its next render, each with where it stands. @param {import('@playwright/test').Page} page */
+const drawnNames = (page) =>
+	inApp(page, async ({ ed }) => {
+		const renderer = ed.display.getDryInkRenderer();
+		const names = [];
+		const draw = renderer.drawText;
+		renderer.drawText = function (text, transform, style) {
+			// Where the start of its baseline stands on the board: the translation of its transform
+			const m = transform.toArray();
+			names.push({ text, at: { x: m[2], y: m[5] } });
+			return draw.call(this, text, transform, style);
+		};
+		ed.rerender();
+		renderer.drawText = draw;
+		return names;
+	});
+
+test('each seat\'s token has its seat\'s name under it, part of the token, cut with an ellipsis when long (M16)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const long = 'Bartholomew the Exceedingly Long-Named';
+	const bo = await participant('bo');
+	await joinSession(ari, app.url, id, 'Ari');
+	await joinSession(bo, app.url, id, long);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	const ariToken = (await tokenInfo(ari)).tokenComponentId;
+	const boToken = (await tokenInfo(bo)).tokenComponentId;
+	// The name is drawn in the token's own box, under its picture: the box takes it in, so it moves and is selected with the token
+	const box = (page, tokenId) => inApp(page, ({ ed }, t) => { const b = ed.image.lookupElement(t).getBBox(); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, tokenId);
+	await expect.poll(async () => (await drawnNames(host)).map((n) => n.text).sort()).toEqual(['Ari', expect.stringMatching(/^Barth.*…$/)]);
+	for (const page of [host, ari, bo]) {
+		const names = await drawnNames(page);
+		for (const [tokenId, start] of [[ariToken, 'Ari'], [boToken, 'Barth']]) {
+			const { x, y, w, h } = await box(page, tokenId);
+			const name = names.find((n) => n.text.startsWith(start));
+			expect(name.at.x).toBeGreaterThanOrEqual(x);
+			expect(name.at.x).toBeLessThan(x + w);
+			// Under the picture: in the lower part of the box
+			expect(name.at.y).toBeGreaterThan(y + h * 0.75);
+			expect(name.at.y).toBeLessThanOrEqual(y + h);
+		}
+		expect(names.find((n) => n.text.startsWith('Barth')).text.length).toBeLessThan(long.length);
+	}
 });

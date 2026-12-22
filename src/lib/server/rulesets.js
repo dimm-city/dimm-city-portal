@@ -32,6 +32,8 @@ const MAX_INPUT_JSON = 4000;
 const MAX_ROLLS = 8;
 const MAX_VIEWS_JSON = 20000;
 const MAX_ERROR_LENGTH = 300;
+/** The longest input path a refusal may name as its `field`. */
+const MAX_FIELD_LENGTH = 100;
 const DICE_FUNCTIONS = ['resolve', 'read', 'after', 'label'];
 /** A rule set's name and version: they are in every export and record header. */
 const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
@@ -194,14 +196,16 @@ const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values
 const isRef = (r) => r !== null && typeof r === 'object' && !Array.isArray(r) && jsonBytes(r) <= MAX_INPUT_JSON;
 
 /**
- * A rule set's refusal (`{ error, status? }` from `act` or `give`) as the Portal answers it: the rule set's own words, briefly,
- * with a 4xx, never a status that would read as success or as the Portal's fault. Null when the answer is no refusal.
+ * A rule set's refusal (`{ error, status?, field? }` from `act` or `give`) as the Portal answers it: the rule set's own words,
+ * briefly, with a 4xx, never a status that would read as success or as the Portal's fault, and `field`, the input path the words
+ * are about, when it names one. Null when the answer is no refusal.
  * @param {any} done
  */
 export function refusalOf(done) {
 	if (done === null || typeof done !== 'object' || typeof done.error !== 'string') return null;
 	const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
-	return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
+	const field = typeof done.field === 'string' && done.field.length > 0 && done.field.length <= MAX_FIELD_LENGTH ? { field: done.field } : {};
+	return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status, ...field };
 }
 
 /**

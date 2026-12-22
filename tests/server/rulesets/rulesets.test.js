@@ -329,6 +329,18 @@ describe('what the Portal holds a rule set to at the table', () => {
 		await t.close();
 	});
 
+	test('a refusal that names the input it is about is answered with that field; one too long to be a path is left out', async () => {
+		for (const [field, answered] of [['debit.hp', 'debit.hp'], ['x'.repeat(101), undefined], [7, undefined]]) {
+			const t = await table(sample(odd(() => ({ error: 'Say why.', field }))));
+			await t.register();
+			const r = await t.act('hero', 'odd/x');
+			assert.equal(r.status, 400);
+			assert.equal(r.body.error, 'Say why.');
+			assert.equal(r.body.field, answered);
+			await t.close();
+		}
+	});
+
 	test('a rule set that throws, or answers a promise, is a 500 that changes nothing, and the table goes on', async () => {
 		for (const act of [() => { throw new Error('boom'); }, async () => ({ result: { hp: 1, ap: 1, credits: 1 } })]) {
 			const t = await table(sample(odd(act)));

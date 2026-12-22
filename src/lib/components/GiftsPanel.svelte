@@ -3,7 +3,7 @@
 	// the character; the rule set decides how the gift goes on the sheet.
 	import { Button, Field } from '@dimm-city/ui';
 	import { Fold } from '@dimm-city/ui/game';
-	import { giveGift, gifts, isHost, ruleSet, targets } from './PortalStore.js';
+	import { giveGift, gifts, isHost, players, ruleSet, targets } from './PortalStore.js';
 	import { nameOf as visibleName } from './participationView.js';
 	import { toast } from './toast.js';
 
@@ -12,13 +12,14 @@
 	let busy = $state('');
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
-	/** @param {any} t */
-	const nameOf = (t) => visibleName(view, t.basics) || t.id;
-	/** Who a gift was given to, as the hub says (`givenTo`): said at the gift. @param {{ givenTo?: string[] }} gift */
+	/** A character's name, else the name of the seat that plays it; '' when it has neither. @param {any} t */
+	const nameOf = (t) => visibleName(view, t.basics) || ($players.find((p) => p.id === t.seat)?.name ?? '');
+	/** Who a gift was given to, as the hub says (`givenTo`), by name: said at the gift. One with no name is left out. @param {{ givenTo?: string[] }} gift */
 	const givenTo = (gift) =>
-		(gift.givenTo ?? []).map((id) => {
+		(gift.givenTo ?? []).flatMap((id) => {
 			const t = $targets.find((x) => x.id === id);
-			return t ? nameOf(t) : id;
+			const name = t ? nameOf(t) : '';
+			return name ? [name] : [];
 		});
 
 	/** @param {SubmitEvent} event @param {{ id: string, name: string }} gift */
@@ -45,7 +46,7 @@
 						<Field label="Give {gift.name} to" control="select" disabled={busy === gift.id} value={picked[gift.id] ?? ''} onchange={(v) => (picked[gift.id] = v)}>
 							<option value="">Choose a character</option>
 							{#each present as t (t.id)}
-								<option value={t.id}>{nameOf(t)}</option>
+								<option value={t.id}>{nameOf(t) || t.id}</option>
 							{/each}
 						</Field>
 						<Button type="submit" variant="secondary" busy={busy === gift.id} disabled={!picked[gift.id]}>Give</Button>

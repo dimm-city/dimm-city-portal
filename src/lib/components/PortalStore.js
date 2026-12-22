@@ -259,13 +259,14 @@ export function acceptInvite(id, fragment) {
 }
 
 /**
- * The host's own page for this table, signed in by the host's seat (`/tables/<table>#<seat>:<secret>`), where the page's site
- * serves it (`hostPage` in the config: the standalone app does). Null for anyone else, and on a site that does not.
+ * The host's own page for this table, signed in by the host's seat (`<page>#<seat>:<secret>`), where the page's site serves it:
+ * `hostPage` in the config gives the page's address for a table (the standalone app passes one). Null for anyone else, and on a
+ * site that does not.
  * @returns {string | null}
  */
 export function hostPageLink() {
-	if (!portalConfig.hostPage || !seat || !get(isHost)) return null;
-	return `/tables/${encodeURIComponent(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
+	if (typeof portalConfig.hostPage !== 'function' || !seat || !get(isHost)) return null;
+	return `${portalConfig.hostPage(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
 }
 
 /**
@@ -898,7 +899,9 @@ async function changeItem(event, fields) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
 	try {
 		const result = await socket.timeout(ANSWER_MS).emitWithAck(event, { op: randomId(), ...fence, ...fields });
-		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not accept that.' };
+		if (result?.ok) return result;
+		// A rule set's refusal may name the input it is about: the form says it there.
+		return { ok: false, error: result?.error ?? 'The hub did not accept that.', ...(typeof result?.field === 'string' ? { field: result.field } : {}) };
 	} catch {
 		return { ok: false, error: 'The hub did not answer; the change may or may not have reached it.' };
 	}

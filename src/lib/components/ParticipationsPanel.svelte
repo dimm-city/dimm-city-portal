@@ -118,7 +118,7 @@
 	const sender = (target, form) => async (command) => {
 		notice = '';
 		if (!form.correct) return takeAction(target.id, command.action, { ...(command.ref ? { ref: command.ref } : {}), input: command.input });
-		if (!Object.keys(command.input).length) return { ok: false, error: 'Type the value to set.' };
+		if (!Object.keys(command.input).length) return { ok: false, error: 'Enter the value to set.' };
 		return correctValues(target.id, /** @type {number} */ (target.rev), command.input);
 	};
 	/** @param {string} what */

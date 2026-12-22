@@ -1,5 +1,5 @@
 <script>
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
 	import { ConfirmDialog, Dialog, Notice, ToastRegion } from '@dimm-city/ui/game';
@@ -19,6 +19,7 @@
 		host,
 		inSession,
 		isHost,
+		apiTable,
 		player as playerStore,
 		players,
 		rejoining,
@@ -53,11 +54,37 @@
 	/** @type {import('svelte').Component<any> | null} */
 	let DiceRoller = $state(null);
 
-	/** The host takes a player's seat away, once they have said yes: the hub tells the player why. @param {{ id: string, name: string }} p */
+	/** @type {HTMLUListElement | undefined} */
+	let roster = $state();
+
+	/**
+	 * The host takes a player's seat away, once they have said yes: the hub tells the player why. A table opened in the
+	 * browser keeps its invite link, which lets them back in. The keyboard then goes to the next row's Remove, else the
+	 * one before, else the dialog, which its heading names.
+	 * @param {{ id: string, name: string }} p
+	 */
 	async function remove(p) {
-		if (!(await ask(`Remove ${p.name} from the table? They leave it at once.`, 'Remove', 'Cancel'))) return;
+		const back = get(apiTable) ? '' : ' The invite link still lets them back in.';
+		if (!(await ask(`Remove ${p.name} from the table? They leave it at once.${back}`, 'Remove', 'Cancel'))) return;
+		const row = get(players).findIndex((q) => q.id === p.id);
 		const done = await removeSeat(p.id);
 		toast.push(done.ok ? `${p.name} was removed.` : done.error, done.ok ? {} : { classes: ['warning'] });
+		if (!done.ok) return;
+		// The roster drops the row when the hub's next roster comes, which may be after the answer.
+		await new Promise((/** @type {(v?: unknown) => void} */ resolve) => {
+			const stop = players.subscribe((list) => {
+				if (list.some((q) => q.id === p.id) && get(inSession)) return;
+				resolve();
+				queueMicrotask(() => stop());
+			});
+		});
+		await tick();
+		// The question's dialog may still be fading out over this one, which takes no focus until it has closed.
+		const own = roster?.closest('dialog');
+		const over = [...document.querySelectorAll('dialog[open]')].find((d) => d !== own);
+		if (over) await new Promise((resolve) => over.addEventListener('close', resolve, { once: true }));
+		const left = [...(roster?.querySelectorAll('button') ?? [])];
+		(left[row] ?? left.at(-1) ?? own)?.focus();
 	}
 
 	/** @param {unknown} e */
@@ -90,7 +117,7 @@
 	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
-	/** @type {{ text: string, yes: string, no: string, also?: string } | null} */
+	/** @type {{ text: string, yes: string, no: string, also?: string, title?: string } | null} */
 	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
@@ -102,15 +129,15 @@
 	<ToastRegion {toasts} placement="top" max={2} />
 	<ConfirmDialog
 		bind:open={asking}
-		title={asked?.yes ?? ''}
+		title={asked?.title ?? asked?.yes ?? ''}
 		message={asked?.text ?? ''}
 		confirmLabel={asked?.yes}
 		cancelLabel={asked?.no}
+		alternateLabel={asked?.also}
 		onconfirm={() => answer(true)}
+		onalternate={() => answer('also')}
 		oncancel={() => answer(false)}
-	>
-		{#if asked?.also}<Button variant="secondary" onclick={() => answer('also')}>{asked.also}</Button>{/if}
-	</ConfirmDialog>
+	/>
 	{#if !mounted}
 		<p class="portal-loading" role="status">Loading...</p>
 	{:else if $inSession == false}
@@ -121,7 +148,7 @@
 		{/if}
 	{:else if $inSession}
 		<Dialog bind:open={$showPlayerList} title="Players">
-			<ul class="roster">
+			<ul class="roster" bind:this={roster}>
 				<li class:offline={$host && !$host.connected}>
 					{$host?.name} (host)
 					{#if $host && !$host.connected}<small>not connected</small>{/if}

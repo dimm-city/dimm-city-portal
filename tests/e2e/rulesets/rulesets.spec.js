@@ -218,17 +218,34 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	const rook = host.locator('[data-target="rook"]');
 
 	// Damage: what the Portal can check is said at the field and nothing is sent; then the HP is taken.
-	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the player can record it too.')).toBeVisible();
+	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.')).toBeVisible();
 	await rook.getByLabel('HP lost').fill('two');
 	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
-	await expect(rook.getByText('Type a whole number, 1 or more.')).toBeVisible();
-	await expect(rook.getByRole('button', { name: 'Damage', exact: true })).toBeFocused();
+	await expect(rook.getByText('Enter a whole number, 1 or more.')).toBeVisible();
+	await expect(rook.getByLabel('HP lost')).toBeFocused();
 	await rook.getByLabel('HP lost').fill('2');
 	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
 	await expect(value(ana, 'hp')).toHaveText('7');
 
-	// One form changes values both ways: Add, then Take away with the note.
+	// One form changes values both ways: Add, then Take away with the note. A refusal about one input is said at its field, the
+	// Portal's own and the rule set's alike, and the keyboard goes there; nothing is said in the form's alert.
 	await actionsOf(host).selectOption('Change values');
+	const change = rook.locator('form[data-form="Change values"]');
+	await change.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(change.getByLabel('HP', { exact: true })).toHaveAccessibleDescription('Say what is awarded and how much.');
+	await expect(change.getByLabel('HP', { exact: true })).toBeFocused();
+	await change.getByLabel('AP', { exact: true }).fill('0');
+	await change.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Enter a whole number, 1 or more.');
+	await expect(change.getByLabel('AP', { exact: true })).toBeFocused();
+	await change.getByLabel('AP', { exact: true }).fill('1');
+	await change.getByRole('radio', { name: 'Take away' }).check();
+	await change.getByRole('button', { name: 'Take away', exact: true }).click();
+	await expect(change.getByLabel('Note')).toHaveAccessibleDescription('Say why in the note.');
+	await expect(change.getByLabel('Note')).toBeFocused();
+	await expect(change.locator(':scope > [role="alert"]')).toHaveCount(0);
+	await change.getByLabel('AP', { exact: true }).fill('');
+	await change.getByRole('radio', { name: 'Add' }).check();
 	await rook.getByLabel('Dream Credits', { exact: true }).fill('2');
 	await rook.getByLabel('Note').fill('a clever plan');
 	await rook.getByRole('button', { name: 'Add', exact: true }).click();
@@ -267,6 +284,8 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 
 	expect(await sent(host)).toEqual([
 		{ action: 'dimm-city/damage', input: { amount: 2 } },
+		{ action: 'dimm-city/award', input: {} },
+		{ action: 'dimm-city/adjust', input: { debit: { ap: 1 } } },
 		{ action: 'dimm-city/award', input: { dreamCredits: 2, note: 'a clever plan' } },
 		{ action: 'dimm-city/adjust', input: { debit: { ap: 1 }, note: 'house rule' } },
 		{ action: 'dimm-city/add', input: { kind: 'ability', ref: 'ab-9' } },

@@ -128,7 +128,7 @@ export function commandOf(form, chosen, typed, options = {}) {
 		if (i.kind === 'whole') {
 			const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
 			if (!Number.isSafeInteger(n) || (i.min !== undefined && n < i.min) || (i.max !== undefined && n > i.max)) {
-				errors[i.name] = `Type a whole number${rangeOf(i) ? `, ${rangeOf(i)}` : ''}.`;
+				errors[i.name] = `Enter a whole number${rangeOf(i) ? `, ${rangeOf(i)}` : ''}.`;
 				continue;
 			}
 			put(input, act.input?.[i.name] ?? i.name, n);

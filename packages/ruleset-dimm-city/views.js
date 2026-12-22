@@ -9,6 +9,8 @@ export const VALUES = [
 
 /** A whole-number input for each tracked value: the amounts of a spend, an award or an adjustment. */
 const AMOUNTS = VALUES.map((v) => ({ name: v.field, label: v.label, kind: 'whole' }));
+/** The amounts an award adds or an adjustment takes away: 1 or more (a spend may name 0). */
+const CHANGES = AMOUNTS.map((a) => ({ ...a, min: 1 }));
 /** The amounts as an adjustment takes them, under `debit`. */
 const DEBIT = Object.fromEntries(VALUES.map((v) => [v.field, `debit.${v.field}`]));
 /** Remove on an entry of a list: `{ kind, ref }`, the entry's reference taken from the first of `fields` it has. */
@@ -47,14 +49,14 @@ export const views = {
 		forms: [
 			{
 				label: 'Damage',
-				about: 'Takes HP for a hit. It needs no note, and the player can record it too.',
+				about: 'Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.',
 				inputs: [{ name: 'amount', label: 'HP lost', kind: 'whole', min: 1 }],
 				actions: [{ action: 'dimm-city/damage', label: 'Damage' }]
 			},
 			{
 				label: 'Change values',
 				about: 'Adds to or takes away from the values, with a note the player is shown. Taking away needs the note.',
-				inputs: [...AMOUNTS, { name: 'note', label: 'Note', kind: 'text' }],
+				inputs: [...CHANGES, { name: 'note', label: 'Note', kind: 'text' }],
 				actions: [
 					{ action: 'dimm-city/award', label: 'Add' },
 					{ action: 'dimm-city/adjust', label: 'Take away', input: DEBIT }

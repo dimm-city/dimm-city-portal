@@ -118,3 +118,36 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	expect(resumed.ok, JSON.stringify(resumed)).toBe(true);
 	await expect.poll(async () => (await told()).slice(before, before + 2)).toEqual([{ paused: true, ended: false }, { paused: false, ended: false }]);
 });
+
+test('Given to names a character by its name, else by its seat\'s, and never by an id', async ({ participant, app }) => {
+	await app.hub.ready;
+	const { api, callers } = app.hub;
+	const as = callers.operator;
+	const room = 'g-names';
+	expect((await api.rooms.put(as, { room, name: 'Gift table', settings: { ruleset: 'dimm-city' } })).ok).toBe(true);
+	const started = await api.sittings.start(as, { room, op: 'names-start' });
+	const fence = { room, sitting: started.sitting, generation: started.generation };
+	let n = 0;
+	const send = async (command, params) => {
+		const answer = await command(as, { ...fence, op: `names-${++n}`, ...params });
+		expect(answer.ok, JSON.stringify(answer)).toBe(true);
+		return answer;
+	};
+	const ana = await send(api.seats.put, { seat: 'ana', name: 'Ana' });
+	// A character the site sent with no name
+	await send(api.targets.put, { target: 'nameless', seat: 'ana', incarnation: ana.incarnation, basics: {}, values: { hp: 9, ap: 4, dreamCredits: 1 }, sheet: SHEET });
+	await send(api.gifts.put, { gifts: GIFTS });
+	const enter = async (seat) => {
+		const invite = await send(api.seats.invite, { seat });
+		const page = await participant(seat);
+		await page.goto(`${app.url}/?mode=join&session=${room}#seat=${seat}&secret=${encodeURIComponent(invite.secret)}`);
+		await expect.poll(async () => (await state(page)).inSession).toBe(true);
+		return page;
+	};
+	const host = await enter('host');
+	await enter('ana');
+	await host.getByText('Gifts (2)', { exact: true }).click();
+	await host.getByLabel('Give Lantern to').selectOption({ label: 'Ana' });
+	await host.locator('[data-gift="lantern"]').getByRole('button', { name: 'Give' }).click();
+	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Ana.');
+});

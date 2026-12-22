@@ -110,7 +110,7 @@
 						</ButtonRow>
 					</li>
 				{:else}
-					<li>No tables in this browser yet. A table you open here is listed until it ends.</li>
+					<li>No tables in this browser yet. A table you create here is listed until it ends.</li>
 				{/each}
 			</ul>
 			{#if mayOpen}<p><Button variant="secondary" href="/">Create a table</Button></p>{/if}

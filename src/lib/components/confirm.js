@@ -3,7 +3,7 @@ import { inSession, sessionId } from './PortalStore.js';
 
 /**
  * The yes-or-no question the Portal's dialog shows now, or null.
- * @type {import('svelte/store').Writable<{ text: string, yes: string, no: string, also?: string, resolve: (said: boolean | 'also') => void } | null>}
+ * @type {import('svelte/store').Writable<{ text: string, yes: string, no: string, also?: string, title?: string, resolve: (said: boolean | 'also') => void } | null>}
  */
 export const question = writable(null);
 
@@ -16,13 +16,14 @@ const waiting = [];
  * @param {string} text what is asked, shown as text
  * @param {string} yes the label of the button that answers yes
  * @param {string} no the label of the button that answers no
- * @param {string} [also] the label of a third answer, beside the question: the promise then answers 'also' for it
+ * @param {{ also?: string, title?: string }} [more] `also`, the label of a second way to say yes, between no and yes: the
+ *   promise then answers 'also' for it; `title`, the dialog's title when it is not the yes label
  * @returns {Promise<boolean | 'also'>}
  */
-export function ask(text, yes, no, also) {
+export function ask(text, yes, no, { also, title } = {}) {
 	const asked = get(sessionId);
 	return new Promise((/** @type {(said: boolean | 'also') => void} */ resolve) => {
-		const q = { text, yes, no, ...(also ? { also } : {}), resolve };
+		const q = { text, yes, no, ...(also ? { also } : {}), ...(title ? { title } : {}), resolve };
 		if (get(question)) waiting.push(q);
 		else question.set(q);
 	}).then((said) => (said && get(inSession) && get(sessionId) === asked ? said : false));

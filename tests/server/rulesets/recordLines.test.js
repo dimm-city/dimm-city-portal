@@ -94,8 +94,8 @@ test('the owner’s forms send the commands the owner always sent', () => {
 
 test('what the Portal can check is said at the field, before anything is sent', () => {
 	const form = { label: 'F', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 1, max: 4 }, { name: 't', label: 'T', kind: 'text', max: 3 }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts' }], actions: [{ action: 'g/x', label: 'X' }] };
-	assert.deepEqual(commandOf(form, 0, { n: '5', t: 'long', c: '' }, { c: [] }), { errors: { n: 'Type a whole number, 1 to 4.', t: 'Up to 3 characters.', c: 'There is none to choose.' } });
-	assert.deepEqual(commandOf(form, 0, { n: '1.5', c: 'nope' }, { c: [{ value: 'a', label: 'A' }] }).errors, { n: 'Type a whole number, 1 to 4.', c: 'Choose one.' });
+	assert.deepEqual(commandOf(form, 0, { n: '5', t: 'long', c: '' }, { c: [] }), { errors: { n: 'Enter a whole number, 1 to 4.', t: 'Up to 3 characters.', c: 'There is none to choose.' } });
+	assert.deepEqual(commandOf(form, 0, { n: '1.5', c: 'nope' }, { c: [{ value: 'a', label: 'A' }] }).errors, { n: 'Enter a whole number, 1 to 4.', c: 'Choose one.' });
 	assert.deepEqual(commandOf(form, 0, { n: ' 2 ', t: '', c: 'a' }, { c: [{ value: 'a', label: 'A' }] }), { action: 'g/x', input: { n: 2, c: 'a' } });
 	assert.deepEqual(commandOf({ label: 'B', actions: [{ action: 'g/y', label: 'Y' }] }, 0, {}), { action: 'g/y', input: {} }, 'no inputs: the button alone');
 });

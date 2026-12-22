@@ -15,7 +15,8 @@ import { VALUES } from './views.js';
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** @param {unknown} v @returns {v is number} */
 const whole = (v) => Number.isSafeInteger(v) && /** @type {number} */ (v) >= 0;
-const refuse = (/** @type {string} */ error, status = 400) => ({ error, status });
+/** A refusal; `field`, the input path it is about, lets the page say it at that input. */
+const refuse = (/** @type {string} */ error, status = 400, /** @type {string} */ field = '') => ({ error, status, ...(field ? { field } : {}) });
 
 /** A value as people read it: its label (AP, Dream Credits), not its field name. @param {string} name */
 const word = (name) => VALUES.find((v) => v.field === name)?.label ?? name;
@@ -144,11 +145,11 @@ export const actions = {
 			const { note, ...given } = plain(input) ? input : {};
 			if (note !== undefined && typeof note !== 'string') return refuse('A note is text.');
 			const names = Object.keys(given);
-			if (names.length < 1) return refuse('Say what is awarded and how much.');
+			if (names.length < 1) return refuse('Say what is awarded and how much.', 400, VALUES[0].field);
 			const result = { ...before };
 			for (const name of names) {
 				if (!Object.hasOwn(before, name)) return refuse(`This character has no ${word(name)}.`);
-				if (!whole(given[name]) || given[name] < 1) return refuse(`${word(name)} is awarded in whole numbers, 1 or more.`);
+				if (!whole(given[name]) || given[name] < 1) return refuse(`${word(name)} is awarded in whole numbers, 1 or more.`, 400, name);
 				result[name] += given[name];
 			}
 			return { result, notice: `Awarded ${inWords(given)}.${noted(note)}` };
@@ -160,7 +161,7 @@ export const actions = {
 		act({ before, input }) {
 			const more = extra(input, (k) => k === 'debit' || k === 'note');
 			if (more.length) return unasked(more);
-			if (!said(input?.note)) return refuse('Say why in the note.');
+			if (!said(input?.note)) return refuse('Say why in the note.', 400, 'note');
 			const done = debited(before, input.debit, 'this takes');
 			return done.error ? done : { ...done, notice: `${inWords(input.debit)} taken away.${noted(input.note)}` };
 		}

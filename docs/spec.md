@@ -297,7 +297,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `tableName` | `{ sessionId }`, ack | The name of the table an invite link names, before joining, and nothing else: `{ ok: true, name }`; an id no table has, or an API table's: `{ ok: false, error: 'No table has that ID.' }`; a browser's table that has ended: `{ ok: false, error: 'That table has ended.' }`. Counted against the address's `joinSession` rate (over it: `{ ok: false, error, retryAfterMs }`). The form of an invite link asks it once connected and is titled "Join <name>"; a refusal is shown at the Table ID field at once. |
 | `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
-| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("the table is deleted with its board, chat and rolls") and offers Save and end, which downloads the board as a scene file and then ends, beside End without saving and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept. |
+| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("the table is deleted with its board, chat and rolls") and offers Save and end, which downloads the board as a scene file and then ends, beside End without saving and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept by whoever runs it. |
 | `pauseSitting`, `resumeSitting` | none, ack | Host only. Pause freezes the generation: `postCommand`, `sendChat`, `requestDiceRoll` and the fog events are refused (`The session is paused.`) until Resume. Resume keeps the sitting id and makes a new generation. Both are stored, then every socket in the room gets `sittingChanged({ sitting, generation, paused })` and the ack is `{ ok: true, sitting, generation, paused }`. Pausing a paused sitting, resuming one that is not paused, a Resume on a table a site runs (the site resumes it), and any non-host get `{ ok: false, error }`. |
 | `postCommand` | `{ data, clientId, seq, sitting, generation }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. Over the seat's read rate: `{ ok: false, error, retryAfterMs }` and no `commands`: it is not the end of the log, the client asks again after the wait (5.3). When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
@@ -438,7 +438,8 @@ The characters panel draws each participation from the rule set's view: its valu
 confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
 ("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
-said in the form. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
+said at the input it names (its `field`, by the path the action is sent it at), else in the form. The keyboard goes to the first
+field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
 "Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 
@@ -451,7 +452,9 @@ event with a `reason` in words, which the page shows once on the form it goes ba
 session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
 a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away from the
 Players dialog: Remove beside each other seat, after a yes, sends the socket command `seatDelete { op, sitting, generation, seat }`,
-which is `seats.delete` (the host's seat cannot be taken away). On a managed table it is the record's `seat.delete` line,
+which is `seats.delete` (the host's seat cannot be taken away). The question says they leave at once and, on a table opened in
+the browser, that the invite link still lets them back in. After the removal the keyboard goes to the next row's Remove, else
+the one before, else the dialog, which its heading names. On a managed table it is the record's `seat.delete` line,
 `data: { seat, incarnation }`, as a site's would be, so the site reads it in the frozen record and the export. The host's Remove is
 also a departure: each participation played from that seat incarnation goes to `left` with its final values, as a
 `DELETE …/targets/{target}` would leave it (its copy stops being served at once, every seat is sent `targetRemoved`), with no
@@ -753,7 +756,8 @@ in all (deleted ones count).
   `PUT /rooms/{room}/sittings/{sitting}/gifts { op, generation, gifts: [{ id, name, data }] }`, private to the host (its session
   state's `gifts`, the event `giftsChanged`, sent to the host's seats when the list is put and after each Give). There each gift
   also has `givenTo`, the participations it was given to, in order, read from the sitting's `gift.give` lines, so the host's
-  Gifts panel says "Given to …" after a reload or a restart as before; the HTTP view and the export carry the list as it was put. **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
+  Gifts panel says "Given to …" after a reload or a restart as before, each by the character's name, else its seat's (one with
+  neither, or no longer at the table, is left out); the HTTP view and the export carry the list as it was put. **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
   target }` or the host's socket command `giftGive { op, sitting, generation, gift, target }`, for the operator, a site and the host:
   the table's rule set's `give` puts the gift on the participation's sheet, recorded as `gift.give`, `target` the receiving
   participation and `data: { gift }`, its actor whoever gave it. An unknown gift or participation is 404, a participation that has
@@ -1494,22 +1498,25 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
 - Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
-- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config; the standalone app
-  does), the host's toolbar has Manage table, which opens `/tables/<table>#<seat>:<secret>` in a new tab (`hostPageLink`): the
+- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
+  id to its address; the standalone app passes `/tables/<table>`'s), the host's toolbar has Manage table, which opens that address
+  with `#<seat>:<secret>` in a new tab (`hostPageLink`): the
   host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
 - **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
-  End session / Cancel (on a table opened in the browser End without saving / Cancel, with Save and end beside them), Leave table / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, the quiet outline with the back mark), Escape, a
+  End session / Cancel, Leave table / Cancel; on a table opened in the browser the End question is titled End session and has three, Cancel, Save and end, End without saving (the library's second way to say yes). The dialog's title is otherwise the yes label; the question is its message, above the answers. Yes is the last button (in the danger colour) only; the first button (Cancel, the quiet outline with the back mark), Escape, a
   click on the backdrop and the close button ("Close") are no. Focus is on Cancel when it opens (the library's ConfirmDialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
   checked again when given: the fog is cleared and the session ended or left only if the page is still in the session the
   question was asked in.
-- **A player who left.** The host is told in a toast, "<name> left the table.", with the action Remove token, and the
-  table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
-  is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
-  still on the board and the editor is the live one; the toasts go with the editor.
+- **A player who left.** The host is told in one toast, "<name> left the table." ("Ari, Bo and Cy left the table." for
+  several), with the action Remove token (Remove tokens for several), and the table goes on: no dialog. The toast names
+  every leaver not yet dealt with: a further leaver replaces it with one that names them too, so the leavers take one
+  place in the toasts and the table's other toasts are still shown. The toast stays until it is answered or dismissed;
+  dismissing it keeps the tokens. Each leaver is offered once, once the host's canvas has caught up with the hub. Remove
+  tokens takes off those still on the board, if the editor is the live one; the toast goes with the editor.
 - **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
   window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
   view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is
@@ -1527,6 +1534,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
   path, else `/assets/token.svg`, a neutral token (the core has no game's art; a site gives its own
   with `player.token.src`).
+- A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
+  picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
+  keeps a band under its picture, twice its width, in its box), so it moves, scales and is selected with it. It is drawn with
+  js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
+  ellipsis to the band's width. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or

@@ -11,7 +11,7 @@ export interface DimmCityRuleSet {
 		{
 			who: ('owner' | 'host')[];
 			roll?: (input: any) => string[];
-			act: (args: { before: Record<string, number>; sheet: any; ref?: { abilityId: string; revision: number | string; actionId: string }; input: any; rolls: { dice: string; values: number[] }[] }) => { result: Record<string, number> } | { error: string; status?: number };
+			act: (args: { before: Record<string, number>; sheet: any; ref?: { abilityId: string; revision: number | string; actionId: string }; input: any; rolls: { dice: string; values: number[] }[] }) => { result: Record<string, number> } | { error: string; status?: number; field?: string };
 		}
 	>;
 	give: (args: { data: any; gift: { id: string; name: string; data: any }; entryId: string }) => { data: any };
