@@ -65,6 +65,8 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 		return new Promise((resolve) => {
 			/** @param {(answer: Record<string, any>) => void} done */
 			const run = async (done) => {
+				// A seat taken away or replaced while this waited is nobody now, as `dispatch` makes it before the queue.
+				if (caller.kind === 'seat' && session.players.get(caller.seat)?.incarnation !== caller.incarnation) return done(fail(401, 'A credential is required.'));
 				const seen = session.itemOps.get(op);
 				const other = () => done(fail(409, 'That operation id was already used for a different change.'));
 				if (seen && seen.digest !== digest) return other();
