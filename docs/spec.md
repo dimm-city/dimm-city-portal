@@ -437,7 +437,8 @@ The characters panel draws each participation from the rule set's view: its valu
 confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
 ("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
-said in the form. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
+said at the input it names (its `field`, by the path the action is sent it at), else in the form. The keyboard goes to the first
+field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
 "Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 

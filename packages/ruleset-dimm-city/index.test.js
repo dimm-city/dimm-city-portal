@@ -59,6 +59,15 @@ test('its refusals are in plain words: a value by its label, never a field name 
 	for (const w of words) assert.doesNotMatch(w, /[{}]|abilityId|participation|dreamCredits/);
 });
 
+test('a refusal about one input names it by the path it is sent at, so the page says it at that input', () => {
+	const field = (name, input) => act(name, { before: BEFORE, input }).field;
+	assert.equal(field('dimm-city/adjust', { debit: { ap: 1 } }), 'note');
+	assert.equal(field('dimm-city/award', { dreamCredits: 0 }), 'dreamCredits');
+	assert.equal(field('dimm-city/award', {}), 'hp');
+	assert.equal(field('dimm-city/award', { note: 'why' }), 'hp');
+	assert.equal(field('dimm-city/spend', {}), undefined, 'a refusal about no one input names none');
+});
+
 describe('use', () => {
 	test('pays the card\u2019s cost from an empty input; an input that names anything is refused', () => {
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1') }), { result: { hp: 6, ap: 2, dreamCredits: 3 } });

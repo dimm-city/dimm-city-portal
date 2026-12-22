@@ -50,9 +50,10 @@ checked: replay it from the record alone (`before`, the sheet named by `ref`, th
 `act` gets `before` (the participation's tracked values now), `sheet` (the participation's sheet), `ref`
 (a plain object of at most 4000 bytes of JSON whose shape is the rule set's, such as Dimm City's `{ abilityId, revision, actionId }`, or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
-same names, each a finite number, and nothing else. Or it returns `{ error, status? }`, a refusal that changes and
-records nothing and answers the caller alone with its words (cut to 300 characters) and its status (a 4xx; any
-other is 400). An accepted action may also return `notice`, a sentence (at most 300 characters, never recorded) that the
+same names, each a finite number, and nothing else. Or it returns `{ error, status?, field? }`, a refusal that changes and
+records nothing and answers the caller alone with its words (cut to 300 characters), its status (a 4xx; any
+other is 400) and `field`, the path in the input the words are about (`note`, `debit.hp`; at most 100 characters, else left
+out), which a form says at that input. An accepted action may also return `notice`, a sentence (at most 300 characters, never recorded) that the
 participation's seat is sent as `targetNotice({ target, text })` when someone else took the action (Dimm City's award, damage,
 adjust, add and remove say what changed: "Awarded 2 Dream Credits. Note: a clever plan"); a notice that is not text is a 500.
 The page shows the words as they are, to the person who asked, so they are the rule set's to write in plain
@@ -120,7 +121,8 @@ forms: [{
 - An `entry` input (at most one a form) lists the actions on the entries of the list at `list` (a list with `actions`)
   and is sent as the action's `ref`, the same `ref` a card's Use sends.
 - The seat is told at the field what the Portal can check itself (a whole number, its range, a choice); the action's own
-  refusal is shown in the form. An action with no inputs is its button alone. Nothing else is read: the record line is
+  refusal is said at the input its `field` names (the path the action is sent the input at), else in the form. The keyboard
+  goes to the first field that says what is wrong. An action with no inputs is its button alone. Nothing else is read: the record line is
   `{ action, ref?, input }` exactly as before.
 - `remove` on a list is `{ action, fixed?, entry: { <input path>: [<entry field>, …] } }`: Remove on an entry, after the
   library's confirm, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
