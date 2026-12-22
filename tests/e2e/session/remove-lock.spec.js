@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, createSession, inApp, joinIn, joinSession, signIn, state } from '../helpers/portal.js';
+import { createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts } from '../helpers/portal.js';
 
 // A guest the host removes can come back by the link unless the table is locked: the Remove question offers the lock, and the
 // lock keeps out everyone new until the host unlocks it. A signed-in person's account stays out until let back in, but the same
@@ -45,6 +45,30 @@ test('Remove and lock keeps the guest out by the link; unlocking lets a new gues
 	const cy = await participant('cy');
 	await joinSession(cy, app.url, id, 'Cy');
 	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Cy/]);
+});
+
+test('Remove and lock locks the table only once the Remove is done: a refused Remove leaves it unlocked', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	await host.getByRole('button', { name: 'Players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await roster.getByRole('button', { name: 'Remove Ari' }).click();
+	const question = host.getByRole('dialog', { name: 'Remove Ari' });
+	await expect(question).toBeVisible();
+	// Ari leaves while the host is asked, so the seat is gone and the Remove is refused.
+	await inApp(ari, ({ m }) => m.leaveSession());
+	await expect.poll(async () => (await state(host)).players.length).toBe(0);
+	await question.getByRole('button', { name: 'Remove and lock' }).click();
+
+	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('No such seat.');
+	await expect(roster.getByRole('switch', { name: 'Lock the table' })).not.toBeChecked();
+	// The hub agrees: someone new still joins by the link.
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	expect((await state(cy)).inSession).toBe(true);
 });
 
 test('the Players dialog at 375 px with the text doubled: nothing scrolls sideways and every control is 44 px', async ({ participant, app }) => {

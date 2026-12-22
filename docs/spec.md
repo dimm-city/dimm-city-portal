@@ -476,7 +476,8 @@ site decides whether they return. On a table opened in the browser:
   user's own seat) still comes back. `locked` is stored with the table and is in every `playersUpdated`, so everyone sees that the
   table is locked. The question to remove someone says who can come back: a signed-in person's account not until the host lets
   them back in, and anyone by the link (a guest, or that person signed out or with another account) unless the table is locked.
-  While the table is unlocked it offers Remove and Remove and lock; once it is locked, Remove alone.
+  While the table is unlocked it offers Remove and Remove and lock, which locks the table only once the Remove is done; once
+  it is locked, Remove alone.
 
 A browser's table keeps no record (section 8's record is a managed table's), so neither change is a record line; a browser's
 table is not exported. On a managed table it is the record's `seat.delete` line,

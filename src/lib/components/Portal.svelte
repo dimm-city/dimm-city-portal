@@ -121,14 +121,15 @@
 					: `${left} The table is locked, so they cannot come back by the invite link.`;
 		const said = await ask(text, 'Remove', 'Cancel', { title: `Remove ${p.name}`, ...(offerLock ? { also: 'Remove and lock' } : {}) });
 		if (!said) return;
-		if (said === 'also') {
-			const locked = await lockTable(true);
-			if (!locked.ok) return void toast.push(locked.error, { classes: ['warning'] });
-		}
 		const row = get(players).findIndex((q) => q.id === p.id);
 		const done = await removeSeat(p.id);
-		toast.push(done.ok ? `${p.name} was removed.` : done.error, done.ok ? {} : { classes: ['warning'] });
-		if (!done.ok) return;
+		if (!done.ok) return void toast.push(done.error, { classes: ['warning'] });
+		// The table is locked only once the Remove is done: a refused Remove changes nothing.
+		const locked = said === 'also' ? await lockTable(true) : { ok: true };
+		toast.push(
+			locked.ok ? `${p.name} was removed.` : `${p.name} was removed, but the table was not locked: ${locked.error}`,
+			locked.ok ? {} : { classes: ['warning'] }
+		);
 		// The roster drops the row when the hub's next roster comes, which may be after the answer.
 		if (await waitFor(() => !get(players).some((q) => q.id === p.id))) await focusAfter(roster, row, () => roster?.closest('dialog'));
 	}
