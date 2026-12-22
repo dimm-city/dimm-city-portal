@@ -194,6 +194,21 @@ test('a question open on a player\'s page closes when the host ends the session,
 	expect(id).not.toBe(second);
 });
 
+test('Cancel is focused when the question opens; focus returns to the toolbar button', async ({ participant, app }) => {
+	const { players } = await table(participant, app, ['Ari'], ['Ari']);
+	const [ari] = players;
+	await ari.setViewportSize({ width: 1280, height: 800 });
+	const leave = ari.getByRole('button', { name: 'Leave table' });
+	await leave.focus();
+	await ari.keyboard.press('Enter');
+	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
+	await expect(no(ari)).toBeFocused();
+	await expect(no(ari)).toHaveText('Cancel');
+	await ari.keyboard.press('Escape');
+	await expect(open(ari)).toHaveCount(0);
+	await expect(leave).toBeFocused();
+});
+
 test('at 320 px the dialog and every answer are inside the window, the three of End session too', async ({ participant, app }) => {
 	const host = await participant('host', { manualConfirm: true, viewport: { width: 320, height: 640 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
