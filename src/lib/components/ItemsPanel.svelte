@@ -54,10 +54,7 @@
 		const added = [...now].filter(([id]) => !before.has(id));
 		for (const [, title] of added) toast.push(`${title} was shown to you: it is under Shown to you.`, {});
 		for (const [id, title] of before) if (!now.has(id)) toast.push(`${title} is no longer shown to you.`, {});
-		if (added.length) {
-			opened = false;
-			tick().then(() => (opened = true));
-		}
+		if (added.length) opened = true;
 	});
 	/** Deleting cannot be undone: ask first. @param {any} item @param {string} itemTitle */
 	const remove = (item, itemTitle) =>
@@ -74,7 +71,7 @@
 </script>
 
 {#if $isHost || $items.length}
-	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" open={opened} data-panel="">
+	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" bind:open={opened} data-panel="">
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}
