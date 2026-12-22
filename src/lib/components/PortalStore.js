@@ -339,6 +339,9 @@ export function connectPortal(config = {}) {
 	};
 	const s = portalConfig.hubUrl ? io(portalConfig.hubUrl, socketOptions) : io(socketOptions);
 	socket = s;
+	// The other tabs of this browser: a page that takes a seat says so, and a page already in that seat is told.
+	tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dc-portal-seats') : null;
+	if (tabs) tabs.onmessage = onSeatTakenInTab;
 
 	s.on('connect', onConnect);
 	s.on('connect_error', onConnectError);
@@ -372,6 +375,8 @@ export function connectPortal(config = {}) {
 export function disconnectPortal() {
 	const s = socket;
 	socket = null;
+	tabs?.close();
+	tabs = null;
 	if (s) {
 		s.removeAllListeners();
 		s.disconnect();
@@ -389,6 +394,17 @@ export function disconnectPortal() {
 	leftId = '';
 	stopSync();
 	resetSession();
+}
+
+/** @type {BroadcastChannel | null} */
+let tabs = null;
+
+/** Another tab of this browser took a seat: this page is told when it is the seat it is in. @param {MessageEvent} event */
+function onSeatTakenInTab(event) {
+	const { sessionId: id, playerId } = event.data ?? {};
+	if (get(inSession) && id === get(sessionId) && playerId === get(player)?.id) {
+		toast.push('This seat is open in another tab too.', {});
+	}
 }
 
 /** The session this page left, until the hub acknowledges the Leave: a rejoin answer for it is not wanted. */
@@ -596,6 +612,7 @@ function onSessionStarted(data) {
 	// The hub gives the secret only when it makes the seat. A rejoin goes on with the one it came with
 	// (this page's, or the stored one); with the site's user hook there is none to keep.
 	const secret = data.secret ?? (data.rejoined ? (currentAuth().secret ?? '') : '');
+	if (data.player?.id) tabs?.postMessage({ sessionId: data.sessionId, playerId: data.player.id });
 	if (data.player?.id && (secret || data.rejoined)) {
 		seat = { sessionId: data.sessionId, playerId: data.player.id, secret };
 		saveCredentials(data.sessionId, { playerId: seat.playerId, secret });

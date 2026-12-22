@@ -284,3 +284,17 @@ test('the end of a table is said once, on the form, and the table’s dice are n
 		await expect(page.locator('.dice-container')).toHaveCount(0);
 	}
 });
+
+test('a seat opened in a second tab is not taken silently: the first tab is told', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	const told = 'This seat is open in another tab too.';
+	expect(await toasts(ari)).not.toContain(told);
+	const second = await ari.context().newPage();
+	await second.goto(`${app.url}/?session=${id}`);
+	await expect.poll(async () => (await state(second)).inSession).toBe(true);
+	await expect.poll(async () => await toasts(ari)).toContain(told);
+	expect(await toasts(host)).not.toContain(told);
+});
