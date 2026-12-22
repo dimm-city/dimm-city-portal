@@ -296,6 +296,21 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('button', { name: 'Remove Ari' })).toHaveCount(0);
 	});
 
+	test('the host panel tells a wrong seat id and an empty seat name at their fields', async ({ participant, app }) => {
+		const visitor = await participant('visitor');
+		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await visitor.getByLabel('Seat id').fill('not ok!');
+		await visitor.getByRole('button', { name: 'Add seat' }).click();
+		await expect(visitor.getByLabel('Seat id')).toHaveAccessibleDescription(/Use letters, digits, - and _ only/);
+		await expect(visitor.getByLabel('Seat name')).toHaveAccessibleDescription(/Enter the seat’s name\./);
+		await visitor.getByLabel('Seat id').fill('ana');
+		await visitor.getByLabel('Seat name').fill('Ana');
+		await visitor.getByRole('button', { name: 'Add seat' }).click();
+		await expect(visitor.getByRole('button', { name: 'Remove Ana' })).toBeVisible();
+	});
+
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');

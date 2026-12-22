@@ -75,3 +75,10 @@ test('a field left empty is told at the field, not in a toast that follows the p
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
 	expect(await toasts(page)).toEqual([]);
 });
+
+test('the name fields say their limit', async ({ participant, app }) => {
+	const page = await participant('host');
+	await page.goto(app.url);
+	await expect(page.getByLabel('Your Name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription('Up to 60 characters.');
+});

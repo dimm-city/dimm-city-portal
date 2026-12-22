@@ -71,6 +71,7 @@
 						name="player-name"
 						bind:value={$player.name}
 						placeholder="Enter your name"
+						hint="Up to 60 characters."
 						error={nameError}
 						oninput={() => (nameError = '')}
 						maxlength={60}
@@ -98,6 +99,7 @@
 						name="portal-name"
 						bind:value={portalName}
 						placeholder="Enter a table name"
+						hint="Up to 60 characters."
 						error={tableError}
 						oninput={() => (tableError = '')}
 						maxlength={60}

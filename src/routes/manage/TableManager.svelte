@@ -33,6 +33,8 @@
 
 	let seatId = $state('');
 	let seatName = $state('');
+	let seatIdError = $state('');
+	let seatNameError = $state('');
 	/** The new name typed for each seat, by id. @type {Record<string, string>} */
 	let renames = $state({});
 	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
@@ -160,6 +162,9 @@
 	/** @param {SubmitEvent} event */
 	async function addSeat(event) {
 		event.preventDefault();
+		seatIdError = /^[A-Za-z0-9_-]{1,64}$/.test(seatId.trim()) ? '' : 'Use letters, digits, - and _ only, up to 64.';
+		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
+		if (seatIdError || seatNameError) return;
 		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatId.trim())}`, view, { name: seatName.trim() }), 'The seat is added.');
 		if (answer?.ok) {
 			seatId = '';
@@ -315,9 +320,9 @@
 					</div>
 				{/if}
 				{#if canSeat}
-					<form class="add-seat" onsubmit={addSeat}>
-						<Field label="Seat id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={seatId} required />
-						<Field label="Seat name" maxlength={60} autocomplete="off" bind:value={seatName} required />
+					<form class="add-seat" novalidate onsubmit={addSeat}>
+						<Field label="Seat id" hint="Letters, digits, - and _, up to 64." maxlength={64} autocomplete="off" bind:value={seatId} error={seatIdError} oninput={() => (seatIdError = '')} required />
+						<Field label="Seat name" hint="Up to 60 characters." maxlength={60} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required />
 						<Button type="submit" busy={busy === 'seat'}>Add seat</Button>
 					</form>
 				{/if}
