@@ -32,6 +32,8 @@ export let showDiceResultToast = writable(true);
  * @param {DiceTheme} [theme]
  */
 export async function processDiceResult(diceString, theme) {
+	// Under reduced motion no dice tumble: the result is shown at once
+	if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 	rolling.set(true);
 	let result;
 	try {

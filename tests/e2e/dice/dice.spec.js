@@ -605,3 +605,18 @@ test('the open dice tray has a heading, a solid surface and no loose button name
 	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
 });
+
+test('under reduced motion no dice tumble: the result is shown without them', async ({ participant, app }) => {
+	const host = await participant('host', { reducedMotion: 'reduce' });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.locator('.dice-container')).toHaveCount(1);
+	await host.evaluate(() => {
+		window.__tumbled = false;
+		const container = document.querySelector('.dice-container');
+		new MutationObserver(() => container.classList.contains('rolling') && (window.__tumbled = true)).observe(container, { attributes: true });
+	});
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.getByRole('button', { name: '1d20', exact: true }).click();
+	await expect.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length).toBe(1);
+	expect(await host.evaluate(() => window.__tumbled)).toBe(false);
+});
