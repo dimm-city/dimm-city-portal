@@ -1463,7 +1463,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - One token per player. The token image is downscaled so its longest side is at most 256px before
   it is placed. A player can choose their own image file for the token; the choice is remembered
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
-  path, else `/assets/missing-image.png`.
+  path, else `/assets/token.svg`, a neutral token (the core has no game's art; a site gives its own
+  with `player.token.src`).
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or
@@ -1614,7 +1615,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
-  missing-image.png}`; files only the standalone page uses (the banner images) stay out.
+  token.svg}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
 - `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders

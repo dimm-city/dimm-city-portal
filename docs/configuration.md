@@ -242,7 +242,7 @@ cp -r node_modules/dimm-city-portal/static/assets node_modules/dimm-city-portal/
 
 The next section adds what a site needs to make invite links work.
 
-With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/missing-image.png` (the token placeholder) and everything under `dice/`.
+With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/token.svg` (the neutral token placeholder) and everything under `dice/`.
 
 ### 2. Invite links and returning after a reload
 

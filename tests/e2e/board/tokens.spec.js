@@ -224,3 +224,16 @@ test('a leaver\'s name with markup is shown as text in the toast, and the toast 
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
 });
+
+test('a player with no token image of their own gets the core\'s neutral token (M3)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const asked = [];
+	ari.on('request', (r) => asked.push(new URL(r.url()).pathname));
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	expect(asked).toContain('/assets/token.svg');
+	expect(asked.filter((p) => p.includes('missing-image'))).toEqual([]);
+	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).toBeTruthy();
+});

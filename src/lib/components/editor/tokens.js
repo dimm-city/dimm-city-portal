@@ -44,7 +44,7 @@ export function getTokenSource() {
 	const chosen = getChosenImage();
 	if (chosen) return chosen;
 	const profile = get(player)?.token?.src;
-	return isUsableImageSource(profile) ? profile.trim() : assetUrl('/assets/missing-image.png');
+	return isUsableImageSource(profile) ? profile.trim() : assetUrl('/assets/token.svg');
 }
 
 /**
@@ -245,7 +245,7 @@ export class TokenController {
 
 	async #makeComponent() {
 		const wanted = getTokenSource();
-		const placeholder = assetUrl('/assets/missing-image.png');
+		const placeholder = assetUrl('/assets/token.svg');
 		let url;
 		try {
 			url = await downscaleImage(wanted);
