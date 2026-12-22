@@ -18,7 +18,8 @@ const SHEET = {
 				name: 'Ghost Step',
 				actions: [
 					{ actionId: 'act-1', label: 'Step through', cost: { ap: 2 } },
-					{ actionId: 'act-2', label: 'Carry another', cost: null }
+					{ actionId: 'act-2', label: 'Carry another', cost: null },
+					{ actionId: 'act-3', label: 'Push through', cost: { ap: { min: 1, max: 4 } } }
 				]
 			}
 		],
@@ -102,7 +103,11 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
 	await expect(value(ana, 'ap')).toHaveText('1');
 	await expect(ana.getByText('Carry another', { exact: true })).toBeVisible();
-	await expect(ana.getByText('by hand, no cost')).toBeVisible();
+	await expect(ana.getByText('no set cost', { exact: true })).toBeVisible();
+	// A range the owner is asked for is said once, by its field (Minor 24)
+	const push = ana.locator('[data-action="act-3"]');
+	await expect(push.getByLabel('AP (1 to 4)')).toBeVisible();
+	await expect(push.locator('small')).toHaveCount(0);
 
 	// More than there is is refused, in words, and nothing changes.
 	await ana.getByRole('button', { name: 'Use Step through' }).click();

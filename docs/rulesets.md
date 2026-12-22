@@ -83,7 +83,7 @@ text is 1 to 200 characters:
 - `lists`: `[{ title, path, label, key?, revision?, actions? }]` — lists in the sheet (`path`), each entry
   named by `label`; `actions` is `{ path, key, label, cost, use, adjust? }` (it needs the list's `key` and
   `revision`): `use` is the action to run on an entry, `cost` where its cost is in the entry (a number, a
-  `{ min, max }` range, or none for "by hand, no cost"), `adjust` `{ action, label, fields }` the owner's adjust-spend.
+  `{ min, max }` range, or none for "no set cost"), `adjust` `{ action, label, fields }` the owner's adjust-spend.
 - `actions`: `[{ action, label, fields: [{ name, label, kind }] }]` — table-level actions (damage, spend, award,
   adjust); `kind` is `number` or `text`; a dotted `name` (`debit.ap`) is an object path of the input.
 

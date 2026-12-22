@@ -44,11 +44,16 @@
 	};
 	/** The link to the site's own page for the character: only a web address or a path of the site (`sheetHref`). @param {any} target */
 	const sheetLink = (target) => (view?.link && target.sheet ? sheetHref(valueAt(target.sheet.data, view.link.field)) : '');
-	/** A cost the sheet carries, in words: a number or a range for each value, or "by hand" for none. @param {any} cost */
-	const costText = (cost) => {
-		if (cost === null) return 'by hand, no cost';
+	/**
+	 * A cost the sheet carries, in words: a number or a range for each value, or "no set cost" for none. A range the seat is asked
+	 * for is said once, by its field, and left out here.
+	 * @param {any} cost @param {boolean} asked
+	 */
+	const costText = (cost, asked) => {
+		if (cost === null) return 'no set cost';
 		if (typeof cost !== 'object' || Array.isArray(cost)) return '';
 		return Object.entries(cost)
+			.filter(([, c]) => !(asked && c && typeof c === 'object'))
 			.map(([name, c]) => `${valueLabels[name] ?? name} ${typeof c === 'number' ? c : c && typeof c === 'object' ? `${/** @type {any} */ (c).min} to ${/** @type {any} */ (c).max}` : ''}`)
 			.join(', ');
 	};
@@ -122,9 +127,10 @@
 												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
 													{@const form = `${target.id}|${textAt(entry, list.key)}|${textAt(a, list.actions.key)}`}
 													{@const ref = { abilityId: entry[list.key], revision: entry[list.revision], actionId: a[list.actions.key] }}
+													{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
 													<div class="action" data-action={textAt(a, list.actions.key)}>
 														<span>{textAt(a, list.actions.label)}</span>
-														<small>{costText(a[list.actions.cost])}</small>
+														{#if cost}<small>{cost}</small>{/if}
 														{#if may(list.actions.use, target)}
 															<form
 																onsubmit={(event) => {
