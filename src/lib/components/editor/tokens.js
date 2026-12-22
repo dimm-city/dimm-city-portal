@@ -2,7 +2,7 @@ import { Erase, ImageComponent, Mat33, SelectionTool, Vec2, uniteCommands } from
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
 import { player, players, putPicture } from '../PortalStore.js';
-import { SafeImageComponent } from './SafeImageComponent.js';
+import { SafeImageComponent, TOKEN_LABEL_PREFIX } from './SafeImageComponent.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
@@ -17,8 +17,6 @@ const MIN_TOKEN_SIDE = 16;
 const MIN_PLACED_SIDE = 24;
 /** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
 const TOKEN_WAIT_MS = 2500;
-/** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
-const TOKEN_LABEL_PREFIX = 'Token: ';
 /** How many spots along the top of the board a token placed on joining tries before it stands on another. */
 const MAX_SPOTS = 10;
 

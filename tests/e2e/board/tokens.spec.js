@@ -305,3 +305,51 @@ test('a player seated when a scene loads, and one who joins it, each get a token
 	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.tokenWanted))).toBe(false);
 	expect(await hasToken(bo)).toBe(false);
 });
+
+/** The names drawn on the board in its next render, each with where it stands. @param {import('@playwright/test').Page} page */
+const drawnNames = (page) =>
+	inApp(page, async ({ ed }) => {
+		const renderer = ed.display.getDryInkRenderer();
+		const names = [];
+		const draw = renderer.drawText;
+		renderer.drawText = function (text, transform, style) {
+			// Where the start of its baseline stands on the board: the translation of its transform
+			const m = transform.toArray();
+			names.push({ text, at: { x: m[2], y: m[5] } });
+			return draw.call(this, text, transform, style);
+		};
+		ed.rerender();
+		renderer.drawText = draw;
+		return names;
+	});
+
+test('each seat\'s token has its seat\'s name under it, part of the token, cut with an ellipsis when long (M16)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const long = 'Bartholomew the Exceedingly Long-Named';
+	const bo = await participant('bo');
+	await joinSession(ari, app.url, id, 'Ari');
+	await joinSession(bo, app.url, id, long);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	const ariToken = (await tokenInfo(ari)).tokenComponentId;
+	const boToken = (await tokenInfo(bo)).tokenComponentId;
+	// The name is drawn in the token's own box, under its picture: the box takes it in, so it moves and is selected with the token
+	const box = (page, tokenId) => inApp(page, ({ ed }, t) => { const b = ed.image.lookupElement(t).getBBox(); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, tokenId);
+	await expect.poll(async () => (await drawnNames(host)).map((n) => n.text).sort()).toEqual(['Ari', expect.stringMatching(/^Barth.*…$/)]);
+	for (const page of [host, ari, bo]) {
+		const names = await drawnNames(page);
+		for (const [tokenId, start] of [[ariToken, 'Ari'], [boToken, 'Barth']]) {
+			const { x, y, w, h } = await box(page, tokenId);
+			const name = names.find((n) => n.text.startsWith(start));
+			expect(name.at.x).toBeGreaterThanOrEqual(x);
+			expect(name.at.x).toBeLessThan(x + w);
+			// Under the picture: in the lower part of the box
+			expect(name.at.y).toBeGreaterThan(y + h * 0.75);
+			expect(name.at.y).toBeLessThanOrEqual(y + h);
+		}
+		expect(names.find((n) => n.text.startsWith('Barth')).text.length).toBeLessThan(long.length);
+	}
+});

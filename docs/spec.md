@@ -1531,6 +1531,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
   path, else `/assets/token.svg`, a neutral token (the core has no game's art; a site gives its own
   with `player.token.src`).
+- A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
+  picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
+  keeps a band under its picture, twice its width, in its box), so it moves, scales and is selected with it. It is drawn with
+  js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
+  ellipsis to the band's width. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or

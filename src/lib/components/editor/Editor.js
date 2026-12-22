@@ -60,7 +60,7 @@ import {
 	ShareIcon
 } from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
-import { onPictureLoaded } from './SafeImageComponent.js';
+import { drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
 import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
@@ -135,6 +135,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	let destroyed = false;
 	const stopPictures = onPictureLoaded(() => void _editor.queueRerender());
+	// The look of a seat's name under its token: an element of the library's type and colour tokens (Editor.css), never shown.
+	const labelLook = document.createElement('span');
+	labelLook.className = 'portal-token-label';
+	labelLook.hidden = true;
+	editorElement.appendChild(labelLook);
+	const stopLabels = drawTokenLabelsAs(labelLook);
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
@@ -692,6 +698,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			if (destroyed) return;
 			destroyed = true;
 			stopPictures();
+			stopLabels();
+			labelLook.remove();
 			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();
