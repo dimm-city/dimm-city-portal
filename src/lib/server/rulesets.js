@@ -25,6 +25,7 @@
  */
 
 import { valuesOk, withValues } from './targets.js';
+import { jsonBytes } from './values.js';
 
 const WHO = ['owner', 'host'];
 const MAX_INPUT_JSON = 4000;
@@ -168,7 +169,7 @@ export function decideAction({ rules, target, p, roll, gifts }) {
 	if (!spec) return { error: 'That is not an action of this table\u2019s rule set.', status: 400 };
 	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action names its ability, the revision and the action: { abilityId, revision, actionId }.', status: 400 };
 	const input = p.input ?? {};
-	if (input === null || typeof input !== 'object' || Array.isArray(input) || JSON.stringify(input).length > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
+	if (input === null || typeof input !== 'object' || Array.isArray(input) || jsonBytes(input) > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
 	/** @type {{ dice: string, values: number[] }[]} */
 	const rolls = [];
 	try {

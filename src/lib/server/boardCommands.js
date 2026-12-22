@@ -5,7 +5,7 @@
 
 import { FILE_SRC } from './pictures.js';
 import { MAX_COMMAND_DEPTH, MAX_DESCRIPTION_LENGTH, MAX_ELEMENT_ID_LENGTH, MAX_FOG_POINTS, MAX_LOAD_SAVE_DATA_JSON, MAX_UNION_COMMANDS, MAX_Z_INDEX, TOKEN_KIND } from './limits.js';
-import { isPlainObject } from './values.js';
+import { isPlainObject, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').Effect} Effect */
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -38,7 +38,7 @@ function isPlayerElement(elem) {
 	if (d.label !== undefined && typeof d.label !== 'string') return false;
 	const lsd = elem.loadSaveData;
 	if (lsd !== undefined) {
-		if (!isPlainObject(lsd) || JSON.stringify(lsd).length > MAX_LOAD_SAVE_DATA_JSON) return false;
+		if (!isPlainObject(lsd) || jsonBytes(lsd) > MAX_LOAD_SAVE_DATA_JSON) return false;
 	}
 	return isMatrix(d.transform);
 }

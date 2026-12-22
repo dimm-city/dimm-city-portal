@@ -11,7 +11,7 @@ import { refusal } from './limitsOption.js';
 import { actorOf, answerOf, append, asks, newRecord, opsOf, takes } from './records.js';
 import { seatWait } from './seats.js';
 import { MAX_SHEET_JSON } from './targets.js';
-import { countJsonNodes, digestOf, fail } from './values.js';
+import { countJsonNodes, digestOf, fail, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./records.js').SittingRecord} SittingRecord */
@@ -54,7 +54,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 			return Promise.resolve(fail(400, items ? 'An item change names its sitting and generation.' : 'A change names its sitting and generation.'));
 		}
 		const limit = command === 'gifts.put' ? MAX_GIFTS_JSON + MAX_ITEM_JSON : command.startsWith('targets.') ? MAX_SHEET_JSON + 3 * MAX_ITEM_JSON : 2 * MAX_ITEM_JSON;
-		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || JSON.stringify(rest).length > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
+		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || jsonBytes(rest) > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
 		const player = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 		if (player) {
 			const wait = seatWait(player, items ? 'item' : 'api', player.host ? hostRule : playerRule);

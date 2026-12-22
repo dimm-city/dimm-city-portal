@@ -47,7 +47,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	const host = players.get(meta.hostId);
 	if (!host) throw new Error('The stored session has no host');
 	const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
-		const size = JSON.stringify(op).length;
+		const size = jsonBytes(op);
 		return { op, size };
 	});
 	/** @type {SessionRecord} */

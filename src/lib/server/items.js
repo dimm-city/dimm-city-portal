@@ -4,6 +4,7 @@
  */
 
 import { EMBEDDED, embeddedPicture } from './pictures.js';
+import { jsonBytes } from './values.js';
 
 export const MAX_ITEMS = 100;
 /** Every id ever used at the table, deleted ones included: a deleted id is never used again. */
@@ -82,7 +83,7 @@ export function cleanAudience(value, seats) {
  * @param {unknown} data
  * @param {(value: unknown, depth: number) => number} countNodes
  */
-export const dataOk = (data, countNodes) => countNodes(data ?? null, 64) >= 0 && JSON.stringify(data ?? null).length <= MAX_ITEM_JSON;
+export const dataOk = (data, countNodes) => countNodes(data ?? null, 64) >= 0 && jsonBytes(data ?? null) <= MAX_ITEM_JSON;
 
 /**
  * Decide an item operation against the table as it stands. Changes nothing.

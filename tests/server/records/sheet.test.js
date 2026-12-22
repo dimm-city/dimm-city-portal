@@ -260,3 +260,17 @@ describe('the copy through a departure, a Pause and a return', () => {
 		await t.close();
 	});
 });
+
+describe('a byte limit counts bytes', () => {
+	test('a sheet and an item are measured in UTF-8 bytes: three-byte letters under the character count are still refused over the bytes', async () => {
+		const t = await world();
+		// 40 000 three-byte letters: about 40 000 characters of JSON and 120 000 bytes, over the 100 000 bytes a sheet may have.
+		const sheet = (text) => ({ ...SHEET, data: { ...SHEET.data, note: text } });
+		assert.equal((await t.register('hero', { sheet: sheet('あ'.repeat(40000)) })).status, 400);
+		assert.equal((await t.register('hero', { sheet: sheet('あ'.repeat(30000)) })).status, 200);
+		// An item's data is at most 10 000 bytes: 4 000 three-byte letters are 12 000.
+		assert.notEqual((await t.table.send('PUT', '/items/n1', { type: 'note', audience: 'host', data: { t: 'あ'.repeat(4000) } })).status, 200);
+		assert.equal((await t.table.send('PUT', '/items/n1', { type: 'note', audience: 'host', data: { t: 'あ'.repeat(3000) } })).status, 200);
+		await t.close();
+	});
+});

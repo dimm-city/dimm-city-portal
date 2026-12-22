@@ -234,7 +234,11 @@ describe('the codes of the refusals a site must tell apart', () => {
 
 	test('copy_budget_full', { timeout: 120_000 }, async () => {
 		const t = await fullTable();
-		const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, '\u20ac') } });
+		// The budget is 20 MB of UTF-8 and a sheet at most 100 000 bytes, so 200 participations alone just reach it: a gift list
+		// of about 1 MB first, then sheets of 99 900 bytes until the budget refuses one (before the 200 participations are reached).
+		const gifts = Array.from({ length: 100 }, (_, i) => ({ id: `g${i}`, name: `Gift ${i}`, data: { note: 'g'.repeat(9_800) } }));
+		assert.equal((await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, { gifts })).status, 200);
+		const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, 'x') } });
 		const { refused } = await until(() => t.table.send('PUT', `/targets/c${Math.random().toString(36).slice(2)}`, { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', sheet: sheet(1), values: { hp: 1 } }));
 		assert.deepEqual([refused.status, refused.body.code], [413, CODES.copyBudgetFull]);
 		await t.close();

@@ -113,7 +113,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				if (nodes < 0) {
 					return answer({ ok: false, error: 'Invalid command.' });
 				}
-				if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
+				if (!player.host && jsonBytes(data) > MAX_PLAYER_COMMAND_JSON) {
 					return answer({ ok: false, error: 'That command is too large.' });
 				}
 
@@ -223,7 +223,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 		onFog('fogAdd', (session, payload) => {
 			const op = cleanFogOp(payload);
 			if (!op) return { error: 'That is not a fog operation.' };
-			const size = JSON.stringify(op).length;
+			const size = jsonBytes(op);
 			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
 				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
 			}

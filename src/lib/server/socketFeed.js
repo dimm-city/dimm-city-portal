@@ -11,7 +11,7 @@ import { refusal } from './limitsOption.js';
 import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
 import { actorOf } from './records.js';
 import { newOpaqueId, seatWait } from './seats.js';
-import { countJsonNodes, isPlainObject } from './values.js';
+import { countJsonNodes, isPlainObject, jsonBytes } from './values.js';
 import { feedTime, isForSeat, recipientsOf, trimFeed } from './views.js';
 import { randomInt } from 'crypto';
 
@@ -100,7 +100,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 							structuredClone(player.diceState),
 							who
 						);
-						if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
+						if (countJsonNodes(newState, 8) < 0 || jsonBytes(newState ?? null) > MAX_STATE_JSON) {
 							throw new Error('bad state');
 						}
 						nextState = structuredClone(newState);
@@ -126,7 +126,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				let diceTheme = null;
 				if (isPlainObject(data.diceTheme)) {
 					try {
-						if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
+						if (jsonBytes(data.diceTheme) <= MAX_DICE_THEME_JSON) {
 							diceTheme = data.diceTheme;
 						}
 					} catch {
