@@ -180,11 +180,12 @@ export function createWriters({ storage }) {
 					w.afterRemoval?.();
 					return;
 				}
-				// The metadata first: a stored snapshot names seats, which the stored metadata must have.
+				// The metadata first: a stored snapshot names seats, which the stored metadata must have. A background write changes
+				// only the small fields (seats, names, activity), so it carries no part.
 				if (w.meta) {
 					w.meta = false;
 					try {
-						await storage?.saveMeta(id, metaOf(session));
+						await storage?.saveMeta(id, metaOf(session, {}));
 					} catch (e) {
 						w.meta = true;
 						throw e;

@@ -56,6 +56,24 @@ describe('a table’s parts in files of their own', () => {
 		await t.close();
 	});
 
+	test('the last seat leaving writes the table’s small fields and no part', async () => {
+		const dir = await tmpDir();
+		const t = await world({ dir });
+		assert.equal((await t.register('hero')).status, 200);
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.deepEqual(await emitAck(ana, 'sendChat', { text: 'hello' }), { ok: true });
+		await t.api.hub.flush();
+		const room = await tableDir(dir);
+		const before = await filesOf(room);
+		await new Promise((r) => setTimeout(r, 20)); // a later write has a later time
+		ana.disconnect();
+		await until(async () => (await filesOf(room))['meta.json'] !== before['meta.json'], 'the leaving to be stored');
+		await t.api.hub.flush();
+		const after = await filesOf(room);
+		for (const [name, at] of Object.entries(before)) if (name !== 'meta.json') assert.equal(after[name], at, `${name} is not written again`);
+		await t.close();
+	});
+
 	test('export and import round-trip through the files, and a delete removes every file', async () => {
 		const t = await world({ dir: await tmpDir() });
 		assert.equal((await t.register('hero')).status, 200);
