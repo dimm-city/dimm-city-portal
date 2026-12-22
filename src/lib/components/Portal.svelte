@@ -101,21 +101,25 @@
 
 	/**
 	 * The host takes a player's seat away, once they have said yes: the hub tells the player why. Who may come back is the
-	 * question's to say: a site decides on its tables; on a table opened in the browser a signed-in person stays out until let
-	 * back in, and a guest, whom the Portal cannot know again, stays out only while the table is locked, which the question offers.
+	 * question's to say: a site decides on its tables; on a table opened in the browser a signed-in person's account stays out until
+	 * let back in, and anyone else, a guest or the same person signed out or with another account, stays out only while the table is
+	 * locked, which the question offers while it is not.
 	 * @param {{ id: string, name: string, guest?: boolean }} p
 	 */
 	async function remove(p) {
 		const left = `Remove ${p.name} from the table? They leave it at once.`;
-		const guestCanReturn = !get(apiTable) && p.guest && !get(tableLocked);
+		const offerLock = !get(apiTable) && !get(tableLocked);
+		const account = `${left} With this account they cannot come back until you let them back in.`;
 		const text = get(apiTable)
 			? `${left} The site that runs this table decides whether they return.`
 			: !p.guest
-				? `${left} They cannot come back until you let them back in.`
-				: guestCanReturn
-					? `${left} As a guest they can come back by the invite link unless you also lock the table: while it is locked, nobody new can join.`
+				? offerLock
+					? `${account} As a guest or with another account they can come back by the invite link unless you lock the table.`
+					: `${account} The table is locked, so nobody new can join by the invite link.`
+				: offerLock
+					? `${left} As a guest they can come back by the invite link unless you lock the table. While it is locked, nobody new can join.`
 					: `${left} The table is locked, so they cannot come back by the invite link.`;
-		const said = await ask(text, 'Remove', 'Cancel', { title: `Remove ${p.name}`, ...(guestCanReturn ? { also: 'Remove and lock' } : {}) });
+		const said = await ask(text, 'Remove', 'Cancel', { title: `Remove ${p.name}`, ...(offerLock ? { also: 'Remove and lock' } : {}) });
 		if (!said) return;
 		if (said === 'also') {
 			const locked = await lockTable(true);

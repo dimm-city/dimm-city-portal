@@ -474,8 +474,9 @@ site decides whether they return. On a table opened in the browser:
   The table's lock keeps them out: the host's switch in the Players dialog and beside the invite link sends `tableLock`. While a
   table is locked nobody new joins by its link, guest or signed in; a seat that exists (a rejoin, a link that names a seat, a
   user's own seat) still comes back. `locked` is stored with the table and is in every `playersUpdated`, so everyone sees that the
-  table is locked. The question to remove a guest says that the link lets them back in unless the table is locked, and offers
-  Remove and Remove and lock.
+  table is locked. The question to remove someone says who can come back: a signed-in person's account not until the host lets
+  them back in, and anyone by the link (a guest, or that person signed out or with another account) unless the table is locked.
+  While the table is unlocked it offers Remove and Remove and lock; once it is locked, Remove alone.
 
 A browser's table keeps no record (section 8's record is a managed table's), so neither change is a record line; a browser's
 table is not exported. On a managed table it is the record's `seat.delete` line,
