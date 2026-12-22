@@ -1,8 +1,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, once, settle, until, received } from '../fixtures.js';
+import { createSession, once, settle, until, received, emitAck } from '../fixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { newSite, openTable, apiOf } from '../apiFixtures.js';
-import { removeTmpDirs } from '../storeFixtures.js';
+import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { startAccounts } from './fixtures.js';
 
 const open = [];
@@ -157,6 +158,41 @@ describe('what a signed-in person gets', () => {
 		const pip = await t.http('POST', '/accounts/claim', { cookie: bo, body: { seats: [{ room: unheld.sessionId, seat: joined.player.id, secret: joined.secret }] } });
 		assert.equal(pip.body.claimed, 1);
 		assert.deepEqual((await rooms(t, bo)).map((r) => r.role), ['player']);
+	});
+
+	test('binding a seat is in the table\u2019s write queue: the next write to the table waits for it', async () => {
+		const real = createFileStorage(await tmpDir());
+		/** Each `saveMeta` as it starts and ends; the one a claim makes can be held. */
+		const events = [];
+		const hold = { armed: false, release: /** @type {null|(() => void)} */ (null) };
+		const storage = {
+			...real,
+			saveMeta: async (/** @type {string} */ id, /** @type {any} */ meta) => {
+				const n = events.filter((e) => e[0] === 'start').length + 1;
+				events.push(['start', n]);
+				if (hold.armed) {
+					hold.armed = false;
+					await new Promise((r) => (hold.release = () => r(undefined)));
+				}
+				await real.saveMeta(id, meta);
+				events.push(['end', n]);
+			}
+		};
+		const t = await accounts({ storage });
+		const hostSocket = await t.connect();
+		const held = await createSession(hostSocket, 'Held');
+		const ana = await as(t, 'Ana');
+		events.length = 0;
+		hold.armed = true;
+		const claim = t.http('POST', '/accounts/claim', { cookie: ana, body: { seats: [{ room: held.sessionId, seat: held.player.id, secret: held.secret }] } });
+		await until(() => hold.release, 'the claim\u2019s write has started');
+		hostSocket.emit('sendChat', { text: 'hello' });
+		await emitAck(hostSocket, 'commandsSince', 0); // the chat has reached the hub and is queued (or written)
+		hold.release?.();
+		assert.equal((await claim).body.claimed, 1);
+		await until(() => received(hostSocket, 'chatMessage').length === 1, 'the chat line');
+		const overlapping = events.some((e, i) => e[0] === 'start' && events[i + 1]?.[0] === 'start');
+		assert.equal(overlapping, false, 'one write at a time: ' + JSON.stringify(events));
 	});
 
 	test('a site\u2019s tables are never listed for, opened by, claimed by or hosted by a person', async () => {

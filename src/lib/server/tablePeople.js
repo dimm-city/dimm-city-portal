@@ -77,7 +77,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 	function bindSeat(session, player, person, then, failed) {
 		inOrder(session, () => {
 			if (player.userId && player.userId !== person) return failed();
-			store(
+			return store(
 				session,
 				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) })),
 				() => {
@@ -102,7 +102,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 		inOrder(session, () => {
 			const next = session.players.get(player.id) === player ? remembered(player, person) : null;
 			if (!next) return then(true);
-			store(
+			return store(
 				session,
 				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) })),
 				() => {
