@@ -36,8 +36,10 @@ const io = new Server(server, {
 	cors: process.env.CORS_ORIGIN
 		? { origin: process.env.CORS_ORIGIN, methods: ['GET', 'POST'] }
 		: false,
-	// Socket.IO's own ping (every 25 s, 20 s to answer): a player whose connection vanished is shown as gone within 45 s.
-	maxHttpBufferSize: 10e6
+	maxHttpBufferSize: 10e6,
+	// A ping every 25 s, 60 s to answer: pictures and map commands travel over the socket (up to 10 MB), and on a slow uplink a pong
+	// queued behind one can miss Socket.IO's default 20 s and drop the connection mid-upload. A vanished player is gone within 85 s.
+	pingTimeout: 60000
 });
 
 // ALLOWED_ORIGINS: comma separated exact origins, e.g. https://dimm.city,https://play.dimm.city.

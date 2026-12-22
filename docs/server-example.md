@@ -71,7 +71,8 @@ const webSocketServer = {
 				origin: '*',
 				methods: ['GET', 'POST']
 			},
-			maxHttpBufferSize: 10e6 // 10MB, adjust according to your needs
+			maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
+			pingTimeout: 60000 // a pong queued behind a large upload on a slow uplink is still in time
 		});
 
 		// `ruleSets` installs the Dimm City rule set: it adds the outcome and its description to each roll, and the carry-over from a natural 20 or 1.
@@ -126,7 +127,8 @@ const io = new Server(httpServer, {
 		origin: 'https://your-site.example', // the site that serves the portal client
 		methods: ['GET', 'POST']
 	},
-	maxHttpBufferSize: 10e6 // 10MB, adjust according to your needs
+	maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
+	pingTimeout: 60000 // a pong queued behind a large upload on a slow uplink is still in time
 });
 
 const portalServer = createPortalServer(io);
@@ -150,6 +152,8 @@ Notes:
   the browser makes a picture smaller to fit what the connection carries (the limit the client is told),
   and a site that sets `maxHttpBufferSize` above 5 MB needs nothing else for pictures. The HTTP route and
   the transport are limited separately, so a picture of 5 MB is accepted by both.
+- `pingTimeout: 60000`: pictures and map commands are large messages on the socket, and on a slow uplink the answer to a
+  ping can wait behind one past Socket.IO's default of 20 s, which drops the connection in the middle of the upload.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat. With `storage`
@@ -215,7 +219,7 @@ import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 
 const server = http.createServer(handler);
-const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6 });
+const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6, pingTimeout: 60000 });
 const portalServer = createPortalServer(io, { storage: createFileStorage('./portal-data') });
 
 function shutdown() {
