@@ -139,7 +139,8 @@
  * snapshot was installed (`owners`, `ownersUptoId`, `tokens`); `commands` are the accepted commands.
  * @typedef {Object} Storage
  * @property {(sessionId: string) => Promise<{ meta: Record<string, any>, snapshot: Record<string, any>|null, commands: Command[] }|null>} load
- * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - replaces the whole metadata object
+ * @property {(sessionId: string) => Promise<Record<string, any>|null>} loadMeta - the metadata's small fields, no part (docs/configuration.md)
+ * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - the small fields, and only the parts that changed (all in a whole write); the storage keeps the last value of each part (docs/configuration.md)
  * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
  * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
  * @property {(sessionId: string) => Promise<void>} remove
