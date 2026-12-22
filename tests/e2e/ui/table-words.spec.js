@@ -117,3 +117,16 @@ test('a tool menu stands on a solid surface, so its words are read over a map', 
 	// The kit's raised surface (its paper look is 97% opaque)
 	expect(alpha, background).toBeGreaterThanOrEqual(0.97);
 });
+
+test('Escape closes the Select menu, as it closes the others', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const button = host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Select' });
+	const menu = host.locator('.toolbar-edgemenu');
+	await button.click();
+	if (!(await menu.isVisible())) await button.click();
+	await expect(menu).toBeVisible();
+	await expect(host.locator('.toolbar-edgemenu > button.drag-elem')).toBeFocused();
+	await host.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+});
