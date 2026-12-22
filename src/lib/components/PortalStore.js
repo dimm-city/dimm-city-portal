@@ -249,6 +249,16 @@ export function acceptInvite(id, fragment) {
 }
 
 /**
+ * The host's own page for this table, signed in by the host's seat (`/tables/<table>#<seat>:<secret>`), where the page's site
+ * serves it (`hostPage` in the config: the standalone app does). Null for anyone else, and on a site that does not.
+ * @returns {string | null}
+ */
+export function hostPageLink() {
+	if (!portalConfig.hostPage || !seat || !get(isHost)) return null;
+	return `/tables/${encodeURIComponent(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
+}
+
+/**
  * The seats this browser keeps, by table: `[{ room, playerId, secret }]`. "Your tables" asks the API about each.
  * @returns {{ room: string, playerId: string, secret: string }[]}
  */

@@ -299,6 +299,19 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('heading', { name: 'Seats' })).toBeVisible();
 	});
 
+	test('the host\'s toolbar opens the table\'s host page in a new tab; a player\'s has no such button (M7)', async ({ participant, app }) => {
+		const host = await participant('host');
+		const id = await createSession(host, app.url, 'Vi', 'Thursday Table');
+		const ari = await participant('ari');
+		await joinSession(ari, app.url, id, 'Ari');
+		const [tab] = await Promise.all([host.context().waitForEvent('page'), host.getByRole('button', { name: 'Manage table' }).click()]);
+		await expect(tab).toHaveURL(new RegExp(`/tables/${id}$`));
+		await expect(tab.getByRole('heading', { name: 'Seats' })).toBeVisible();
+		await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
+		await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
+		await expect(ari.getByRole('button', { name: 'Manage table' })).toHaveCount(0);
+	});
+
 	test('removing a player says that the table’s invite link still lets them join', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');

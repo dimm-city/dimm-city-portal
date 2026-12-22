@@ -45,3 +45,5 @@ export const EndIcon = spriteIcon('power');
 export const FogIcon = spriteIcon('cloud-fog');
 
 export const FitIcon = spriteIcon('arrows-fullscreen');
+
+export const ManageIcon = spriteIcon('gear');

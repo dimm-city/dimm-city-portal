@@ -9,7 +9,8 @@ export const load = async () => {
 	/** @type {import("../lib/types.js").PortalConfig} */
 	const portalConfig = {
 		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
-		backgroundImageUrl: ''
+		backgroundImageUrl: '',
+		hostPage: true // this app serves /tables/<table>, the host's page
 		// No rule set and no dice of the page's own: a table opened here plays by none (plain dice) unless the person opening it picks
 		// one the hub has installed (+page.svelte), and then has that rule set's dice.
 	};

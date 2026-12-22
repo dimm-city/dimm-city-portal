@@ -26,6 +26,7 @@ import Editor, {
 import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
 import {
 	copySessionUrl,
+	hostPageLink,
 	endSession,
 	leaveSession,
 	showPlayerList,
@@ -50,6 +51,7 @@ import {
 	FitIcon,
 	LeaveIcon,
 	LoadIcon,
+	ManageIcon,
 	PeopleIcon,
 	PlayerIcon,
 	SaveIcon,
@@ -550,6 +552,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			showPlayerList.set(true);
 		});
 		toolbar.addTaggedActionButton(['invite'], { label: 'Invite', icon: ShareIcon }, copySessionUrl);
+		// The host's page for this table, in a tab of its own, where the site serves it
+		const manage = hostPageLink();
+		if (manage) toolbar.addActionButton({ label: 'Manage table', icon: ManageIcon }, () => window.open(manage, '_blank', 'noopener'));
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },

@@ -1435,6 +1435,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
 - Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
+- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config; the standalone app
+  does), the host's toolbar has Manage table, which opens `/tables/<table>#<seat>:<secret>` in a new tab (`hostPageLink`): the
+  host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
 - **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
