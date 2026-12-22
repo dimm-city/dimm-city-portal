@@ -92,7 +92,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				rememberPerson(session, player, claims.person, (ok) => {
 					waited();
 					if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
-					if (!ok) return void socket.emit('rejoinUnavailable', { sessionId: session.sessionId, message: 'This portal could not be loaded right now. Try again in a moment.' });
+					if (!ok) return void socket.emit('rejoinUnavailable', { sessionId: session.sessionId, message: 'This table could not be loaded right now. Try again in a moment.' });
 					if (!ticketHolds(session, player, claims)) return refuse();
 					bind(socket, session, player);
 					socket.data.person = claims.person;
@@ -108,7 +108,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 			(e) => {
 				console.error('Portal could not check a ticket', e);
 				rejoining.delete(socket);
-				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This portal could not be loaded right now. Try again in a moment.' });
+				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This table could not be loaded right now. Try again in a moment.' });
 			}
 		);
 	}
@@ -133,7 +133,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				},
 				(e) => {
 					console.error('Portal could not load a session', e);
-					const message = 'This portal could not be loaded right now. Try again in a moment.';
+					const message = 'This table could not be loaded right now. Try again in a moment.';
 					if (rejoin) rejoining.delete(socket);
 					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
 					if (rejoin && leftWhileLoading.delete(socket)) return;

@@ -64,10 +64,10 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 	await guest.getByRole('button', { name: 'Join', exact: true }).click();
 	const field = guest.getByLabel('Table ID');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
-	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toBeVisible();
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
 	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
 	await field.fill('no-such-session-2');
-	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toHaveCount(0);
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
 });
 
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading

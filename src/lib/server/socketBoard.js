@@ -44,7 +44,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 	return function registerBoard({ socket, on }) {
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
-			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			const { session, player } = ctx;
 			// A player always learns their token from the hub's decision, accepted or refused.
 			const withToken = (/** @type {Record<string, any>} */ result) =>
@@ -99,9 +99,9 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				// A command names its sitting and generation; one for another sitting, an old generation, or a
 				// sitting that is ended or paused changes nothing.
 				if (session.sittingEnded || payload.sitting !== session.sittingId) {
-					return answer({ ok: false, error: 'That sitting has ended.', code: endedCode(session, payload.sitting) });
+					return answer({ ok: false, error: 'That session has ended.', code: endedCode(session, payload.sitting) });
 				}
-				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+				if (session.paused) return answer({ ok: false, error: 'The session is paused.', code: CODES.sittingPaused });
 				if (payload.generation !== session.generationId) {
 					return answer({ ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
 				}
@@ -134,14 +134,14 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
-						error: 'This session has reached its command limit; no more changes can be saved.'
+						error: 'This table has reached its command limit; no more changes can be saved.'
 					});
 				}
 				if (session.logBytes + cost > boundOf(session)) {
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
-						error: 'This session has reached its size limit; no more changes can be saved.'
+						error: 'This table has reached its size limit; no more changes can be saved.'
 					});
 				}
 				const full = overTotal(session, cost);
@@ -198,7 +198,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 			on(event, (...args) => {
 				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
 				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
 				const wait = seatWait(ctx.player, 'fog', rules.fog);
 				if (wait) return reply(ack, refusal(wait));

@@ -193,7 +193,7 @@ describe('operation ids, status codes and the answers a repeat gets', () => {
 		assert.deepEqual([ended.status, ended.body.state], [200, 'ended']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/c12')).body.state, 'ended', 'the table stays after the sitting ends');
 		const late = await table.send('PUT', '/items/late', { type: 't', audience: 'host' });
-		assert.deepEqual([late.status, late.body.error], [409, 'That sitting has ended.']);
+		assert.deepEqual([late.status, late.body.error], [409, 'That session has ended.']);
 		const again = await api.call(a.key, 'POST', '/rooms/c12/sittings', { op: opId() });
 		assert.equal(again.status, 200);
 		assert.notEqual(again.body.sitting, first.sitting);

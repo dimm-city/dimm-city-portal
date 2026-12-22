@@ -404,9 +404,9 @@ describe('the codes of the refusals, on the socket and for another sitting', () 
 		const t = await fullTable();
 		await t.end();
 		const elsewhere = await t.table.send('PATCH', '/items/note', { version: 1, data: {}, sitting: 'no-such-sitting' });
-		assert.deepEqual([elsewhere.status, elsewhere.body.error, elsewhere.body.code], [409, 'That sitting has ended.', CODES.staleGeneration]);
+		assert.deepEqual([elsewhere.status, elsewhere.body.error, elsewhere.body.code], [409, 'That session has ended.', CODES.staleGeneration]);
 		const ended = await t.table.send('PATCH', '/items/note', { version: 1, data: {} });
-		assert.deepEqual([ended.status, ended.body.error, ended.body.code], [409, 'That sitting has ended.', CODES.sittingEnded]);
+		assert.deepEqual([ended.status, ended.body.error, ended.body.code], [409, 'That session has ended.', CODES.sittingEnded]);
 		await t.close();
 	});
 
@@ -417,12 +417,12 @@ describe('the codes of the refusals, on the socket and for another sitting', () 
 		await until(t.update);
 		host.emit('requestDiceRoll', { expression: '1d6' });
 		await waitFor(() => received(host, 'error').length, 'the refusal');
-		assert.deepEqual(received(host, 'error')[0][0], { message: 'This sitting\u2019s record is full: end the sitting.', code: CODES.recordFull });
+		assert.deepEqual(received(host, 'error')[0][0], { message: 'This session\u2019s record is full: end the session.', code: CODES.recordFull });
 		const draw = (seq, fence = {}) => emitAck(host, 'postCommand', { data: addElement(strokeElem(`e${seq}`)), clientId: 'c1', seq, ...fenceOf(host), ...fence });
 		assert.deepEqual(await draw(1, { generation: 'over' }), { ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
-		assert.deepEqual(await draw(2, { sitting: 'no-such-sitting' }), { ok: false, error: 'That sitting has ended.', code: CODES.staleGeneration });
+		assert.deepEqual(await draw(2, { sitting: 'no-such-sitting' }), { ok: false, error: 'That session has ended.', code: CODES.staleGeneration });
 		assert.equal((await t.pause()).status, 200);
-		assert.deepEqual(await draw(3), { ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+		assert.deepEqual(await draw(3), { ok: false, error: 'The session is paused.', code: CODES.sittingPaused });
 		await t.close();
 	});
 });

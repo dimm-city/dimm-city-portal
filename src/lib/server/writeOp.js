@@ -78,12 +78,12 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					const lines = /** @type {string[]} */ (current?.lines);
 					return seen || (p.sitting === session.sittingId && asks(lines[n - 1], kind, p)) ? done(answerOf(lines, n)) : other();
 				}
-				if (seen) return done(seen.answer ?? fail(409, 'That operation was recorded in a sitting that is over.'));
+				if (seen) return done(seen.answer ?? fail(409, 'That operation was recorded in a session that is over.'));
 				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
 				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.', { code: CODES.roomClosed }));
 				if (fence !== 'none') {
-					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.', { code: endedCode(session, p.sitting) }));
-					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.', { code: CODES.sittingPaused }));
+					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That session has ended.', { code: endedCode(session, p.sitting) }));
+					if (session.paused && fence === 'active') return done(fail(409, 'The session is paused.', { code: CODES.sittingPaused }));
 					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.', { code: CODES.staleGeneration }));
 				}
 				let decided = await decide();

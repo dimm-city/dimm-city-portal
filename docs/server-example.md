@@ -357,7 +357,7 @@ value still refuse the connection.
 
 `createPortalServer(io, { guestsCanCreate: false })` keeps guests from creating sessions: a connection that has no user (the
 hook answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
-`canCreate` gets ("You are not allowed to create a portal."), and no session is made. Such a connection joins sessions
+`canCreate` gets ("You are not allowed to open a table."), and no session is made. Such a connection joins sessions
 as before, and `canCreate` still decides for users. Only `false` turns it off; the form is not changed, so a guest who
 presses Create is shown the message. The standalone server has no environment variable for it.
 

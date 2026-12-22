@@ -157,7 +157,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);
 				upload.cost += costOf(size, nodes);
-				if (upload.cost > boundOf(session)) return fail('This session has reached its size limit; the snapshot is too large.');
+				if (upload.cost > boundOf(session)) return fail('This table has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
 				upload.elements.push(elem);
 				upload.sizes.push(size);
@@ -195,7 +195,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 				for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
 				cost += entries;
 				if (cost > boundOf(session)) {
-					return refuse('This session has reached its size limit; the snapshot is too large.');
+					return refuse('This table has reached its size limit; the snapshot is too large.');
 				}
 				// A snapshot replaces what it covers: only what it adds to the log counts against the total.
 				if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {

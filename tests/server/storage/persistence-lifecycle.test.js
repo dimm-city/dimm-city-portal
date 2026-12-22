@@ -148,7 +148,7 @@ describe('ending a session', () => {
 		const late = await t.connect();
 		late.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Late' } });
 		await until(() => received(late, 'error').length, 'an answer');
-		assert.equal(received(late, 'error')[0][0].message, 'Invalid portal ID');
+		assert.equal(received(late, 'error')[0][0].message, 'No table has that ID.');
 		assert.equal(received(late, 'sessionJoined').length, 0);
 
 		await t.hub.flush();

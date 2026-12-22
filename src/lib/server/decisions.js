@@ -96,7 +96,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			if (p.host === true) return { error: 'A table has one host seat.', status: 409 };
 			let others = 0;
 			for (const q of session.players.values()) if (!q.host) others += 1;
-			if (others >= MAX_PLAYERS) return { error: 'This session is full.', status: 409 };
+			if (others >= MAX_PLAYERS) return { error: 'This table is full.', status: 409 };
 			// Every seat id the table has had is kept, and an export carries them all: past MAX_SEAT_IDS no new one is taken.
 			if (!session.epochs.has(id) && session.epochs.size >= MAX_SEAT_IDS) return { error: `A table has at most ${MAX_SEAT_IDS} seat ids over its life.`, status: 409 };
 			const incarnation = (session.epochs.get(id) ?? 0) + 1;

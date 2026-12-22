@@ -43,7 +43,7 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	await box.fill('are we stopping?');
 	await box.press('Enter');
-	await expect.poll(async () => (await toasts(ana)).some((t) => t.includes('The sitting is paused.'))).toBe(true);
+	await expect.poll(async () => (await toasts(ana)).some((t) => t.includes('The session is paused.'))).toBe(true);
 	await expect(box).toHaveValue('are we stopping?');
 
 	const resumed = await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p1-resume' });

@@ -195,7 +195,7 @@ test('a Create asked for while a kept seat is taken back: the seat wins, the use
 			.poll(async () => (await toasts(bo)).some((t) => /You still have a seat at this table/.test(t)))
 			.toBe(true);
 		await bo.waitForTimeout(300); // only to show that nothing else follows
-		expect(await toasts(bo)).not.toContain('Already in a session.');
+		expect(await toasts(bo)).not.toContain('Already at a table.');
 		expect(created).toBe(0);
 	} finally {
 		app.hub.io.off('connection', onConnection);

@@ -40,13 +40,13 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 	return function registerFeed({ socket, on, sendError, tooFast, callerOf }) {
 		on('requestDiceRoll', (data) => {
 			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
+			if (!ctx) return sendError('Not at a table.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'dice', diceRule);
 			if (wait) return tooFast('requestDiceRoll', wait);
 			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
-				if (session.api && session.sittingEnded) return sendError('The sitting has ended.', { code: CODES.sittingEnded });
+				if (session.paused) return sendError('The session is paused.', { code: CODES.sittingPaused });
+				if (session.api && session.sittingEnded) return sendError('That session has ended.', { code: CODES.sittingEnded });
 				const asked = parseDice(data?.expression);
 				if ('error' in asked) return sendError(asked.error);
 
@@ -189,7 +189,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				reply(ack, { ok: false, error: message, ...more });
 			};
 			const ctx = context(socket);
-			if (!ctx) return refuse('Not in a session.');
+			if (!ctx) return refuse('Not at a table.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'chat', chatRule);
 			if (wait) {
@@ -201,7 +201,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				const op = data?.op;
 				if (session.chat.some((m) => m.op === op && m.playerId === player.id)) return reply(ack, { ok: true });
 				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
-				if (session.paused) return refuse('The sitting is paused.', { code: CODES.sittingPaused });
+				if (session.paused) return refuse('The session is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
 				if (to && 'error' in to) return refuse(to.error);
 				const text = typeof data?.text === 'string' ? data.text.trim() : '';

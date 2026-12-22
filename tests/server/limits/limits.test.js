@@ -817,7 +817,7 @@ describe('what each rule of the order of checks says', () => {
 		const t = await hubWith({ joinSession: never(1) });
 		const guess = await t.connect();
 		guess.emit('joinSession', { sessionId: 'nope', player: { name: 'G' } });
-		assert.equal((await nextError(guess)).message, 'Invalid portal ID');
+		assert.equal((await nextError(guess)).message, 'No table has that ID.');
 		guess.emit('joinSession', { sessionId: 'nope', player: { name: 'G' } });
 		const second = await nextError(guess);
 		assert.equal(second.action, 'joinSession');

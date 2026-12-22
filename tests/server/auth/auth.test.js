@@ -345,7 +345,7 @@ describe('authenticate: seats', () => {
 			const cy = await connectAs(t, 'cy');
 			const failed = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await failed).message, /not allowed to create/);
+			assert.match((await failed).message, /not allowed to open a table/);
 			await settle();
 			assert.equal(received(cy, 'sessionCreated').length, 0);
 
@@ -480,7 +480,7 @@ describe('authenticate: seats', () => {
 			const late = await connectAs(t, 'bo');
 			const err = once(late, 'error');
 			late.emit('joinSession', { sessionId: created.sessionId });
-			assert.equal((await err).message, 'Invalid portal ID');
+			assert.equal((await err).message, 'No table has that ID.');
 		} finally {
 			await t.close();
 		}
@@ -645,7 +645,7 @@ describe('authenticate: seats', () => {
 			const late = await t.connect({ token: 'late' });
 			const full = once(late, 'error');
 			late.emit('joinSession', { sessionId: created.sessionId });
-			assert.equal((await full).message, 'This session is full.');
+			assert.equal((await full).message, 'This table is full.');
 			const again = await t.connect({ token: '7' });
 			assert.equal((await joinSession(again, created.sessionId)).rejoined, true);
 		} finally {
@@ -781,7 +781,7 @@ describe('what a hook may throw, and who owns the user', { timeout: 60000 }, () 
 			const cy = await connectAs(t, 'cy');
 			const refused = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await refused).message, /not allowed to create/, 'the hook says cy cannot create');
+			assert.match((await refused).message, /not allowed to open a table/, 'the hook says cy cannot create');
 			const ada = await connectAs(t, 'ada');
 			const created = await createSession(ada);
 			assert.equal(created.player.name, 'Ada');
@@ -881,7 +881,7 @@ describe('connection state recovery with a hook', { timeout: 30000 }, () => {
 			c.emit('leaveSession');
 			const refused = once(c, 'error');
 			c.emit('createSession', { name: 'X', player: { name: 'Mallory' } });
-			assert.match((await refused).message, /not allowed to create/, 'still the hook user, who cannot create');
+			assert.match((await refused).message, /not allowed to open a table/, 'still the hook user, who cannot create');
 		} finally {
 			c.close();
 			await t.close();
@@ -964,7 +964,7 @@ describe('authenticate: guests', () => {
 					const guest = await t.connect({ token: 'expired-or-missing' });
 					const refused = once(guest, 'error');
 					guest.emit('createSession', { name: 'Guest table', player: { name: 'Gus' } });
-					assert.equal((await refused).message, 'You are not allowed to create a portal.');
+					assert.equal((await refused).message, 'You are not allowed to open a table.');
 					await settle();
 					assert.equal(received(guest, 'sessionCreated').length, 0);
 					assert.deepEqual(sessionRooms(t), [], 'no session was made');
@@ -1001,7 +1001,7 @@ describe('authenticate: guests', () => {
 					const cy = await connectAs(t, 'cy');
 					const refused = once(cy, 'error');
 					cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-					assert.match((await refused).message, /not allowed to create/);
+					assert.match((await refused).message, /not allowed to open a table/);
 					const ada = await connectAs(t, 'ada');
 					assert.equal((await createSession(ada)).player.name, 'Ada');
 				} finally {

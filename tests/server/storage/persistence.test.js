@@ -248,7 +248,7 @@ describe('loading', () => {
 		const client = await t.connect();
 		client.emit('joinSession', { sessionId: 'AAAAAAAAAAAAAAAA', player: { name: 'X' } });
 		await until(() => received(client, 'error').length, 'an error');
-		assert.equal(received(client, 'error')[0][0].message, 'Invalid portal ID');
+		assert.equal(received(client, 'error')[0][0].message, 'No table has that ID.');
 		await t.close();
 	});
 

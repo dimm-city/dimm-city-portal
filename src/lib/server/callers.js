@@ -63,7 +63,7 @@ export const SITE_STARTS = 'This table\u2019s sittings are started by the site t
 export const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
 
 /** What a refusal says where the browser's screens show it. */
-const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the sitting.' });
+const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the session.' });
 
 /**
  * @param {Caller} caller

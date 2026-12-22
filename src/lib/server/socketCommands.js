@@ -38,7 +38,7 @@ export function createCommandHandlers({ api, context, show, rules }) {
 			on(event, (...args) => {
 				const ack = args.at(-1); // an event with no payload has the ack first
 				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 				const payload = isPlainObject(args[0]) ? args[0] : {};
 				api(name, callerOf(ctx), { ...shape(payload, ctx.session), room: ctx.session.sessionId }).then((answer) => reply(ack, short(wire(answer))));
 			});
@@ -77,7 +77,7 @@ export function createCommandHandlers({ api, context, show, rules }) {
 		// A player shows their own sheet, once, to the seats connected now: not a command of the API, nothing is stored.
 		on('targetShow', (payload, ack) => {
 			const ctx = context(socket);
-			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
 			if (wait) return reply(ack, refusal(wait));
 			reply(ack, show(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));

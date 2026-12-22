@@ -25,8 +25,8 @@ export const MAX_USER_ID_LENGTH = 128;
 export const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 export const MAX_CLIENT_IDS_PER_SEAT = 16;
-export const RESERVE_MISSING = 'The sitting\u2019s record has no room left for the reductions the table still needs: end the sitting (or close the table), it cannot be resumed.';
-export const RECORD_FULL = 'This sitting\u2019s record is full: end the sitting.';
+export const RESERVE_MISSING = 'The session\u2019s record has no room left for the changes the table still needs: end the session (or close the table); it cannot be resumed.';
+export const RECORD_FULL = 'This session\u2019s record is full: end the session.';
 /** How many of a seat's commands, pauses and resumes may wait for the session's writes; beyond it they are refused at once. */
 export const MAX_WAITING_PER_SEAT = 16;
 export const MAX_DICE_ROLLS = 50;

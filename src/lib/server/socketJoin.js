@@ -46,14 +46,14 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerJoin({ socket, on, sendError, address, tooFast }) {
 		on('createSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
+			if (socket.data.sessionId) return sendError('Already at a table.');
 			const user = users.get(socket);
-			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a portal.');
+			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to open a table.');
 			if (policy.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
 			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
-				return sendError('This server has reached its limit of portals. Try again later.', { action: 'createSession' });
+				return sendError('This server has reached its limit of tables. Try again later.', { action: 'createSession' });
 			}
 			const wait = addressWait(createBuckets, rules.createSession, address());
 			if (wait) return tooFast('createSession', wait);
@@ -129,27 +129,27 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 						sessions.delete(session.sessionId);
 						writers.delete(session.sessionId);
 						unbind(socket);
-						sendError('The portal could not be saved. Try again in a moment.');
+						sendError('The table could not be saved. Try again in a moment.');
 					}
 				)
 			);
 		});
 
 		on('joinSession', (data) => {
-			if (socket.data.sessionId) return sendError('Already in a session.');
+			if (socket.data.sessionId) return sendError('Already at a table.');
 			const wait = addressWait(joinBuckets, rules.joinSession, address());
 			if (wait) return tooFast('joinSession', wait);
 			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
 			whenLoaded(socket, sessionId, (session) => {
-				if (socket.data.sessionId) return sendError('Already in a session.');
+				if (socket.data.sessionId) return sendError('Already at a table.');
 				// The seats of a table the API opened are the site's to make.
-				if (!session || session.api) return sendError('Invalid portal ID');
+				if (!session || session.api) return sendError('No table has that ID.');
 				const user = users.get(socket);
 				const seat = user ? seatOf(session, user.id) : undefined;
 				if (!seat) {
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
-					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 				}
 				const playerName = user ? user.name : cleanName(data?.player?.name);
 				if (!playerName) return sendError('A name of 1 to 60 characters is required.');
@@ -169,13 +169,13 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 				const secret = newSecret();
 				const player = newPlayer(playerName, false, user?.id ?? null, secret);
 				inOrder(session, () => {
-					if (session.sittingEnded) return sendError('Invalid portal ID');
+					if (session.sittingEnded) return sendError('No table has that ID.');
 					// The user's other tab may have been given a seat meanwhile: it is theirs too.
 					const given = user ? seatOf(session, user.id) : undefined;
 					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
-					if (others >= MAX_PLAYERS) return sendError('This session is full.');
+					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 					return store(
 						session,
 						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] })),

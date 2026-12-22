@@ -87,7 +87,7 @@ describe('chat', () => {
 		const loose = await t.connect();
 		const p = once(loose, 'error');
 		loose.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
-		assert.match((await p).message, /session/i);
+		assert.match((await p).message, /not at a table/i);
 		const { host } = await hostAndPlayer(t);
 		await settle();
 		assert.equal(received(host, 'chatMessage').length, 0);

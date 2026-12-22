@@ -485,8 +485,8 @@ describe('a closed table', () => {
 describe('the words of a refusal', () => {
 	test('a socket’s refusal on an ended sitting says it has ended, and a Start on a browser’s table says it has none to start', async () => {
 		// End drops the seats' sockets: what a socket sends after it is what was queued behind the End.
-		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: false, sittingEnded: true })), { error: 'That sitting has ended.', code: CODES.sittingEnded });
-		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: true })), { error: 'The sitting is paused.', code: CODES.sittingPaused });
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: false, sittingEnded: true })), { error: 'That session has ended.', code: CODES.sittingEnded });
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: true })), { error: 'The session is paused.', code: CODES.sittingPaused });
 
 		const api = await startApi();
 		const created = await createSession(await api.connect());

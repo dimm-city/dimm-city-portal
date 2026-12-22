@@ -207,7 +207,7 @@ describe('sittings and generations', () => {
 		const created = await createSession(hostSocket);
 		const refused = await post(hostSocket, cmd('a'), 1, { sitting: 'an-older-sitting', generation: created.generation });
 		assert.equal(refused.ok, false);
-		assert.match(refused.error, /sitting/);
+		assert.match(refused.error, /session has ended/);
 		assert.deepEqual((await emitAck(hostSocket, 'commandsSince', 0)).commands, []);
 		await t.close();
 	});
