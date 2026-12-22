@@ -328,7 +328,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 				player.connections = Math.max(0, player.connections - 1);
 				if (player.connections === 0) broadcastPlayers(session);
 				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
-				if (session.api && !hasBoundSockets(session)) persistMeta(session);
+				if (!hasBoundSockets(session)) persistMeta(session);
 				startEmptyTimerIfNeeded(session);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);

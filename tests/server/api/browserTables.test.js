@@ -6,7 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
-import { createSession } from '../fixtures.js';
+import { addElement, createSession, post, strokeElem } from '../fixtures.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 
 after(removeTmpDirs);
@@ -27,6 +27,25 @@ test('GET /rooms lists browser tables for the operator, not for a site; the oper
 	assert.equal((await api.call(api.operator, 'GET', '/rooms')).body.rooms.find((r) => r.room === created.sessionId)?.state, 'closed');
 	assert.equal((await api.call(api.operator, 'DELETE', `/rooms/${created.sessionId}`)).status, 200);
 	assert.ok(!(await api.call(api.operator, 'GET', '/rooms')).body.rooms.some((r) => r.room === created.sessionId), 'gone from the list');
+});
+
+test('a browser table played with board commands only, then unloaded, is kept by the sweep: the last seat leaving is its activity', async (ctx) => {
+	const DAY = 24 * 60 * 60 * 1000;
+	const dir = await tmpDir();
+	const first = await startApi({ storage: createFileStorage(dir) });
+	const host = await first.connect();
+	const created = await createSession(host, 'Board only');
+	await first.hub.flush();
+	// The table's creation is stored at `made` or before; what follows is stored after it (the clock has ticked).
+	const made = Date.now();
+	while (Date.now() <= made);
+	assert.equal((await post(host, addElement(strokeElem('s1')))).ok, true);
+	await first.close();
+	const again = await startApi({ storage: createFileStorage(dir) });
+	ctx.after(() => again.close());
+	const autoDelete = 30 * DAY;
+	assert.deepEqual((await again.hub.sweep(made + autoDelete + 1)).deleted, [], 'counted from the seat leaving, not from the table being made');
+	assert.deepEqual((await again.hub.sweep(Date.now() + autoDelete + 1)).deleted, [created.sessionId]);
 });
 
 test('a browser table kept in storage is listed after a restart, before anyone opens it again, without loading it, and the sweep still removes it when it expires', async (ctx) => {
