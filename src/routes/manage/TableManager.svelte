@@ -95,8 +95,9 @@
 	 * @param {string} what - what is being done, for the busy state
 	 * @param {() => Promise<Record<string, any>>} send
 	 * @param {string} [done] - what to say when it worked
+	 * @param {() => Promise<unknown>} [then] - how the table is read again after it worked
 	 */
-	async function act(what, send, done = '') {
+	async function act(what, send, done = '', then = load) {
 		busy = what;
 		error = '';
 		notice = '';
@@ -108,14 +109,14 @@
 			return answer;
 		}
 		notice = done;
-		await load();
+		await then();
 		return answer;
 	}
 
 	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
 	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The session has started.');
-	/** @param {'paused'|'active'|'ended'} state @param {string} done */
-	const change = (state, done) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done);
+	/** @param {'paused'|'active'|'ended'} state @param {string} done @param {() => Promise<unknown>} [then] */
+	const change = (state, done, then) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done, then);
 
 	async function end() {
 		const yes = await ask.confirm({
@@ -124,20 +125,8 @@
 			yes: `End the session at ${view.name}`
 		});
 		if (!yes) return;
-		busy = 'ended';
-		error = '';
-		notice = '';
-		const answer = await write('PATCH', `${base}/sittings/${view.sitting}`, view, { state: 'ended' });
-		busy = '';
-		if (!answer.ok) {
-			error = answer.error;
-			if (answer.status === 401) onexpired?.();
-			return;
-		}
-		// A table opened in the browser went with its session: it is not there to read again
-		if (!(await call('GET', base)).ok) return void onleft?.();
-		notice = 'The session has ended.';
-		await load();
+		// A table created in the browser went with its session: it is not there to read again
+		await change('ended', 'The session has ended.', async () => ((await call('GET', base)).ok ? load() : onleft?.()));
 	}
 
 
