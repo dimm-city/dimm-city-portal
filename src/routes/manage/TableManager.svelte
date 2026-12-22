@@ -305,15 +305,16 @@
 							<small>{seat.id}{seat.host ? ' · host' : ''} · {seat.connected ? 'here' : 'away'}</small>
 							<ButtonRow>
 								{#if canLink && !(seat.host && !operator)}
-									<Button variant="secondary" {...click(() => invite(seat))}>{seat.host ? 'New host links' : `New link for ${seat.name}`}</Button>
+									<!-- The seat's name is in the button's accessible name; on screen it stands at the row's head -->
+									<Button variant="secondary" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
 								{/if}
 								{#if canSeat && !seat.host}
-									<Button variant="outline" {...click(() => dropSeat(seat))}>Remove {seat.name}</Button>
+									<Button variant="outline" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
 								{/if}
 							</ButtonRow>
 							{#if canSeat}
 								<details>
-									<summary>Rename {seat.name}</summary>
+									<summary aria-label="Rename {seat.name}">Rename</summary>
 									<form
 										onsubmit={(event) => {
 											event.preventDefault();

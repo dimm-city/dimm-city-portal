@@ -104,6 +104,9 @@ test.describe('a table, from open to delete', () => {
 		await expect(page.locator('[data-seat="ana"]')).toContainText('Ana');
 
 		// A player's link takes them to their seat, in the table, and is out of the address afterwards.
+		// The visible words are short; the seat's name is in the accessible name
+		await expect(page.getByRole('button', { name: 'New link for Ana' })).toHaveText('New link');
+		await expect(page.getByRole('button', { name: 'Remove Ana' })).toHaveText('Remove');
 		await page.getByRole('button', { name: 'New link for Ana' }).click();
 		const link = await page.getByLabel('Play link for Ana').inputValue();
 		expect(link).toMatch(/\/\?mode=join&session=friday#seat=ana&secret=/);
