@@ -116,11 +116,11 @@ test('a Create pressed while refused is released: several presses make one porta
 test('the refusal is shown together with a notice already on the form', async ({ participant, app }) => {
 	const { host, bo } = await hostAndBo(participant, app);
 	await inApp(host, ({ m }) => m.endSession());
-	await expect(bo.locator('p.notice', { hasText: 'The Dream Master ended the session.' })).toBeVisible();
+	await expect(bo.locator('p.notice', { hasText: 'The host ended the session.' })).toBeVisible();
 	revoked.add('bo');
 	await dropConnection(bo);
 	await expect(bo.getByText(REFUSED)).toBeVisible();
-	await expect(bo.locator('p.notice', { hasText: 'The Dream Master ended the session.' })).toBeVisible();
+	await expect(bo.locator('p.notice', { hasText: 'The host ended the session.' })).toBeVisible();
 });
 
 test('config.auth as an async function: fresh on each connect, and the hub names are not the site\'s', async ({

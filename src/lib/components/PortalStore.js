@@ -995,7 +995,7 @@ function onSessionEnded(data) {
 		}
 		return;
 	}
-	const message = get(isHost) ? 'The session has ended.' : 'The Dream Master ended the session.';
+	const message = get(isHost) ? 'The session has ended.' : 'The host ended the session.';
 	returnToForm(current, message);
 	toast.push(message, {});
 }

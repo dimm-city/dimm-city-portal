@@ -1,0 +1,16 @@
+import { test, expect } from '../helpers/fixtures.js';
+import { createSession, joinSession } from '../helpers/portal.js';
+
+// What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
+
+test('the host is named the host, never by one game’s word', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	await host.getByRole('button', { name: 'players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await expect(roster.getByRole('listitem').first()).toHaveText(/^Dana \(host\)/);
+	await expect(roster).not.toContainText('Dream Master');
+});
