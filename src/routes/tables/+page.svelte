@@ -61,7 +61,7 @@
 	async function end(table) {
 		const yes = await ask.confirm({
 			title: `End ${table.name}`,
-			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its session: its board, chat and rolls.`,
+			message: `Play at “${table.name}” stops for everyone at the table. A table created on the Portal’s front page is removed with its session: its board, chat and rolls.`,
 			yes: `End ${table.name}`
 		});
 		if (!yes) return;
@@ -113,8 +113,8 @@
 					<li>No tables in this browser yet. A table you open here is listed until it ends.</li>
 				{/each}
 			</ul>
-			{#if mayOpen}<p><Button variant="secondary" href="/">Open a table</Button></p>{/if}
-			{#if !mayOpen && !me && providers.length > 0}<p><small>Tables here are opened by people who are signed in.</small></p>{/if}
+			{#if mayOpen}<p><Button variant="secondary" href="/">Create a table</Button></p>{/if}
+			{#if !mayOpen && !me && providers.length > 0}<p><small>Tables here are created by people who are signed in.</small></p>{/if}
 			{#if me}<p><Button variant="outline" href="/account">Your account</Button></p>{/if}
 		</Card>
 	{/if}

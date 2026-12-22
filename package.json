@@ -48,14 +48,14 @@
 		"!packages/**/*.test.js",
 		"static/dice",
 		"static/assets/bootstrap-icons.svg",
-		"static/assets/missing-image.png"
+		"static/assets/token.svg"
 	],
 	"peerDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#3000c7fd94bb0545aa003238a445a050cf67049b",
+		"@dimm-city/ui": "github:dimm-city/ui#7d90d2f13570fbdf5804cc722f92d2143986fedd",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#3000c7fd94bb0545aa003238a445a050cf67049b",
+		"@dimm-city/ui": "github:dimm-city/ui#7d90d2f13570fbdf5804cc722f92d2143986fedd",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",

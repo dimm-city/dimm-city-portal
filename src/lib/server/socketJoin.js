@@ -74,7 +74,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			if (wait) return tooFast('createSession', wait);
 			const playerName = user ? user.name : cleanName(data?.player?.name);
 			if (!playerName) return sendError('A name of 1 to 60 characters is required.');
-			const sessionName = cleanName(data?.name) ?? 'Unnamed Session';
+			const sessionName = cleanName(data?.name) ?? 'Unnamed table';
 			// A browser's table starts its sitting here, so it pins the rule set it asks for (by name: the newest installed version).
 			const ruleset = data?.ruleset === undefined ? null : typeof data.ruleset === 'string' ? newestPin(ruleSets, data.ruleset) : null;
 			if (data?.ruleset !== undefined && !ruleset) return sendError('This server does not have that rule set.');

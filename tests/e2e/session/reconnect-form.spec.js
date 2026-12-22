@@ -45,7 +45,7 @@ test('a page that opened an invitation and finds the portal gone after a restart
 	hold = false;
 	for (const route of stalled) await route.continue();
 
-	await expect(ari.getByText('You are no longer at that table; it may have ended. Open a new table or join another one.')).toBeVisible();
+	await expect(ari.getByText('You are no longer at that table; it may have ended. Create a new table or join another one.')).toBeVisible();
 	await expect(ari.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
 	await expect(ari.getByText('You can join again')).toHaveCount(0);
 	await expect(ari.getByText('no longer valid')).toHaveCount(0);

@@ -292,7 +292,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 
 | Event | Payload | Result |
 |---|---|---|
-| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
+| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed table'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
 | `tableName` | `{ sessionId }`, ack | The name of the table an invite link names, before joining, and nothing else: `{ ok: true, name }`; an id no table has, or an API table's: `{ ok: false, error: 'No table has that ID.' }`; a browser's table that has ended: `{ ok: false, error: 'That table has ended.' }`. Counted against the address's `joinSession` rate (over it: `{ ok: false, error, retryAfterMs }`). The form of an invite link asks it once connected and is titled "Join <name>"; a refusal is shown at the Table ID field at once. |
 | `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
@@ -926,7 +926,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
 - `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
   host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
   the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
@@ -1145,7 +1145,7 @@ Code: `src/lib/server/accounts/`.
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
   standalone app), `mode` (`'join'` opens the form in join mode, anything else is create mode; a `portalId`
   means join mode whatever `mode` says; `connectPortal` sets the `sessionMode` store from the two), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
-  expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
+  expression; default the common dice, `1d4`, `1d6`, `1d8`, `1d10`, `1d12`, `1d20` and `1d100`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
   sent; when set the session form does not ask for a name). When `auth` is a function that throws or rejects, no
@@ -1176,14 +1176,16 @@ Code: `src/lib/server/accounts/`.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
   The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
-  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
+  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; away from a table its layer is hidden and its dice cleared, so nothing of them stands over the form; neither is imported statically, so
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
   mounted `Portal` renders a placeholder (`.portal-loading`, "Loading..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
   with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the editor's toolbar (the portal reads the toolbar's bottom in the window and sets `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue, so host chrome
-  cannot cover it and a host's own toasts never show in it. A message is shown as text.
+  cannot cover it and a host's own toasts never show in it. A message is shown as text. A toast's words let a press
+  through to the board under them (the library's `ToastRegion` does it); only its buttons take presses. An error toast belongs to the
+  screen it was shown on: going from the form to the table, or back, dismisses the error toasts (`clearErrors`).
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
@@ -1358,7 +1360,7 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.4 Session form
 
-- Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
+- Fields: "Your name" (not when `config.auth` is set); in create mode "Table name", on the card "Create a table" with the button Create; in join mode "Table ID" (pre-filled from
   the invite link). No password anywhere.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
 - `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that
@@ -1423,7 +1425,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
 - Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
   hub's result string.
-- When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route
+- When no `diceOptions` are configured and the table has no rule set (or one with no dice of its own), the menu offers
+  the common dice (`PLAIN_DICE`: d4, d6, d8, d10, d12, d20 and d100) with How many dice (1 to 50, the hub's limit):
+  each button names and rolls that many, `3d6`, through `requestDiceRoll`. A modifier is not offered: the hub's dice
+  expressions have none. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
 
@@ -1462,16 +1467,30 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
-- **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
+- Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
+- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config; the standalone app
+  does), the host's toolbar has Manage table, which opens `/tables/<table>#<seat>:<secret>` in a new tab (`hostPageLink`): the
+  host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
+- **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
-  `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
-  End Session / Cancel, Leave Session / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, with the back mark), Escape, a
-  click on the backdrop and the close button are no. Focus is on the dialog when it opens (the library's Dialog) and returns to where it
+  `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
+  End session / Cancel (on a table opened in the browser End without saving / Cancel, with Save and end beside them), Leave table / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, the quiet outline with the back mark), Escape, a
+  click on the backdrop and the close button ("Close") are no. Focus is on Cancel when it opens (the library's ConfirmDialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
-  checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
-  is cleared and the session ended or left only if the page is still in the session the question was asked in.
+  checked again when given: the fog is cleared and the session ended or left only if the page is still in the session the
+  question was asked in.
+- **A player who left.** The host is told in a toast, "<name> left the table.", with the action Remove token, and the
+  table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
+  is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
+  still on the board and the editor is the live one; the toasts go with the editor.
+- **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
+  window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
+  view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is
+  fitted after Load scene has added anything.
+- **Tool menus.** A tool's menu (js-draw's edge menu) takes presses on itself only: a press beside it reaches the
+  toolbar or the board, so one press on another tool chooses that tool (and closes the open menu). Escape, the menu's
+  close button or its tool's button closes it.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1480,7 +1499,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - One token per player. The token image is downscaled so its longest side is at most 256px before
   it is placed. A player can choose their own image file for the token; the choice is remembered
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
-  path, else `/assets/missing-image.png`.
+  path, else `/assets/token.svg`, a neutral token (the core has no game's art; a site gives its own
+  with `player.token.src`).
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or
@@ -1504,14 +1524,16 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
+- **More (a phone).** The toolbar's secondary entries (the host's End session, Save scene, Load scene, Players, Invite,
+  Manage table and Fit to window; a player's Leave table, Players and Fit to window) are added with `addSecondary`. Where the
+  editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) they are not shown in the toolbar
+  and stand, in the same order, in one menu, More, the library's `Menu` at the end of the action row; the drawing tools,
+  Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to More, then does what the button does. Wider,
+  More is not shown.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
-- **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
-  element is on the host's canvas, the host is asked in the question dialog (above): "<name> left the session. Remove their
-  token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
-  stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
   what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
   the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
@@ -1631,7 +1653,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
-  missing-image.png}`; files only the standalone page uses (the banner images) stay out.
+  token.svg}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
 - `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders

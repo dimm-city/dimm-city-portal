@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, joinIn, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, drawStroke, joinIn, joinSession, placeToken, state, toasts } from '../helpers/portal.js';
 
 // What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
 
@@ -51,11 +51,11 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	await expect(ari.getByText('You are invited to this table.')).toBeVisible();
 	// The hub names the table before the person joins it.
 	await expect(ari.getByRole('heading', { name: 'Join Friday Game' })).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await expect(ari.getByLabel('Table ID')).toHaveCount(0);
 	await expect(ari.getByLabel('Rule set for a new table')).toHaveCount(0);
-	await expect(ari.getByRole('button', { name: 'open a table' })).toHaveCount(0);
-	await ari.getByLabel('Your Name').fill('Ari');
+	await expect(ari.getByRole('button', { name: 'create a table' })).toHaveCount(0);
+	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).sessionId).toBe(id);
 });
@@ -64,15 +64,15 @@ test('a field left empty is told at the field, not in a toast that follows the p
 	const page = await participant('host');
 	await page.goto(app.url);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
-	const name = page.getByLabel('Your Name');
+	const name = page.getByLabel('Your name');
 	await expect(name).toHaveAccessibleDescription(/Enter your name\./);
 	await expect(name).toBeFocused();
-	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription(/Enter a name for the table\./);
+	await expect(page.getByLabel('Table name')).toHaveAccessibleDescription(/Enter a name for the table\./);
 	expect(await toasts(page)).toEqual([]);
 
 	await name.fill('Dana');
 	await expect(name).not.toHaveAccessibleDescription(/Enter your name/);
-	await page.getByLabel('Table Name').fill('Friday Game');
+	await page.getByLabel('Table name').fill('Friday Game');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
 	expect(await toasts(page)).toEqual([]);
@@ -81,8 +81,26 @@ test('a field left empty is told at the field, not in a toast that follows the p
 test('the name fields say their limit', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toHaveAccessibleDescription('Up to 60 characters.');
-	await expect(page.getByLabel('Table Name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Your name')).toHaveAccessibleDescription('Up to 60 characters.');
+	await expect(page.getByLabel('Table name')).toHaveAccessibleDescription('Up to 60 characters.');
+});
+
+test('a stroke drawn across a toast lands on the board: the toast\'s words take no press, its buttons do', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// A toast with an action stays until it is answered: no race with its timer
+	const toast = host.locator('.dcg-toast', { hasText: 'Ari left the table.' });
+	await expect(toast).toBeVisible();
+	const box = await toast.locator('.dcg-toast__text').boundingBox();
+	const y = box.y + box.height / 2;
+	await drawStroke(host, [[box.x + 2, y], [box.x + box.width / 2, y + 4], [box.x + box.width - 2, y]]);
+	// Its buttons still answer
+	await toast.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(toast).toHaveCount(0);
 });
 
 test('a player can see who is at the table', async ({ participant, app }) => {
@@ -125,12 +143,29 @@ test('Escape closes the Select menu, as it closes the others', async ({ particip
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const button = host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Select' });
 	const menu = host.locator('.toolbar-edgemenu');
+	// A tool's first press chooses it (js-draw), the next opens its menu
 	await button.click();
-	if (!(await menu.isVisible())) await button.click();
+	await expect(host.locator('.toolbar-internalWidgetId--selection-tool-widget')).toHaveClass(/\bselected\b/);
+	await expect(menu).toBeHidden();
+	await button.click();
 	await expect(menu).toBeVisible();
 	await expect(host.locator('.toolbar-edgemenu > button.drag-elem')).toBeFocused();
 	await host.keyboard.press('Escape');
 	await expect(menu).toBeHidden();
+});
+
+test('with a tool menu open, one press on another tool chooses that tool and closes the menu', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const select = host.locator('.toolbar-internalWidgetId--selection-tool-widget');
+	const eraser = host.locator('.toolbar-internalWidgetId--eraser-tool-widget');
+	await select.locator('.toolbar-button').click();
+	await select.locator('.toolbar-button').click();
+	await expect(host.locator('.toolbar-edgemenu')).toBeVisible();
+	await eraser.locator('.toolbar-button').click({ timeout: 5000 });
+	await expect(eraser).toHaveClass(/\bselected\b/);
+	await expect(select).not.toHaveClass(/\bselected\b/);
+	await expect(host.locator('.toolbar-edgemenu')).toBeHidden();
 });
 
 test('a player whose whole board the host covered is told the map is hidden, until fog is undone', async ({ participant, app }) => {
@@ -244,6 +279,21 @@ test('a file that is not a saved scene is refused in words that name no game', a
 	await expect.poll(async () => (await toasts(host)).join('\n')).toContain('That file is not a scene saved by Save scene.');
 });
 
+test('an error toast does not follow the person off the screen it was shown on', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+	const error = host.locator('.dcg-toast--error', { hasText: 'That file is not a scene saved by Save scene.' });
+	await expect(error).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	// Gone from the queue at once, not timed out (an error stays 10 s)
+	const queued = await host.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toasts.items.map((t) => t.message));
+	expect(queued).not.toContain('That file is not a scene saved by Save scene.');
+	await expect(error).toHaveCount(0);
+});
+
 test('the page menu says nothing untrue of the table: no Grid box left unticked under a drawn grid, no drawing library’s credits', async ({ participant, app }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');
@@ -285,7 +335,7 @@ test('the end of a table is said once, on the form, and the table’s dice are n
 		await expect.poll(async () => (await state(page)).inSession).toBe(false);
 		await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible();
 		expect(await toasts(page)).not.toContain(words);
-		await expect(page.locator('.dice-container')).toHaveCount(0);
+		await expect(page.locator('.dice-container')).toBeHidden();
 	}
 });
 
@@ -315,7 +365,39 @@ test('the about page says what the Portal is, in a main landmark and a title of 
 	await expect(page).toHaveTitle('Page not found · Dimm City Portal');
 	await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
 	await page.getByRole('link', { name: 'Go to the front page' }).click();
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
+});
+
+test('a link in running text has the library\'s link look, underlined, on every page that has one', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	const look = (link) => link.evaluate((a) => [getComputedStyle(a).textDecorationLine, getComputedStyle(a).color]);
+	const linkColour = () => page.evaluate(() => {
+		const probe = document.createElement('span');
+		probe.style.color = 'var(--dc-link)';
+		document.querySelector('.portal-container').append(probe);
+		const colour = getComputedStyle(probe).color;
+		probe.remove();
+		return colour;
+	});
+	await page.goto(app.url);
+	expect(await look(page.getByRole('link', { name: 'Your tables' }))).toEqual(['underline', await linkColour()]);
+	await page.goto(`${app.url}/about`);
+	expect(await look(page.getByRole('main').getByRole('link', { name: 'GitHub', exact: true }))).toEqual(['underline', await linkColour()]);
+	await page.goto(`${app.url}/no-such-page`);
+	expect(await look(page.getByRole('link', { name: 'Go to the front page' }))).toEqual(['underline', await linkColour()]);
+});
+
+test('the session form says Create for making a table, in sentence case', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	await expect(page.getByRole('heading', { name: 'Create a table', exact: true })).toBeVisible();
+	await expect(page.getByLabel('Your name', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Table name', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'join a table', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Join a table', exact: true })).toBeVisible();
+	await expect(page.getByLabel('Table ID', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'create a table', exact: true })).toBeVisible();
 });
 
 test('the footer’s links say where they go in words, each the same size, on one line', async ({ participant, app }) => {
@@ -328,15 +410,21 @@ test('the footer’s links say where they go in words, each the same size, on on
 	expect(new Set(boxes.map(([, size]) => size)).size).toBe(1);
 });
 
-test('the line above the front page’s title is as large as the body text', async ({ participant, app }) => {
+test('the line above the front page’s title is the library\'s lead role, larger than the body text', async ({ participant, app }) => {
 	const page = await participant('visitor', { viewport: { width: 375, height: 812 } });
 	await page.goto(app.url);
 	await expect(page.locator('h1 > small')).toHaveText(/Welcome to the/i);
-	const sizes = await page.evaluate(() => [
-		parseFloat(getComputedStyle(document.querySelector('h1 > small')).fontSize),
-		parseFloat(getComputedStyle(document.body).fontSize)
-	]);
-	expect(sizes[0]).toBeGreaterThanOrEqual(sizes[1]);
+	const [line, lead, body] = await page.evaluate(() => {
+		const probe = document.createElement('p');
+		probe.style.font = 'var(--dc-type-lead)';
+		document.body.append(probe);
+		const font = (el) => { const cs = getComputedStyle(el); return [parseFloat(cs.fontSize), cs.fontFamily, cs.fontWeight, cs.lineHeight]; };
+		const answer = [font(document.querySelector('h1 > small')), font(probe), font(document.body)];
+		probe.remove();
+		return answer;
+	});
+	expect(line).toEqual(lead);
+	expect(line[0]).toBeGreaterThan(body[0]);
 });
 
 test('the text tool’s icon, drawn in the text’s colour, has the pens’ outline in the toolbar’s text colour, so it shows on a dark toolbar', async ({ participant, app }) => {
@@ -353,7 +441,7 @@ test('a name someone at the table already has is refused at the name field, and 
 	const id = await createSession(host, app.url, 'Morgan', 'Friday Game');
 	const twin = await participant('twin');
 	await twin.goto(`${app.url}/?mode=join&session=${id}`);
-	const name = twin.getByLabel('Your Name');
+	const name = twin.getByLabel('Your name');
 	await name.fill(' morgan ');
 	await twin.getByRole('button', { name: 'Join', exact: true }).click();
 	await expect(twin.getByRole('alert').filter({ hasText: 'Someone at this table already has that name. Choose another.' })).toBeVisible();

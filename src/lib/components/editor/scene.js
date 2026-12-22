@@ -107,9 +107,10 @@ function isAcceptable(elemData) {
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
- * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void }} host
+ * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void, fit: () => void }} host
  *   `hold` is called when the first group is about to be posted and returns what to call when the last one has settled:
- *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet).
+ *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet). `fit` shows the board whole,
+ *   once something was loaded.
  */
 export async function loadScene(editor, chrome, host) {
 	const file = await pickFile('.json,application/json');
@@ -246,6 +247,7 @@ export async function loadScene(editor, chrome, host) {
 		return;
 	}
 
+	if (added) host.fit();
 	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];
 	if (skipped) {
 		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);

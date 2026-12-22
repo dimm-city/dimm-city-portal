@@ -31,7 +31,7 @@
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, ask, cancelQuestions, question } from './confirm.js';
-	import { toast, toasts } from './toast.js';
+	import { clearErrors, toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -79,6 +79,14 @@
 		$inSession;
 		$sessionId;
 		cancelQuestions();
+	});
+	// Going between the form and the table leaves the error toasts of the screen left behind
+	/** @type {boolean | undefined} */
+	let screen;
+	$effect(() => {
+		const now = $inSession;
+		if (screen !== undefined && now !== screen) untrack(clearErrors);
+		screen = now;
 	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
@@ -151,8 +159,8 @@
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
 	{/if}
-	<!-- The dice belong to a table: their faded layer is not left over the form after it -->
-	{#if DiceRoller && $inSession}<DiceRoller bind:this={$roller} />{/if}
+	<!-- One dice box for the portal's life; away from a table its layer is hidden and cleared -->
+	{#if DiceRoller}<DiceRoller bind:this={$roller} shown={!!$inSession} />{/if}
 </div>
 
 <style>

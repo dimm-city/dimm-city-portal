@@ -51,8 +51,8 @@ test('the same token in two browsers is one seat, another token is another playe
 	const host = await participant('ada');
 	await host.goto(app.url);
 	await signIn(host, 'ada');
-	await expect(host.getByLabel('Table Name')).toBeVisible();
-	await expect(host.getByLabel('Your Name')).toHaveCount(0);
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toHaveCount(0);
 	await createIn(host, null, 'Friday Game');
 	const { sessionId: id, host: hostPlayer } = await state(host);
 	expect(hostPlayer.name).toBe('Ada');
@@ -62,7 +62,7 @@ test('the same token in two browsers is one seat, another token is another playe
 		await page.goto(`${app.url}/?mode=join&session=${id}`);
 		await signIn(page, token, id);
 		await expect.poll(() => invited(page)).toBe(id);
-		await expect(page.getByLabel('Your Name')).toHaveCount(0);
+		await expect(page.getByLabel('Your name')).toHaveCount(0);
 		await joinIn(page, null);
 		return page;
 	};
@@ -110,10 +110,10 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	expect(before.token).toBeTruthy();
 
 	await bo.getByRole('button', { name: 'Leave table' }).click();
-	await expect(bo.getByLabel('Table Name')).toBeVisible();
+	await expect(bo.getByLabel('Table name')).toBeVisible();
 	// the other browser of the same user goes back to the form too
 	await expect(phone.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
-	await expect(phone.getByLabel('Table Name')).toBeVisible();
+	await expect(phone.getByLabel('Table name')).toBeVisible();
 	// the seat is still on the roster, not connected
 	await expect
 		.poll(async () => (await state(host)).players)
@@ -143,7 +143,7 @@ test('a user who may not create sessions is refused and told, and can still join
 	const visitor = await participant('visitor');
 	await visitor.goto(app.url);
 	await signIn(visitor, 'nocreate');
-	await visitor.getByLabel('Table Name').fill('My Own');
+	await visitor.getByLabel('Table name').fill('My Own');
 	await visitor.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect
 		.poll(async () => (await toasts(visitor)).some((t) => /not allowed to create a table/.test(t)))

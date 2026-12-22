@@ -10,7 +10,9 @@ import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
-const DEFAULT_DICE_OPTIONS = [{ label: '1d20', value: '1d20' }];
+/** A table with no rule set and no configured dice: the common dice, one of each (the dice menu sets how many). */
+export const PLAIN_DICE = [4, 6, 8, 10, 12, 20, 100].map((sides) => ({ label: `1d${sides}`, value: `1d${sides}` }));
+const DEFAULT_DICE_OPTIONS = PLAIN_DICE;
 const CREDENTIALS_PREFIX = 'dc-portal:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
@@ -252,6 +254,16 @@ export function acceptInvite(id, fragment) {
 	const playerId = named.get('seat');
 	const secret = named.get('secret');
 	if (id && playerId && secret) saveCredentials(id, { playerId, secret });
+}
+
+/**
+ * The host's own page for this table, signed in by the host's seat (`/tables/<table>#<seat>:<secret>`), where the page's site
+ * serves it (`hostPage` in the config: the standalone app does). Null for anyone else, and on a site that does not.
+ * @returns {string | null}
+ */
+export function hostPageLink() {
+	if (!portalConfig.hostPage || !seat || !get(isHost)) return null;
+	return `/tables/${encodeURIComponent(seat.sessionId)}#${encodeURIComponent(seat.playerId)}:${encodeURIComponent(seat.secret)}`;
 }
 
 /**
@@ -1068,7 +1080,7 @@ function onRejoinFailed(data) {
 	} else if (invited) {
 		returnToForm(id, 'Your saved seat at this table is no longer valid. You can join again.', true);
 	} else {
-		returnToForm(id, 'You are no longer at that table; it may have ended. Open a new table or join another one.');
+		returnToForm(id, 'You are no longer at that table; it may have ended. Create a new table or join another one.');
 	}
 }
 

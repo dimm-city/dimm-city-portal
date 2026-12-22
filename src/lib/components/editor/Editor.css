@@ -170,6 +170,23 @@
 
 }
 
+/* On a phone the secondary entries stand in one menu, More (Editor.js); elsewhere More is not shown. In em, so text
+   made larger takes the menu too. */
+:where(.portal-container) .toolbar-edge-toolbar .portal-more {
+    display: none;
+}
+
+@container (max-width: 37.5em) {
+    :where(.portal-container) .toolbar-edge-toolbar .portal-secondary {
+        display: none;
+    }
+
+    :where(.portal-container) .toolbar-edge-toolbar .portal-more {
+        display: flex;
+        align-items: center;
+    }
+}
+
 /*Dialog */
 :where(.portal-container) .toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
     width: min-content;
@@ -229,6 +246,15 @@
     transition: transform var(--dc-dur-state) ease, padding-bottom var(--dc-dur-state) ease;
 
     margin-bottom: var(--dc-space-md);
+}
+
+/* js-draw's menu container covers the window, so the first press on another tool only closed the open menu (M25).
+   Presses go through it to the toolbar and the board; only the menu itself takes them. Not under :where(), as below. */
+.portal-container div.toolbar-edgemenu-container {
+    pointer-events: none;
+}
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+    pointer-events: auto;
 }
 
 /* A tool's menu taller than the room under the toolbar (the Pen menu on a phone, more so at a large

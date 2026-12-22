@@ -62,7 +62,7 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<Card title={invitedName ? `Join ${invitedName}` : $sessionMode === 'join' ? 'Join a table' : 'Open a table'} headingLevel={3}>
+		<Card title={invitedName ? `Join ${invitedName}` : $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={3}>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
 			{/if}
@@ -76,7 +76,7 @@
 			<form novalidate onsubmit={submit} bind:this={form}>
 				{#if !$signedIn}
 					<Field
-						label="Your Name"
+						label="Your name"
 						name="player-name"
 						bind:value={$player.name}
 						placeholder="Enter your name"
@@ -107,7 +107,7 @@
 					/>
 				{:else}
 					<Field
-						label="Table Name"
+						label="Table name"
 						name="portal-name"
 						bind:value={portalName}
 						placeholder="Enter a table name"
@@ -134,7 +134,7 @@
 								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
 							}}
 						>
-							{$sessionMode === 'join' ? 'open a table' : 'join a table'}
+							{$sessionMode === 'join' ? 'create a table' : 'join a table'}
 						</button>
 					</small>{/if}
 				</footer>

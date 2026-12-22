@@ -124,8 +124,8 @@ async function dialogsClosed(page) {
 export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
 	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByLabel('Table Name').fill(portal);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
+	await page.getByLabel('Table name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
 }
@@ -139,7 +139,7 @@ export async function joinSession(page, url, sessionId, name) {
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
 	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await editorReady(page);
 }
@@ -150,22 +150,6 @@ export async function joinIn(page, name) {
  * @param {[number, number][]} points
  */
 export async function drag(page, points) {
-	// A person draws where no toast stands (a toast in the top layer takes the pointer): wait until none is over the path
-	const xs = points.map((p) => p[0]);
-	const ys = points.map((p) => p[1]);
-	const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
-	await expect
-		.poll(() =>
-			page.evaluate(
-				(b) =>
-					[...document.querySelectorAll('.dcg-toast')].some((t) => {
-						const r = t.getBoundingClientRect();
-						return r.left <= b.right && r.right >= b.left && r.top <= b.bottom && r.bottom >= b.top;
-					}),
-				box
-			)
-		)
-		.toBe(false);
 	await page.mouse.move(points[0][0], points[0][1]);
 	await page.mouse.down();
 	for (const [x, y] of points.slice(1)) await page.mouse.move(x, y, { steps: 8 });

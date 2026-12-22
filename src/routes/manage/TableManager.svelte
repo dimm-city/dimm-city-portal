@@ -38,6 +38,8 @@
 	let seatNameError = $state('');
 	/** The new name typed for each seat, by id. @type {Record<string, string>} */
 	let renames = $state({});
+	/** A refused new name, at its seat's field, by id. @type {Record<string, string>} */
+	let renameErrors = $state({});
 	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
 	let links = $state(null);
 
@@ -99,8 +101,9 @@
 	 * @param {string} what - what is being done, for the busy state
 	 * @param {() => Promise<Record<string, any>>} send
 	 * @param {string} [done] - what to say when it worked
+	 * @param {() => Promise<unknown>} [then] - how the table is read again after it worked
 	 */
-	async function act(what, send, done = '') {
+	async function act(what, send, done = '', then = load) {
 		busy = what;
 		error = '';
 		notice = '';
@@ -112,36 +115,24 @@
 			return answer;
 		}
 		notice = done;
-		await load();
+		await then();
 		return answer;
 	}
 
 	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
 	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The session has started.');
-	/** @param {'paused'|'active'|'ended'} state @param {string} done */
-	const change = (state, done) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done);
+	/** @param {'paused'|'active'|'ended'} state @param {string} done @param {() => Promise<unknown>} [then] */
+	const change = (state, done, then) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done, then);
 
 	async function end() {
 		const yes = await ask.confirm({
 			title: `End the session at ${view.name}`,
-			message: `The session at “${view.name}” ends for good. A table a site or the operator opened keeps its seats, items and record; a table opened in the browser is deleted with its board, chat and rolls.`,
+			message: `The session at “${view.name}” ends for good. A table a site or the operator created keeps its seats, items and record; a table created in the browser is deleted with its board, chat and rolls.`,
 			yes: `End the session at ${view.name}`
 		});
 		if (!yes) return;
-		busy = 'ended';
-		error = '';
-		notice = '';
-		const answer = await write('PATCH', `${base}/sittings/${view.sitting}`, view, { state: 'ended' });
-		busy = '';
-		if (!answer.ok) {
-			error = answer.error;
-			if (answer.status === 401) onexpired?.();
-			return;
-		}
-		// A table opened in the browser went with its session: it is not there to read again
-		if (!(await call('GET', base)).ok) return void onleft?.();
-		notice = 'The session has ended.';
-		await load();
+		// A table created in the browser went with its session: it is not there to read again
+		await change('ended', 'The session has ended.', async () => ((await call('GET', base)).ok ? load() : onleft?.()));
 	}
 
 
@@ -207,6 +198,8 @@
 
 	/** @param {{ id: string, name: string }} seat */
 	async function rename(seat) {
+		renameErrors[seat.id] = (renames[seat.id] ?? '').trim() ? '' : 'Enter the new name.';
+		if (renameErrors[seat.id]) return;
 		await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: (renames[seat.id] ?? '').trim() }), 'Renamed.');
 		renames[seat.id] = '';
 	}
@@ -299,7 +292,7 @@
 			<!-- The table's id is the operator's to know; a host is shown the table by its name -->
 			<p>
 				{#if operator}<code>{room}</code> ·{/if}
-				<strong data-testid="state" data-state={view.state}>{STATE_WORDS[view.state] ?? view.state}</strong>
+				<strong>{STATE_WORDS[view.state] ?? view.state}</strong>
 			</p>
 			<!-- The host's way back to the table, as Your tables opens it -->
 			{#if !operator && sitting !== 'closed'}<p><a href="/?mode=join&session={encodeURIComponent(room)}">Open the table</a></p>{/if}
@@ -308,9 +301,9 @@
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 		{#if sitting !== 'closed'}
-			<Card title="Sitting" headingLevel={3}>
+			<Card title="Session" headingLevel={3}>
 				<p>
-					{#if sitting === 'none'}No sitting has been played at this table.
+					{#if sitting === 'none'}No session has been played at this table.
 					{:else if sitting === 'ended'}The last session has ended.
 					{:else if sitting === 'paused'}The session is paused: nothing is accepted until it is resumed.
 					{:else}A session is running.{/if}
@@ -353,12 +346,24 @@
 								<details>
 									<summary aria-label="Rename {seat.name}">Rename</summary>
 									<form
+										novalidate
 										onsubmit={(event) => {
 											event.preventDefault();
 											rename(seat);
 										}}
 									>
-										<Field label="New name for {seat.name}" maxlength={60} value={renames[seat.id] ?? ''} oninput={(typed) => (renames[seat.id] = typed)} required />
+										<Field
+											label="New name for {seat.name}"
+											hint="Up to 60 characters."
+											maxlength={60}
+											value={renames[seat.id] ?? ''}
+											error={renameErrors[seat.id] ?? ''}
+											oninput={(typed) => {
+												renames[seat.id] = typed;
+												renameErrors[seat.id] = '';
+											}}
+											required
+										/>
 										<Button type="submit">Rename</Button>
 									</form>
 								</details>

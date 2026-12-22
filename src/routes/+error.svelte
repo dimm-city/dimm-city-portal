@@ -27,6 +27,5 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
-		text-decoration: underline;
 	}
 </style>

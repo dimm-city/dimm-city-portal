@@ -206,8 +206,8 @@ test('after the session ends, a new one in the same page has an empty chat that 
 	await expect(log(ari).locator('p')).toHaveText(['one']);
 
 	await host.getByRole('button', { name: 'End session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect(await inApp(host, ({ m, g }) => g(m.chatMessages))).toEqual([]);
 
 	await createIn(host, 'Dana', 'Second Game');
@@ -245,6 +245,9 @@ for (const role of ['host', 'player']) {
 			for (let i = 0; i < (await buttons.count()); i++) if (await buttons.nth(i).isVisible()) visible.push(i);
 			expect(visible.length).toBeGreaterThanOrEqual(4);
 			for (const i of visible) await buttons.nth(i).click({ trial: true });
+			// On a phone the secondary entries stand in More
+			const more = page.getByRole('button', { name: 'More', exact: true });
+			if (width < 600) await more.click({ trial: true });
 
 			// The dice menu opens above the panel and its choices can be pressed.
 			await recordDiceButtons(page);
@@ -254,7 +257,10 @@ for (const role of ['host', 'player']) {
 
 			if (role === 'host') {
 				// A dialog is over the panel.
-				await page.getByRole('button', { name: 'Players', exact: true }).click();
+				if (width < 600) {
+					await more.click();
+					await page.getByRole('menuitem', { name: 'Players', exact: true }).click();
+				} else await page.getByRole('button', { name: 'Players', exact: true }).click();
 				await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).first().click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}

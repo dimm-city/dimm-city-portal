@@ -108,12 +108,12 @@ describe('identity and payload shapes', () => {
 	test('createSession falls back to a default session name', async () => {
 		const a = await t.connect();
 		const created = await createSession(a, null, 'A');
-		assert.equal(created.name, 'Unnamed Session');
+		assert.equal(created.name, 'Unnamed table');
 		const b = await t.connect();
 		const p = once(b, 'sessionCreated');
 		b.emit('createSession', { name: 42, player: { name: '  Bo  ' } });
 		const c = await p;
-		assert.equal(c.name, 'Unnamed Session');
+		assert.equal(c.name, 'Unnamed table');
 		assert.equal(c.player.name, 'Bo');
 	});
 
@@ -584,7 +584,7 @@ describe('presence, rejoin and cleanup', () => {
 		const c = await t.connect();
 		const pc = once(c, 'sessionCreated');
 		c.emit('createSession', { name: tooLong, player: { name: 'C' } });
-		assert.equal((await pc).name, 'Unnamed Session');
+		assert.equal((await pc).name, 'Unnamed table');
 
 		const d = await t.connect();
 		const errJoin = once(d, 'error');

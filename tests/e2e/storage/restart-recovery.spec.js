@@ -120,7 +120,7 @@ test('Leave pressed while the page waits to retry a failed load leaves the seat 
 	await expect.poll(() => connection(host), { timeout: 20_000 }).toBe('connected');
 	await expect.poll(() => roster(host), { timeout: 10_000 }).toEqual([]);
 	// The page can create at once.
-	await ari.getByLabel('Table Name').fill('Another');
+	await ari.getByLabel('Table name').fill('Another');
 	await ari.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
 });
@@ -141,7 +141,7 @@ test('Leave pressed while the retry is still connecting leaves the seat, and Cre
 	control.failLoad = false;
 	await expect.poll(() => connection(host), { timeout: 20_000 }).toBe('connected');
 	await expect.poll(() => roster(host), { timeout: 10_000 }).toEqual([]);
-	await ari.getByLabel('Table Name').fill('Another');
+	await ari.getByLabel('Table name').fill('Another');
 	await ari.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).inSession, { timeout: 10_000 }).toBe(true);
 });
@@ -223,7 +223,7 @@ test('Leave pressed while a retry is connecting and the load hangs: Create goes 
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	// The answered question fades out and the page is inert until it is gone.
 	await expect(ari.locator('dialog[open]')).toHaveCount(0);
-	await ari.getByLabel('Table Name').fill('Another');
+	await ari.getByLabel('Table name').fill('Another');
 	const started = Date.now();
 	await ari.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(ari)).inSession, { timeout: 30_000 }).toBe(true);

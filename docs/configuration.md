@@ -22,7 +22,7 @@ The portal configuration defines various settings that control its behavior and 
 
 - **assetsBase**: Where the files the portal needs are served (the icon sprite, the token placeholder image and the dice textures and sounds), as a path or URL without a trailing slash. It is put in front of every asset path the portal uses: `/assets/...` and `/dice/...`. The default, an empty string, is the root of the site, which is where the standalone app serves them. The icon sprite is loaded with an SVG `<use>`, which browsers only allow from the page's own origin, so `assetsBase` should point at your own site. See [Embedding the client in another site](#embedding-the-client-in-another-site).
 
-- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and a single plain `1d20` where it has none, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
+- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and where it has none the common dice, d4, d6, d8, d10, d12, d20 and d100, with how many of them (1 to 50), and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
 
 Here is an example configuration:
 
@@ -244,7 +244,7 @@ cp -r node_modules/dimm-city-portal/static/assets node_modules/dimm-city-portal/
 
 The next section adds what a site needs to make invite links work.
 
-With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/missing-image.png` (the token placeholder) and everything under `dice/`.
+With the default `assetsBase` of `''` the files must be at `/assets/...` and `/dice/...`, as in the standalone app. The files are `assets/bootstrap-icons.svg` (every icon), `assets/token.svg` (the neutral token placeholder) and everything under `dice/`.
 
 ### 2. Invite links and returning after a reload
 

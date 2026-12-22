@@ -7,7 +7,8 @@ test('at 375 px wide a player still has a visible Roll dice button', async ({ pa
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect(ari.getByRole('button', { name: 'Roll dice', exact: true })).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
+	// Leave table stands in More on a phone (toolbar-phone.spec.js)
+	await expect(ari.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 	await expect(ari.getByRole('button', { name: 'Player token' })).toBeVisible();
 });
 
@@ -32,7 +33,7 @@ for (const width of [375, 700, 1100, 1280]) {
 		const viewport = { width, height: 700 };
 		const host = await participant('host', { viewport });
 		await host.goto(app.url);
-		await expectFormFits(host, 'Open a table');
+		await expectFormFits(host, 'Create a table');
 		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 		await expectFits(host);
 
@@ -137,7 +138,7 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const viewport = { width: 320, height: 700 };
 	const host = await participant('host', { viewport });
 	await host.goto(app.url);
-	await expectFormFits(host, 'Open a table');
+	await expectFormFits(host, 'Create a table');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
@@ -286,7 +287,7 @@ for (const width of [375, 1440]) {
 		await page.goto(app.url);
 		const seen = [];
 		// focus() from a script is not keyboard focus: one Tab back and forth after it makes it so
-		await page.getByLabel('Your Name').focus();
+		await page.getByLabel('Your name').focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 4; i++) {
@@ -294,7 +295,8 @@ for (const width of [375, 1440]) {
 			await page.keyboard.press('Tab');
 		}
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		await page.locator('.toolbar-button').first().focus();
+		// The first button shown: on a phone the first ones stand in More
+		await page.locator('.toolbar-button:visible').first().focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 10; i++) {
@@ -375,7 +377,8 @@ for (const width of [375, 1440]) {
 		// js-draw thinks a row that runs past its box scrolls, and then moves the names and the buttons
 		await expect(page.locator('.toolbar-tool-row')).not.toHaveClass(/has-scroll/);
 		const toolbarBottom = (await page.locator('.toolbar-root').boundingBox()).y + (await page.locator('.toolbar-root').boundingBox()).height;
-		for (const name of ['End session', 'Eraser']) {
+		// On a phone End session stands in More
+		for (const name of [width > 600 ? 'End session' : 'Undo', 'Eraser']) {
 			const button = page.getByRole('button', { name, exact: true });
 			await button.hover();
 			const label = button.locator('label');
@@ -394,7 +397,9 @@ for (const text of [1, 2]) {
 		const page = await participant('ask', { viewport: { width: 375, height: 700 }, manualConfirm: true });
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		await page.getByRole('button', { name: 'End session' }).click();
+		// At 375 px End session stands in More
+		await page.getByRole('button', { name: 'More', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'End session' }).click();
 		const body = page.locator('dialog[open] .dcg-dialog__body');
 		await expect(body).toBeVisible();
 		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));
