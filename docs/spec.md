@@ -1564,7 +1564,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
   hours on an unreferenced timer, and by a call of `sweep()`; a session the hub holds (in memory, or being loaded)
   is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
-  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
+  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit; writes still pending then are logged and
+  the process exits with code 1, `src/lib/server/shutdown.js`). Several hub processes on one
   directory are not supported.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
   handler; `503` once the hub's storage or keys failed to become ready (`ready` rejected: a `DATA_DIR` it cannot write). The image's `HEALTHCHECK` calls it with Node.

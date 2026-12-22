@@ -5,6 +5,7 @@ import { createFileStorage, createPortalServer } from './src/lib/server/PortalSe
 import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
+import { shutdownWith } from './src/lib/server/shutdown.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
@@ -79,16 +80,16 @@ serveApi = mountApi(portalServer.handler, API_BASE);
 portalServer.ready.catch(() => (healthy = false));
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
-let stopping = false;
-function shutdown() {
-	if (stopping) return;
-	stopping = true;
-	// Fallback so a stuck connection cannot block shutdown.
-	setTimeout(() => process.exit(0), 3000).unref();
-	// also closes the HTTP server; what is still being written to DATA_DIR goes first
-	io.close(() => portalServer.flush().then(() => process.exit(0)));
-	server.closeAllConnections?.();
-}
+// io.close also closes the HTTP server; what is still being written to DATA_DIR goes first.
+const shutdown = shutdownWith({
+	close: (done) => {
+		io.close(done);
+		server.closeAllConnections?.();
+	},
+	flush: () => portalServer.flush(),
+	exit: (code) => process.exit(code),
+	graceMs: 3000
+});
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
