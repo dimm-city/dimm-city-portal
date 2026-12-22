@@ -66,7 +66,7 @@ export async function saveScene(editor, chrome) {
 	link.click();
 	link.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
-	const saved = `Saved ${elements.length} item${elements.length === 1 ? '' : 's'}.`;
+	const saved = `Saved the board, ${elements.length} piece${elements.length === 1 ? '' : 's'}.`;
 	if (missing) showWarning(`${saved} ${missing} picture${missing === 1 ? '' : 's'} could not be read from the hub and ${missing === 1 ? 'is' : 'are'} not in the file.`);
 	else showAlert(saved);
 }
