@@ -304,7 +304,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
-| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
+| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message, action: 'sendChat' })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
 | `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
 
@@ -665,7 +665,8 @@ entry that is not a pair of finite numbers.
 
 - `sendChat({ text })`: the sender must be in a session. `text` must be a string; it is trimmed and
   must then be 1 to 500 characters (UTF-16 code units, as `String.length` counts them). Anything
-  else is refused with `error({ message })` to the caller and nothing is stored.
+  else is refused with `error({ message, action: 'sendChat' })` to the caller and nothing is stored. Every refusal of a
+  message names `action: 'sendChat'`, so the sender's page keeps the text to send again.
 - A message is `{ id, playerId, playerName, text, at }`. `playerId` and `playerName` come from the
   sender's seat (`socket.data`), never from the payload; every other field of the payload is
   ignored. `id` is a per-session integer, starts at 1 and counts up by 1; `at` is `Date.now()`, or a millisecond after the table's

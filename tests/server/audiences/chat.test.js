@@ -43,8 +43,9 @@ describe('chat', () => {
 		for (const payload of bad) {
 			const before = received(player, 'error').length;
 			player.emit('sendChat', payload);
-			await once(player, 'error');
+			const refused = await once(player, 'error');
 			assert.equal(received(player, 'error').length, before + 1, JSON.stringify(payload));
+			assert.equal(refused.action, 'sendChat', 'the refusal names the message, so the page keeps its text');
 		}
 		// a missing ack or an ack function changes nothing
 		const ack = once(host, 'chatMessage');
@@ -61,7 +62,9 @@ describe('chat', () => {
 		const loose = await t.connect();
 		const p = once(loose, 'error');
 		loose.emit('sendChat', { text: 'hello' });
-		assert.match((await p).message, /session/i);
+		const refused = await p;
+		assert.match(refused.message, /session/i);
+		assert.equal(refused.action, 'sendChat');
 		const { host } = await hostAndPlayer(t);
 		await settle();
 		assert.equal(received(host, 'chatMessage').length, 0);

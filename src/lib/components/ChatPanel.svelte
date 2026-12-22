@@ -29,12 +29,18 @@
 		});
 	});
 
+	/** True while a message is on its way. */
+	let sending = $state(false);
+
 	/** @param {SubmitEvent} event */
-	function submit(event) {
+	async function submit(event) {
 		event.preventDefault();
-		if (offline || !text.trim()) return;
-		sendChat(text);
-		text = '';
+		if (offline || sending || !text.trim()) return;
+		// The text stays in the box until the table has it: one the hub refuses (sent too fast, the sitting paused) is there to send again.
+		const sent = text;
+		sending = true;
+		if ((await sendChat(sent)) && text === sent) text = '';
+		sending = false;
 		input?.focus();
 	}
 

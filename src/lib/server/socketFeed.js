@@ -180,19 +180,21 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 		});
 
 		on('sendChat', (data) => {
+			// Every refusal of a message names it (`action`), so the sender's page keeps the text to send again.
+			const refuse = (/** @type {string} */ message, /** @type {Record<string, any>} */ more = {}) => sendError(message, { action: 'sendChat', ...more });
 			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
+			if (!ctx) return refuse('Not in a session.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'chat', chatRule);
 			if (wait) return tooFast('sendChat', wait);
 			inOrder(session, () => {
-				if (session.closed) return sendError('That table is closed.', { code: CODES.roomClosed });
-				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
+				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
+				if (session.paused) return refuse('The sitting is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
-				if (to && 'error' in to) return sendError(to.error);
+				if (to && 'error' in to) return refuse(to.error);
 				const text = typeof data?.text === 'string' ? data.text.trim() : '';
 				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
-					return sendError(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
+					return refuse(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
 				}
 				/** @type {ChatMessage} */
 				const message = {
@@ -213,7 +215,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						session.chatId = chatId;
 						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
 					},
-					() => sendError('That message could not be saved. Try again.')
+					() => refuse('That message could not be saved. Try again.')
 				);
 			});
 		});

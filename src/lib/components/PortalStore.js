@@ -473,6 +473,7 @@ function onConnectError(error) {
 function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
 	leftId = ''; // an acknowledgement lost with the connection
+	chatAnswered(false); // a message on its way is lost with it: its text stays to send again
 	if (get(sessionId)) {
 		if (!dropped) toast.push('Connection lost. Reconnecting...', { classes: ['warning'] });
 		dropped = true;
@@ -503,6 +504,7 @@ function onSittingStarted(data) {
 /** @param {{ message: string; } | undefined} [error] */
 function onPortalError(error) {
 	console.error('Error:', error?.message ?? 'unknown error');
+	if (/** @type {any} */ (error)?.action === 'sendChat') chatAnswered(false);
 	// Every hub error in join mode, outside a session, is told at the Portal ID field; any other error is a toast.
 	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
 	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
@@ -533,6 +535,7 @@ function resetSession() {
 	chatOpen.set(false);
 	chatUnread.set(0);
 	chatAnnouncement.set('');
+	chatAnswered(false);
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
@@ -697,6 +700,7 @@ function onSessionStarted(data) {
 function onChatMessage(message) {
 	if (!message || typeof message.text !== 'string' || !get(sessionId)) return;
 	chatMessages.update((all) => [...all, message].slice(-MAX_CHAT_MESSAGES));
+	if (message.playerId === get(player)?.id) chatAnswered(true);
 	if (get(chatOpen)) return;
 	chatUnread.update((n) => n + 1);
 	if (message.playerId !== get(player)?.id) {
@@ -885,9 +889,27 @@ export const takeAction = (target, action, fields = {}) => changeItem('actionUse
 /** The owner sets tracked values by hand, naming the revision they are looking at. @param {string} target @param {number} expect @param {Record<string, number>} set */
 export const correctValues = (target, expect, set) => changeItem('valuesCorrect', { target, expect, set });
 
-/** @param {string} text */
+/** The one chat message on its way, answered when its own line comes back (sent) or the hub refuses it (not sent). @type {((sent: boolean) => void)|null} */
+let chatWaiting = null;
+/** @param {boolean} sent */
+function chatAnswered(sent) {
+	const done = chatWaiting;
+	chatWaiting = null;
+	done?.(sent);
+}
+
+/**
+ * Send a chat message, one at a time. Resolves true when the table has it, false when the hub refused it (too fast, the
+ * sitting paused) or the connection went: the caller keeps the text to send again.
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
 export function sendChat(text) {
-	socket?.emit('sendChat', { text });
+	if (!socket || chatWaiting) return Promise.resolve(false);
+	return new Promise((resolve) => {
+		chatWaiting = resolve;
+		socket?.emit('sendChat', { text });
+	});
 }
 
 /** How long after the hub could not load the session the page tries to rejoin again. */
