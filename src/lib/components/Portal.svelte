@@ -162,13 +162,6 @@
 	.portal-container {
 		--dcg-toast-inset: calc(var(--portal-toolbar-window-bottom, 1rem) + 1rem);
 	}
-	/* A toast stands over the board: a press on its words reaches the board under it, and only its buttons take theirs */
-	.portal-container :global(.dcg-toasts .dcg-toast) {
-		pointer-events: none;
-	}
-	.portal-container :global(.dcg-toasts .dcg-toast button) {
-		pointer-events: auto;
-	}
 	.first-step {
 		display: grid;
 		gap: var(--dc-space-xs);

@@ -1151,7 +1151,7 @@ Code: `src/lib/server/accounts/`.
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
   with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the editor's toolbar (the portal reads the toolbar's bottom in the window and sets `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue, so host chrome
   cannot cover it and a host's own toasts never show in it. A message is shown as text. A toast's words let a press
-  through to the board under them; only its buttons (dismiss, an action) take presses. An error toast belongs to the
+  through to the board under them (the library's `ToastRegion` does it); only its buttons take presses. An error toast belongs to the
   screen it was shown on: going from the form to the table, or back, dismisses the error toasts (`clearErrors`).
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
