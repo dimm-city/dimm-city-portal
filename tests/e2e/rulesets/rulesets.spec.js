@@ -218,10 +218,10 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	const rook = host.locator('[data-target="rook"]');
 
 	// Damage: what the Portal can check is said at the field and nothing is sent; then the HP is taken.
-	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the player can record it too.')).toBeVisible();
+	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.')).toBeVisible();
 	await rook.getByLabel('HP lost').fill('two');
 	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
-	await expect(rook.getByText('Type a whole number, 1 or more.')).toBeVisible();
+	await expect(rook.getByText('Enter a whole number, 1 or more.')).toBeVisible();
 	await expect(rook.getByLabel('HP lost')).toBeFocused();
 	await rook.getByLabel('HP lost').fill('2');
 	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
@@ -236,7 +236,7 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	await expect(change.getByLabel('HP', { exact: true })).toBeFocused();
 	await change.getByLabel('AP', { exact: true }).fill('0');
 	await change.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Type a whole number, 1 or more.');
+	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Enter a whole number, 1 or more.');
 	await expect(change.getByLabel('AP', { exact: true })).toBeFocused();
 	await change.getByLabel('AP', { exact: true }).fill('1');
 	await change.getByRole('radio', { name: 'Take away' }).check();

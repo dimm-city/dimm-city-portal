@@ -133,8 +133,8 @@ Who is offered an action is the action's `who`, which the Portal sends with the 
 view: the rule set's `act` does.
 
 `views.dice` is `[{ label, value }]` (at least one, each `value` once): the dice buttons of a table that plays by the rule set, `label`
-shown and `value` the dice expression asked of the hub. A page that passes its own `diceOptions` keeps them. Without it a table has one
-plain `1d20`.
+shown and `value` the dice expression asked of the hub. A page that passes its own `diceOptions` keeps them. Without it a table has the
+common dice, d4 to d100, with how many of them and a whole-number modifier.
 
 `views.items` is `{ <item type>: view }` (a type is 1 to 64 characters): how an item of that `type` is drawn in the items panel, in the
 same vocabulary and as safe as the participation view. A view is `{ title?, fields?, picture?, link? }`: `title` is a dotted path into the

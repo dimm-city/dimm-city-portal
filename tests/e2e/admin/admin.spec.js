@@ -275,7 +275,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		// Another browser holds no seat here: its list is empty.
 		const stranger = await participant('stranger');
 		await stranger.goto(app.url + '/tables');
-		await expect(stranger.getByText('No tables in this browser yet')).toBeVisible();
+		await expect(stranger.getByText('No tables in this browser yet. A table you create here is listed until it ends.')).toBeVisible();
 
 		await row.getByRole('link', { name: 'Open Thursday Table' }).click();
 		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);

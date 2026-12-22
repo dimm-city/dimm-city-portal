@@ -49,7 +49,7 @@ export const views = {
 		forms: [
 			{
 				label: 'Damage',
-				about: 'Takes HP for a hit. It needs no note, and the player can record it too.',
+				about: 'Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.',
 				inputs: [{ name: 'amount', label: 'HP lost', kind: 'whole', min: 1 }],
 				actions: [{ action: 'dimm-city/damage', label: 'Damage' }]
 			},
