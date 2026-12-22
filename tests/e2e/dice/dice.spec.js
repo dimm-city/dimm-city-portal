@@ -65,6 +65,33 @@ test('with no rule set the dice menu offers d4 to d100 and how many, and rolls t
 	await expect.poll(async () => (await toasts(ari)).find((t) => t.startsWith('Dana rolled 3d6')), { timeout: 45_000 }).toMatch(/^Dana rolled 3d6: [1-6] \+ [1-6] \+ [1-6] = \d+/);
 });
 
+test('with no rule set the dice menu takes a modifier, sent with the roll and told in its sentence; a rule set\'s menu has none (M28)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = host.locator('.dice-menu');
+	await menu.getByLabel('How many dice').selectOption('2');
+	const field = menu.getByLabel('Modifier');
+	await expect(field).toHaveAccessibleDescription('A whole number added to the total, such as 3 or -1.');
+	// Not a whole number: told at the field, and nothing is rolled
+	await field.fill('2.5');
+	await menu.getByRole('button', { name: '2d6', exact: true }).click();
+	await expect(field).toHaveAccessibleDescription(/Enter a whole number from -1000 to 1000, or leave it empty\./);
+	await expect(field).toHaveAttribute('aria-invalid', 'true');
+	await field.fill('-1');
+	await expect(menu.getByRole('button', { name: '2d6-1', exact: true })).toBeVisible();
+	await field.fill('3');
+	await menu.getByRole('button', { name: '2d6+3', exact: true }).click();
+	await expect.poll(async () => (await toasts(ari)).find((t) => t.startsWith('Dana rolled 2d6+3')), { timeout: 45_000 }).toMatch(/^Dana rolled 2d6\+3: [1-6] \+ [1-6] \+ 3 = \d+\./);
+
+	const dc = await participant('dc');
+	await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
+	await dc.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await expect(dc.locator('.dice-menu').getByLabel('Modifier')).toHaveCount(0);
+});
+
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', { tag: '@smoke' }, async ({
 	participant,
 	app

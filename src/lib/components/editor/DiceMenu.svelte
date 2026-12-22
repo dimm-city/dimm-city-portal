@@ -9,11 +9,21 @@
 	const plain = $derived($diceOptions === PLAIN_DICE);
 	const COUNTS = Array.from({ length: 50 }, (_, i) => String(i + 1));
 	let count = $state('1');
+	// A whole number added to the dice (the hub takes -1000 to +1000); a rule set's rolls take none
+	const MAX_MODIFIER = 1000;
+	let modifier = $state('');
+	const added = $derived(modifier.trim() === '' ? 0 : /^[+-]?\d{1,4}$/.test(modifier.trim()) ? parseInt(modifier.trim(), 10) : NaN);
+	let modifierError = $state('');
+	const written = $derived(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER && added !== 0 ? `${added > 0 ? '+' : ''}${added}` : '');
 	/** @param {string} value */
-	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}` : value);
+	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}${written}` : value);
 
 	/** @param {string} value */
 	function roll(value) {
+		if (plain && !(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER)) {
+			modifierError = `Enter a whole number from -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.`;
+			return;
+		}
 		requestDiceRoll(value);
 		hideDropdown?.();
 	}
@@ -28,6 +38,17 @@
 		<Field label="How many dice" control="select" value={count} onchange={(v) => (count = v)}>
 			{#each COUNTS as n (n)}<option value={n}>{n}</option>{/each}
 		</Field>
+		<Field
+			label="Modifier"
+			hint="A whole number added to the total, such as 3 or -1."
+			autocomplete="off"
+			value={modifier}
+			error={modifierError}
+			oninput={(v) => {
+				modifier = v;
+				modifierError = '';
+			}}
+		/>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}

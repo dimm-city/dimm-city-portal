@@ -1442,8 +1442,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   hub's result string.
 - When no `diceOptions` are configured and the table has no rule set (or one with no dice of its own), the menu offers
   the common dice (`PLAIN_DICE`: d4, d6, d8, d10, d12, d20 and d100) with How many dice (1 to 50, the hub's limit):
-  each button names and rolls that many, `3d6`, through `requestDiceRoll`. A modifier is not offered: the hub's dice
-  expressions have none. The standalone route
+  each button names and rolls that many, `3d6`, through `requestDiceRoll`, and a Modifier field (a whole number from -1000
+  to 1000, empty for none) that each button names and rolls with them, `2d6+3`; the roll's sentence adds it
+  (`Dana rolled 2d6+3: 4 + 5 + 3 = 12.`). A value that is not one is told at the field and nothing is rolled. A rule set's
+  menu has no Modifier: its rolls take none. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
 
