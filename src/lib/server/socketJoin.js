@@ -120,7 +120,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 			inOrder(session, () =>
 				store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session)),
+					() => storage?.saveMeta(session.sessionId, metaOf(session), true),
 					() => {
 						socket.emit('sessionCreated', joinPayload(session, host, false, secret, socket.data.person ?? null));
 						if (user?.person) accountsOf()?.people?.addTable(user.id, session.sessionId);

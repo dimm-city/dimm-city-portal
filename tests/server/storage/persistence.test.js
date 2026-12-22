@@ -512,7 +512,7 @@ describe('the file store', () => {
 		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
 	});
 
-	test('what is confirmed is synced to the disk: each part, meta.json before its rename and the folder after, an appended line', async () => {
+	test('a durable write is synced to the disk: each part, meta.json before its rename and the folder after, a record line; a command and a write not durable are not', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);
 		const probe = await fs.open(path.join(dir, 'probe'), 'w');
@@ -525,20 +525,28 @@ describe('the file store', () => {
 			synced.push(path.relative(dir, readlinkSync(`/proc/self/fd/${this.fd}`)) || '.');
 			return original.call(this);
 		});
+		/** What `run` synced. @param {() => Promise<unknown>} run */
+		const syncs = async (run) => {
+			synced.length = 0;
+			await run();
+			return [...synced];
+		};
 		try {
-			await store.saveMeta(id, meta);
-			await store.appendCommand(id, cmd(1));
-			await store.appendRecord(id, 'sitting-1', ['{"n":1}']);
+			const folder = id;
+			const durable = await syncs(() => store.saveMeta(id, meta, true));
+			assert.ok(durable.includes(path.join(folder, 'chat.1.json')), 'a part file');
+			assert.ok(durable.indexOf(path.join(folder, 'meta.json.tmp')) >= 0, 'meta.json before its rename');
+			assert.ok(durable.lastIndexOf(folder) > durable.indexOf(path.join(folder, 'meta.json.tmp')), 'the folder after the rename');
+			assert.ok(durable.includes('.'), 'the new table folder in the data folder');
+			assert.ok((await syncs(() => store.appendRecord(id, 'sitting-1', ['{"n":1}']))).includes(path.join(folder, 'records', 'sitting-1.ndjson')), 'an appended record line');
+			assert.ok((await syncs(() => store.saveAdmin({ gone: [] }))).includes('admin.json.tmp'), 'admin.json');
+			assert.ok((await syncs(() => store.saveSignIns(new Map()))).some((f) => f.startsWith('signins')), 'the sign-ins');
+			assert.deepEqual(await syncs(() => store.saveMeta(id, { ...meta, chat: [{ id: 1, text: 'hi' }] })), [], 'a write not durable');
+			assert.deepEqual(await syncs(() => store.appendCommand(id, cmd(1))), [], 'an appended command');
+			assert.deepEqual(await syncs(() => store.saveSnapshot(id, { uptoId: 1, elements: [] })), [], 'a snapshot');
 		} finally {
 			sync.mock.restore();
 		}
-		const folder = id;
-		assert.ok(synced.includes(path.join(folder, 'chat.1.json')), 'a part file');
-		assert.ok(synced.indexOf(path.join(folder, 'meta.json.tmp')) >= 0, 'meta.json before its rename');
-		assert.ok(synced.lastIndexOf(folder) > synced.indexOf(path.join(folder, 'meta.json.tmp')), 'the folder after the rename');
-		assert.ok(synced.includes('.'), 'the new table folder in the data folder');
-		assert.ok(synced.includes(path.join(folder, 'commands.ndjson')), 'an appended command');
-		assert.ok(synced.includes(path.join(folder, 'records', 'sitting-1.ndjson')), 'an appended record line');
 	});
 
 	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {

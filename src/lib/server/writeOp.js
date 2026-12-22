@@ -105,7 +105,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 						if (!decided.unchanged) {
 							const full = fail(409, RECORD_FULL, { code: CODES.recordFull });
 							if (flagged === records) return done(full);
-							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
+							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
 						}
 						// A restriction that changes nothing is done, together with that guarantee: the current version, no line, no change.
 						({ answer, seq, records } = { answer: decided.unchanged, seq: session.seq, records: flagged });
@@ -131,7 +131,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					// The line first: one the metadata after it does not count is skipped when the record is read (`storedLines`).
 					async () => {
 						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
-						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }));
+						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }), true);
 					},
 					() => {
 						decided.apply();

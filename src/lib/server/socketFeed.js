@@ -160,7 +160,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						const flagged = reductionsOnlyIn(session, records);
 						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
 						if (flagged === records) return full();
-						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; full(); }, full);
+						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; full(); }, full);
 					}
 					({ line, records } = added);
 				}
@@ -168,7 +168,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					session,
 					async () => {
 						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
-						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }));
+						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }), !!line);
 					},
 					() => {
 						player.diceState = nextState;

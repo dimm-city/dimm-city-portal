@@ -5,8 +5,9 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { replaceFile } from '../diskFiles.js';
 
 export const MAX_NAME = 60;
 /** What a person's id looks like: `u` and 128 random bits. A seat bound to such an id is a person's. */
@@ -41,9 +42,7 @@ export async function openPeople(directory) {
 	let tail = Promise.resolve();
 	const save = () => {
 		const run = tail.then(async () => {
-			await writeFile(file + '.tmp', JSON.stringify({ people: [...byId.values()], tables: Object.fromEntries([...tables].map(([id, rooms]) => [id, [...rooms]])) }), { mode: 0o600 });
-			await chmod(file + '.tmp', 0o600);
-			await rename(file + '.tmp', file);
+			await replaceFile(file, JSON.stringify({ people: [...byId.values()], tables: Object.fromEntries([...tables].map(([id, rooms]) => [id, [...rooms]])) }), true, 0o600);
 		});
 		tail = run.catch(() => {});
 		return run;

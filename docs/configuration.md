@@ -155,15 +155,18 @@ the handler at `/portal-api`; in your own server mount it where you like.
   sitting)` and `removeRecord(room, sitting)` (the file storage does, under the room's folder: `files/` and `records/<sitting>.ndjson`);
   without a storage both are kept in memory. A custom storage without the file functions answers 501 to a file, and one without the record
   functions answers 501 to a Start and an import of an API table.
-- **A table's metadata in parts.** `saveMeta(sessionId, meta)` is given the table's small fields on every write, and each of its
+- **A table's metadata in parts.** `saveMeta(sessionId, meta, durable)` is given the table's small fields on every write, and each of its
   parts (`targets`, `gifts`, `items`, `chat`, `diceRolls`, `fog`, `itemOps` and `ruleset`) only in a write that changes it; the
   first write of a table, and of an import, carries all of them. A storage keeps the last value it was given of each part, and
   `load` gives the metadata back whole, the parts in it. `loadMeta(sessionId)` gives the small fields alone (null for a table it does
   not have): the hourly sweep and the room list decide from them and read no part, snapshot, log or record. The file storage writes each part given to a new file of its own
   (`<part>.<n>.json`), then replaces `meta.json`, which names those files, in one step (a temporary file, then a rename), and
-  removes the files it no longer names: a crash before the rename leaves the table as it was. Every file it writes is synced
-  to the disk before it is renamed or the write is answered, and its folder after a rename or a new entry, so a confirmed
-  change also survives a power loss. A table's folder is then
+  removes the files it no longer names: a crash before the rename leaves the table as it was. A write a site or a host relies on
+  surviving a power loss is synced to the disk before it is renamed or answered, and its folder after a rename or a new entry: a
+  sitting's Start, Pause, Resume, End and close and every other site or operator call (`saveMeta` with `durable` true), a record's
+  lines, a table's files, its creation, `admin.json` and the accounts' and sign-ins' files. A fog stroke, a board command, a snapshot,
+  a chat message, a roll the record does not hold and the background writes of names, seats and activity are not synced: a power
+  loss may take the last of them, a crash of the process does not. A table's folder is then
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the sweep take the folder whole.
 

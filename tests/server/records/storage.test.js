@@ -1,10 +1,10 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { world, png, getRaw, opId } from './recordFixtures.js';
 import { newSite, startApi } from '../apiFixtures.js';
-import { emitAck, received, until } from '../fixtures.js';
+import { emitAck, post, received, strokeElem, addElement, until } from '../fixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
@@ -111,6 +111,41 @@ describe('a table’s parts in files of their own', () => {
 		await again.hub.flush();
 		await assert.rejects(fs.stat(room), { code: 'ENOENT' }, 'the folder and every file in it are gone');
 		await again.close();
+	});
+});
+
+describe('what is synced to the disk', () => {
+	test('a chat line, a fog stroke and a board command are not synced; a roll the record holds, a site call and a Pause are', async () => {
+		const dir = await tmpDir();
+		// Every file handle shares one prototype: counting its `sync` counts what reaches the disk before an answer.
+		const probe = await fs.open(dir, 'r');
+		const sync = mock.method(Object.getPrototypeOf(probe), 'sync');
+		await probe.close();
+		try {
+			const t = await world({ dir });
+			assert.equal((await t.register('hero')).status, 200);
+			const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+			const host = await t.sit('host', 1, 'p-host');
+			await t.api.hub.flush();
+			const synced = async (/** @type {() => Promise<unknown>} */ act) => {
+				sync.mock.resetCalls();
+				await act();
+				await t.api.hub.flush();
+				return sync.mock.callCount();
+			};
+			assert.equal(await synced(async () => assert.deepEqual(await emitAck(ana, 'sendChat', { op: crypto.randomUUID(), text: 'hello' }), { ok: true })), 0, 'a chat line');
+			assert.equal(await synced(async () => assert.deepEqual(await emitAck(host, 'fogAdd', { op: 'cover' }), { ok: true })), 0, 'a fog stroke');
+			assert.equal(await synced(async () => assert.equal((await post(host, addElement(strokeElem('s1')))).ok, true)), 0, 'a board command');
+			assert.ok(await synced(async () => {
+				ana.emit('requestDiceRoll', { expression: '1d6' });
+				await until(() => received(ana, 'diceRollResult').length, 'the roll');
+			}) > 0, 'a roll the record holds');
+			assert.ok(await synced(async () => assert.equal((await t.act('hero', 'test/spend', { input: { ap: 1 } })).status, 200)) > 0, 'a site call');
+			assert.ok(await synced(async () => assert.equal((await t.pause()).status, 200)) > 0, 'a Pause');
+			await t.close();
+		} finally {
+			sync.mock.restore();
+		}
 	});
 });
 

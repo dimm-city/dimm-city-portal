@@ -45,7 +45,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} [change] - none: the whole table */
 	const commitMeta = (session, change) =>
 		new Promise((resolve) =>
-			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
+			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change), true), () => resolve(true), () => resolve(false)))
 		);
 
 	/** @param {Record<string, any>} p @returns {{ error: string, status?: number }|{ name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, ruleSetName?: string|null }} */

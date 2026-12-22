@@ -30,7 +30,8 @@ export function createRoomStorage(given, { isApiRoom }) {
 	const storage = given && {
 		load: (/** @type {string} */ id) => given.load(keyOf(id)),
 		loadMeta: (/** @type {string} */ id) => given.loadMeta(keyOf(id)),
-		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
+		// `durable`: synced before it resolves (`diskFiles.js`): a write a site or a host relies on surviving a power loss.
+		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta, /** @type {boolean} */ durable) => given.saveMeta(keyOf(id), meta, durable),
 		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
 		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),
 		// Optional: a storage that cannot keep files refuses them.
