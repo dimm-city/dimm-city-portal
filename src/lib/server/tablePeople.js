@@ -126,7 +126,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 			if (!isPlainObject(c) || typeof c.room !== 'string' || !ID_PATTERN.test(c.room) || typeof c.seat !== 'string') continue;
 			const session = await fetchSession(c.room).catch(() => null);
 			const player = session?.players.get(c.seat);
-			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || listFull(person)) continue;
+			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || session.removed.some((r) => r.userId === person) || listFull(person)) continue;
 			await new Promise((done) => bindSeat(session, player, person, () => ((claimed += 1), done(undefined)), () => done(undefined)));
 		}
 		return { ok: true, claimed };

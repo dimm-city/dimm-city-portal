@@ -443,7 +443,7 @@ describe('authenticate: seats', () => {
 			await settle();
 			const roster = received(host, 'playersUpdated').at(-1)[0];
 			assert.ok(received(host, 'playersUpdated').length > beforeLeave);
-			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token' }]);
+			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token', guest: false }]);
 			assert.equal(received(tab2, 'rejoinFailed').length, 1, 'the other tab is sent back to the form');
 			assert.equal(received(bo, 'rejoinFailed').length, 0, 'the tab that left is told nothing');
 			// both are unbound: they can no longer act in the session

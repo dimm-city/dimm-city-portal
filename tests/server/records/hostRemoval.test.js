@@ -108,3 +108,13 @@ test('the host’s incarnation stays when the site adds the id again and deletes
 	await expect('resumed');
 	await t.close();
 });
+
+test('an API table has no lock and no letting back in: the site decides who sits', async () => {
+	const t = await world();
+	const host = await t.sit('host', 1, 'p-host');
+	assert.equal((await removeAs(t, host, 'bo')).ok, true);
+	const locked = await emitAck(host, 'tableLock', { op: crypto.randomUUID(), locked: true });
+	const back = await emitAck(host, 'seatReadmit', { op: crypto.randomUUID(), seat: 'bo' });
+	for (const answer of [locked, back]) assert.deepEqual([answer.ok, answer.error], [false, 'This table’s seats are given by the site that runs it.']);
+	await t.close();
+});

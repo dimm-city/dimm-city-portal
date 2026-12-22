@@ -20,17 +20,23 @@ export function publicPlayer(p) {
 		id: p.id,
 		name: p.name,
 		connected: p.connections > 0,
-		tokenComponentId: p.host ? null : p.tokenComponentId
+		tokenComponentId: p.host ? null : p.tokenComponentId,
+		// Whether the seat has no user (a guest): the host's Remove asks about the table's lock for a guest alone.
+		guest: !p.userId
 	};
 }
 
-/** @param {SessionRecord} session */
+/** The roster, and whether the table is locked (anyone may know that much). @param {SessionRecord} session */
 export function playersView(session) {
 	return {
 		host: publicPlayer(session.host),
-		players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer)
+		players: [...session.players.values()].filter((p) => !p.host).map(publicPlayer),
+		locked: session.locked
 	};
 }
+
+/** The people the host removed from a browser's table, as the host is shown them: by the seat they held, never by their user. @param {SessionRecord} session */
+export const removedView = (session) => session.removed.map(({ seat, name }) => ({ seat, name }));
 
 /** Whether a private message or roll is for this seat; one with no list is for everyone. @param {{ id: string }} seat @param {{ to?: string[] }} thing */
 export const isForSeat = (seat, thing) => !thing.to || thing.to.includes(seat.id);
@@ -123,7 +129,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 		targets: [...session.targets.values()].map((target) => seatsTarget(session, viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.
-		...(seat.host ? { gifts: giftsView(session) } : {}),
+		...(seat.host ? { gifts: giftsView(session), removed: removedView(session) } : {}),
 		ruleset: ruleSetFor(pinned),
 		fog: session.fog.map((entry) => entry.op)
 	};

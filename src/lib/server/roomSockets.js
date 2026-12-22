@@ -7,7 +7,7 @@ import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { owns } from './callers.js';
 import { socketPerson } from './seats.js';
-import { viewer, playersView, seatsTarget, shownSheets } from './views.js';
+import { viewer, playersView, removedView, seatsTarget, shownSheets } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -46,6 +46,11 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			sessionId: session.sessionId,
 			...playersView(session)
 		});
+	}
+
+	/** Tell the host's sockets who is removed from the table now (`removedView`): nobody else is told. @param {SessionRecord} session */
+	function tellRemoved(session) {
+		sendWhere(session, 'removedUpdated', { sessionId: session.sessionId, removed: removedView(session) }, (seat) => seat.host);
 	}
 
 	/**
@@ -369,5 +374,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

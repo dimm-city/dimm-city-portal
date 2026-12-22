@@ -31,7 +31,7 @@ import { randomInt } from 'crypto';
  * }} deps
  */
 export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
-	const { broadcastPlayers, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
+	const { broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
 	function actionWho(session, action) {
@@ -71,6 +71,36 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 				session.targets = targets;
 				tellTarget(session, decided.before, after);
 				if (decided.notice && !owns(caller, after)) tellOwner(session, after, decided.notice);
+			}
+		};
+	}
+
+	/**
+	 * A browser's table: the host locks or unlocks it (`lock`, `p.locked`), or lets a removed user back in (`readmit`, by the seat they
+	 * held). An API table's seats are its caller's to make, so it has neither. @param {SessionRecord} session @param {'lock'|'readmit'} kind @param {Record<string, any>} p
+	 */
+	function decideDoor(session, kind, p) {
+		if (session.api) return { error: 'This table’s seats are given by the site that runs it.', status: 409 };
+		if (kind === 'lock') {
+			if (typeof p.locked !== 'boolean') return { error: 'locked is true or false.', status: 400 };
+			const locked = p.locked;
+			return {
+				change: { locked },
+				answer: { ok: true, locked },
+				apply() {
+					session.locked = locked;
+					broadcastPlayers(session);
+				}
+			};
+		}
+		if (!session.removed.some((r) => r.seat === p.seat)) return { error: 'That person is not removed from this table.', status: 404 };
+		const removed = session.removed.filter((r) => r.seat !== p.seat);
+		return {
+			change: { removed },
+			answer: { ok: true, seat: p.seat },
+			apply() {
+				session.removed = removed;
+				tellRemoved(session);
 			}
 		};
 	}
@@ -131,20 +161,25 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			const leaving = byHost ? [...session.targets.values()].filter((t) => t.state === 'present' && t.seat === id && t.incarnation === seat.incarnation) : [];
 			const targets = new Map(session.targets);
 			for (const t of leaving) targets.set(t.id, { ...t, state: 'left' });
+			// On a browser's table the host's Remove keeps a user out until the host lets them back in; a guest has no user to know
+			// again (the table's lock is for them). The newest MAX_SEAT_IDS are kept. An API table's seats are its caller's to make.
+			const userId = byHost && !session.api ? seat.userId : null;
+			const removed = userId ? [...session.removed.filter((r) => r.userId !== userId), { seat: id, name: seat.name, userId }].slice(-MAX_SEAT_IDS) : session.removed;
 			return {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets },
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed },
 				answer: { ok: true, seat: id },
 				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				reduction: true,
 				apply() {
 					session.players.delete(id);
-					Object.assign(session, { epochs, chat, diceRolls, targets });
+					Object.assign(session, { epochs, chat, diceRolls, targets, removed });
 					for (const t of leaving) tellTarget(session, t, /** @type {any} */ (targets.get(t.id)));
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
 					const reason = byHost ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
 					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved', reason);
 					seat.connections = 0;
 					broadcastPlayers(session);
+					if (userId) tellRemoved(session);
 					startEmptyTimerIfNeeded(session);
 				}
 			};
@@ -291,5 +326,5 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
 	}
 
-	return { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };
+	return { decideDoor, decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };
 }

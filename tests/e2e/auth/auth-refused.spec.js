@@ -61,7 +61,7 @@ test('a reconnect the hub refuses in a session ends on the form, and Connect tak
 	// the seat is still on the hub's roster, not connected
 	await expect
 		.poll(async () => (await state(host)).players)
-		.toEqual([{ id: seat, name: 'Bo', connected: false, tokenComponentId: null }]);
+		.toEqual([{ id: seat, name: 'Bo', connected: false, tokenComponentId: null, guest: false }]);
 
 	// still refused: the form says so again and stays usable, however often it is pressed
 	const attempts = seen.length;
@@ -79,7 +79,7 @@ test('a reconnect the hub refuses in a session ends on the form, and Connect tak
 	await expect(bo.getByText('refused the connection')).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players)
-		.toEqual([{ id: seat, name: 'Bo', connected: true, tokenComponentId: null }]);
+		.toEqual([{ id: seat, name: 'Bo', connected: true, tokenComponentId: null, guest: false }]);
 });
 
 test('a Create pressed while refused is released: several presses make one portal once the token is good', async ({

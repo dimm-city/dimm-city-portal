@@ -93,6 +93,9 @@
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
  * @property {import('./gifts.js').Gift[]|null} gifts - the sitting's prepared gifts, private to the host (`gifts.js`); null until the site puts them
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
+ * @property {boolean} locked - a browser's table its host has locked: nobody new joins by its link (a seat still comes back)
+ * @property {{ seat: string, name: string, userId: string }[]} removed - a browser's table: the users the host removed, each by the seat
+ *   it held, refused a new seat until the host lets them back in (a guest has no user, so is never here)
  * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)

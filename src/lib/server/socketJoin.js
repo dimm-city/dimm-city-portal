@@ -14,6 +14,17 @@ import { cleanName } from './values.js';
 import { playersView } from './views.js';
 import { randomBytes } from 'crypto';
 
+/** A person the host removed, trying to take a new seat. */
+const REMOVED = 'The host removed you from this table.';
+/** Anyone without a seat, at a table its host has locked. */
+const LOCKED = 'This table is locked. Ask the host to let you in.';
+
+/**
+ * Why a new seat is refused at this table now, or null: the host removed this user, or locked the table. A seat that is theirs
+ * already is never refused. @param {SessionRecord} session @param {{ id: string }|undefined} user
+ */
+const doorShut = (session, user) => (user && session.removed.some((r) => r.userId === user.id) ? REMOVED : session.locked ? LOCKED : null);
+
 /** A name someone at the table already has, told at the name field. */
 const NAME_TAKEN = 'Someone at this table already has that name. Choose another.';
 
@@ -98,6 +109,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				targets: new Map(),
 				gifts: null,
 				epochs: new Map(),
+				locked: false,
+				removed: [],
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				scene: 0,
@@ -173,6 +186,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				if (!session || session.api) return sendError(ended.has(sessionId) ? 'That table has ended.' : 'No table has that ID.');
 				const user = users.get(socket);
 				const seat = user ? seatOf(session, user.id) : undefined;
+				const shut = seat ? null : doorShut(session, user);
+				if (shut) return sendError(shut);
 				if (!seat) {
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
@@ -202,6 +217,9 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					// The user's other tab may have been given a seat meanwhile: it is theirs too.
 					const given = user ? seatOf(session, user.id) : undefined;
 					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
+					// The host may have removed them, or locked the table, while this waited.
+					const shut = doorShut(session, user);
+					if (shut) return sendError(shut);
 					let others = 0;
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');

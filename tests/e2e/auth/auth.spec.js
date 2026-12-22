@@ -117,7 +117,7 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	// the seat is still on the roster, not connected
 	await expect
 		.poll(async () => (await state(host)).players)
-		.toEqual([{ id: before.id, name: 'Bo', connected: false, tokenComponentId: before.token }]);
+		.toEqual([{ id: before.id, name: 'Bo', connected: false, tokenComponentId: before.token, guest: false }]);
 
 	await bo.getByRole('button', { name: 'join a table' }).click();
 	await bo.getByLabel('Table ID').fill(id);
@@ -126,7 +126,7 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	await expect.poll(async () => (await tokenInfo(bo)).tokenComponentId).toBe(before.token);
 	await expect
 		.poll(async () => (await state(host)).players)
-		.toEqual([{ id: before.id, name: 'Bo', connected: true, tokenComponentId: before.token }]);
+		.toEqual([{ id: before.id, name: 'Bo', connected: true, tokenComponentId: before.token, guest: false }]);
 	await expect.poll(async () => (await tokenInfo(host)).images.map((i) => i.id)).toContain(before.token);
 });
 

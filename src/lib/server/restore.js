@@ -68,6 +68,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		targets: new Map(meta.targets.map((/** @type {Target} */ t) => [t.id, t])),
 		gifts: meta.gifts,
 		epochs: new Map(meta.epochs),
+		locked: meta.locked,
+		removed: meta.removed,
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
 		scene: meta.scene,

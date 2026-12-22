@@ -29,7 +29,7 @@ describe('token ids in the roster', () => {
 		const { host, player, created, joined } = await hostAndPlayer(t);
 		assert.equal(created.host.tokenComponentId, null);
 		assert.deepEqual(joined.players, [
-			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }
+			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null, guest: true }
 		]);
 		await post(player, placeToken('tok1'));
 		await settle();

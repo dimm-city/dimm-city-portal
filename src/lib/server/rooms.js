@@ -99,6 +99,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			targets: new Map(),
 			gifts: null,
 			epochs: new Map([['host', 1]]),
+			locked: false,
+			removed: [],
 			epoch: randomBytes(12).toString('base64url'),
 			name: settings.name ?? p.room,
 			scene: 0,
@@ -210,6 +212,9 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			targets: doc.targets,
 			gifts: doc.gifts,
 			epochs: doc.epochs,
+			// An imported table is the API's: its seats are the caller's to make, so it has no lock and no removed people.
+			locked: false,
+			removed: [],
 			players: doc.seats.map((/** @type {any} */ q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host, secretHash: hashSecret(newSecret()), userId: null, diceState: '' })),
 			diceRolls: [],
 			chat: [],

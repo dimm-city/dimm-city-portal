@@ -83,7 +83,7 @@ for (const [mode, transport] of [
 		await signInWith(page, 'ada', 'ok', id);
 		await joinIn(page, null);
 		const seat = (await state(page)).player.id;
-		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null }];
+		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null, guest: false }];
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		const baseline = app.hub.io.engine.clientsCount;
 

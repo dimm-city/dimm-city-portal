@@ -31,6 +31,9 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'seats.put': ['operator', 'site', 'host'],
 	'seats.delete': ['operator', 'site', 'host'],
 	'seats.invite': ['operator', 'site', 'host'],
+	// A browser's table: its host locks it, and lets back in a person they removed (`decideDoor`).
+	'seats.readmit': ['host'],
+	'rooms.lock': ['host'],
 	'items.put': ['operator', 'site', 'host'],
 	'items.audience': ['operator', 'site', 'host'],
 	'items.update': ['operator', 'site', 'host'],

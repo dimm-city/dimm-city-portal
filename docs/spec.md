@@ -254,13 +254,15 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 ### 4.2 Shapes
 
 ```
-PublicPlayer = { id, name, connected, tokenComponentId }
+PublicPlayer = { id, name, connected, tokenComponentId, guest }
                                                   // connected = at least one socket bound;
-                                                  // tokenComponentId = the player's token element, null when none (always null for the host)
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
+                                                  // tokenComponentId = the player's token element, null when none (always null for the host);
+                                                  // guest = the seat has no user (not signed in, no site's user): the host's Remove asks about the lock
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
-                                                  // fog = the whole fog list in order (4.8)
+                                                  // fog = the whole fog list in order (4.8); locked = the host has locked the table;
+                                                  // removed = [{ seat, name }], the people the host removed (host only, 4.4)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret?,                                         // the recipient's rejoin secret: only when the seat was just made
@@ -295,7 +297,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 |---|---|---|
 | `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed table'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
 | `tableName` | `{ sessionId }`, ack | The name of the table an invite link names, before joining, and nothing else: `{ ok: true, name }`; an id no table has, or an API table's: `{ ok: false, error: 'No table has that ID.' }`; a browser's table that has ended: `{ ok: false, error: 'That table has ended.' }`. Counted against the address's `joinSession` rate (over it: `{ ok: false, error, retryAfterMs }`). The form of an invite link asks it once connected and is titled "Join <name>"; a refusal is shown at the Table ID field at once. |
-| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
+| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A user the host removed from a browser's table, asking for a new seat: `error({ message: 'The host removed you from this table.' })`; anyone asking for a new seat at a browser's table its host has locked: `error({ message: 'This table is locked. Ask the host to let you in.' })`. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
 | `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("the table is deleted with its board, chat and rolls") and offers Save and end, which downloads the board as a scene file and then ends, beside End without saving and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept by whoever runs it. |
 | `pauseSitting`, `resumeSitting` | none, ack | Host only. Pause freezes the generation: `postCommand`, `sendChat`, `requestDiceRoll` and the fog events are refused (`The session is paused.`) until Resume. Resume keeps the sitting id and makes a new generation. Both are stored, then every socket in the room gets `sittingChanged({ sitting, generation, paused })` and the ack is `{ ok: true, sitting, generation, paused }`. Pausing a paused sitting, resuming one that is not paused, a Resume on a table a site runs (the site resumes it), and any non-host get `{ ok: false, error }`. |
@@ -308,6 +310,9 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
+| `seatDelete` | `{ op, sitting, generation, seat }`, ack | Host only: Remove, see 4.4. |
+| `seatReadmit` | `{ op, seat }`, ack | Host only, a browser's table only: Let back in, the person who held `seat` when the host removed them. ack `{ ok: true, seat }`; nobody removed by that seat: `{ ok: false, error }`; an API table: `{ ok: false, error: 'This table’s seats are given by the site that runs it.' }`. Counted as the host's other commands (`hostCommands`). |
+| `tableLock` | `{ op, locked }`, ack | Host only, a browser's table only: lock (`true`) or unlock (`false`) the table. ack `{ ok: true, locked }`; an API table as `seatReadmit`. Counted as the host's other commands. |
 | `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a Load scene that put something on the board: the table's scene number (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
 | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
 
@@ -421,7 +426,7 @@ There is no other trigger.
 ### 4.4 Server to client
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
-`playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
+`playersUpdated({ sessionId, host, players, locked })` (`locked`: the host has locked the table, see 4.4's Remove), `removedUpdated({ sessionId, removed })` (host only), `sessionEnded({ sessionId })`,
 `newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `itemChanged(item)`, `itemRemoved({ id })` (4.10), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
 A player's Show (`targetShow { target }`) marks the sheet shown to the table until its owner hides it (`targetHide { target }`):
@@ -453,9 +458,27 @@ event with a `reason` in words, which the page shows once on the form it goes ba
 session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
 a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away from the
 Players dialog: Remove beside each other seat, after a yes, sends the socket command `seatDelete { op, sitting, generation, seat }`,
-which is `seats.delete` (the host's seat cannot be taken away). The question says they leave at once and, on a table opened in
-the browser, that the invite link still lets them back in. After the removal the keyboard goes to the next row's Remove, else
-the one before, else the dialog, which its heading names. On a managed table it is the record's `seat.delete` line,
+which is `seats.delete` (the host's seat cannot be taken away). After the removal the keyboard goes to the next row's Remove, else
+the one before, else the dialog, which its heading names.
+
+**Who comes back after a Remove.** On a table a site runs, the site decides: the question says they leave at once and that the
+site decides whether they return. On a table opened in the browser:
+- A seat that belongs to a user (a signed-in person, or a site's user through `authenticate`): the hub keeps the user, with the
+  name and the id of the seat they held, in the table's metadata (`removed`, stored with the change, so it holds through a restart,
+  a Pause and a Resume), and refuses them a new seat (`joinSession`) and the claim of a guest seat (`account.claim`) at that
+  table until the host lets them back in. The question says they cannot come back until the host lets them back in. The Players
+  dialog lists them under the seated people, each with Let back in (`seatReadmit`), which only lifts the refusal: they join again
+  themselves, with a new seat. The host is sent the list in the join payload (`removed: [{ seat, name }]`) and in
+  `removedUpdated`, and nobody else is; the person learns it only when they try to join.
+- A guest has no user the Portal could know again (a private window or another device is a new guest), so a guest is not kept.
+  The table's lock keeps them out: the host's switch in the Players dialog and beside the invite link sends `tableLock`. While a
+  table is locked nobody new joins by its link, guest or signed in; a seat that exists (a rejoin, a link that names a seat, a
+  user's own seat) still comes back. `locked` is stored with the table and is in every `playersUpdated`, so everyone sees that the
+  table is locked. The question to remove a guest says that the link lets them back in unless the table is locked, and offers
+  Remove and Remove and lock.
+
+A browser's table keeps no record (section 8's record is a managed table's), so neither change is a record line; a browser's
+table is not exported. On a managed table it is the record's `seat.delete` line,
 `data: { seat, incarnation }`, as a site's would be, so the site reads it in the frozen record and the export. The host's Remove is
 also a departure: each participation played from that seat incarnation goes to `left` with its final values, as a
 `DELETE …/targets/{target}` would leave it (its copy stops being served at once, every seat is sent `targetRemoved`), with no

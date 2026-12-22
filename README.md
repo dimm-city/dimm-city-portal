@@ -38,7 +38,7 @@ To join an existing session, follow these steps:
 1. Enter your name.
 1. Click `Connect` to join the session.
 
-There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player.
+There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player. The host can remove a player in the Players dialog. A signed-in player stays out until the host lets them back in; a guest can come back by the link unless the host locks the table, which lets nobody new join while everyone seated can still return.
 
 To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are kept only when the server has a `DATA_DIR`, see below.
 
