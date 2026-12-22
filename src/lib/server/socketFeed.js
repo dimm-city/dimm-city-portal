@@ -186,6 +186,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 			const wait = seatWait(player, 'chat', chatRule);
 			if (wait) return tooFast('sendChat', wait);
 			inOrder(session, () => {
+				if (session.closed) return sendError('That table is closed.', { code: CODES.roomClosed });
 				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
 				if (to && 'error' in to) return sendError(to.error);

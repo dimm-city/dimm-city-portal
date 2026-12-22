@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw } from './recordFixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { received } from '../fixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
 after(removeTmpDirs);
 
@@ -415,5 +416,52 @@ describe('End from Pause, acknowledgement and a forced close', () => {
 		const stranger = await t.api.call(t.api.operator, 'POST', '/sites', { name: 'B' });
 		assert.equal((await t.api.call(stranger.body.key, 'PATCH', '/rooms/c12', { op, state: 'closed' })).status, 404, 'another site gets no receipt');
 		await t.close();
+	});
+});
+
+describe('a closed table', () => {
+	test('a seat that held it by its invite secret is not let back in', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		const secret = (await t.table.send('POST', '/seats/ana/invite')).body.secret;
+		const back = async () => {
+			const socket = await t.connect({ sessionId: 'c12', playerId: 'ana', secret });
+			await until(() => received(socket, 'sessionJoined').length || received(socket, 'rejoinFailed').length, 'an answer');
+			return received(socket, 'sessionJoined').length === 1;
+		};
+		assert.equal(await back(), true, 'the secret seats the holder while the table is open');
+		assert.equal((await t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' })).status, 200);
+		assert.equal(await back(), false, 'not after the close');
+	});
+
+	test('a chat line that waited behind the close is not kept', async (ctx) => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		const hold = { armed: false, release: /** @type {null|(() => void)} */ (null), id: '' };
+		const storage = {
+			...real,
+			saveMeta: async (/** @type {string} */ id, /** @type {any} */ meta) => {
+				hold.id = id;
+				if (hold.armed && meta.closed) {
+					hold.armed = false;
+					await new Promise((r) => (hold.release = () => r(undefined)));
+				}
+				return real.saveMeta(id, meta);
+			}
+		};
+		const t = await world({ storage });
+		ctx.after(() => t.close());
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		ana.emit('sendChat', { text: 'before' });
+		await until(() => received(ana, 'chatMessage').length === 1, 'the first line');
+		hold.armed = true;
+		const closing = t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' });
+		await until(() => hold.release, 'the close\u2019s write has started');
+		ana.emit('sendChat', { text: 'after' });
+		await ana.timeout(2000).emitWithAck('commandsSince', 0); // the line has reached the hub and waits behind the close
+		hold.release?.();
+		assert.equal((await closing).status, 200);
+		await t.hub.flush();
+		assert.deepEqual((await real.load(hold.id))?.meta.chat.map((/** @type {any} */ m) => m.text), ['before']);
 	});
 });
