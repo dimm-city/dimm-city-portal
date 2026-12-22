@@ -306,9 +306,9 @@ export class TokenController {
 		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
 	}
 
-	/** How much a token is scaled when placed: a sixth of the view's shorter side, never under MIN_PLACED_SIDE. @param {ImageComponent} comp */
+	/** How much a token is scaled when placed: its picture a sixth of the view's shorter side, never under MIN_PLACED_SIDE. @param {SafeImageComponent} comp */
 	#scaleOf(comp) {
-		const bbox = comp.getBBox();
+		const bbox = comp.getPictureBBox();
 		const visible = this.editor.viewport.visibleRect;
 		const wanted = Math.min(visible.width, visible.height) / 6;
 		const longest = Math.max(bbox.width, bbox.height);
@@ -320,7 +320,7 @@ export class TokenController {
 	/**
 	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
 	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
-	 * @param {ImageComponent} comp
+	 * @param {SafeImageComponent} comp
 	 * @param {import('js-draw').Vec2} [at]
 	 */
 	#placement(comp, at) {

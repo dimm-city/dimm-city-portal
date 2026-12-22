@@ -140,6 +140,12 @@ export class SafeImageComponent extends ImageComponent {
 		canvas.drawText(text, this.image.transform.rightMul(Mat33.translation(Vec2.of(band.x + (band.w - dimens.w) / 2, baseline))), style);
 	}
 
+	/** The picture alone, without a token's band: what a token's size is measured by. */
+	getPictureBBox() {
+		const { width, height } = this.image.image;
+		return new Rect2(0, 0, width, height).transformedBoundingBox(this.image.transform);
+	}
+
 	/** A token's box takes in the band under its picture, so its name is drawn, selected and moved with it. */
 	recomputeBBox() {
 		super.recomputeBBox();

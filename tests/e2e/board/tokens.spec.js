@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures.js';
 import {
 	createSession,
+	drag,
 	elements,
 	expectSameCanvas,
 	inApp,
@@ -352,4 +353,69 @@ test('each seat\'s token has its seat\'s name under it, part of the token, cut w
 		}
 		expect(names.find((n) => n.text.startsWith('Barth')).text.length).toBeLessThan(long.length);
 	}
+});
+
+/**
+ * Where on this page's screen a point of the player's own token's picture is, `on` in parts of the picture's width and height;
+ * also the token's box on the board, and its box's and its picture's size on the screen.
+ * @param {import('@playwright/test').Page} page @param {[number, number]} on
+ */
+const ownToken = (page, on) =>
+	inApp(
+		page,
+		({ ed, g, m }, on) => {
+			const token = ed.image.lookupElement(g(m.player).tokenComponentId);
+			const apply = (matrix, [x, y]) => {
+				const a = matrix.toArray();
+				return [a[0] * x + a[1] * y + a[2], a[3] * x + a[4] * y + a[5]];
+			};
+			const { width, height } = token.image.image;
+			const toScreen = (p) => apply(ed.viewport.canvasToScreenTransform, p);
+			const picture = [[0, 0], [width, height]].map((p) => toScreen(apply(token.image.transform, p)));
+			const box = token.getBBox();
+			const [left, top] = toScreen([box.x, box.y]);
+			const [right, bottom] = toScreen([box.x + box.w, box.y + box.h]);
+			const at = toScreen(apply(token.image.transform, [width * on[0], height * on[1]]));
+			const board = document.querySelector('.imageEditorContainer canvas.dryInkCanvas').getBoundingClientRect();
+			return {
+				at: [Math.round(board.x + at[0]), Math.round(board.y + at[1])],
+				box: { x: box.x, y: box.y, w: box.w, h: box.h },
+				screen: { w: right - left, h: bottom - top },
+				picture: { w: Math.abs(picture[1][0] - picture[0][0]), h: Math.abs(picture[1][1] - picture[0][1]) }
+			};
+		},
+		on
+	);
+
+test('a player moves their own token by a press anywhere on its picture and by the keyboard; on a phone at the board\'s default zoom its picture is no smaller than a finger (M16)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	// A phone: a token is sized by the view, so a narrow view is where it is smallest
+	await ari.setViewportSize({ width: 375, height: 812 });
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	await expectSameCanvas([host, ari], 1);
+	const first = await ownToken(ari, [0.5, 0.5]);
+	expect(first.picture.w).toBeGreaterThanOrEqual(44);
+	expect(first.picture.h).toBeGreaterThanOrEqual(44);
+	expect(first.screen.w).toBeGreaterThanOrEqual(44);
+	expect(first.screen.h).toBeGreaterThanOrEqual(44);
+	for (const on of /** @type {const} */ ([[0.5, 0.5], [0.2, 0.7], [0.8, 0.8]])) {
+		const before = await ownToken(ari, on);
+		await drag(ari, [before.at, [before.at[0] + 30, before.at[1] + 15]]);
+		const after = await ownToken(ari, on);
+		// Moved, not scaled or turned (the board's default zoom: a screen pixel is a unit of the board)
+		const { x, y, w, h } = after.box;
+		expect({ w: Math.round(w), h: Math.round(h), dx: Math.round(x - before.box.x), dy: Math.round(y - before.box.y) }, String(on)).toEqual({
+			w: Math.round(before.box.w),
+			h: Math.round(before.box.h),
+			dx: 30,
+			dy: 15
+		});
+	}
+	const before = await ownToken(ari, [0.5, 0.5]);
+	await ari.keyboard.press('ArrowRight');
+	await expect.poll(async () => (await ownToken(ari, [0.5, 0.5])).box.x).toBeGreaterThan(before.box.x);
+	await expectSameCanvas([host, ari], 1);
 });
