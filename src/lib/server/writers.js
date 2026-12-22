@@ -14,6 +14,13 @@ import { kept } from './records.js';
 /**
  * @param {{ storage?: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'] }} deps
  */
+/**
+ * The parts of a table's metadata that are large or change apart from the rest: `saveMeta` is given each one only in a write that
+ * changes it (every part in a whole write), and a storage keeps the last one it was given (`fileStorage.js`: a file of its own).
+ * The rest of the metadata is small and is in every write.
+ */
+export const META_PARTS = /** @type {const} */ (['targets', 'gifts', 'items', 'chat', 'diceRolls', 'fog', 'itemOps', 'ruleset']);
+
 export function createWriters({ storage }) {
 	/**
 	 * What still has to reach storage for a session. Every write of a session goes through its `tail`, one
@@ -48,12 +55,15 @@ export function createWriters({ storage }) {
 	}
 
 	/**
-	 * What is stored apart from the canvas.
+	 * What is stored apart from the canvas: all of it with no `change`; with one, the small fields and only the parts
+	 * (`META_PARTS`) the change names.
 	 * @param {SessionRecord} session
 	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
-	function metaOf(session, change = {}) {
-		return {
+	function metaOf(session, change) {
+		const whole = change === undefined;
+		change ??= {};
+		const meta = {
 			name: change.name ?? session.name,
 			hostId: session.host.id,
 			sittingId: change.sittingId ?? session.sittingId,
@@ -95,6 +105,8 @@ export function createWriters({ storage }) {
 			closed: change.closed ?? session.closed,
 			fog: (change.fog ?? session.fog).map((entry) => entry.op)
 		};
+		if (!whole) for (const part of META_PARTS) if (!(part in change)) delete meta[part];
+		return meta;
 	}
 
 	/**

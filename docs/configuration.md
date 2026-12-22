@@ -158,6 +158,14 @@ the handler at `/portal-api`; in your own server mount it where you like.
   sitting)` and `removeRecord(room, sitting)` (the file storage does, under the room's folder: `files/` and `records/<sitting>.ndjson`);
   without a storage both are kept in memory. A custom storage without the file functions answers 501 to a file, and one without the record
   functions answers 501 to a Start and an import of an API table.
+- **A table's metadata in parts.** `saveMeta(sessionId, meta)` is given the table's small fields on every write, and each of its
+  parts (`targets`, `gifts`, `items`, `chat`, `diceRolls`, `fog`, `itemOps` and `ruleset`) only in a write that changes it; the
+  first write of a table, and of an import, carries all of them. A storage keeps the last value it was given of each part, and
+  `load` gives the metadata back whole, the parts in it. The file storage writes each part given to a new file of its own
+  (`<part>.<n>.json`), then replaces `meta.json`, which names those files, in one step (a temporary file, then a rename), and
+  removes the files it no longer names: a crash before the rename leaves the table as it was. A table's folder is then
+  `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
+  delete and the 30-day sweep take the folder whole.
 
 ## Sign-in on a standalone Portal
 

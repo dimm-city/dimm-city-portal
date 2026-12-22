@@ -505,7 +505,7 @@ describe('the file store', () => {
 		const loaded = await store.load(id);
 		assert.deepEqual(loaded.commands.map((c) => c.id), [4, 5]);
 		assert.equal(loaded.snapshot.uptoId, 3);
-		assert.deepEqual((await fs.readdir(path.join(dir, id))).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).sort(), ['chat.1.json', 'commands.ndjson', 'diceRolls.1.json', 'fog.1.json', 'meta.json', 'snapshot.json']);
 	});
 
 	test('a cut-off last line is ignored, and the next command is not lost to it', async () => {

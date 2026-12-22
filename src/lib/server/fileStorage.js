@@ -1,6 +1,7 @@
 /**
  * A `storage` for the hub (see `createPortalServer`) that keeps each session in a directory of its own:
- * `meta.json`, `snapshot.json` and `commands.ndjson`; an API table also `files/<file>` and `records/<sitting>.ndjson`.
+ * `meta.json`, a file for each part of the metadata (`<part>.<n>.json`, `META_PARTS`), `snapshot.json` and `commands.ndjson`;
+ * an API table also `files/<file>` and `records/<sitting>.ndjson`.
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFil
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { readSignIns, writeSignIns } from './signins.js';
+import { META_PARTS } from './writers.js';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
@@ -112,19 +114,39 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		/** @param {string} id */
 		async load(id) {
 			const dir = dirOf(id);
-			const meta = await readJson(path.join(dir, 'meta.json'));
-			if (!meta) return null;
+			const core = await readJson(path.join(dir, 'meta.json'));
+			if (!core) return null;
+			const { parts, ...meta } = core;
+			// A part `meta.json` names is there: one missing is a table that cannot be read, not one without it.
+			for (const [part, n] of Object.entries(parts)) meta[part] = JSON.parse(await readFile(path.join(dir, `${part}.${n}.json`), 'utf8'));
 			return {
 				meta,
 				snapshot: await readJson(path.join(dir, 'snapshot.json')),
 				commands: await readCommands(path.join(dir, 'commands.ndjson'))
 			};
 		},
-		/** @param {string} id @param {Record<string, any>} meta */
+		/**
+		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
+		 * the file of each part, replaced in one step. That rename is the write: a crash before it leaves the files `meta.json` named
+		 * before, and a part the write does not carry keeps its file. The files it no longer names go after it.
+		 * @param {string} id @param {Record<string, any>} meta
+		 */
 		async saveMeta(id, meta) {
 			const dir = dirOf(id);
 			await mkdir(dir, { recursive: true });
-			await replace(path.join(dir, 'meta.json'), meta);
+			const file = path.join(dir, 'meta.json');
+			/** @type {Record<string, number>} */
+			const before = (await readJson(file))?.parts ?? {};
+			const parts = { ...before };
+			const core = { ...meta };
+			for (const part of META_PARTS) {
+				if (!(part in meta)) continue;
+				parts[part] = (before[part] ?? 0) + 1;
+				await writeFile(path.join(dir, `${part}.${parts[part]}.json`), JSON.stringify(meta[part]));
+				delete core[part];
+			}
+			await replace(file, { ...core, parts });
+			for (const part of META_PARTS) if (part in meta && before[part]) await rm(path.join(dir, `${part}.${before[part]}.json`), { force: true });
 		},
 		/** Each command starts a new line, so a line cut off by a crash cannot swallow the next one. @param {string} id @param {Record<string, any>} command */
 		async appendCommand(id, command) {

@@ -42,7 +42,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 	const { destroySession } = sockets;
 	const { autoEndDays, autoDeleteDays, privateForGuests } = defaults;
 
-	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} change */
+	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} [change] - none: the whole table */
 	const commitMeta = (session, change) =>
 		new Promise((resolve) =>
 			inOrder(session, () => store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, change)), () => resolve(true), () => resolve(false)))
@@ -145,7 +145,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		trackWriter(session);
 		try {
 			await prepare?.();
-			if (await commitMeta(session, {})) {
+			if (await commitMeta(session)) {
 				admin.rooms.set(id, { owner: session.owner, name: session.name });
 				try {
 					await saveAdmin();

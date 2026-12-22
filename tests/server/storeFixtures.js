@@ -14,7 +14,7 @@ export const tmpDir = async () => {
 	return dir;
 };
 /** Pass to `after`. */
-export const removeTmpDirs = () => Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+export const removeTmpDirs = () => Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true, maxRetries: 5 })));
 
 /** A rule set whose dice keep a count, so each seat's pending state is easy to tell apart. */
 export const counting = {

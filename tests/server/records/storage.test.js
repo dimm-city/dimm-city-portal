@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { world, png, getRaw, opId } from './recordFixtures.js';
+import { newSite, startApi } from '../apiFixtures.js';
+import { emitAck, received, until } from '../fixtures.js';
+import { testRuleSet } from '../testRuleSet.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 
@@ -13,6 +16,70 @@ async function tableDir(dir) {
 	const [name] = (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
 	return path.join(dir, name);
 }
+
+/** Each file of a table folder (not the subfolders) and when it was last written. */
+async function filesOf(room) {
+	const names = (await fs.readdir(room, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+	return Object.fromEntries(await Promise.all(names.map(async (n) => [n, (await fs.stat(path.join(room, n))).mtimeMs])));
+}
+
+describe('a table’s parts in files of their own', () => {
+	test('a chat line and a roll rewrite the chat and the rolls but not the sheets; a sheet change rewrites the sheets and no stale file is left', async () => {
+		const dir = await tmpDir();
+		const t = await world({ dir });
+		assert.equal((await t.register('hero')).status, 200);
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		await t.api.hub.flush();
+		const room = await tableDir(dir);
+		const before = await filesOf(room);
+		const sheets = Object.keys(before).find((n) => n.startsWith('targets.'));
+		assert.ok(sheets, 'the sheets have a file');
+		assert.ok(!(await fs.readFile(path.join(room, 'meta.json'), 'utf8')).includes('Ghost Step'), 'meta.json holds no sheet');
+		assert.deepEqual(await emitAck(ana, 'sendChat', { text: 'hello' }), { ok: true });
+		ana.emit('requestDiceRoll', { expression: '1d6' });
+		await until(() => received(ana, 'diceRollResult').length, 'the roll');
+		await t.api.hub.flush();
+		const after = await filesOf(room);
+		assert.equal(after[sheets], before[sheets], 'the sheets file is not written again');
+		assert.ok(Object.keys(after).some((n) => n.startsWith('chat.') && !(n in before)), 'the chat has a new file');
+		assert.ok(Object.keys(after).some((n) => n.startsWith('diceRolls.') && !(n in before)), 'the rolls have a new file');
+		assert.equal((await t.act('hero', 'test/spend', { input: { ap: 1 } })).status, 200);
+		await t.api.hub.flush();
+		const changed = await filesOf(room);
+		const next = Object.keys(changed).filter((n) => n.startsWith('targets.'));
+		assert.equal(next.length, 1, 'one sheets file');
+		assert.notEqual(next[0], sheets, 'the sheet change wrote the sheets');
+		const parts = Object.keys(changed).filter((n) => /^[a-zA-Z]+\.\d+\.json$/.test(n)).map((n) => n.split('.')[0]);
+		assert.deepEqual(parts, [...new Set(parts)], 'one file a part, the one before it removed');
+		await t.restart();
+		assert.equal((await t.view()).targets[0].values.ap, 3, 'the sheet reads back');
+		await t.close();
+	});
+
+	test('export and import round-trip through the files, and a delete removes every file', async () => {
+		const t = await world({ dir: await tmpDir() });
+		assert.equal((await t.register('hero')).status, 200);
+		assert.equal((await t.pause()).status, 200);
+		const exported = await t.exported();
+		await t.close();
+		const dir = await tmpDir();
+		const other = await startApi({ ruleSets: [testRuleSet], storage: createFileStorage(dir) });
+		const site = await newSite(other);
+		const imported = await other.hub.handler(new Request('http://portal.test/api/rooms/c12/export', { method: 'PUT', headers: { authorization: `Bearer ${site.key}`, 'content-type': 'application/json' }, body: exported.bytes }), { base: '/api' });
+		assert.equal(imported.status, 200);
+		await other.hub.flush();
+		await other.close();
+		const again = await startApi({ ruleSets: [testRuleSet], storage: createFileStorage(dir) });
+		const view = (await again.call(again.operator, 'GET', '/rooms/c12')).body;
+		assert.deepEqual([view.targets.length, view.targets[0].values.ap], [1, 4], 'the imported sheet is read back from its file');
+		const room = await tableDir(dir);
+		assert.ok(Object.keys(await filesOf(room)).some((n) => n.startsWith('targets.')));
+		assert.equal((await again.call(site.key, 'DELETE', '/rooms/c12')).status, 200);
+		await again.hub.flush();
+		await assert.rejects(fs.stat(room), { code: 'ENOENT' }, 'the folder and every file in it are gone');
+		await again.close();
+	});
+});
 
 describe('where a record is kept', () => {
 	test('a sitting’s operations are appended to a file of their own, the bytes served, and the table’s metadata does not hold them', async () => {

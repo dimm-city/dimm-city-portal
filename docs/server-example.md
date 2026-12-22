@@ -238,7 +238,8 @@ path answers 404). Pass `authenticate`, `allowedOrigins` and the other options t
 
 With `storage`, a session is written as it changes and loaded again the first time someone joins it or
 rejoins it with a seat after a restart. `createFileStorage(directory, { retentionMs })` is exported next to
-`createPortalServer`: one directory per session holding `meta.json`, `snapshot.json` and `commands.ndjson`.
+`createPortalServer`: one directory per session holding `meta.json`, a file for each part of the metadata, `snapshot.json`
+and `commands.ndjson` (configuration.md, "A table's metadata in parts").
 Sessions unchanged for `retentionMs` (default 30 days) are deleted, at startup and every six hours.
 It also has `sweep()`, which does that once. The sweep leaves alone every session the hub holds (in memory or being
 loaded): the hub tells the store which with `setHeld(isHeld)` when it is made, so a session that is still in use is not
@@ -255,13 +256,13 @@ answers true for a session it holds (in memory or being loaded), which your stor
 
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null
-saveMeta(sessionId, meta)          -> void   // replaces the whole metadata object
+saveMeta(sessionId, meta)          -> void   // the small fields, and only the parts that changed: see configuration.md
 appendCommand(sessionId, command)  -> void
 saveSnapshot(sessionId, snapshot)  -> void   // replaces the snapshot; stored commands with ids up to snapshot.uptoId may go
 remove(sessionId)                  -> void
 ```
 
-- Store `meta` and `snapshot` as the JSON the hub gives you, and give back exactly that. `load` returns
+- Store `meta` and `snapshot` as the JSON the hub gives you, and give back exactly that: `meta` with the last value of each part. `load` returns
   `snapshot: null` when there is none (before the first compaction) and the commands in the order they were
   appended; the hub ignores any with an id the snapshot covers, and a duplicate. `load` returns `null` for a
   session you do not have, and rejects when it cannot tell: the client is then told to try again and keeps its seat.

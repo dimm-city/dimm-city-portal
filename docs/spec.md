@@ -1557,8 +1557,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `createPortalToken`. `createPortalToken` and `verifyPortalToken` keep their own rule (a name over 60 still throws and fails). The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
   import it. A site passes the token as `config.auth = { token }` or `() => ({ token })`.
 - `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
-  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`
-  and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
+  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`, a file for each part of the metadata
+  (configuration.md, "A table's metadata in parts"), and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
   (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
   commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
   Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six

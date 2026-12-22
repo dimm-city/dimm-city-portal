@@ -7,8 +7,7 @@ import { received } from '../fixtures.js';
 import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { readFile, readdir } from 'node:fs/promises';
-import path from 'node:path';
+import { readdir } from 'node:fs/promises';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 const GIFTS = [{ id: 'radio-2', name: 'Radio', data: { name: 'Radio', note: 'MK_RADIO' } }];
@@ -153,7 +152,7 @@ describe('an operation id is remembered for the whole sitting', () => {
 		await send('DELETE', '/seats/cy');
 		for (let i = 0; i < 510; i++) assert.equal((await t.table.send('PUT', '/seats/bo', { name: `Bo ${i}` })).status, 200);
 		await t.restart();
-		const meta = JSON.parse(await readFile(path.join(dir, (await readdir(dir)).find((d) => d !== 'admin.json'), 'meta.json'), 'utf8'));
+		const { meta } = await createFileStorage(dir).load((await readdir(dir)).find((d) => d !== 'admin.json'));
 		assert.ok(meta.itemOps.length <= 500, `${meta.itemOps.length} operations remembered`);
 		assert.ok(meta.itemOps.every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
 		for (const { method, path: where, full, key, answer } of asked) {
