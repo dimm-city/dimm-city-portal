@@ -130,3 +130,21 @@ test('Escape closes the Select menu, as it closes the others', async ({ particip
 	await host.keyboard.press('Escape');
 	await expect(menu).toBeHidden();
 });
+
+test('a player whose whole board the host covered is told the map is hidden, until fog is undone', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	const hidden = ari.getByRole('status').filter({ hasText: 'The host has hidden the map.' });
+	await expect(hidden).toHaveCount(0);
+	const fogButton = host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button');
+	await fogButton.click();
+	await host.getByRole('button', { name: 'Cover all' }).click();
+	await expect(hidden).toBeVisible();
+	await expect(host.getByRole('status').filter({ hasText: 'The host has hidden the map.' })).toHaveCount(0);
+	await expect(host.locator('.fog-menu')).toBeHidden();
+	await fogButton.click();
+	await host.getByRole('button', { name: 'Undo fog' }).click();
+	await expect(hidden).toHaveCount(0);
+});

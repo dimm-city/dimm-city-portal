@@ -14,6 +14,7 @@
 		connectPortal,
 		copySessionUrl,
 		disconnectPortal,
+		fog,
 		host,
 		inSession,
 		isHost,
@@ -119,6 +120,8 @@
 			<div class="table-panels">
 				{#if $sittingEnded}<Notice tone="warning" role="status">The session has ended. Nothing more can be played at this table until a new one starts.</Notice>
 				{:else if $sittingPaused}<Notice tone="warning" role="status">The session is paused.</Notice>{/if}
+				<!-- A player whose whole board the host has covered is told why it is blank -->
+				{#if !$isHost && $fog.at(-1)?.op === 'cover'}<Notice role="status">The host has hidden the map.</Notice>{/if}
 				<!-- Until someone else is at the table, the host is told the first step -->
 				{#if $isHost && $players.length === 0}
 					<div class="first-step">
