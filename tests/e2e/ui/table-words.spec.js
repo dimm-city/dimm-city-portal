@@ -325,3 +325,14 @@ test('the footer’s links say where they go in words, each the same size, on on
 	expect(new Set(boxes.map(([top]) => Math.round(top))).size).toBe(1);
 	expect(new Set(boxes.map(([, size]) => size)).size).toBe(1);
 });
+
+test('the line above the front page’s title is as large as the body text', async ({ participant, app }) => {
+	const page = await participant('visitor', { viewport: { width: 375, height: 812 } });
+	await page.goto(app.url);
+	await expect(page.locator('h1 > small')).toHaveText(/Welcome to the/i);
+	const sizes = await page.evaluate(() => [
+		parseFloat(getComputedStyle(document.querySelector('h1 > small')).fontSize),
+		parseFloat(getComputedStyle(document.body).fontSize)
+	]);
+	expect(sizes[0]).toBeGreaterThanOrEqual(sizes[1]);
+});
