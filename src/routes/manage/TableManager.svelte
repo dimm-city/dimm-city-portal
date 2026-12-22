@@ -36,6 +36,8 @@
 	let seatNameError = $state('');
 	/** The new name typed for each seat, by id. @type {Record<string, string>} */
 	let renames = $state({});
+	/** A refused new name, at its seat's field, by id. @type {Record<string, string>} */
+	let renameErrors = $state({});
 	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
 	let links = $state(null);
 
@@ -201,6 +203,8 @@
 
 	/** @param {{ id: string, name: string }} seat */
 	async function rename(seat) {
+		renameErrors[seat.id] = (renames[seat.id] ?? '').trim() ? '' : 'Enter the new name.';
+		if (renameErrors[seat.id]) return;
 		await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: (renames[seat.id] ?? '').trim() }), 'Renamed.');
 		renames[seat.id] = '';
 	}
@@ -347,12 +351,24 @@
 								<details>
 									<summary aria-label="Rename {seat.name}">Rename</summary>
 									<form
+										novalidate
 										onsubmit={(event) => {
 											event.preventDefault();
 											rename(seat);
 										}}
 									>
-										<Field label="New name for {seat.name}" maxlength={60} value={renames[seat.id] ?? ''} oninput={(typed) => (renames[seat.id] = typed)} required />
+										<Field
+											label="New name for {seat.name}"
+											hint="Up to 60 characters."
+											maxlength={60}
+											value={renames[seat.id] ?? ''}
+											error={renameErrors[seat.id] ?? ''}
+											oninput={(typed) => {
+												renames[seat.id] = typed;
+												renameErrors[seat.id] = '';
+											}}
+											required
+										/>
 										<Button type="submit">Rename</Button>
 									</form>
 								</details>

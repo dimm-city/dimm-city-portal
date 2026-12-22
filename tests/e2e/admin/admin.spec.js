@@ -336,6 +336,14 @@ test.describe('your tables, for a visitor with no key', () => {
 			await visitor.getByRole('button', { name: 'Add seat' }).click();
 			await expect(visitor.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
 		}
+		// Rename says its limit, and an empty new name is told at its field too
+		await visitor.locator('summary[aria-label="Rename Ana Lucia"]').click();
+		const renamed = visitor.getByLabel('New name for Ana Lucia');
+		await expect(renamed).toHaveAccessibleDescription(/Up to 60 characters\./);
+		await visitor.locator('[data-seat="ana-lucia-2"]').getByRole('button', { name: 'Rename', exact: true }).click();
+		await expect(renamed).toHaveAccessibleDescription(/Enter the new name\./);
+		// The page's word, not the browser's bubble
+		expect(await renamed.evaluate((i) => !!i.closest('form[novalidate]'))).toBe(true);
 		await expect(visitor.locator('[data-seat="ana-lucia"]')).toContainText('Ana Lúcia');
 		await expect(visitor.locator('[data-seat="ana-lucia-2"]')).toContainText('Ana Lucia');
 	});
