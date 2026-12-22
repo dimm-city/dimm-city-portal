@@ -701,7 +701,9 @@ in all (deleted ones count).
   put) brings it back.
 - **Gifts** are not items (docs/contract-design.md, "Gifts"). The site or the operator puts a sitting's prepared gifts once,
   `PUT /rooms/{room}/sittings/{sitting}/gifts { op, generation, gifts: [{ id, name, data }] }`, private to the host (its session
-  state's `gifts`, the event `giftsChanged`). **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
+  state's `gifts`, the event `giftsChanged`, sent to the host's seats when the list is put and after each Give). There each gift
+  also has `givenTo`, the participations it was given to, in order, read from the sitting's `gift.give` lines, so the host's
+  Gifts panel says "Given to …" after a reload or a restart as before; the HTTP view and the export carry the list as it was put. **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
   target }` or the host's socket command `giftGive { op, sitting, generation, gift, target }`, for the operator, a site and the host:
   the table's rule set's `give` puts the gift on the participation's sheet, recorded as `gift.give`, `target` the receiving
   participation and `data: { gift }`, its actor whoever gave it. An unknown gift or participation is 404, a participation that has

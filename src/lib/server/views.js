@@ -122,10 +122,25 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 		targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.
-		...(seat.host ? { gifts: session.gifts ?? [] } : {}),
+		...(seat.host ? { gifts: giftsView(session) } : {}),
 		ruleset: ruleSetFor(pinned),
 		fog: session.fog.map((entry) => entry.op)
 	};
+}
+
+/**
+ * The sitting's prepared gifts as the host is sent them: each with `givenTo`, the participations it was given to, in order, as the
+ * sitting's record says (its `gift.give` lines), so the list says the same after a reload or a restart. @param {SessionRecord} session
+ */
+export function giftsView(session) {
+	/** @type {Map<string, string[]>} */
+	const given = new Map();
+	for (const line of session.records.get(session.sittingId)?.lines ?? []) {
+		if (!line.includes('"gift.give"')) continue;
+		const { type, target, data } = JSON.parse(line);
+		if (type === 'gift.give') given.set(data.gift, [...(given.get(data.gift) ?? []), target]);
+	}
+	return (session.gifts ?? []).map((gift) => ({ ...gift, givenTo: given.get(gift.id) ?? [] }));
 }
 
 /** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */

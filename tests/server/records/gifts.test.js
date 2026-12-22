@@ -54,6 +54,23 @@ describe('the gift list', () => {
 });
 
 describe('Give', () => {
+	test('who a gift was given to is the hub’s: sent to the host’s seats at once, in the join, and after a restart', async (ctx) => {
+		const t = await world({ dir: await tmpDir() });
+		ctx.after(() => t.close());
+		await t.register('hero');
+		assert.equal((await prepare(t, [lantern(1), lantern(2)])).status, 200);
+		const host = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(host, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [[], []]);
+		assert.equal((await give(t)).status, 200);
+		await until(() => received(host, 'giftsChanged').some(([d]) => d.gifts[0].givenTo.length), 'the host told');
+		assert.deepEqual(received(host, 'giftsChanged').at(-1)[0].gifts.map((g) => [g.id, g.givenTo]), [['lantern-1', ['hero']], ['lantern-2', []]]);
+		const again = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(again, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [['hero'], []], 'a page loaded again');
+		await t.restart();
+		const after = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(after, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [['hero'], []], 'after a restart');
+	});
+
 	test('with a full board: the gift goes on the sheet, under its operation id; values and revision stay', async (ctx) => {
 		const t = await world();
 		ctx.after(() => t.close());

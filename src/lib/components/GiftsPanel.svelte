@@ -10,12 +10,16 @@
 	/** The character each gift's Give picks, by gift id. @type {Record<string, string>} */
 	let picked = $state({});
 	let busy = $state('');
-	/** Who each gift was given to from this page, by gift id: said at the gift, not in a line that outlasts it. @type {Record<string, string[]>} */
-	let given = $state({});
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
 	/** @param {any} t */
 	const nameOf = (t) => visibleName(view, t.basics) || t.id;
+	/** Who a gift was given to, as the hub says (`givenTo`): said at the gift. @param {{ givenTo?: string[] }} gift */
+	const givenTo = (gift) =>
+		(gift.givenTo ?? []).map((id) => {
+			const t = $targets.find((x) => x.id === id);
+			return t ? nameOf(t) : id;
+		});
 
 	/** @param {SubmitEvent} event @param {{ id: string, name: string }} gift */
 	async function give(event, gift) {
@@ -26,7 +30,6 @@
 		const answer = await giveGift(gift.id, recipient.id);
 		busy = '';
 		if (!answer.ok) return toast.push(answer.error ?? '', { classes: ['warning'] });
-		given[gift.id] = [...(given[gift.id] ?? []), nameOf(recipient)];
 		picked[gift.id] = '';
 	}
 </script>
@@ -38,7 +41,7 @@
 				<li data-gift={gift.id}>
 					<form onsubmit={(event) => give(event, gift)}>
 						<strong>{gift.name}</strong>
-						<small role="status">{given[gift.id] ? `Given to ${given[gift.id].join(', ')}.` : ''}</small>
+						<small role="status">{givenTo(gift).length ? `Given to ${givenTo(gift).join(', ')}.` : ''}</small>
 						<Field label="Give {gift.name} to" control="select" disabled={busy === gift.id} value={picked[gift.id] ?? ''} onchange={(v) => (picked[gift.id] = v)}>
 							<option value="">Choose a character</option>
 							{#each present as t (t.id)}

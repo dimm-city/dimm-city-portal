@@ -16,7 +16,7 @@ import { decideAction } from './rulesets.js';
 import { newPlayer, newSecret } from './seats.js';
 import { decideTarget, mayRead, targetFiles } from './targets.js';
 import { cleanName, countJsonNodes, hashSecret } from './values.js';
-import { viewer } from './views.js';
+import { giftsView, viewer } from './views.js';
 import { randomInt } from 'crypto';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -247,7 +247,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			answer: { ok: true, sitting: session.sittingId, count: gifts.length },
 			apply() {
 				session.gifts = gifts;
-				for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
+				tellGifts(session);
 			}
 		};
 	}
@@ -267,8 +267,15 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			apply() {
 				session.targets = targets;
 				tellTarget(session, before, after);
+				tellGifts(session);
 			}
 		};
+	}
+
+	/** The host's seats are sent the gift list as it now stands, who each was given to included. @param {SessionRecord} session */
+	function tellGifts(session) {
+		const gifts = giftsView(session);
+		for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
 	}
 
 	return { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };

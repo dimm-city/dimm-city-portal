@@ -71,6 +71,12 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await expect(host.getByText(/given to/i)).toHaveCount(2);
 	await expect.poll(() => gear(anaPage)).toEqual(['Lantern', 'Rope']);
 	expect(await gear(bo)).toEqual(['Lantern']);
+	// Who each gift was given to is the hub's: it is still said after the host's page is loaded again.
+	await host.reload();
+	await expect.poll(async () => (await state(host)).inSession).toBe(true);
+	await host.getByText('Gifts (2)', { exact: true }).click();
+	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
+	await expect(host.locator('[data-gift="rope"]').getByRole('status')).toHaveText('Given to Rook.');
 	await show.click();
 	await expect.poll(() => gear(bo)).toEqual(['Lantern', 'Rope']);
 
