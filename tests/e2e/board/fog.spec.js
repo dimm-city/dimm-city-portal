@@ -95,15 +95,15 @@ const changeView = (page, step) =>
 /** The toolbar button: its role is `button` until the tool is chosen and `switch` after, so it is found by its widget. */
 const fogButton = (host) => host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button');
 
-/** The fog menu opens over the map, and the next press anywhere closes it without reaching the map: tests close it before they paint. */
+/** The fog menu opens over the map: tests close it before they paint. */
 const menu = (host) => host.locator('.fog-menu');
 async function openFog(host) {
 	if (!(await menu(host).isVisible())) await fogButton(host).click();
 	await expect(menu(host)).toBeVisible();
 }
 async function closeFog(host) {
-	// While it is open a layer over the page catches the next press, which closes it.
-	if (await menu(host).isVisible()) await host.locator('.toolbar-edgemenu-container').click({ position: { x: 5, y: 5 } });
+	// The fog's button opens and closes its menu.
+	if (await menu(host).isVisible()) await fogButton(host).click();
 	await expect(menu(host)).toBeHidden();
 }
 /** Press one of the menu's buttons; the menu closes by itself. */

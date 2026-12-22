@@ -231,6 +231,15 @@
     margin-bottom: var(--dc-space-md);
 }
 
+/* js-draw's menu container covers the window, so the first press on another tool only closed the open menu (M25).
+   Presses go through it to the toolbar and the board; only the menu itself takes them. Not under :where(), as below. */
+.portal-container div.toolbar-edgemenu-container {
+    pointer-events: none;
+}
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+    pointer-events: auto;
+}
+
 /* A tool's menu taller than the room under the toolbar (the Pen menu on a phone, more so at a large
    text size) ran off the top of the window: it stops 3rem under the toolbar (room for a button name) and scrolls. Its drag
    handle keeps js-draw's touch-action: none, so it still drags the menu closed.

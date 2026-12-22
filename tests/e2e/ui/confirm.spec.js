@@ -40,22 +40,14 @@ async function table(participant, app, names = ['Ari'], manual = []) {
 }
 
 async function openFog(host) {
-	// The button toggles the menu, and a menu that a dialog's focus change closed looks open to the DOM; press until it is on screen.
-	const clear = host.getByRole('button', { name: 'Clear fog' });
-	// What an earlier question left of the menu is a layer that takes the next press.
-	const layer = host.locator('.toolbar-edgemenu-container');
-	// It can also go by itself between the look and the press: then there is nothing to press.
-	if (await layer.isVisible()) await layer.click({ position: { x: 5, y: 5 }, timeout: 2000 }).catch(() => {});
-	for (let i = 0; i < 3; i++) {
-		await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
-		try {
-			await expect(clear).toBeInViewport({ timeout: 1500 });
-			return;
-		} catch {
-			// toggled the other way
-		}
+	// A no leaves the menu open. The fog's first press chooses its tool, the next opens its menu.
+	const widget = host.locator('.toolbar-internalWidgetId--FogMenu');
+	for (let i = 0; i < 2 && !(await widget.evaluate((w) => w.classList.contains('dropdownVisible'))); i++) {
+		await widget.locator('.toolbar-button').click();
+		await expect(widget).toHaveClass(/\bselected\b/);
 	}
-	await expect(clear).toBeInViewport();
+	await expect(widget).toHaveClass(/\bdropdownVisible\b/);
+	await expect(host.getByRole('button', { name: 'Clear fog' })).toBeInViewport();
 }
 
 const fogList = (page) => inApp(page, ({ m, g }) => g(m.fog));

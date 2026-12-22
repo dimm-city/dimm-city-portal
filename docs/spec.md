@@ -1443,6 +1443,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   table goes on: no dialog. The toast stays until it is answered or dismissed; dismissing it keeps the token. Each leaver
   is offered once, once the host's canvas has caught up with the hub. Remove token takes the token off only if it is
   still on the board and the editor is the live one; the toasts go with the editor.
+- **Tool menus.** A tool's menu (js-draw's edge menu) takes presses on itself only: a press beside it reaches the
+  toolbar or the board, so one press on another tool chooses that tool (and closes the open menu). Escape, the menu's
+  close button or its tool's button closes it.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not

@@ -123,12 +123,29 @@ test('Escape closes the Select menu, as it closes the others', async ({ particip
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const button = host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Select' });
 	const menu = host.locator('.toolbar-edgemenu');
+	// A tool's first press chooses it (js-draw), the next opens its menu
 	await button.click();
-	if (!(await menu.isVisible())) await button.click();
+	await expect(host.locator('.toolbar-internalWidgetId--selection-tool-widget')).toHaveClass(/\bselected\b/);
+	await expect(menu).toBeHidden();
+	await button.click();
 	await expect(menu).toBeVisible();
 	await expect(host.locator('.toolbar-edgemenu > button.drag-elem')).toBeFocused();
 	await host.keyboard.press('Escape');
 	await expect(menu).toBeHidden();
+});
+
+test('with a tool menu open, one press on another tool chooses that tool and closes the menu', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const select = host.locator('.toolbar-internalWidgetId--selection-tool-widget');
+	const eraser = host.locator('.toolbar-internalWidgetId--eraser-tool-widget');
+	await select.locator('.toolbar-button').click();
+	await select.locator('.toolbar-button').click();
+	await expect(host.locator('.toolbar-edgemenu')).toBeVisible();
+	await eraser.locator('.toolbar-button').click({ timeout: 5000 });
+	await expect(eraser).toHaveClass(/\bselected\b/);
+	await expect(select).not.toHaveClass(/\bselected\b/);
+	await expect(host.locator('.toolbar-edgemenu')).toBeHidden();
 });
 
 test('a player whose whole board the host covered is told the map is hidden, until fog is undone', async ({ participant, app }) => {
