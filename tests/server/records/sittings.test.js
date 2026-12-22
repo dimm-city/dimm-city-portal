@@ -126,6 +126,20 @@ describe('the record of a sitting', () => {
 		await t.close();
 	});
 
+	test('an after or a limit that is not a whole number in range is refused with 400; both absent read every operation', async () => {
+		const t = await world();
+		await t.pause();
+		const { text } = await t.read();
+		const ops = (query) => t.api.call(t.site.key, 'GET', `/rooms/c12/sittings/${t.table.sitting}/record/operations${query}`);
+		const refused = { ok: false, error: 'after is a whole number of 0 or more; limit is a whole number of 1 or more.' };
+		for (const query of ['?after=-1', '?after=x', '?after=1.5', '?after=', '?limit=0', '?limit=-2', '?limit=abc', '?after=0&limit=1e2']) {
+			assert.deepEqual([(await ops(query)).status, (await ops(query)).body], [400, refused], query);
+		}
+		assert.equal((await getRaw(t.api, t.site.key, `/rooms/c12/sittings/${t.table.sitting}/record/operations`)).text, text);
+		assert.equal((await getRaw(t.api, t.site.key, `/rooms/c12/sittings/${t.table.sitting}/record/operations?after=0&limit=1`)).text, text.split('\n')[0] + '\n');
+		await t.close();
+	});
+
 	test('the answers are the design’s to the letter: a Pause and an End answer the header’s first fields, the header has nothing else, and an acknowledgement answers its state alone', async () => {
 		const t = await world();
 		await t.register('hero');

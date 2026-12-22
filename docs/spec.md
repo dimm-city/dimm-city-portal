@@ -962,7 +962,7 @@ whose basics name it. The lines are kept in a file of their own beside the room 
 storage's `appendRecord` before the meta that counts them is saved; a line past the meta's `count` is ignored when the room is loaded),
 never in the meta. A Pause or End freezes the record and its seats: `GET /rooms/{room}/sittings/{sitting}/record` is the
 header (`op`, `room`, `sitting`, `generation`, `state`, `at`, `finalSeq`, `count`, `digest`, `export.digest`, `ruleset`, `generations`
-with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`);
+with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`: `after` a whole number of 0 or more, `limit` of 1 or more, else 400 `after is a whole number of 0 or more; limit is a whole number of 1 or more.`; neither, every line);
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and

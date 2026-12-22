@@ -383,12 +383,19 @@ export function freezeHeader(rec, { op, room, sitting, generation, state, at, fi
 /** What Pause and End answer: the header's first fields and nothing else, which a retry gets again. @param {Record<string, any>} header */
 export const receiptOf = ({ op, room, sitting, generation, state, at, finalSeq, count, digest }) => ({ op, room, sitting, generation, state, at, finalSeq, count, digest });
 
+/** Whether `v` is absent or a whole number of `min` or more, as a number or as the digits of an address. @param {unknown} v @param {number} min */
+const wholeOr = (v, min) => v === undefined || (/^\d+$/.test(String(v)) && Number.isSafeInteger(Number(v)) && Number(v) >= min);
+
+/** Why `after` and `limit` are refused, or null: `after` is a whole number of 0 or more, `limit` of 1 or more. @param {unknown} after @param {unknown} limit */
+export const operationsRefusal = (after, limit) =>
+	wholeOr(after, 0) && wholeOr(limit, 1) ? null : 'after is a whole number of 0 or more; limit is a whole number of 1 or more.';
+
 /**
- * A part of the operations as served: from after `after`, at most `limit` of them (all by default).
+ * A part of the operations as served: from after `after`, at most `limit` of them (all when absent). Both are checked first (`operationsRefusal`).
  * @param {string[]} lines @param {unknown} after @param {unknown} limit
  */
 export function operationsText(lines, after, limit) {
-	const from = Number.isSafeInteger(Number(after)) && Number(after) > 0 ? Number(after) : 0;
-	const count = Number.isSafeInteger(Number(limit)) && Number(limit) > 0 ? Number(limit) : lines.length;
+	const from = after === undefined ? 0 : Number(after);
+	const count = limit === undefined ? lines.length : Number(limit);
 	return lines.slice(from, from + count).map((l) => `${l}\n`).join('');
 }

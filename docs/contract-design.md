@@ -369,7 +369,7 @@ What a cost means, what an adjustment may touch and every other Dimm City rule l
 
 ### The record's bytes, and the room export
 
-*   The header is `GET …/record` (JSON). The operations are `GET …/record/operations`, as `application/x-ndjson`: one operation a line, each line ending in a single line feed, in `n` order, UTF-8. `?after=n&limit=m` reads a part.
+*   The header is `GET …/record` (JSON). The operations are `GET …/record/operations`, as `application/x-ndjson`: one operation a line, each line ending in a single line feed, in `n` order, UTF-8. `?after=n&limit=m` reads a part: `after` a whole number of 0 or more, `limit` of 1 or more, else 400; without them, every line.
 *   **`digest` is SHA-256 over exactly those bytes**, all lines from 1 to `count` joined as served, written `sha256:` and lowercase hex. The Portal stores each line once, when the operation is accepted, and serves it unchanged, so nobody has to agree on how to write JSON.
 *   `GET /rooms/{room}/export?sitting=s3` of a frozen sitting is the room as it stood at the freeze: seats, participations, every item with its audience, version and data (host-only scene notes and their Done ticks are items whose audience is the host), the files, and the board in its final state: its last snapshot, what was drawn after it, and the fog. It has no earlier stroke history, no chat, no private message and no private roll. Its digest is SHA-256 over the export's bytes as served, and the record's header carries it as `export.digest`, which pairs the two.
 *   Audience changes are operations in the record; where each item ended up is in the export.

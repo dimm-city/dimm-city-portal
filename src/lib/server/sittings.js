@@ -6,7 +6,7 @@
 import { CODES } from './codes.js';
 import { retiredFiles } from './files.js';
 import { RESERVE_MISSING } from './limits.js';
-import { freezeHeader, kept, newRecord, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
+import { freezeHeader, kept, newRecord, operationsRefusal, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
 import { MAX_GENERATIONS, exportText } from './roomExport.js';
 import { newestPin, pinKey } from './rulesets.js';
 import { newOpaqueId, socketPerson } from './seats.js';
@@ -213,6 +213,8 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 	 * @param {SessionRecord} session @param {'records.header'|'records.operations'} command @param {Record<string, any>} p
 	 */
 	function readRecord(session, command, p) {
+		const refused = command === 'records.operations' && operationsRefusal(p.after, p.limit);
+		if (refused) return Promise.resolve(fail(400, refused));
 		return inTurn(session, async () => {
 			const rec = typeof p.sitting === 'string' ? session.records.get(p.sitting) : undefined;
 			if (!rec) return fail(404, 'No such sitting record.');
