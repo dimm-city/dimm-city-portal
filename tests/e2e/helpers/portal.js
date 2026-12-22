@@ -312,7 +312,8 @@ export const tokenScreenPoint = (page) =>
 	inApp(page, ({ ed, g, m }) => {
 		const token = ed.image.lookupElement(g(m.player).tokenComponentId);
 		const at = ed.viewport.canvasToScreen(token.getBBox().center);
-		const box = ed.getRootElement().getBoundingClientRect();
+		// Screen points are the board's own: the board stands under the toolbar, inside the editor's root
+		const box = document.querySelector('.imageEditorContainer canvas.dryInkCanvas').getBoundingClientRect();
 		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
 	});
 
