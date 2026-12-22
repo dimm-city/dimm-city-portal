@@ -301,7 +301,7 @@ test('offline the box is disabled and says so; back online it works', async ({ p
 	// Playwright's offline mode does not close an open websocket; drop the transport as a network would.
 	await inApp(host, ({ m }) => m.socket.io.engine.close());
 	await expect(textbox(host)).toBeDisabled();
-	await expect(host.getByText('You are offline.')).toBeVisible();
+	await expect(host.getByText('You are offline. Messages cannot be sent until the connection is back.')).toBeVisible();
 	await host.context().setOffline(false);
 	await expect(textbox(host)).toBeEnabled();
 	await say(host, 'back');
