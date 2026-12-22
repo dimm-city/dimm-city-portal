@@ -45,7 +45,7 @@ import { accountCommands } from './accounts/commands.js';
 import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
+import { CONTRACT, VERSION, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
 import { resolveLimits } from './limitsOption.js';
 import { fail, isPlainObject } from './values.js';
 
@@ -338,10 +338,10 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
 
 	return {
-		version: '0.1.0',
+		version: VERSION,
 		io,
 		flush: async () => {
 			await flush();

@@ -65,3 +65,5 @@ export const TOKEN_KIND = 'image-component';
  * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
  */
 export const CONTRACT = 1;
+/** This package's version, as package.json says (a test holds the two equal). */
+export const VERSION = '0.1.0';

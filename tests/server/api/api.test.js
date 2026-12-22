@@ -43,6 +43,13 @@ const commands = (table) => {
 	};
 };
 
+test('the version the hub and GET /portal give is the package’s', async () => {
+	const { version } = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+	const hub = await startApi();
+	assert.deepEqual([hub.hub.version, (await hub.call(null, 'GET', '/portal')).body.version], [version, version]);
+	await hub.close();
+});
+
 describe('who may do what', () => {
 	const callers = ['no credential', 'operator', 'owning site', 'another site', 'host', 'player bo', 'player ana, owner of p0'];
 	// The answer each caller gets for each command.
