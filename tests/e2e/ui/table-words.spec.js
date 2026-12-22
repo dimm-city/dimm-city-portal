@@ -231,3 +231,11 @@ test('the image menu’s button says it places the picture on the board', async 
 	await expect(host.locator('.toolbar-edgemenu').getByRole('button', { name: 'Place on the board' })).toBeVisible();
 	await expect(host.locator('.toolbar-edgemenu').getByRole('button', { name: 'Submit' })).toHaveCount(0);
 });
+
+test('a file that is not a saved scene is refused in words that name no game', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+	await expect.poll(async () => (await toasts(host)).join('\n')).toContain('That file is not a scene saved by Save scene.');
+});
