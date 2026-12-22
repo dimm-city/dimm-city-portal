@@ -485,9 +485,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	toolbar = makeEdgeToolbar(_editor);
+	// What ending loses, said before it is lost: Save scene keeps the board
+	const END_QUESTION =
+		'End this session for everyone? Everyone leaves the table, and a table opened in the browser is deleted with its board, chat and rolls. Use Save scene first to keep the board.';
 	if (isHost) {
 		toolbar.addActionButton({ label: 'End Session', icon: EndIcon }, () => {
-			ask('End this session for everyone?', 'End Session', 'Cancel').then((yes) => yes && endSession());
+			ask(END_QUESTION, 'End Session', 'Cancel').then((yes) => yes && endSession());
 		});
 		toolbar.addActionButton({ label: 'Save scene', icon: SaveIcon }, () => saveScene(_editor, chrome));
 		toolbar.addActionButton({ label: 'Load scene', icon: LoadIcon }, () =>

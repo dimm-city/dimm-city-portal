@@ -2,7 +2,7 @@
 	import { Card, Field } from '@dimm-city/ui';
 	import { Dialog } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
-	import { acceptInvite, inviteBlocked, rejoining, sessionMode, signedIn } from '../lib/components/PortalStore.js';
+	import { acceptInvite, inviteBlocked, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
 	import Sharing from './settings/Sharing.svelte';
 	import { sharing } from './sharing.js';
 	import { providersOn, whoAmI } from './manage/account.js';
@@ -68,8 +68,11 @@
 <svelte:head>
 	<title>Dimm City Portal</title>
 </svelte:head>
-<section class:in-session={inSession}>
-	{#if !inSession}
+<main class:in-session={inSession}>
+	{#if inSession}
+		<!-- The table's name is the page's heading: read out, never drawn over the board -->
+		<h1 class="table-name">{$sessionName}</h1>
+	{:else}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
 		<p class="tables"><a href="/tables">Your tables</a>{#if $sharing?.state}&ensp;·&ensp;<a href="/settings">Settings</a>{/if}</p>
 		{#if turnedAway}
@@ -97,7 +100,7 @@
 			<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
 		{/key}
 	</div>
-</section>
+</main>
 {#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends"><Sharing /></Dialog>{/if}
 
 <style>
@@ -108,6 +111,12 @@
 
 	.tables {
 		text-align: center;
+	}
+	/* A 44 px target */
+	.tables a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
 	}
 
 	.turned-away {
@@ -122,10 +131,19 @@
 		margin-block-end: var(--dc-space-md);
 	}
 
-	section {
+	main {
 		position: relative;
 	}
-	section.in-session {
+	main.in-session {
 		min-height: 100dvh;
+	}
+	.table-name {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		margin: 0;
 	}
 </style>

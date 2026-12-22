@@ -311,6 +311,18 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(visitor.getByRole('button', { name: 'Remove Ana' })).toBeVisible();
 	});
 
+	test('the host panel says that ending a table opened in the browser deletes it, and says so after', async ({ participant, app }) => {
+		const visitor = await participant('visitor', { manualConfirm: true });
+		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
+		await visitor.getByRole('button', { name: 'End the session' }).click();
+		await expect(dialog(visitor)).toContainText('a table opened in the browser is deleted with its board, chat and rolls');
+		await answer(visitor, 'End the session at Thursday Table');
+		await expect(visitor.getByRole('status').filter({ hasText: 'The session has ended and the table is deleted.' })).toBeVisible();
+		await expect(visitor.getByText('You were signed out')).toHaveCount(0);
+	});
+
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');

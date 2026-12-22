@@ -119,11 +119,26 @@
 	async function end() {
 		const yes = await ask.confirm({
 			title: `End the session at ${view.name}`,
-			message: `The session at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
+			message: `The session at “${view.name}” ends for good. A table a site or the operator opened keeps its seats, items and record; a table opened in the browser is deleted with its board, chat and rolls.`,
 			yes: `End the session at ${view.name}`
 		});
-		if (yes) await change('ended', 'The session has ended.');
+		if (!yes) return;
+		busy = 'ended';
+		error = '';
+		notice = '';
+		const answer = await write('PATCH', `${base}/sittings/${view.sitting}`, view, { state: 'ended' });
+		busy = '';
+		if (!answer.ok) {
+			error = answer.error;
+			if (answer.status === 401) onexpired?.();
+			return;
+		}
+		// A table opened in the browser went with its session: it is not there to read again
+		if (!(await call('GET', base)).ok) return void onleft?.();
+		notice = 'The session has ended.';
+		await load();
 	}
+
 
 	async function close() {
 		const yes = await ask.confirm({

@@ -79,7 +79,12 @@
 	footer a:nth-child(2) {
 		font-size: 1.5rem;
 	}
+	/* Each icon link is a 44 px target */
 	footer a {
+		display: inline-grid;
+		place-items: center;
+		min-width: 44px;
+		min-height: 44px;
 		color: var(--dc-accent);
 	}
 </style>

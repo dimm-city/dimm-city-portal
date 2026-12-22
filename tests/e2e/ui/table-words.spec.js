@@ -130,3 +130,61 @@ test('Escape closes the Select menu, as it closes the others', async ({ particip
 	await host.keyboard.press('Escape');
 	await expect(menu).toBeHidden();
 });
+
+test('a player whose whole board the host covered is told the map is hidden, until fog is undone', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	const hidden = ari.getByRole('status').filter({ hasText: 'The host has hidden the map.' });
+	await expect(hidden).toHaveCount(0);
+	const fogButton = host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button');
+	await fogButton.click();
+	await host.getByRole('button', { name: 'Cover all' }).click();
+	await expect(hidden).toBeVisible();
+	await expect(host.getByRole('status').filter({ hasText: 'The host has hidden the map.' })).toHaveCount(0);
+	await expect(host.locator('.fog-menu')).toBeHidden();
+	await fogButton.click();
+	await host.getByRole('button', { name: 'Undo fog' }).click();
+	await expect(hidden).toHaveCount(0);
+});
+
+test('a player who leaves is told which table they left', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
+	await expect(ari.getByRole('status').filter({ hasText: 'You left Friday Game.' })).toBeVisible();
+});
+
+test('the table is a page a screen reader can find: a main landmark with the table’s name as its heading', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.getByRole('main').getByRole('heading', { level: 1, name: 'Friday Game' })).toHaveCount(1);
+});
+
+test('the chat log is a list in a log the keyboard can reach, and its Close and Send are 44 px targets', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	const log = host.getByRole('log', { name: 'Chat messages' });
+	await expect(log.getByRole('list').getByRole('listitem')).toHaveCount(1);
+	expect(await log.getAttribute('tabindex')).toBe('0');
+	for (const name of ['Close chat', 'Send']) {
+		const box = await host.getByRole('button', { name, exact: true }).boundingBox();
+		expect(box.width, name).toBeGreaterThanOrEqual(44);
+		expect(box.height, name).toBeGreaterThanOrEqual(44);
+	}
+});
+
+test('the front page’s links are 44 px targets', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	for (const link of [page.getByRole('link', { name: 'Your tables' }), ...(await page.locator('footer a').all())]) {
+		const box = await link.boundingBox();
+		expect(box.width).toBeGreaterThanOrEqual(44);
+		expect(box.height).toBeGreaterThanOrEqual(44);
+	}
+});

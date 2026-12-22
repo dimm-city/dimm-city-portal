@@ -1041,6 +1041,7 @@ export function handleJoinSession(sessionData) {
 }
 
 export function leaveSession() {
+	const left = get(sessionName);
 	clearCredentials(get(sessionId));
 	clearTimeout(retryTimer);
 	endWhenBack = false;
@@ -1058,6 +1059,7 @@ export function leaveSession() {
 	resetSession();
 	invitedPortalId.set('');
 	sessionMode.set('create');
+	notice.set(left ? `You left ${left}.` : '');
 }
 
 /** Host only: end the session for everyone. The hub answers with `sessionEnded`. */
