@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, drawStroke, joinSession, placeToken, state, toasts } from '../helpers/portal.js';
 
 // What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
 
@@ -81,6 +81,24 @@ test('the name fields say their limit', async ({ participant, app }) => {
 	await page.goto(app.url);
 	await expect(page.getByLabel('Your name')).toHaveAccessibleDescription('Up to 60 characters.');
 	await expect(page.getByLabel('Table name')).toHaveAccessibleDescription('Up to 60 characters.');
+});
+
+test('a stroke drawn across a toast lands on the board: the toast\'s words take no press, its buttons do', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// A toast with an action stays until it is answered: no race with its timer
+	const toast = host.locator('.dcg-toast', { hasText: 'Ari left the table.' });
+	await expect(toast).toBeVisible();
+	const box = await toast.locator('.dcg-toast__text').boundingBox();
+	const y = box.y + box.height / 2;
+	await drawStroke(host, [[box.x + 2, y], [box.x + box.width / 2, y + 4], [box.x + box.width - 2, y]]);
+	// Its buttons still answer
+	await toast.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(toast).toHaveCount(0);
 });
 
 test('a player can see who is at the table', async ({ participant, app }) => {
