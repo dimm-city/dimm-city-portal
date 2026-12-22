@@ -1,7 +1,7 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { ConfirmDialog, Dialog, ToastRegion } from '@dimm-city/ui/game';
+	import { ConfirmDialog, Dialog, Notice, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import SessionManager from './SessionManager.svelte';
@@ -22,7 +22,8 @@
 		showPlayerList,
 		sessionId,
 		sessionName,
-		showSessionDetails
+		showSessionDetails,
+		sittingPaused
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
@@ -121,6 +122,7 @@
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
+				{#if $sittingPaused}<Notice tone="warning" role="status">The sitting is paused.</Notice>{/if}
 				<ItemsPanel />
 				<GiftsPanel />
 				<ParticipationsPanel />
