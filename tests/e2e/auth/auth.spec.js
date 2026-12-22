@@ -146,7 +146,7 @@ test('a user who may not create sessions is refused and told, and can still join
 	await visitor.getByLabel('Table Name').fill('My Own');
 	await visitor.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect
-		.poll(async () => (await toasts(visitor)).some((t) => /not allowed to open a table/.test(t)))
+		.poll(async () => (await toasts(visitor)).some((t) => /not allowed to create a table/.test(t)))
 		.toBe(true);
 	expect((await state(visitor)).inSession).toBe(false);
 

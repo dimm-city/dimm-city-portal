@@ -345,7 +345,7 @@ describe('authenticate: seats', () => {
 			const cy = await connectAs(t, 'cy');
 			const failed = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await failed).message, /not allowed to open a table/);
+			assert.match((await failed).message, /not allowed to create a table/);
 			await settle();
 			assert.equal(received(cy, 'sessionCreated').length, 0);
 
@@ -781,7 +781,7 @@ describe('what a hook may throw, and who owns the user', { timeout: 60000 }, () 
 			const cy = await connectAs(t, 'cy');
 			const refused = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await refused).message, /not allowed to open a table/, 'the hook says cy cannot create');
+			assert.match((await refused).message, /not allowed to create a table/, 'the hook says cy cannot create');
 			const ada = await connectAs(t, 'ada');
 			const created = await createSession(ada);
 			assert.equal(created.player.name, 'Ada');
@@ -881,7 +881,7 @@ describe('connection state recovery with a hook', { timeout: 30000 }, () => {
 			c.emit('leaveSession');
 			const refused = once(c, 'error');
 			c.emit('createSession', { name: 'X', player: { name: 'Mallory' } });
-			assert.match((await refused).message, /not allowed to open a table/, 'still the hook user, who cannot create');
+			assert.match((await refused).message, /not allowed to create a table/, 'still the hook user, who cannot create');
 		} finally {
 			c.close();
 			await t.close();
@@ -964,7 +964,7 @@ describe('authenticate: guests', () => {
 					const guest = await t.connect({ token: 'expired-or-missing' });
 					const refused = once(guest, 'error');
 					guest.emit('createSession', { name: 'Guest table', player: { name: 'Gus' } });
-					assert.equal((await refused).message, 'You are not allowed to open a table.');
+					assert.equal((await refused).message, 'You are not allowed to create a table.');
 					await settle();
 					assert.equal(received(guest, 'sessionCreated').length, 0);
 					assert.deepEqual(sessionRooms(t), [], 'no session was made');
@@ -1001,7 +1001,7 @@ describe('authenticate: guests', () => {
 					const cy = await connectAs(t, 'cy');
 					const refused = once(cy, 'error');
 					cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-					assert.match((await refused).message, /not allowed to open a table/);
+					assert.match((await refused).message, /not allowed to create a table/);
 					const ada = await connectAs(t, 'ada');
 					assert.equal((await createSession(ada)).player.name, 'Ada');
 				} finally {

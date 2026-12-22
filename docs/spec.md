@@ -79,7 +79,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   `Origin` (a `<script src>` on any site sends it) and would let that site in.
 - `guestsCanCreate` (default `true`): only `false` turns it off. With `false` a connection that has no user (the hook
   answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
-  `canCreate` gets ("You are not allowed to open a table."), and no session is made; it joins sessions as before.
+  `canCreate` gets ("You are not allowed to create a table."), and no session is made; it joins sessions as before.
   Users are not affected (`canCreate` decides for them).
 - `authenticate(handshake)` (default none): called once per connection with
   `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }`, `{ guest: true }`

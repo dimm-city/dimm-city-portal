@@ -247,7 +247,7 @@ describe('what a signed-in person gets', () => {
 		const s = await t.connect(ana);
 		const e = once(s, 'error');
 		s.emit('createSession', { name: 'x', player: { name: 'A' } });
-		assert.match((await e).message, /opened by sites/);
+		assert.match((await e).message, /created by sites/);
 	});
 
 	test('sign-out ends the person\u2019s open connections; a cookie sent from another origin makes a guest of the connection', async () => {

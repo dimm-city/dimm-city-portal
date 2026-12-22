@@ -63,9 +63,9 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 		on('createSession', (data) => {
 			if (socket.data.sessionId) return sendError('Already at a table.');
 			const user = users.get(socket);
-			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to open a table.');
-			if (policy.whoMayOpen === 'sites') return sendError('Tables here are opened by sites and the operator.');
-			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to open a table here.');
+			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a table.');
+			if (policy.whoMayOpen === 'sites') return sendError('Tables here are created by sites and the operator.');
+			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to create a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
 				return sendError('This server has reached its limit of tables. Try again later.', { action: 'createSession' });

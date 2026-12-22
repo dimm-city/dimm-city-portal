@@ -27,7 +27,7 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await guest.getByLabel('Your Name').fill('Guest');
 	await guest.getByLabel('Table Name').fill('Nope');
 	await guest.getByRole('button', { name: 'Create', exact: true }).click();
-	await expect(guest.getByText('Sign in to open a table here.')).toBeVisible();
+	await expect(guest.getByText('Sign in to create a table here.')).toBeVisible();
 	await guest.goto(app.url + '/tables');
 	await guest.getByRole('link', { name: 'Sign in with Google' }).click();
 	await expect(guest.getByRole('link', { name: 'Open a table' })).toBeVisible();
