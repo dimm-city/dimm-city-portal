@@ -1368,9 +1368,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   releases them. This is the only restriction on rolling: do not add others.
 - A roll is rendered from the fields the hub sends (4.7): its `name`, the `dice` thrown, the
   `kept` value, and when present the `outcome`, its `description`, a `note`, and `next`. One
-  toast per roll, for everyone: who rolled, the name, any note, the outcome and kept value, the
-  dice when more than one was thrown ("kept X of a, b" when `picked` is true, otherwise
-  "from a, b"), the description, then "Next roll is <next>." **only on a roll that has an
+  toast per roll, for everyone, and the same sentence in the list: who rolled, the name, any note,
+  the dice when more than one was thrown ("a, b, kept X" when `picked` is true, otherwise
+  "a + b = X"; the kept value alone for one die), the outcome, the description, then "Next roll is <next>." **only on a roll that has an
   outcome**: a plain roll made while a state is pending must not read as if it caused the state.
   A roll with no outcome shows its dice and total.
 - Toasts appear in the order the hub rolled them. Rolls from different participants overlap, and
