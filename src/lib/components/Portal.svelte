@@ -103,7 +103,7 @@
 		<Dialog bind:open={$showPlayerList} title="Players in Session">
 			<ul class="roster">
 				<li class:offline={$host && !$host.connected}>
-					{$host?.name} (Dream Master)
+					{$host?.name} (host)
 					{#if $host && !$host.connected}<small>not connected</small>{/if}
 				</li>
 				{#each $players as p (p.id)}

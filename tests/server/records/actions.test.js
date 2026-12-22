@@ -121,7 +121,7 @@ describe('an award, a spend and rolls', () => {
 		assert.equal((await t.act('hero', 'test/spend', { input: { ap: 1 } }, t.asHost())).status, 403, 'the host does not spend for the owner');
 		assert.equal((await t.act('hero', 'test/spend', { input: { ap: 1 } }, t.asBo())).status, 403, 'another seat that sees it');
 		assert.equal((await t.act('hero', 'test/nonsense', {})).status, 400);
-		assert.equal((await t.act('hero', 'test/use', { ref: { abilityId: 'ab-207' } })).status, 400, 'a ref names the ability, the revision and the action');
+		assert.equal((await t.act('hero', 'test/use', { ref: { abilityId: 'ab-207' } })).status, 409, 'a ref is the rule set’s to read: this one names no revision of the sheet’s');
 		assert.equal((await t.act('nobody', 'test/spend', { input: { ap: 1 } })).status, 404);
 		assert.equal((await t.act('hero', 'test/spend', { input: { ap: 99 } })).status, 409, 'overdrawn');
 		assert.equal((await t.act('hero', 'test/spend', { input: { ap: -1 } })).status, 400);
@@ -166,6 +166,21 @@ describe('an award, a spend and rolls', () => {
 		await t.register('hero');
 		await t.pause();
 		assert.equal((await t.act('hero', 'test/spend', { input: { ap: 1 } })).status, 409);
+		await t.close();
+	});
+});
+
+describe('a ref is the rule set’s', () => {
+	test('an action’s ref of another game’s shape reaches the rule set and is recorded as sent; one that is not a small object is refused', async () => {
+		const t = await world();
+		assert.equal((await t.register('hero')).status, 200);
+		const ref = { spell: 'fireball', circle: 3 };
+		assert.equal((await t.act('hero', 'test/award', { ref, input: { credits: 1 } }, t.asHost())).status, 200);
+		await t.pause();
+		const line = (await t.read()).ops.find((o) => o.type === 'action');
+		assert.deepEqual(line.data.ref, ref);
+		await t.resume();
+		for (const bad of ['fireball', ['a'], { big: 'x'.repeat(5000) }]) assert.equal((await t.act('hero', 'test/award', { ref: bad, input: { credits: 1 } }, t.asHost())).status, 400, JSON.stringify(bad).slice(0, 40));
 		await t.close();
 	});
 });

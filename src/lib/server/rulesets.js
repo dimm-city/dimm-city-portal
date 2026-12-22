@@ -145,8 +145,8 @@ export const ruleSetFor = (set) =>
 /** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
 const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;
 
-const isRef = (/** @type {any} */ r) =>
-	r && typeof r === 'object' && !Array.isArray(r) && typeof r.abilityId === 'string' && typeof r.actionId === 'string' && (typeof r.revision === 'string' || Number.isFinite(r.revision)) && Object.keys(r).length === 3;
+/** A `ref` is the rule set's to read: what the core takes is any small plain object, as an input is. @param {unknown} r */
+const isRef = (r) => r !== null && typeof r === 'object' && !Array.isArray(r) && jsonBytes(r) <= MAX_INPUT_JSON;
 
 /**
  * A rule set's refusal (`{ error, status? }` from `act` or `give`) as the Portal answers it: the rule set's own words, briefly,
@@ -167,7 +167,7 @@ export function decideAction({ rules, target, p, roll, gifts }) {
 	if (!rules) return { error: 'This table has no rule set.', status: 409 };
 	const spec = typeof p.action === 'string' && Object.hasOwn(rules.actions, p.action) ? rules.actions[p.action] : null;
 	if (!spec) return { error: 'That is not an action of this table\u2019s rule set.', status: 400 };
-	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action names its ability, the revision and the action: { abilityId, revision, actionId }.', status: 400 };
+	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action\u2019s ref is a small plain object.', status: 400 };
 	const input = p.input ?? {};
 	if (input === null || typeof input !== 'object' || Array.isArray(input) || jsonBytes(input) > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
 	/** @type {{ dice: string, values: number[] }[]} */

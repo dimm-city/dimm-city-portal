@@ -47,7 +47,7 @@ checked: replay it from the record alone (`before`, the sheet named by `ref`, th
 `rolls`) and the result is the recorded one.
 
 `act` gets `before` (the participation's tracked values now), `sheet` (the participation's sheet), `ref`
-(`{ abilityId, revision, actionId }` or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
+(a plain object of at most 4000 bytes of JSON whose shape is the rule set's, such as Dimm City's `{ abilityId, revision, actionId }`, or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
 same names, each a finite number, and nothing else. Or it returns `{ error, status? }`, a refusal that changes and
 records nothing and answers the caller alone with its words (cut to 300 characters) and its status (a 4xx; any
