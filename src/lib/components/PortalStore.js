@@ -1607,19 +1607,20 @@ async function onDiceRollResult(roll) {
  */
 export const fog = writable([]);
 
-/** @param {{ type?: string, op?: Record<string, any> }} change */
+/** @param {{ type?: string, op?: Record<string, any>, ops?: Record<string, any>[] }} change */
 function onFogChanged(change) {
 	if (!get(sessionId)) return;
 	if (change?.type === 'add' && change.op) fog.update((ops) => [...ops, /** @type {Record<string, any>} */ (change.op)]);
 	else if (change?.type === 'undo') fog.update((ops) => ops.slice(0, -1));
 	else if (change?.type === 'clear') fog.set([]);
+	else if (change?.type === 'load' && Array.isArray(change.ops)) fog.set(change.ops);
 }
 
 /**
  * Host only: ask the hub to change the fog. The answer to the host is the event, and by the time
  * this resolves the store has it. A refusal is returned, and shown unless `quiet`. Never rejects.
- * @param {'fogAdd'|'fogUndo'|'fogClear'} event
- * @param {Record<string, any>} [op]
+ * @param {'fogAdd'|'fogUndo'|'fogClear'|'fogLoad'} event
+ * @param {Record<string, any>} [op] - the operation; for `fogLoad`, `{ ops }`, the list that replaces the fog
  * @param {boolean} [quiet]
  * @returns {Promise<{ ok: boolean, error?: string, lost?: boolean }>} `lost`: the connection dropped before the answer, so the hub may or may not have applied it
  */

@@ -180,22 +180,17 @@ export async function loadScene(editor, chrome, host) {
 	}
 
 	// The file's fog goes first, so a connected player has it before the first element of the map arrives.
-	// It replaces the session's fog. The operations are sent without waiting for each answer: the hub keeps the order.
+	// It replaces the session's fog, whole or not at all, in one write (`fogLoad`).
 	let fogLoaded = 0;
 	/** Operations whose answer was lost to a dropped connection: the hub may or may not have them. */
 	let fogLost = 0;
 	/** Why the rest were not loaded. @type {Set<string>} */
 	const fogReasons = new Set();
 	if (fogOps) {
-		const cleared = await changeFog('fogClear', undefined, true);
-		const answers = cleared.ok
-			? await Promise.all(fogOps.map((op) => changeFog('fogAdd', op, true)))
-			: fogOps.map(() => cleared);
-		for (const answer of answers) {
-			if (answer.ok) fogLoaded++;
-			else if (answer.lost) fogLost++;
-			else fogReasons.add(answer.error ?? 'refused');
-		}
+		const answer = await changeFog('fogLoad', { ops: fogOps }, true);
+		if (answer.ok) fogLoaded = fogOps.length;
+		else if (answer.lost) fogLost = fogOps.length;
+		else fogReasons.add(answer.error ?? 'refused');
 	}
 
 	let added = 0;

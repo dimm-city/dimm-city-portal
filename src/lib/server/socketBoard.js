@@ -14,6 +14,8 @@ import { MAX_FOG_JSON } from './roomExport.js';
 import { seatWait, shareOf } from './seats.js';
 import { costOf, countJsonNodes, digestOf, fogCost, isPlainObject, jsonBytes } from './values.js';
 
+const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start again.';
+
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').Command} Command */
 /** @typedef {import('./rateLimit.js').Rule} Rule */
@@ -200,6 +202,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
 				const wait = seatWait(ctx.player, 'fog', rules.fog);
 				if (wait) return reply(ack, refusal(wait));
+				if (queueFull(ctx.player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
 				const { session } = ctx;
 				inOrder(session, () => {
 					// A frozen sitting's export must stay the bytes its record names: an API table's fog waits for the Resume too.
@@ -217,7 +220,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 						},
 						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
 					);
-				});
+				}, ctx.player);
 			});
 
 		onFog('fogAdd', (session, payload) => {
@@ -225,9 +228,27 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 			if (!op) return { error: 'That is not a fog operation.' };
 			const size = jsonBytes(op);
 			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
-				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
+				return { error: FOG_FULL };
 			}
 			return { change: { type: 'add', op }, fog: [...session.fog, { op, size }], fogBytes: session.fogBytes + fogCost(size) };
+		});
+
+		// A scene's fog in one write: the list in place of the session's, whole or not at all.
+		onFog('fogLoad', (_session, payload) => {
+			const given = /** @type {any} */ (payload)?.ops;
+			if (!Array.isArray(given)) return { error: 'That is not a list of fog operations.' };
+			if (given.length > MAX_FOG_OPS) return { error: FOG_FULL };
+			const fog = [];
+			let fogBytes = 0;
+			for (const entry of given) {
+				const op = cleanFogOp(entry);
+				if (!op) return { error: 'That is not a fog operation.' };
+				const size = jsonBytes(op);
+				fogBytes += fogCost(size);
+				if (fogBytes > MAX_FOG_JSON) return { error: FOG_FULL };
+				fog.push({ op, size });
+			}
+			return { change: { type: 'load', ops: fog.map((e) => e.op) }, fog, fogBytes };
 		});
 
 		onFog('fogUndo', (session) => {

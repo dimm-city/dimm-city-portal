@@ -121,7 +121,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage` together, per seat |
   | `diceRolls` | burst 10, 1 a second | `requestDiceRoll`, per seat |
   | `chat` | burst 10, 1 every 2 seconds | `sendChat`, per seat |
-  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, per host seat |
+  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad`, per host seat |
   | `playerShare` | 0.25 | a player seat's part of `maxCommands` and of `maxLogBytes` |
   | `address` | `handshake => handshake.address` | how the client address of a connection is found |
 
@@ -304,7 +304,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
-| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
+| `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
 else changes.
@@ -637,25 +637,26 @@ others is accepted without them. Anything else is refused: not a plain object, a
 `width` that is not a number or is not above 0, `points` not an array, longer than 2,000, or with an
 entry that is not a pair of finite numbers.
 
-- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation) and `fogClear()` are host-only.
+- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation), `fogClear()` and `fogLoad({ ops })` (the list in place of the
+  session's, in one write: a scene load) are host-only.
   From a non-host, or a socket that is not in a session, the answer is `{ ok: false, error }` and
   nothing changes or is sent. The host is the seat's host: a host who rejoins (4.5) still controls
   the fog. `fogUndo` on an empty list is refused with an error. `fogClear` on an empty list succeeds.
   Each handler answers through its ack (a missing or non-function ack is tolerated) and never throws.
 - **Caps.** At most 1,000 operations, and the sum of the operations' JSON lengths plus one for each
   operation at most 1,000,000 (so the JSON of a full list, with its brackets, is at most 1,000,001 bytes). A `fogAdd` that would pass either is refused with an `error` that
-  tells the host to clear the fog; nothing is dropped. Undo and clear give the room back.
+  tells the host to clear the fog; nothing is dropped. A `fogLoad` with an operation that is not one, or a list past either cap,
+  is refused whole and the fog stays as it was. Undo and clear give the room back.
 - **Broadcast.** An accepted change is sent to the whole room, the sender and the host's other tabs
-  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })` or
-  `fogChanged({ type: 'clear' })`, before the ack. The sender's own client learns of its change from the
+  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })`,
+  `fogChanged({ type: 'clear' })` or `fogChanged({ type: 'load', ops })`, before the ack. The sender's own client learns of its change from the
   event. A refused change sends nothing.
 - **Join.** `JoinPayload.fog` (`SessionState.fog`) is the whole list, so a late joiner and a reload get
   it, and so does a rejoin, which replaces the list a client held.
 - **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
   opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
-- **Rate.** The three events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
-  second. The burst is two scene loads (one `fogClear` and up to 1,000 `fogAdd` at once each, which the host's canvas
-  burst (600) would refuse), the second after the wrong scene was picked; a load refills in ten seconds. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
+- **Rate.** The four events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
+  second. A scene load is one `fogLoad`. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
   `{ ok: false, error, retryAfterMs }`, nothing changes or is sent. A non-host is refused for that reason first
   and uses nothing.
 
@@ -1514,7 +1515,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
   refuses is skipped and the host is told how many.
   The file also carries `fog`: the host's list as the store has it. Loading a file that has a `fog` array replaces
-  the session's fog with it (`fogClear`, then one `fogAdd` per operation, sent without waiting for each answer). This is
+  the session's fog with it, whole or not at all, in one `fogLoad`. This is
   done before the canvas elements are posted, so a connected player has the file's fog before the first element of its
   map arrives. The toast says "Loaded n of m fog operations", then why the rest were not loaded, and for answers lost to a
   dropped connection that they may not have reached the hub; a file without `fog` leaves the

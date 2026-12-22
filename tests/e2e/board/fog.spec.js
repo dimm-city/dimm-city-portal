@@ -498,8 +498,8 @@ test('a scene load gives a connected player the fog of the file before the first
 	await expect.poll(async () => (await elements(ari)).length, { timeout: 60_000 }).toBe(12);
 	const order = await ari.evaluate(() => window.__order);
 	expect(order.filter((e) => e === 'map').length).toBeGreaterThan(0);
-	expect(order.slice(0, 2)).toEqual(['fog clear', 'fog add']);
-	expect(order.indexOf('map')).toBeGreaterThan(order.lastIndexOf('fog add'));
+	expect(order[0]).toBe('fog load');
+	expect(order.filter((e) => e.startsWith('fog'))).toEqual(['fog load']);
 	expect(await fogList(ari)).toEqual(fog);
 });
 
@@ -509,14 +509,14 @@ test('a fog change whose answer is lost to a dropped connection is reported as l
 	const fog = [{ op: 'cover' }, { op: 'erase', width: 60, points: [[100, 100], [300, 100]] }];
 	const file = testInfo.outputPath('drop.json');
 	await fs.writeFile(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [], fog }));
-	// Close the transport right after the first fog operation has been handed to it.
+	// Close the transport right after the fog has been handed to it.
 	await inApp(host, ({ m }) => {
 		const s = m.socket;
 		const send = s.emitWithAck.bind(s);
 		let armed = true;
 		s.emitWithAck = (event, ...args) => {
 			const answer = send(event, ...args);
-			if (event === 'fogAdd' && armed) {
+			if (event === 'fogLoad' && armed) {
 				armed = false;
 				setTimeout(() => s.io.engine.close(), 0);
 			}

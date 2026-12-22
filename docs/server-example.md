@@ -301,7 +301,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
 | `diceRolls` | burst 10, 60 a minute | `requestDiceRoll`, per seat |
 | `chat` | burst 10, 30 a minute | `sendChat`, per seat |
-| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo` and `fogClear`, host's seat. The burst is two scene loads: one `fogClear` and up to 1,000 `fogAdd` at once each |
+| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear` and `fogLoad` (a scene load), host's seat |
 | `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
 | `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. For `connections` it is called before the handshake, with only the `headers`, `address` and `query` of the request. A throw falls back to `handshake.address` |
 
