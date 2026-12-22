@@ -41,3 +41,27 @@ test('an item shown to one player is on that player\'s page and not on the other
 	await expect(bo.getByText('Shown to you')).toBeVisible();
 	await expect(ann.getByText('Shown to you')).toBeVisible();
 });
+
+test('at 1440 px the host’s item controls are readable: the seat select has the panel’s width, and no button grows tall', async ({ participant, app }) => {
+	const host = await participant('host');
+	await host.setViewportSize({ width: 1440, height: 900 });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ann = await participant('ann');
+	await joinSession(ann, app.url, id, 'Ann');
+	await host.getByText('Items (0)', { exact: true }).click();
+	await host.getByLabel('Item title').fill('Letter from the Baron');
+	await host.getByLabel('Item text').fill('Meet me at the old mill at midnight.');
+	await host.getByRole('button', { name: 'Add item' }).click();
+	const item = host.locator('[data-item]');
+	await expect(item).toHaveCount(1);
+	const box = async (locator) => /** @type {{ width: number, height: number }} */ (await locator.boundingBox());
+	const select = await box(host.getByLabel('Seat for Letter from the Baron'));
+	const row = await box(item);
+	// The select takes the item's width, so the seat's name can be read; before it was squeezed to a sliver beside a button.
+	expect(select.width).toBeGreaterThan(row.width * 0.8);
+	for (const name of ['Show to everyone', 'Show to a seat', 'Hide', 'Delete']) {
+		expect((await box(item.getByRole('button', { name }))).height, name).toBeLessThan(80);
+	}
+	await host.getByLabel('Seat for Letter from the Baron').selectOption({ label: 'Ann' });
+	await expect(host.getByLabel('Seat for Letter from the Baron')).toHaveValue(/.+/);
+});

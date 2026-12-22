@@ -96,9 +96,10 @@
 	p {
 		white-space: pre-wrap;
 	}
+	/* One control a line, as the Gifts panel's: the seat select has the panel's width, so the seat's name can be read */
 	.actions {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 	}
 	.empty {
