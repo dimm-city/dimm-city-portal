@@ -368,7 +368,14 @@ describe('what the Portal holds a rule set to at the table', () => {
 		const views = [
 			{ participation: { values: [{ field: 'hp' }] } },
 			{ participation: { values: [{ field: 'hp', label: 'HP' }, { field: 'hp', label: 'HP again' }] } },
-			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'html' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'html' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', actions: [] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 3, max: 1 }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'choice', from: 'friends' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'text' }], actions: [{ action: 'g/x', label: 'X', input: { other: 'a.b' } }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'entry', list: 'cards' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', remove: { action: 'g/rm', entry: { ref: [] } } }] } },
+			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'number' }] }] } },
 			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', actions: { path: 'actions' } }] } },
 			{ participation: { link: { label: 'Open', field: 'url', href: 'javascript:alert(1)' } } },
 			{ participation: {}, item: {} }

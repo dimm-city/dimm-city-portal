@@ -108,14 +108,51 @@ const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map(
 /** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
-const inputOk = (/** @type {any} */ f) => isObject(f, ['name', 'label', 'kind']) && word(f.name) && word(f.label) && ['number', 'text'].includes(f.kind);
+/** A whole number a form's input may be bounded by. @param {unknown} n */
+const bound = (n) => n === undefined || Number.isSafeInteger(n);
+/** A choice's option: the value sent and the label shown. */
+const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && word(o.value) && word(o.label);
+/**
+ * An input of a form (docs/rulesets.md, "Forms"): a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
+ * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`), or one of the character's own card actions (`entry`, `list`).
+ * @param {any} i
+ */
+const inputOk = (i) =>
+	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list']) &&
+	word(i.name) &&
+	word(i.label) &&
+	((i.kind === 'whole' && isObject(i, ['name', 'label', 'kind'], ['min', 'max']) && bound(i.min) && bound(i.max) && (i.min === undefined || i.max === undefined || i.min <= i.max) && (i.min ?? 0) >= 0) ||
+		(i.kind === 'text' && isObject(i, ['name', 'label', 'kind'], ['max']) && bound(i.max) && (i.max === undefined || i.max >= 1)) ||
+		(i.kind === 'choice' && (isObject(i, ['name', 'label', 'kind', 'options']) ? i.options.length >= 1 && listOf(i.options, optionOk, 'value') : isObject(i, ['name', 'label', 'kind', 'from']) && i.from === 'gifts')) ||
+		(i.kind === 'entry' && isObject(i, ['name', 'label', 'kind', 'list']) && word(i.list)));
+/** A plain object of any keys. @param {unknown} v @returns {v is Record<string, any>} */
+const plainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Values an action is always sent with, by input path: plain data. @param {unknown} f */
+const fixedOk = (f) => f === undefined || (plainObject(f) && Object.keys(f).every(word));
+/** An action a form sends: `input` moves one of the form's inputs to another path, `fixed` adds values. @param {any} a @param {string[]} names */
+const formActionOk = (a, names) =>
+	isObject(a, ['action', 'label'], ['input', 'fixed']) && word(a.action) && word(a.label) && fixedOk(a.fixed) && (a.input === undefined || (plainObject(a.input) && Object.entries(a.input).every(([k, v]) => names.includes(k) && word(v))));
+/** A form: its name, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
+const formOk = (f) =>
+	isObject(f, ['label', 'actions'], ['about', 'inputs']) &&
+	word(f.label) &&
+	(f.about === undefined || word(f.about)) &&
+	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1)) &&
+	Array.isArray(f.actions) &&
+	f.actions.length >= 1 &&
+	listOf(f.actions, (a) => formActionOk(a, (f.inputs ?? []).map((/** @type {any} */ i) => i.name)), 'label');
+/** Remove on an entry: the action, its fixed values, and for each input path the entry's fields to take it from, the first that has a value. */
+const removeOk = (/** @type {any} */ r) =>
+	isObject(r, ['action', 'entry'], ['fixed']) && word(r.action) && fixedOk(r.fixed) && plainObject(r.entry) && Object.keys(r.entry).length >= 1 && Object.entries(r.entry).every(([k, v]) => word(k) && Array.isArray(v) && v.length >= 1 && v.every(word));
 /** A dice button of the toolbar: its label and the dice expression it rolls. */
 const diceOptionOk = (/** @type {any} */ o) => isObject(o, ['label', 'value']) && word(o.label) && word(o.value);
-const actionOk = (/** @type {any} */ a) => isObject(a, ['action', 'label', 'fields']) && word(a.action) && word(a.label) && listOf(a.fields, inputOk, 'name');
-const entryActionsOk = (/** @type {any} */ a) =>
-	isObject(a, ['path', 'key', 'label', 'cost', 'use'], ['adjust']) && [a.path, a.key, a.label, a.cost, a.use].every(word) && (a.adjust === undefined || actionOk(a.adjust));
+const entryActionsOk = (/** @type {any} */ a) => isObject(a, ['path', 'key', 'label', 'cost', 'use']) && [a.path, a.key, a.label, a.cost, a.use].every(word);
 const listOk = (/** @type {any} */ l) =>
-	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture']) && [l.title, l.path, l.label].every(word) && (l.picture === undefined || pictureOk(l.picture)) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
+	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture', 'remove']) &&
+	[l.title, l.path, l.label].every(word) &&
+	(l.picture === undefined || pictureOk(l.picture)) &&
+	(l.remove === undefined || removeOk(l.remove)) &&
+	(l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
 /** How an item of one type is drawn: `title` and each field's `field` are dotted paths into the item's `data`. @param {any} v */
 const itemViewOk = (v) =>
 	isObject(v, [], ['title', 'fields', 'picture', 'link']) &&
@@ -127,12 +164,14 @@ const itemViewOk = (v) =>
 const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArray(items) && Object.entries(items).every(([type, v]) => type.length <= 64 && itemViewOk(v));
 /** @param {any} p */
 const participationOk = (p) =>
-	isObject(p, [], ['basics', 'values', 'link', 'lists', 'actions']) &&
+	isObject(p, [], ['basics', 'values', 'link', 'lists', 'forms']) &&
 	(p.basics === undefined || listOf(p.basics, fieldOk, 'field')) &&
 	(p.values === undefined || listOf(p.values, fieldOk, 'field')) &&
 	(p.link === undefined || fieldOk(p.link)) &&
 	(p.lists === undefined || listOf(p.lists, listOk, 'path')) &&
-	(p.actions === undefined || listOf(p.actions, actionOk, 'action'));
+	(p.forms === undefined || listOf(p.forms, formOk, 'label')) &&
+	// An `entry` input names a list of the view that has actions
+	(p.forms ?? []).every((/** @type {any} */ f) => (f.inputs ?? []).every((/** @type {any} */ i) => i.kind !== 'entry' || (p.lists ?? []).some((/** @type {any} */ l) => l.path === i.list && l.actions)));
 
 /**
  * The pin a table's chosen rule set starts a sitting with: the newest version of `name` this Portal has (the one installed

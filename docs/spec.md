@@ -431,6 +431,14 @@ once; a new sitting starts with nothing shown.
 rule set's `notice` for an action, "Received <gift>." for a Give. The page shows it once as a toast, under the character's name.
 The one who did it is sent nothing; a value correction is the owner's alone, so it tells nobody.
 
+The characters panel draws each participation from the rule set's view: its values, its lists (Remove on an entry, behind the
+confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
+("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
+Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
+said in the form. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
+"Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
+place, else the one before, else the character's name.
+
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
 **When a seat ends, the hub says why.** Just before it lets a connection go because its seat has ended, the hub sends it the
