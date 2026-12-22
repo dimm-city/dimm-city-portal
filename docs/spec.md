@@ -991,7 +991,8 @@ that does not hold together); imported seats get new secrets, so tickets of the 
 must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
 (409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
 answers Start and import with 501. One export or import runs at a time, on the whole Portal: an export holds it until its
-body has been read to the end or the download is dropped. Another, while one runs, answers
+body has been read to the end or the download is dropped, and for at most ten minutes (`MOVE_HOLD_MS`): a download not
+taken by then fails, and the slot is free. Another, while one runs, answers
 `503 { ok: false, error: "Another room export or import is under way. Try again in a moment.", retryAfterMs: 1000 }` with
 `Retry-After: 1`, before an import's body is read or any table is looked at. A Pause or an End is never held by it.
 

@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { MAX_FILE_BYTES } from './files.js';
+import { MOVE_HOLD_MS } from './limits.js';
 import { MAX_SIGNINS, SIGNIN_MS, createSignIns, hashToken } from './signins.js';
 import { PERSON_COOKIE } from './accounts/routes.js';
 import { readCookie, setCookie } from './accounts/oauth.js';
@@ -19,21 +20,37 @@ const MOVE_BUSY = 'Another room export or import is under way. Try again in a mo
 const MOVE_CHUNK = 64 * 1024;
 
 /**
- * An export's text as a stream that calls `release` once it is read to the end, cancelled or failed.
+ * An export's text as a stream that calls `release` once, when it is read to the end, cancelled or failed, or `MOVE_HOLD_MS` after
+ * it starts: a download not taken by then fails, so a reader that stops reading cannot hold every export and import.
  * @param {string} text @param {() => void} release
  */
 function releasing(text, release) {
 	const bytes = Buffer.from(text);
 	let at = 0;
+	/** @type {ReturnType<typeof setTimeout>|undefined} */
+	let deadline;
+	let held = true;
+	const done = () => {
+		clearTimeout(deadline);
+		if (held) release();
+		held = false;
+	};
 	return new ReadableStream({
+		start(controller) {
+			deadline = setTimeout(() => {
+				controller.error(new Error('A room export was not taken in time.'));
+				done();
+			}, MOVE_HOLD_MS);
+			deadline.unref?.(); // it keeps no process running
+		},
 		pull(controller) {
 			if (at >= bytes.length) {
 				controller.close();
-				return release();
+				return done();
 			}
 			controller.enqueue(bytes.subarray(at, (at += MOVE_CHUNK)));
 		},
-		cancel: release
+		cancel: done
 	}, { highWaterMark: 0 }); // a piece is made when it is asked for, so the end is reached when the client takes the last
 }
 /** A copy without the properties that are undefined: a request's JSON never has them. @param {Record<string, any>} o */
@@ -67,7 +84,11 @@ export function mountApi(handle, base) {
 			if (response.body) await pipeline(Readable.fromWeb(/** @type {any} */ (response.body)), res);
 			else res.end();
 		} catch (e) {
-			if (res.headersSent) return true;
+			if (res.headersSent) {
+				// A client that went away is no error; anything else after the answer began (an export not taken in time) is.
+				if (!['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_UNABLE_TO_PIPE'].includes(/** @type {any} */ (e)?.code)) console.error('Portal API response failed', e);
+				return true;
+			}
 			console.error('Portal API request failed', e);
 			res.writeHead(500, { 'content-type': 'application/json' });
 			res.end('{"ok":false,"error":"Something went wrong."}');

@@ -20,6 +20,8 @@ export const ENTRY_COST = 64;
 export const LOAD_TIMEOUT_MS = 10000;
 /** How long after a failed removal from storage it is tried again. */
 export const REMOVE_RETRY_MS = 30000;
+/** How long a room export being downloaded holds the one slot for exports and imports: a download not taken by then fails. */
+export const MOVE_HOLD_MS = 10 * 60 * 1000;
 /** How many ended browser tables the hub remembers, the newest first, to tell a join that its table has ended. */
 export const MAX_ENDED_TABLES = 10000;
 export const MAX_NAME_LENGTH = 60;

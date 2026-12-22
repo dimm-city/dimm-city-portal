@@ -5,6 +5,10 @@ import { startApi, newSite } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { emitAck, fenceOf, addElement, strokeElem, received } from '../fixtures.js';
 import { until } from '../storeFixtures.js';
+import http from 'node:http';
+import net from 'node:net';
+import { mountApi } from '../../../src/lib/server/http.js';
+import { MOVE_HOLD_MS } from '../../../src/lib/server/limits.js';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 
@@ -250,6 +254,56 @@ describe('one room export or import at a time', () => {
 		await again.arrayBuffer();
 		assert.equal((await ask(t)).status, 200, 'and an export read to its end frees it');
 		await t.close();
+	});
+
+	test('a download not taken in time fails and frees the slot', async (ctx) => {
+		const t = await pausedWorld();
+		try {
+			ctx.mock.timers.enable({ apis: ['setTimeout'] });
+			const first = await ask(t);
+			const reader = /** @type {ReadableStream} */ (first.body).getReader();
+			assert.ok((await reader.read()).value.length > 0, 'one piece taken, then no more');
+			assert.deepEqual(await busy(await ask(t)), [503, '1', BUSY]);
+			ctx.mock.timers.tick(MOVE_HOLD_MS - 1);
+			assert.deepEqual(await busy(await ask(t)), [503, '1', BUSY], 'held until its time is up');
+			ctx.mock.timers.tick(1);
+			const again = await ask(t);
+			assert.equal(again.status, 200, 'the slot is free');
+			await again.arrayBuffer();
+			await assert.rejects(reader.read(), /not taken in time/, 'and the download that held it failed');
+		} finally {
+			ctx.mock.timers.reset();
+			await t.close();
+		}
+	});
+
+	test('through a Node server: an import whose body is still coming holds the slot, and a client gone mid-body frees it', async () => {
+		const t = await pausedWorld();
+		const serve = mountApi(t.hub.handler, '/api');
+		const server = http.createServer((req, res) => void serve(req, res));
+		await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
+		const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+		const exportAt = `http://127.0.0.1:${port}/api/rooms/${t.room}/export?sitting=${t.table.sitting}`;
+		const auth = { authorization: `Bearer ${t.site.key}` };
+		try {
+			// An import that sends its headers and part of its body, then stops.
+			const upload = net.connect(port, '127.0.0.1');
+			await new Promise((r) => upload.once('connect', r));
+			upload.write(`PUT /api/rooms/c13/export HTTP/1.1\r\nHost: portal.test\r\nAuthorization: Bearer ${t.site.key}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"state":`);
+			await until(async () => (await fetch(exportAt, { headers: auth })).status === 503, 'the import to hold the slot');
+			const refused = await fetch(exportAt, { headers: auth });
+			assert.deepEqual([refused.status, refused.headers.get('retry-after'), await refused.json()], [503, '1', BUSY]);
+			upload.destroy();
+			await until(async () => {
+				const answer = await fetch(exportAt, { headers: auth });
+				await answer.arrayBuffer();
+				return answer.status === 200;
+			}, 'the slot to be freed');
+		} finally {
+			server.closeAllConnections();
+			await new Promise((r) => server.close(r));
+			await t.close();
+		}
 	});
 
 	test('a refused or failed export or import frees the slot at once', async () => {
