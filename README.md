@@ -50,7 +50,7 @@ This project is just starting and is under active development. We have a few maj
 - NPM packages for both the Portal Client and the Portal Server.
 - Simple or automated deployment options.
 
-Once these goals are met we will release a stable v1 release. For now, expect a lot of code changes, bugs, and missing features. Check the [TODO](TODO.md) to see a running list of features we are working on.
+Once these goals are met we will release a stable v1 release. For now, expect a lot of code changes, bugs, and missing features.
 
 ## Run Your own Portal
 

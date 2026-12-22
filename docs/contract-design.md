@@ -1,6 +1,6 @@
 # The Portal: complete by itself, replaceable piece by piece
 
-2026-12-19, fourth version. A design, not built. Revised to match PR 75 as it is being implemented: the Portal stores before it confirms, a site keeps a resume point at Pause and commits a sitting at End, and a sitting closed from outside is discarded. What changed since the third version is listed in section 9. Revised again on 2026-12-20 for the managed sitting contract agreed on PR 33: one sheet per participation that play changes, prepared gifts with Give, and a player's one-time Show; the code does what this says.
+2026-12-19, fourth version, as built. Revised to match PR 75 as it is being implemented: the Portal stores before it confirms, a site keeps a resume point at Pause and commits a sitting at End, and a sitting closed from outside is discarded. What changed since the third version is listed in section 9. Revised again on 2026-12-20 for the managed sitting contract agreed on PR 33: one sheet per participation that play changes, prepared gifts with Give, and a player's one-time Show; the code does what this says.
 
 ## 1\. The idea
 

@@ -24,10 +24,6 @@ The portal configuration defines various settings that control its behavior and 
 
 - **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and a single plain `1d20` where it has none, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
 
-- **allowHubSwitching**: Not implemented yet. It is part of the config object, but nothing reads it.
-
-- **diceThemes**: Not implemented yet. It is part of the config object, but nothing reads it.
-
 Here is an example configuration:
 
 ```javascript
