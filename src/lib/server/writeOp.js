@@ -116,9 +116,13 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					const rec = /** @type {SittingRecord} */ (records.get(session.sittingId));
 					answer = answerOf(/** @type {string[]} */ (rec.lines), rec.count);
 				}
-				// The last operations' digests; the answer only of one the record does not hold, whose line answers it.
-				const itemOps = new Map(session.itemOps).set(op, line ? { digest } : { digest, answer: decided.kept ?? answer });
-				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
+				// The operations' digests; the answer only of one the record does not hold, whose line answers it. Every operation of
+				// the sitting is kept (the contract: an answer is remembered); past MAX_ITEM_OPS, those of earlier sittings go first.
+				const itemOps = new Map(session.itemOps).set(op, line ? { digest, sitting: session.sittingId } : { digest, sitting: session.sittingId, answer: decided.kept ?? answer });
+				for (const [id, o] of itemOps) {
+					if (itemOps.size <= MAX_ITEM_OPS) break;
+					if (o.sitting !== session.sittingId) itemOps.delete(id);
+				}
 				await decided.prepare?.();
 				return store(
 					session,

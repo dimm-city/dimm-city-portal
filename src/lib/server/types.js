@@ -86,7 +86,7 @@
  * @property {number} chatId - the id of the last public message; public ids are never reused
  * @property {Map<string, Item>} items - what the host has put on the table, by id
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
- * @property {Map<string, { digest: string, answer?: Record<string, any> }>} itemOps - the last accepted operations (items, seats, participations, sittings) by operation id, oldest first, stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
+ * @property {Map<string, { digest: string, sitting: string, answer?: Record<string, any> }>} itemOps - the accepted operations (items, seats, participations, sittings) by operation id, oldest first, each with the sitting it came in (every one of the current sitting is kept; past MAX_ITEM_OPS earlier sittings' go), stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
  * @property {import('./gifts.js').Gift[]|null} gifts - the sitting's prepared gifts, private to the host (`gifts.js`); null until the site puts them
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away

@@ -10,7 +10,7 @@ export const MAX_ITEMS = 100;
 /** Every id ever used at the table, deleted ones included: a deleted id is never used again. */
 export const MAX_ITEM_IDS = 1000;
 export const MAX_ITEM_JSON = 10000;
-/** How many operations are remembered for a repeat by their digest (a recorded one's answer is its line, `records.js`). */
+/** How many operations of earlier sittings are remembered for a repeat by their digest; every one of the current sitting is (a recorded one's answer is its line, `records.js`). */
 export const MAX_ITEM_OPS = 500;
 
 const MAX_ID_LENGTH = 128;

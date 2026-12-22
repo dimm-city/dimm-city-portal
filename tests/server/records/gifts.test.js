@@ -4,7 +4,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, importOn, opId, SHEET } from './recordFixtures.js';
 import { emitAck, received } from '../fixtures.js';
-import { until } from '../storeFixtures.js';
+import { tmpDir, until } from '../storeFixtures.js';
+import { MAX_ITEM_OPS } from '../../../src/lib/server/items.js';
 
 const lantern = (i) => ({ id: `lantern-${i}`, name: `Lantern ${i}`, data: { name: 'Lantern', codex: 'item/lantern', note: 'MK_GIFT' } });
 const LIST = [lantern(1)];
@@ -212,5 +213,26 @@ describe('Show', () => {
 		const again = await emitAck(ana, 'targetShow', { target: 'hero' });
 		assert.equal(again.ok, false);
 		assert.ok(again.retryAfterMs > 0, JSON.stringify(again));
+	});
+});
+
+describe('an answer is remembered for the whole sitting', () => {
+	test('a gift list retried after more than 500 other operations of the sitting gets its first answer', { timeout: 120_000 }, async () => {
+		const t = await world({ dir: await tmpDir() });
+		const op = opId();
+		const body = { op, gifts: [{ id: 'lamp', name: 'Lamp', data: {} }] };
+		const first = await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, body);
+		assert.equal(first.status, 200);
+		assert.equal((await t.table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} })).status, 200);
+		let version = 1;
+		for (let i = 0; i < MAX_ITEM_OPS + 1; i++) {
+			const r = await t.table.send('PATCH', '/items/note', { version, data: { n: i } });
+			assert.equal(r.status, 200);
+			version = r.body.version;
+		}
+		await t.restart();
+		const again = await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, body);
+		assert.deepEqual([again.status, again.body], [first.status, first.body]);
+		await t.close();
 	});
 });

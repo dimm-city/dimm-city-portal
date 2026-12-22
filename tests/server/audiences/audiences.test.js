@@ -189,20 +189,21 @@ describe('items: a player learns nothing of what it is not shown', () => {
 		await t.close();
 	});
 
-	test('after the remembered operations roll over, an old operation replayed brings nothing back and shows nothing', async () => {
+	test('after 500 later operations of the sitting, an old operation replayed gets its first answer, brings nothing back and shows nothing', async () => {
 		const { t, host, ann, annId } = await table();
-		await put(host, 'a', [annId], {}, 'old-put-a');
-		await put(host, 'g', [annId], {}, 'old-put-g');
-		await remove(host, 'g', 'old-del-g');
+		const firstPutG = await put(host, 'a', [annId], {}, 'old-put-a').then(() => put(host, 'g', [annId], {}, 'old-put-g'));
+		const firstPutA = { ok: true };
+		const firstDel = await remove(host, 'g', 'old-del-g');
 		await hide(host, 'a', 'old-hide-a');
 		await put(host, 'c', 'host');
 		for (let v = 1; v <= 500; v++) assert.equal((await update(host, 'c', v, v)).ok, true);
 		await settle();
 		const told = received(ann, 'itemChanged').length + received(ann, 'itemRemoved').length;
-		assert.equal((await put(host, 'g', [annId], {}, 'old-put-g')).ok, false, 'a deleted id stays deleted');
-		assert.equal((await put(host, 'a', [annId], {}, 'old-put-a')).ok, false, 'a live id is not put again');
+		// Every operation of the sitting is remembered: a replay is answered as it was first and changes nothing.
+		assert.deepEqual(await put(host, 'g', [annId], {}, 'old-put-g'), firstPutG, 'a deleted id stays deleted');
+		assert.equal((await put(host, 'a', [annId], {}, 'old-put-a')).ok, firstPutA.ok, 'a live id is not put again');
 		assert.equal((await show(host, 'a', [annId], 1)).ok, false, 'an old Show is stale');
-		assert.equal((await remove(host, 'g', 'old-del-g')).ok, false);
+		assert.deepEqual(await remove(host, 'g', 'old-del-g'), firstDel);
 		await settle();
 		assert.equal(received(ann, 'itemChanged').length + received(ann, 'itemRemoved').length, told);
 		assert.deepEqual(itemIds(ann), []);

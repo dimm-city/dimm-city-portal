@@ -708,10 +708,10 @@ in all (deleted ones count).
 - **Show**: `targetShow { target }`, from the seat that holds the participation, sends `targetShown { id, basics, values, rev, sheet }`
   once to every other seat connected then; nothing is stored or recorded.
 - An accepted operation is remembered: the same `op` with the same content gets the same answer and changes nothing twice, with
-  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of the last 500
-  operations, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
+  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of every operation of
+  the current sitting, and of earlier sittings' until 500 are kept, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
   line (`answerOf`, `records.js`: the same function makes its first answer, so it is the same before and after a restart or an
-  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is among the 500, else, for as
+  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is kept, else, for as
   long as its sitting is the room's and its lines are held (until the acknowledgement), by what the line holds of the command
   (`asks`: its type, sitting, generation and the fields the line keeps). What a line never holds (an item's `data`, `audiences` or
   `files`, a participation's copy, basics and audience, the version a Hide named) cannot be compared there. A remembered

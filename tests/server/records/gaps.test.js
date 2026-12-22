@@ -153,8 +153,9 @@ describe('an operation id is remembered for the whole sitting', () => {
 		for (let i = 0; i < 510; i++) assert.equal((await t.table.send('PUT', '/seats/bo', { name: `Bo ${i}` })).status, 200);
 		await t.restart();
 		const { meta } = await createFileStorage(dir).load((await readdir(dir)).find((d) => d !== 'admin.json'));
-		assert.ok(meta.itemOps.length <= 500, `${meta.itemOps.length} operations remembered`);
-		assert.ok(meta.itemOps.every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
+		assert.ok(meta.itemOps.length >= asked.length + 510, `${meta.itemOps.length} operations remembered: every one of the sitting`);
+		const recorded = new Set(asked.map((a) => a.full.op));
+		assert.ok(meta.itemOps.filter(([id]) => recorded.has(id)).every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
 		for (const { method, path: where, full, key, answer } of asked) {
 			assert.deepEqual(await t.api.call(key ?? t.site.key, method, `/rooms/${t.room}${where}`, full), answer, `${method} ${where}`);
 		}
