@@ -172,7 +172,7 @@ describe('a seat taken away and added again inherits nothing', () => {
 		const t = await world();
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
 		await t.sit('bo', t.bo.incarnation, 'p-bo');
-		ana.emit('sendChat', { text: 'MK_WHISPER for bo', to: ['bo'] });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'MK_WHISPER for bo', to: ['bo'] });
 		ana.emit('requestDiceRoll', { expression: '1d6', to: ['bo'] });
 		await until(() => received(ana, 'chatMessage').length && received(ana, 'diceRollResult').length, 'the private talk');
 		assert.equal((await t.table.send('DELETE', '/seats/bo')).status, 200);

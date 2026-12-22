@@ -8,7 +8,7 @@ import { CODES } from './codes.js';
 import { reply } from './connection.js';
 import { parseDice } from './dice.js';
 import { refusal } from './limitsOption.js';
-import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
+import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_CLIENT_ID_LENGTH, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
 import { actorOf } from './records.js';
 import { newOpaqueId, seatWait } from './seats.js';
 import { countJsonNodes, isPlainObject, jsonBytes } from './values.js';
@@ -197,6 +197,9 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				return reply(ack, refusal(wait));
 			}
 			inOrder(session, () => {
+				// A message sent again (its answer was lost) is answered as it was, while the feed holds it.
+				const op = data?.op;
+				if (session.chat.some((m) => m.op === op && m.playerId === player.id)) return reply(ack, { ok: true });
 				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
 				if (session.paused) return refuse('The sitting is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
@@ -205,6 +208,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
 					return refuse(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
 				}
+				if (typeof op !== 'string' || op.length < 1 || op.length > MAX_CLIENT_ID_LENGTH) return refuse('Invalid operation id.');
 				/** @type {ChatMessage} */
 				const message = {
 					id: to ? newOpaqueId() : session.chatId + 1,
@@ -212,8 +216,10 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					playerName: player.name,
 					text,
 					at: feedTime(session),
-					...(to ? { to } : {})
+					...(to ? { to } : {}),
+					op
 				};
+				const { op: _op, ...shown } = message;
 				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
 				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
 				return store(
@@ -222,7 +228,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					() => {
 						session.chat = chat;
 						session.chatId = chatId;
-						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+						sendWhere(session, 'chatMessage', shown, (seat) => isForSeat(seat, message));
 						reply(ack, { ok: true });
 					},
 					() => refuse('That message could not be saved. Try again.')

@@ -181,10 +181,10 @@ describe('section 8: settings of a table', () => {
 		const table = await openTable(api, { key: api.operator, id: null }, 't2');
 		await table.seat('ana');
 		const [host, ana] = await Promise.all(['host', 'ana'].map((seat) => sit(api, table, seat)));
-		host.emit('sendChat', { text: 'only to Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'only to Ana', to: ['ana'] });
 		await until(() => received(ana, 'chatMessage').length, 'the private message');
 		await api.call(api.operator, 'PUT', '/rooms/t2', { settings: { privateForGuests: false } });
-		host.emit('sendChat', { text: 'again only to Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'again only to Ana', to: ['ana'] });
 		await until(() => received(host, 'error').length, 'the refusal');
 		assert.match(received(host, 'error')[0][0].message, /off for guests/);
 		assert.equal(received(ana, 'chatMessage').length, 1);
@@ -214,7 +214,7 @@ describe('section 8: settings of a table', () => {
 		const lastWrite = Date.now();
 		const ana = await sit(api, table, 'ana');
 		await new Promise((r) => setTimeout(r, 150));
-		ana.emit('sendChat', { text: 'still here' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'still here' });
 		await until(() => received(ana, 'chatMessage').length, 'the message');
 		ana.disconnect();
 		await api.hub.flush();
@@ -299,9 +299,9 @@ describe('the events feed: what was said and rolled, as each reader may see it',
 		await table.seat('ana');
 		await table.seat('bo');
 		const [host, ana, bo] = await Promise.all(['host', 'ana', 'bo'].map((seat) => sit(api, table, seat)));
-		host.emit('sendChat', { text: 'welcome' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'welcome' });
 		await until(() => received(bo, 'chatMessage').length === 1, 'the public message');
-		host.emit('sendChat', { text: 'MK_SECRET for Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'MK_SECRET for Ana', to: ['ana'] });
 		await until(() => received(ana, 'chatMessage').length === 2, 'the private message');
 		bo.emit('requestDiceRoll', { expression: '1d6' });
 		await until(() => received(ana, 'diceRollResult').length === 1, 'the public roll');

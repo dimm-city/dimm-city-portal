@@ -454,12 +454,12 @@ describe('a closed table', () => {
 		const t = await world({ storage });
 		ctx.after(() => t.close());
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
-		ana.emit('sendChat', { text: 'before' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'before' });
 		await until(() => received(ana, 'chatMessage').length === 1, 'the first line');
 		hold.armed = true;
 		const closing = t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' });
 		await until(() => hold.release, 'the close\u2019s write has started');
-		ana.emit('sendChat', { text: 'after' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'after' });
 		await ana.timeout(2000).emitWithAck('commandsSince', 0); // the line has reached the hub and waits behind the close
 		hold.release?.();
 		assert.equal((await closing).status, 200);

@@ -46,7 +46,7 @@ describe('seat tickets', () => {
 		hold.armed = true;
 		const sitting = sitWith(api, ticketFor(table, 'ana', ana.incarnation ?? 1, 'p-ana'));
 		await until(() => hold.release, 'the ticket\u2019s write has started');
-		first.socket.emit('sendChat', { text: 'hello' });
+		first.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await emitAck(first.socket, 'commandsSince', 0); // the chat has reached the hub and is queued (or written)
 		hold.release?.();
 		assert.equal((await sitting).failed, false);

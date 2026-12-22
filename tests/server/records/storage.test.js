@@ -35,7 +35,7 @@ describe('a table’s parts in files of their own', () => {
 		const sheets = Object.keys(before).find((n) => n.startsWith('targets.'));
 		assert.ok(sheets, 'the sheets have a file');
 		assert.ok(!(await fs.readFile(path.join(room, 'meta.json'), 'utf8')).includes('Ghost Step'), 'meta.json holds no sheet');
-		assert.deepEqual(await emitAck(ana, 'sendChat', { text: 'hello' }), { ok: true });
+		assert.deepEqual(await emitAck(ana, 'sendChat', { op: crypto.randomUUID(), text: 'hello' }), { ok: true });
 		ana.emit('requestDiceRoll', { expression: '1d6' });
 		await until(() => received(ana, 'diceRollResult').length, 'the roll');
 		await t.api.hub.flush();
@@ -61,7 +61,7 @@ describe('a table’s parts in files of their own', () => {
 		const t = await world({ dir });
 		assert.equal((await t.register('hero')).status, 200);
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
-		assert.deepEqual(await emitAck(ana, 'sendChat', { text: 'hello' }), { ok: true });
+		assert.deepEqual(await emitAck(ana, 'sendChat', { op: crypto.randomUUID(), text: 'hello' }), { ok: true });
 		await t.api.hub.flush();
 		const room = await tableDir(dir);
 		const before = await filesOf(room);

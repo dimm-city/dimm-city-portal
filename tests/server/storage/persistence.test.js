@@ -54,8 +54,8 @@ describe('a session survives a restart', () => {
 		await until(async () => received(hostSocket, 'diceRollResult').length === 5, 'five rolls');
 		hostSocket.emit('fogAdd', { op: 'paint', width: 3, points: [[1, 2], [3, 4]] });
 		assert.equal((await emitAck(hostSocket, 'fogAdd', { op: 'cover' })).ok, true);
-		aSocket.emit('sendChat', { text: 'hello' });
-		bSocket.emit('sendChat', { text: 'hi there' });
+		aSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
+		bSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hi there' });
 		await until(async () => received(hostSocket, 'chatMessage').length === 2, 'two chat messages');
 
 		// Compact: the snapshot covers commands up to 6; command 7 stays in the log.
@@ -133,7 +133,7 @@ describe('a session survives a restart', () => {
 		const ack = await hostAgain.send(addElement(stroke('s5')));
 		assert.equal(ack.id, 15, 'ids continue above everything stored (9, then the six accepted above)');
 		await until(() => received(back.a.socket, 'newCommand').some(([c]) => c.id === ack.id), 'the new command');
-		back.a.socket.emit('sendChat', { text: 'again' });
+		back.a.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'again' });
 		await until(() => received(back.host.socket, 'chatMessage').length, 'a chat message');
 		assert.equal(received(back.host.socket, 'chatMessage')[0][0].id, 3);
 
@@ -299,7 +299,7 @@ describe('loading', () => {
 		const t = await startHub({ storage: store, emptySessionTtlMs: 40 });
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket);
-		hostSocket.emit('sendChat', { text: 'kept' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'kept' });
 		await until(() => received(hostSocket, 'chatMessage').length, 'chat');
 		await t.hub.flush();
 		hostSocket.disconnect();
@@ -365,7 +365,7 @@ describe('writing', () => {
 		await createSession(hostSocket);
 		const host = sender(hostSocket);
 		for (let i = 1; i <= 40; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, true);
-		for (let i = 0; i < 40; i++) hostSocket.emit('sendChat', { text: `m${i}` });
+		for (let i = 0; i < 40; i++) hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		await until(async () => received(hostSocket, 'chatMessage').length === 40, 'forty messages');
 		await t.hub.flush();
 		assert.equal(store.peak, 1, 'one call at a time');
@@ -408,7 +408,7 @@ describe('writing', () => {
 		down = true;
 		const refused = await host.send(addElement(stroke('s1', 1)));
 		assert.equal(refused.ok, false);
-		hostSocket.emit('sendChat', { text: 'lost' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'lost' });
 		await until(() => received(hostSocket, 'error').length, 'an error for the chat');
 		assert.equal(received(playerSocket, 'newCommand').length, 0);
 		assert.equal(received(playerSocket, 'chatMessage').length, 0);

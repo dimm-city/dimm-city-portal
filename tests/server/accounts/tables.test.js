@@ -186,7 +186,7 @@ describe('what a signed-in person gets', () => {
 		hold.armed = true;
 		const claim = t.http('POST', '/accounts/claim', { cookie: ana, body: { seats: [{ room: held.sessionId, seat: held.player.id, secret: held.secret }] } });
 		await until(() => hold.release, 'the claim\u2019s write has started');
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await emitAck(hostSocket, 'commandsSince', 0); // the chat has reached the hub and is queued (or written)
 		hold.release?.();
 		assert.equal((await claim).body.claimed, 1);

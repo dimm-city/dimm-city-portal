@@ -901,9 +901,14 @@ export const correctValues = (target, expect, set) => changeItem('valuesCorrect'
  */
 export async function sendChat(text) {
 	if (!socket) return false;
-	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text }).catch(() => null);
+	// The same text sent again, after no answer, is the same message: the hub answers it once.
+	if (text !== chatPending.text) chatPending = { text, op: randomId() };
+	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text, op: chatPending.op }).catch(() => null);
+	if (answer?.ok === true) chatPending = { text: null, op: '' };
 	return answer?.ok === true;
 }
+/** The message last sent and not answered yet, with its operation id. @type {{ text: string|null, op: string }} */
+let chatPending = { text: null, op: '' };
 
 /** How long after the hub could not load the session the page tries to rejoin again. */
 const REJOIN_RETRY_MS = 2000;

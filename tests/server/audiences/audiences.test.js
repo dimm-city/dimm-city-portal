@@ -227,8 +227,8 @@ describe('items: the ids a table remembers', () => {
 describe('the feeds: private talk takes no room from anyone else', () => {
 	test('a seat gets the last messages and rolls it may see, as many as if there were no private ones', async () => {
 		const { t, host, ann, created, annJoined, annId } = await table();
-		for (let i = 1; i <= 100; i++) host.emit('sendChat', { text: `p${i}` });
-		for (let i = 1; i <= 5; i++) host.emit('sendChat', { text: `s${i}`, to: [annId] });
+		for (let i = 1; i <= 100; i++) host.emit('sendChat', { op: crypto.randomUUID(), text: `p${i}` });
+		for (let i = 1; i <= 5; i++) host.emit('sendChat', { op: crypto.randomUUID(), text: `s${i}`, to: [annId] });
 		for (let i = 1; i <= 50; i++) host.emit('requestDiceRoll', { expression: '1d6' });
 		for (let i = 1; i <= 3; i++) host.emit('requestDiceRoll', { expression: '1d8', to: [annId] });
 		await until(() => received(ann, 'chatMessage').length === 105 && received(ann, 'diceRollResult').length === 53, 'the messages and rolls');
@@ -331,9 +331,9 @@ describe('items: across a restart', () => {
 describe('private messages and rolls', () => {
 	test('go to the sender and the recipients only, are kept, and the history of a join is filtered the same way', async () => {
 		const { t, host, ann, bo, created, annId } = await table();
-		host.emit('sendChat', { text: 'public one' });
-		host.emit('sendChat', { text: 'secret to Ann', to: [annId] });
-		bo.emit('sendChat', { text: 'public two' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'public one' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'secret to Ann', to: [annId] });
+		bo.emit('sendChat', { op: crypto.randomUUID(), text: 'public two' });
 		await until(() => received(bo, 'chatMessage').length === 2 && received(ann, 'chatMessage').length === 3, 'the messages');
 		await settle();
 		assert.deepEqual(received(bo, 'chatMessage').map(([m]) => m.text), ['public one', 'public two']);
@@ -357,14 +357,14 @@ describe('private messages and rolls', () => {
 
 	test('recipients must be seats at the table, and the option turns them off for guests', async () => {
 		const { t, host } = await table();
-		host.emit('sendChat', { text: 'x', to: ['nobody'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'x', to: ['nobody'] });
 		await until(() => received(host, 'error').length === 1, 'an error');
 		await t.close();
 		const off = await table({ privateForGuests: false });
-		off.host.emit('sendChat', { text: 'x', to: [off.annId] });
+		off.host.emit('sendChat', { op: crypto.randomUUID(), text: 'x', to: [off.annId] });
 		await until(() => received(off.host, 'error').length === 1, 'an error');
 		assert.match(received(off.host, 'error')[0][0].message, /guests/);
-		off.host.emit('sendChat', { text: 'public still works' });
+		off.host.emit('sendChat', { op: crypto.randomUUID(), text: 'public still works' });
 		await until(() => received(off.ann, 'chatMessage').length === 1, 'a public message');
 		await off.t.close();
 	});
@@ -437,7 +437,7 @@ describe('who sees what: a marker in every secret', () => {
 		// Public and private talk, interleaved so that a gap in public ids would show.
 		const say = async (socket, text, to) => {
 			const before = received(socket, 'chatMessage').length;
-			socket.emit('sendChat', { text, to });
+			socket.emit('sendChat', { op: crypto.randomUUID(), text, to });
 			await until(() => received(socket, 'chatMessage').length > before, text);
 		};
 		await say(host, `${M.publicChat} 1`);

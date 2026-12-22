@@ -118,7 +118,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		name: session.name,
 		...playersView(session),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
-		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES),
+		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
 		items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null),
 		targets: [...session.targets.values()].map((target) => targetFor(viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.

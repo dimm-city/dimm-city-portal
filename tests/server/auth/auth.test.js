@@ -1184,7 +1184,7 @@ describe('authenticate: guests', () => {
 				assert.equal(c.recovered, true);
 				assert.equal(c.names.includes('rejoinFailed'), !stillValid);
 				c.names.length = 0;
-				ada.emit('sendChat', { text: 'for the table only' });
+				ada.emit('sendChat', { op: crypto.randomUUID(), text: 'for the table only' });
 				await settle(200);
 				// a refused seat is not in the room, the user's own seat is
 				assert.deepEqual(
@@ -1225,7 +1225,7 @@ describe('authenticate: guests', () => {
 				await settle(150);
 				assert.equal(c.recovered, true);
 				c.names.length = 0;
-				host.emit('sendChat', { text: 'for the table only' });
+				host.emit('sendChat', { op: crypto.randomUUID(), text: 'for the table only' });
 				await settle(200);
 				assert.deepEqual(c.names.filter((e) => e === 'chatMessage'), [], 'a connection with no seat got the chat');
 			} finally {
@@ -1292,7 +1292,7 @@ describe('authenticate: guests', () => {
 				const settled = once(c, answer === 'refuse' ? 'connect_error' : 'connect', 8000);
 				c.io.engine.close();
 				await settle(150);
-				ada.emit('sendChat', { text: 'said while Bo was away' });
+				ada.emit('sendChat', { op: crypto.randomUUID(), text: 'said while Bo was away' });
 				await settled;
 				await settle(250);
 				const chats = (names) => names.filter((e) => e === 'chatMessage').length;
@@ -1313,7 +1313,7 @@ describe('authenticate: guests', () => {
 				assert.deepEqual(wire.filter((e) => e === 'playersUpdated'), [], `${answer}: no roster on the wire`);
 				if (answer === 'guest') {
 					const posted = await post(c, placeToken('guest-thing'));
-					c.emit('sendChat', { text: 'I am Bo' });
+					c.emit('sendChat', { op: crypto.randomUUID(), text: 'I am Bo' });
 					await settle(200);
 					assert.equal(posted.ok, false, 'a guest connection acted as the seat of the user');
 					assert.deepEqual(received(ada, 'chatMessage').map((a) => a[0].text), ['said while Bo was away']);

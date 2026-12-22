@@ -244,7 +244,7 @@ describe('sittings and generations', () => {
 		const during = await post(hostSocket, cmd('b'), 2, named(created.generation));
 		assert.equal(during.ok, false);
 		assert.match(during.error, /paused/);
-		hostSocket.emit('sendChat', { text: 'quiet' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'quiet' });
 		await until(() => received(hostSocket, 'error').length, 'a refused chat');
 		assert.equal(received(watcher, 'chatMessage').length, 0);
 		assert.equal((await emitAck(watcher, 'pauseSitting')).ok, false, 'only the host');

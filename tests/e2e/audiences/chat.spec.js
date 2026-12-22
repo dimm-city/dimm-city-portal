@@ -175,7 +175,7 @@ test('after a private message, what came while the seat was away is still counte
 	await joinSession(ari, app.url, id, 'Ari');
 	const ariId = await inApp(ari, ({ m, g }) => g(m.player).id);
 	// The last message Ari has is a private one: its id is an opaque string, not a number.
-	await inApp(host, ({ m }, to) => m.socket.emit('sendChat', { text: 'just you', to: [to] }), ariId);
+	await inApp(host, ({ m }, to) => m.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'just you', to: [to] }), ariId);
 	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.chatMessages).length)).toBe(1);
 	await openChat(ari);
 	await ari.getByRole('button', { name: 'Close chat' }).click();

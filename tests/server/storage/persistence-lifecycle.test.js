@@ -497,7 +497,7 @@ describe('unloading, more', () => {
 		const created = await createSession(hostSocket);
 		await t.hub.flush();
 		gate.hold.saveMeta = true;
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await until(() => gate.release.length, 'the held write');
 		hostSocket.disconnect();
 		await settle(300); // the timer comes and goes while the write is held
@@ -534,7 +534,7 @@ describe('unloading, more', () => {
 		const created = await createSession(hostSocket);
 		await t.hub.flush();
 		gate.fail.saveMeta = true;
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await settle(100);
 		hostSocket.disconnect();
 		await settle(200); // the timer finds the write failed, writes again (fails), and waits again

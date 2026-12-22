@@ -68,6 +68,7 @@
  * @property {string} text
  * @property {number} at
  * @property {string[]} [to] - a private message: the seats that get it, the sender among them
+ * @property {string} op - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
  */
 
 /**
