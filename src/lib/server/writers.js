@@ -76,8 +76,9 @@ export function createWriters({ storage }) {
 			autoEndDays: change.autoEndDays === undefined ? session.autoEndDays : change.autoEndDays,
 			autoDeleteDays: change.autoDeleteDays === undefined ? session.autoDeleteDays : change.autoDeleteDays,
 			privateForGuests: change.privateForGuests ?? session.privateForGuests,
-			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it).
-			activeAt: (session.activeAt = Date.now()),
+			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it). The
+			// table's own `activeAt` follows once the write has completed (`store`, `drain`): a failed one is no activity.
+			activeAt: Date.now(),
 			targets: [...(change.targets ?? session.targets).values()],
 			gifts: change.gifts === undefined ? session.gifts : change.gifts,
 			epochs: [...(change.epochs ?? session.epochs)],
@@ -161,7 +162,10 @@ export function createWriters({ storage }) {
 		if (!writers.has(session.sessionId)) return void then();
 		return Promise.resolve()
 			.then(write)
-			.then(then, (e) => {
+			.then(() => {
+				session.activeAt = Date.now();
+				then();
+			}, (e) => {
 				console.error('Portal storage failed; the change was not made', e);
 				failed();
 			});
@@ -185,7 +189,9 @@ export function createWriters({ storage }) {
 				if (w.meta) {
 					w.meta = false;
 					try {
-						await storage?.saveMeta(id, metaOf(session, {}));
+						const meta = metaOf(session, {});
+						await storage?.saveMeta(id, meta);
+						session.activeAt = meta.activeAt;
 					} catch (e) {
 						w.meta = true;
 						throw e;

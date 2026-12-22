@@ -1,4 +1,4 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
 import { received, createSession } from '../fixtures.js';
@@ -328,5 +328,28 @@ describe('the events feed: what was said and rolled, as each reader may see it',
 		const other = await newSite(api, 'Other');
 		assert.equal((await api.call(other.key, 'GET', '/rooms/talk/events')).status, 404);
 		assert.equal((await api.call(null, 'GET', '/rooms/talk/events')).status, 401);
+	});
+});
+
+describe('activity is what was stored', () => {
+	test('a write that could not be stored is no activity: the sitting still ends by itself', async () => {
+		const real = createFileStorage(await tmpDir());
+		let failing = false;
+		const storage = { ...real, saveMeta: (...a) => (failing ? Promise.reject(new Error('disk full')) : real.saveMeta(...a)) };
+		const api = await startApi({ storage });
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'idle');
+		await api.hub.flush();
+		const day = 24 * 60 * 60 * 1000;
+		mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * day });
+		try {
+			failing = true;
+			assert.equal((await table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} })).status, 503);
+			failing = false;
+			assert.deepEqual((await api.hub.sweep(Date.now())).ended, ['idle']);
+		} finally {
+			mock.timers.reset();
+		}
+		await api.close();
 	});
 });
