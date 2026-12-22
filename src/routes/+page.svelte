@@ -95,6 +95,7 @@
 
 	.tables {
 		text-align: center;
+		margin-block-end: var(--dc-space-sm);
 	}
 	/* A 44 px target */
 	.tables a {
@@ -103,11 +104,16 @@
 		min-height: 44px;
 	}
 
+	/* As wide as the card under it, edge to edge (the card is min(100%, 34rem) inside the form's side room) */
 	.rule-set {
-		max-inline-size: 34rem;
+		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
 		margin-inline: auto;
-		padding-inline: var(--dc-space-md);
 		margin-block-end: var(--dc-space-md);
+	}
+	@media (max-width: 19.5em) {
+		.rule-set {
+			inline-size: min(100% - 2 * var(--dc-space-xs), 34rem);
+		}
 	}
 
 	main {

@@ -204,3 +204,17 @@ test('a toolbar button’s name shows at once on hover and on keyboard focus, in
 	await expect(players).toBeFocused();
 	expect(await label.evaluate((l) => getComputedStyle(l).opacity)).toBe('1');
 });
+
+test('the rule set field is as wide as the card under it, with room under Your tables', async ({ participant, app }) => {
+	const page = await participant('visitor');
+	await page.goto(app.url);
+	const select = page.getByLabel('Rule set for a new table');
+	await expect(select).toBeVisible();
+	const field = await select.boundingBox();
+	const card = await page.locator('.session-form-container').boundingBox();
+	expect(Math.abs(field.x - card.x)).toBeLessThanOrEqual(1);
+	expect(Math.abs(field.x + field.width - (card.x + card.width))).toBeLessThanOrEqual(1);
+	const link = await page.getByRole('link', { name: 'Your tables' }).boundingBox();
+	const label = await page.locator('.rule-set label').first().boundingBox();
+	expect(label.y - (link.y + link.height)).toBeGreaterThanOrEqual(8);
+});
