@@ -21,25 +21,25 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
  * @param {string} sessionId
  * @param {{ meta: Record<string, any>, snapshot?: Record<string, any>|null, commands?: Command[], record?: string|string[]|null }} stored
  *   `record`: the current sitting's operations, as storage holds them (or as lines, from an import)
- * @param {{ autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean, maxLogBytes: number }} settings - what a table stored without them is given: this hub's defaults
+ * @param {{ maxLogBytes: number }} settings - this hub's
  * @returns {SessionRecord}
  */
-export function restoreSession(sessionId, { meta, snapshot: snap = null, commands = [], record = null }, { autoEndDays, autoDeleteDays, privateForGuests, maxLogBytes }) {
+export function restoreSession(sessionId, { meta, snapshot: snap = null, commands = [], record = null }, { maxLogBytes }) {
 	const tokens = snap?.tokens ?? {};
 	/** @type {Map<string, PlayerRecord>} */
 	const players = new Map();
 	for (const p of meta.players) {
 		players.set(p.id, {
 			id: p.id,
-			incarnation: p.incarnation ?? 1,
+			incarnation: p.incarnation,
 			name: p.name,
 			host: p.host === true,
 			secretHash: p.secretHash,
-			userId: p.userId ?? null,
+			userId: p.userId,
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
 			tokenComponentId: tokens[p.id] ?? null,
-			diceState: p.diceState ?? '',
+			diceState: p.diceState,
 			connections: 0,
 			sequences: new Map()
 		});
@@ -58,15 +58,15 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		paused: meta.paused === true,
 		sittingEnded: meta.sittingEnded === true,
 		api: meta.api === true,
-		owner: typeof meta.owner === 'string' ? meta.owner : null,
+		owner: meta.owner,
 		invites: meta.invites !== false,
-		autoEndDays: meta.autoEndDays === undefined ? autoEndDays : meta.autoEndDays,
-		autoDeleteDays: meta.autoDeleteDays === undefined ? (meta.owner ? null : autoDeleteDays) : meta.autoDeleteDays,
-		privateForGuests: meta.privateForGuests === undefined ? privateForGuests : meta.privateForGuests,
+		autoEndDays: meta.autoEndDays,
+		autoDeleteDays: meta.autoDeleteDays,
+		privateForGuests: meta.privateForGuests,
 		activeAt: meta.activeAt,
-		targets: new Map((meta.targets ?? []).map((/** @type {Target} */ t) => [t.id, { ...t, audienceVersion: t.audienceVersion ?? 1 }])),
-		gifts: meta.gifts ?? null,
-		epochs: new Map(meta.epochs ?? []),
+		targets: new Map(meta.targets.map((/** @type {Target} */ t) => [t.id, t])),
+		gifts: meta.gifts,
+		epochs: new Map(meta.epochs),
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
 		host,
@@ -74,15 +74,15 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		diceRolls: meta.diceRolls,
 		chat: meta.chat,
 		chatId: meta.chatId,
-		items: new Map((meta.items ?? []).map((/** @type {Item} */ item) => [item.id, item])),
-		itemsGone: new Set(meta.itemsGone ?? []),
-		itemOps: new Map(meta.itemOps ?? []),
+		items: new Map(meta.items.map((/** @type {Item} */ item) => [item.id, item])),
+		itemsGone: new Set(meta.itemsGone),
+		itemOps: new Map(meta.itemOps),
 		seq: meta.seq,
-		records: new Map(meta.records ?? []),
-		ruleset: meta.ruleset ?? null,
-		ruleSetName: typeof meta.ruleSetName === 'string' ? meta.ruleSetName : null,
-		files: new Map(meta.files ?? []),
-		closed: meta.closed ?? null,
+		records: new Map(meta.records),
+		ruleset: meta.ruleset,
+		ruleSetName: meta.ruleSetName,
+		files: new Map(meta.files),
+		closed: meta.closed,
 		commands: [],
 		commandSizes: [],
 		commandCosts: [],

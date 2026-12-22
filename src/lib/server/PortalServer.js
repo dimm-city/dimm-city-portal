@@ -157,8 +157,8 @@ export function createPortalServer(io, options = {}) {
 	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
 	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	const { isoNow, exportDoc } = sittings;
-	/** A table from what storage holds, with this hub's defaults for what it stored without them. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
-	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false, maxLogBytes });
+	/** A table from what storage holds. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
+	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { maxLogBytes });
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });

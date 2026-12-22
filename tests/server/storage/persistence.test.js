@@ -19,7 +19,7 @@ import {
 	placeToken,
 	fenceOf
 } from '../fixtures.js';
-import { auth, counting, readLog, rejoin, removeTmpDirs, sender, stroke, tmpDir, until } from '../storeFixtures.js';
+import { auth, counting, readLog, rejoin, removeTmpDirs, sender, storedMeta, stroke, tmpDir, until } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 
@@ -473,13 +473,13 @@ describe('writing', () => {
 
 describe('the file store', () => {
 	const id = 'AAAAAAAAAAAAAAAA';
-	const meta = { name: 'n', hostId: 'h', players: [], diceRolls: [], chat: [], fog: [] };
+	const meta = storedMeta();
 	const cmd = (n) => ({ id: n, playerId: 'p', clientId: 'c', seq: n, data: { n } });
 
 	test('a stored snapshot together with commands it covers: the covered ones are ignored by the hub', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);
-		await store.saveMeta(id, { ...meta, hostId: 'h', players: [{ id: 'h', name: 'Dana', host: true, secretHash: 'ab', userId: null, diceState: '' }] });
+		await store.saveMeta(id, meta);
 		for (let n = 1; n <= 5; n++) await store.appendCommand(id, cmd(n));
 		// What a crash between the two steps of a compaction leaves: the snapshot, and the commands it covers.
 		await fs.writeFile(
@@ -507,7 +507,7 @@ describe('the file store', () => {
 		const loaded = await store.load(id);
 		assert.deepEqual(loaded.commands.map((c) => c.id), [4, 5]);
 		assert.equal(loaded.snapshot.uptoId, 3);
-		assert.deepEqual((await fs.readdir(path.join(dir, id))).sort(), ['chat.1.json', 'commands.ndjson', 'diceRolls.1.json', 'fog.1.json', 'meta.json', 'snapshot.json']);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
 	});
 
 	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {
