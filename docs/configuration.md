@@ -127,8 +127,9 @@ the handler at `/portal-api`; in your own server mount it where you like.
   deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
   the last seat leaving) or a seat at it now. `contract: n` is not kept: a table that needs a contract version above the Portal's (`GET
   /portal` answers `contract`, now 1) is refused with 409 when it is opened, changed or imported, before anyone joins. The hub options `autoEndDays` and `autoDeleteDays` are the defaults
-  of a new table: 30 and 30, `null` to turn one off. A table a site opens never gets a default `autoDeleteDays`: the site deletes its tables, or
-  sets it. An hourly sweep applies both through the operator's own End and Delete commands; a table keeps the days it was opened with. A table
+  of a new table: 30 and 30, `null` to turn one off; a browser's table gets the `autoDeleteDays` (it has no sitting to end). A table a site
+  opens never gets a default `autoDeleteDays`: the site deletes its tables, or sets it. An hourly sweep applies both through the operator's
+  own End and Delete commands (a browser's table goes as an empty one does, leaving no id behind); a table keeps the days it was opened with. A table
   with a seat connected is never swept, and a table whose ended sitting's record is not acknowledged is never deleted (the operator
   acknowledges it on the table's page, a site with `POST …/ack`). There are no environment
   variables for these. Tables opened through the API are otherwise kept, and a sitting's End does not delete them. See `docs/spec.md` 4.11.
@@ -164,7 +165,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   to the disk before it is renamed or the write is answered, and its folder after a rename or a new entry, so a confirmed
   change also survives a power loss. A table's folder is then
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
-  delete and the 30-day sweep take the folder whole.
+  delete and the sweep take the folder whole.
 
 ## Sign-in on a standalone Portal
 

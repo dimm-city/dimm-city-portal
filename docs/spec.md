@@ -59,9 +59,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
   functions `load`, `loadMeta`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
-  `createPortalServer` throw. It may also have `setHeld(isHeld)`, which the hub calls once, when it is made:
-  `isHeld(id)` says whether the hub holds that session (in memory or being loaded), and a storage that deletes
-  sessions by itself must leave those alone; storages without it are accepted. Without `storage` the hub is in memory only. `createFileStorage(directory, { retentionMs })`
+  `createPortalServer` throw. Without `storage` the hub is in memory only. `createFileStorage(directory)`
   is exported next to `createPortalServer`.
 - `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
   at which new commands are refused.
@@ -444,7 +442,7 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   the socket does next (creates, joins, goes away); up to `MAX_PLAYERS` per session and 500 sessions, and none
   without `storage`. Nothing else a socket in no session sends is kept. A page that pressed Leave with no
   connection sends it as soon as the connection is back, and creates or joins straight after. `leaveSession` takes an optional ack, called once the leave is handled (bound, loading or not bound); until the page has it, it does not take a `sessionJoined` with `rejoined` for the portal it left. The next request loads again. A load writes nothing to
-  storage (a refused rejoin does not restart the retention clock). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
+  storage (a refused rejoin does not count as activity). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
   the snapshot and the commands after it; the derived numbers (`logBytes`, command sizes and costs,
   `fogBytes`, whether a snapshot is wanted) are worked out again. Ownership starts from the map stored with
   the snapshot (and each seat's token then, `ownersUptoId` = the last command id when the snapshot was
@@ -912,7 +910,7 @@ A room opened through the API has a host seat `host` and no sitting; it is kept 
 (the site's alone, on a room a site opened) begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
 opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone`, `sites` or `people`: only signed-in people, where accounts are on, 4.12) says who may open one.
 An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
-the API are not counted in the `sessions` limit and are not swept by the retention: there is no bound on how many a site opens
+the API are not counted in the `sessions` limit and get no default `autoDeleteDays`: there is no bound on how many a site opens
 other than the operator revoking its key and deleting its rooms; each room is bounded (seats, items, participations, sizes).
 
 **Seats and tickets.** A seat has an incarnation; deleting a seat disconnects its sockets at once and ends its tickets; adding it again
@@ -1564,9 +1562,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (configuration.md, "A table's metadata in parts"), and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
   (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
   commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
-  Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
-  hours on an unreferenced timer, and by a call of `sweep()`; a session the hub holds (in memory, or being loaded)
-  is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
+  The file store deletes nothing by itself: the hub's `sweep` deletes a table, a browser's too, through the hub's own removal. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit; writes still pending then are logged and
   the process exits with code 1, `src/lib/server/shutdown.js`). Several hub processes on one
   directory are not supported.

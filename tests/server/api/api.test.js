@@ -231,13 +231,13 @@ describe('after a restart', () => {
 		assert.ok(!text.includes(site.key), 'a site key is never stored, only its hash');
 	});
 
-	test('a table the API opened is not swept after the retention and is not unloaded away when empty', async () => {
+	test('a site’s table with no autoDeleteDays is not swept however old, and is not unloaded away when empty', async () => {
 		const dir = await tmpDir();
-		const hub = await startApi({ storage: createFileStorage(dir, { retentionMs: 1 }), emptySessionTtlMs: 10 });
+		const hub = await startApi({ storage: createFileStorage(dir), emptySessionTtlMs: 10 });
 		const site = await newSite(hub);
 		await openTable(hub, site, 'long-lived');
 		await settle(60);
-		await createFileStorage(dir, { retentionMs: 1 }).sweep();
+		assert.deepEqual((await hub.hub.sweep(Date.now() + 400 * 24 * 60 * 60 * 1000)).deleted, []);
 		assert.equal((await hub.call(site.key, 'GET', '/rooms/long-lived')).status, 200);
 		assert.ok((await fs.readdir(dir)).some((n) => n !== 'admin.json'), 'its files are still there');
 		await hub.close();

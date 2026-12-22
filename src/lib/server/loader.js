@@ -109,5 +109,5 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		return { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, records: new Map(meta.records) };
 	}
 
-	return { loads, fetchSession, peekSession, loadingOf, loadable };
+	return { fetchSession, peekSession, loadingOf, loadable };
 }

@@ -237,22 +237,18 @@ path answers 404). Pass `authenticate`, `allowedOrigins` and the other options t
 ## Keeping sessions across restarts: `storage`
 
 With `storage`, a session is written as it changes and loaded again the first time someone joins it or
-rejoins it with a seat after a restart. `createFileStorage(directory, { retentionMs })` is exported next to
+rejoins it with a seat after a restart. `createFileStorage(directory)` is exported next to
 `createPortalServer`: one directory per session holding `meta.json`, a file for each part of the metadata, `snapshot.json`
-and `commands.ndjson` (configuration.md, "A table's metadata in parts").
-Sessions unchanged for `retentionMs` (default 30 days) are deleted, at startup and every six hours.
-It also has `sweep()`, which does that once. The sweep leaves alone every session the hub holds (in memory or being
-loaded): the hub tells the store which with `setHeld(isHeld)` when it is made, so a session that is still in use is not
-deleted under it.
+and `commands.ndjson` (configuration.md, "A table's metadata in parts"). It deletes nothing by itself: the hub's hourly
+sweep deletes a table nobody has used for its `autoDeleteDays` (30 by default), a browser's table as well.
 
 ```js
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 createPortalServer(io, { storage: createFileStorage('/var/lib/portal') });
 ```
 
-To keep sessions in your own database, pass an object with these six functions, each returning a promise. If your storage
-deletes old sessions by itself, also give it `setHeld(isHeld)`: the hub calls it once, when it is made, and `isHeld(sessionId)`
-answers true for a session it holds (in memory or being loaded), which your storage must not delete. It is optional.
+To keep sessions in your own database, pass an object with these six functions, each returning a promise. It should
+delete nothing by itself: the hub's sweep removes old tables through `remove`.
 
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null

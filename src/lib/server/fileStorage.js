@@ -5,23 +5,20 @@
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
-import { chmod, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { readSignIns, writeSignIns } from './signins.js';
 import { META_PARTS } from './writers.js';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
-const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
 const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
 /**
- * @param {string} directory - where the sessions are kept; made if it does not exist
- * @param {{ retentionMs?: number }} [options] - `retentionMs`: how long a session may sit unchanged before it is deleted (30 days)
+ * @param {string} directory - where the sessions are kept; made if it does not exist. The hub's sweep deletes the tables nobody
+ * has used for their `autoDeleteDays` (`createPortalServer`); this storage deletes nothing by itself.
  */
-export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_MS } = {}) {
+export function createFileStorage(directory) {
 	mkdirSync(directory, { recursive: true });
 
 	/** The session's directory. An id that is not a plain 16 character id never gets a path. @param {string} id */
@@ -130,32 +127,6 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			return m && m.api !== true ? [{ id, name: m.name, closed: m.closed ?? null, sittingId: m.sittingId, sittingEnded: m.sittingEnded === true, paused: m.paused === true }] : [];
 		});
 	}
-
-	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */
-	let isHeld = () => false;
-
-	/** Delete every session nobody has changed for `retentionMs`, except the ones the hub holds. */
-	async function sweep() {
-		for (const name of await readdir(directory).catch(() => /** @type {string[]} */ ([]))) {
-			if (!SESSION_ID_PATTERN.test(name)) continue;
-			try {
-				if (isHeld(name)) continue;
-				let newest = (await stat(path.join(directory, name))).mtimeMs;
-				for (const file of FILES) {
-					const info = await stat(path.join(directory, name, file)).catch(() => null);
-					if (info) newest = Math.max(newest, info.mtimeMs);
-				}
-				// A table a site opened through the API is the site's to delete.
-				if (Date.now() - newest > retentionMs && (await readJson(path.join(directory, name, 'meta.json')).catch(() => null))?.api === true) continue;
-				if (Date.now() - newest > retentionMs && !isHeld(name)) await rm(path.join(directory, name), { recursive: true, force: true });
-			} catch (e) {
-				console.error('Portal storage sweep failed', e);
-			}
-		}
-	}
-
-	sweep();
-	setInterval(() => sweep(), SWEEP_EVERY_MS).unref();
 
 	return {
 		/** The data folder, where accounts (accounts/) keep their own files. */
@@ -278,11 +249,6 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
 		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
 		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
-		sweep,
-		browserTables,
-		/** @param {(id: string) => boolean} held */
-		setHeld(held) {
-			isHeld = held;
-		}
+		browserTables
 	};
 }

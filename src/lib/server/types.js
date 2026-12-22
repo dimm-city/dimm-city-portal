@@ -144,7 +144,6 @@
  * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
  * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
  * @property {(sessionId: string) => Promise<void>} remove
- * @property {(isHeld: (sessionId: string) => boolean) => void} [setHeld] - optional; given once, when the hub is made: a storage that deletes sessions by itself leaves alone every id `isHeld` says is held (in memory or being loaded)
  */
 
 export {};

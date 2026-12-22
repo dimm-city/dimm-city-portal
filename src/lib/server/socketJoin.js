@@ -21,7 +21,7 @@ import { randomBytes } from 'crypto';
  * @param {{
  *   tables: ReturnType<typeof import('./tables.js').createTables>,
  *   users: import('./middlewares.js').Users,
- *   policy: { guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', privateForGuests: boolean },
+ *   policy: { guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', privateForGuests: boolean, autoDeleteDays: number|null },
  *   rules: { sessions: number, addressShare: number, createSession: Rule|null, joinSession: Rule|null },
  *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,
  *   writing: ReturnType<typeof import('./writers.js').createWriters>,
@@ -77,7 +77,7 @@ export function createJoinHandlers({ tables, users, policy, rules, ruleSets, wri
 				owner: null,
 				invites: true,
 				autoEndDays: null,
-				autoDeleteDays: null,
+				autoDeleteDays: policy.autoDeleteDays,
 				privateForGuests: policy.privateForGuests,
 				activeAt: Date.now(),
 				targets: new Map(),
