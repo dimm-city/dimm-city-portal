@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, joinSession } from '../helpers/portal.js';
+import { createSession, joinSession, toasts } from '../helpers/portal.js';
 
 // What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
 
@@ -20,4 +20,12 @@ test('the host’s toolbar has one way to the invite link: no settings button th
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	await expect(host.getByRole('button', { name: /^invite$/i })).toHaveCount(1);
 	await expect(host.getByRole('button', { name: /^settings$/i })).toHaveCount(0);
+});
+
+test('invite says the link was copied, and the link is what was copied', async ({ participant, app }) => {
+	const host = await participant('host', { permissions: ['clipboard-read', 'clipboard-write'] });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	await host.getByRole('button', { name: /^invite$/i }).click();
+	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('Invite link copied.');
+	expect(await host.evaluate(() => navigator.clipboard.readText())).toContain(`session=${id}`);
 });

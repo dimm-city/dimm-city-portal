@@ -1066,7 +1066,7 @@ export function copySessionUrl() {
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
 	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
-			toast.push(`Send this URL to the player(s) you would like to invite: ${sessionUrl}`, {});
+			toast.push('Invite link copied.', {});
 		},
 		() => {
 			toast.push(`Failed to copy the invite link. Share it by hand: ${sessionUrl}`, {
