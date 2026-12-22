@@ -417,6 +417,10 @@ There is no other trigger.
 `playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
 `newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `itemChanged(item)`, `itemRemoved({ id })` (4.10), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
+`targetNotice({ target, text })` goes to the seat that plays a participation, and to it alone, when someone else changed it: the
+rule set's `notice` for an action, "Received <gift>." for a Give. The page shows it once as a toast, under the character's name.
+The one who did it is sent nothing; a value correction is the owner's alone, so it tells nobody.
+
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
 
 **When a seat ends, the hub says why.** Just before it lets a connection go because its seat has ended, the hub sends it the

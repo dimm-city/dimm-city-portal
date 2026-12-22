@@ -1,6 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, SHEET, START, testRuleSet, opId, ticketFor } from './recordFixtures.js';
+import { received, until } from '../fixtures.js';
 import { startApi, newSite, openTable } from '../apiFixtures.js';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
@@ -97,6 +98,28 @@ describe('actions computed by the rule set', () => {
 });
 
 describe('an award, a spend and rolls', () => {
+	test('the owner is told in words what someone else changed: the rule set\u2019s words for an action, the Portal\u2019s for a gift; the one who did it is not', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		await t.register('hero');
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const host = await t.sit('host', 1, 'p-host');
+		const said = () => received(ana, 'targetNotice').map(([n]) => n);
+		assert.equal((await t.act('hero', 'test/award', { input: { credits: 2 } }, t.asHost())).status, 200);
+		await until(() => said().length === 1, 'the award told');
+		assert.equal((await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, { gifts: [{ id: 'lamp', name: 'Lamp', data: {} }] })).status, 200);
+		assert.equal((await t.table.send('POST', `/sittings/${t.table.sitting}/gifts/lamp/give`, { target: 'hero' })).status, 200);
+		await until(() => said().length === 2, 'the gift told');
+		assert.deepEqual(said(), [{ target: 'hero', text: 'Awarded 2 credits.' }, { target: 'hero', text: 'Received Lamp.' }]);
+		// The owner's own change tells nobody, and the host who acted is not told what they did.
+		assert.equal((await t.act('hero', 'test/spend', { input: { credits: 1 } })).status, 200);
+		assert.equal((await t.table.send('POST', '/targets/hero/values', { expect: 3, set: { ap: 1 } }, t.asAna())).status, 200);
+		await t.pause();
+		assert.equal(said().length, 2);
+		assert.equal(received(host, 'targetNotice').length, 0);
+		assert.ok(!(await t.read()).text.includes('Awarded'), 'the words are in no record line');
+	});
+
 	test('an award and a spend with no site call: the host awards, the owner spends, each computed on the Portal and recorded with its real actor', async () => {
 		const t = await world();
 		await t.register('hero');

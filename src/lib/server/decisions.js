@@ -31,7 +31,7 @@ import { randomInt } from 'crypto';
  * }} deps
  */
 export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
-	const { broadcastPlayers, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget } = sockets;
+	const { broadcastPlayers, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
 	function actionWho(session, action) {
@@ -69,6 +69,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			apply() {
 				session.targets = targets;
 				tellTarget(session, decided.before, after);
+				if (decided.notice && !owns(caller, after)) tellOwner(session, after, decided.notice);
 			}
 		};
 	}
@@ -260,7 +261,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 	 * Give one prepared gift: the participation's sheet as the rule set's `give` leaves it, recorded as `gift.give`. Its values and
 	 * revision do not change. @param {SessionRecord} session @param {Record<string, any>} p
 	 */
-	function decideGive(session, p) {
+	function decideGive(session, p, /** @type {Caller} */ caller) {
 		const decided = decideGift(session, p, ruleSetOf(session));
 		if ('error' in decided) return decided;
 		const { before, after, targets, gift } = decided;
@@ -271,6 +272,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			apply() {
 				session.targets = targets;
 				tellTarget(session, before, after);
+				if (!owns(caller, after)) tellOwner(session, after, `Received ${gift.name}.`);
 				tellGifts(session);
 			}
 		};

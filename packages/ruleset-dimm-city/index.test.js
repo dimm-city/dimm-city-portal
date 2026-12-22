@@ -104,18 +104,18 @@ describe('adjust-spend, spend, award and adjust', () => {
 	});
 	test('the host awards by name, with a note', () => {
 		const input = { dreamCredits: 2, note: 'a clever plan' };
-		assert.deepEqual(act('dimm-city/award', { before: BEFORE, input }), { result: { hp: 6, ap: 4, dreamCredits: 5 } });
+		assert.deepEqual(act('dimm-city/award', { before: BEFORE, input }), { result: { hp: 6, ap: 4, dreamCredits: 5 }, notice: 'Awarded 2 Dream Credits. Note: a clever plan' });
 		for (const bad of [{}, { note: 'x' }, { dreamCredits: 0 }, { dreamCredits: -1 }, { xp: 1 }, { dreamCredits: 1, note: 5 }]) assert.ok(act('dimm-city/award', { before: BEFORE, input: bad }).error, JSON.stringify(bad));
 	});
 	test('the host adjusts with a note, no overdraft', () => {
 		const input = { debit: { hp: 2 }, note: 'house rule' };
-		assert.deepEqual(act('dimm-city/adjust', { before: BEFORE, input }), { result: { hp: 4, ap: 4, dreamCredits: 3 } });
+		assert.deepEqual(act('dimm-city/adjust', { before: BEFORE, input }), { result: { hp: 4, ap: 4, dreamCredits: 3 }, notice: '2 HP taken away. Note: house rule' });
 		assert.ok(act('dimm-city/adjust', { before: BEFORE, input: { debit: { hp: 2 } } }).error);
 		assert.ok(act('dimm-city/adjust', { before: BEFORE, input: { ...input, reason: 'x' } }).error, 'an unasked key');
 		assert.equal(act('dimm-city/adjust', { before: BEFORE, input: { debit: { hp: 7 }, note: 'x' } }).status, 409);
 	});
 	test('damage takes HP: { amount }, a whole amount from 1, never below zero', () => {
-		assert.deepEqual(act('dimm-city/damage', { before: { hp: 7, ap: 2, dreamCredits: 1 }, input: { amount: 3 } }), { result: { hp: 4, ap: 2, dreamCredits: 1 } });
+		assert.deepEqual(act('dimm-city/damage', { before: { hp: 7, ap: 2, dreamCredits: 1 }, input: { amount: 3 } }), { result: { hp: 4, ap: 2, dreamCredits: 1 }, notice: 'Took 3 HP of damage.' });
 		assert.equal(act('dimm-city/damage', { before: BEFORE, input: { amount: 7 } }).status, 409);
 		for (const input of [{}, { amount: 0 }, { amount: 1.5 }, { amount: 1, note: 'x' }]) assert.ok(act('dimm-city/damage', { before: BEFORE, input }).error, JSON.stringify(input));
 	});
@@ -177,6 +177,11 @@ describe('add and remove', () => {
 		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
 		assert.equal(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).status, 409, 'gear is handed out with Give');
 		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
+	});
+	test('the owner is told what was added or taken off, by the entry\u2019s name (M18)', () => {
+		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-9' }).notice, 'Ability added: Ping.');
+		assert.equal(run('dimm-city/add', { kind: 'effect', ref: 'Bleeding' }).notice, 'Effect added: Bleeding.');
+		assert.equal(run('dimm-city/remove', { kind: 'ability', ref: 'ab-207' }).notice, 'Ability removed: Ghost Step.');
 	});
 	test('an effect is plain text', () => {
 		assert.deepEqual(run('dimm-city/add', { kind: 'effect', ref: 'Bleeding' }).data.effects, [{ text: 'Bleeding', entryId: 'op-1' }]);

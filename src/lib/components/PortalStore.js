@@ -362,6 +362,7 @@ export function connectPortal(config = {}) {
 	s.on('targetChanged', onTargetChanged);
 	s.on('targetRemoved', onTargetRemoved);
 	s.on('targetShown', onTargetShown);
+	s.on('targetNotice', onTargetNotice);
 	s.on('giftsChanged', (/** @type {{ gifts?: any[] }} */ data) => gifts.set(Array.isArray(data?.gifts) ? [...data.gifts] : []));
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
@@ -808,6 +809,17 @@ function onTargetShown(shown) {
 	if (own?.mine) return; // the owner's panel already says it was shown
 	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? own?.basics);
 	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
+}
+
+/**
+ * Someone else changed this seat's own character: the hub says what in words (the rule set's for its actions, its own for a gift
+ * or a direct edit), said once under the character's name. @param {{ target?: string, text?: string }} notice
+ */
+function onTargetNotice(notice) {
+	if (!get(sessionId) || typeof notice?.text !== 'string') return;
+	const own = get(targets).find((t) => t.id === notice.target);
+	const name = nameOf(get(ruleSet)?.views?.participation, own?.basics);
+	toast.push(name ? `${name}: ${notice.text}` : notice.text, {});
 }
 
 /** Give one of the sitting's prepared gifts to a present participation, in the host's own name. Never rejects. @param {string} gift @param {string} target */

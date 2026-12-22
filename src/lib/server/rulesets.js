@@ -190,11 +190,14 @@ export function decideAction({ rules, target, p, roll, gifts }) {
 		const refused = refusalOf(done);
 		if (refused) return refused;
 		if (!resultOk(done?.result, target.values)) return { error: 'The rule set gave values that are not the participation\u2019s.', status: 500 };
+		if (done.notice !== undefined && typeof done.notice !== 'string') return { error: 'The rule set gave words that are not text.', status: 500 };
 		const after = withValues(target, { ...done.result });
 		return {
 			before: target,
 			after,
 			data: done.data,
+			// What the owner is told when someone else did it: the rule set's words, never recorded
+			notice: done.notice?.trim().slice(0, MAX_ERROR_LENGTH) || null,
 			answer: { ok: true, target: target.id, rev: after.rev, values: after.values, rolls },
 			record: { type: 'action', target: target.id, data: { action: p.action, ...(p.ref ? { ref: p.ref } : {}), input, rolls, rev: after.rev, before: target.values, result: after.values } }
 		};

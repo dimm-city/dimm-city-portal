@@ -52,7 +52,10 @@ checked: replay it from the record alone (`before`, the sheet named by `ref`, th
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
 same names, each a finite number, and nothing else. Or it returns `{ error, status? }`, a refusal that changes and
 records nothing and answers the caller alone with its words (cut to 300 characters) and its status (a 4xx; any
-other is 400). The page shows the words as they are, to the person who asked, so they are the rule set's to write in plain
+other is 400). An accepted action may also return `notice`, a sentence (at most 300 characters, never recorded) that the
+participation's seat is sent as `targetNotice({ target, text })` when someone else took the action (Dimm City's award, damage,
+adjust, add and remove say what changed: "Awarded 2 Dream Credits. Note: a clever plan"); a notice that is not text is a 500.
+The page shows the words as they are, to the person who asked, so they are the rule set's to write in plain
 words for the people at the table: a value by its label, not its field name ("Not enough AP: Step through costs 2 and the
 character has 1."), never a field name or the shape of an input. The input is recorded as it was asked: a rule set accepts it or refuses it, it never rewrites it,
 so a retry is known by its record line. A result of another shape, a throw or a promise is a 500 that changes

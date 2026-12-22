@@ -157,7 +157,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 			case 'gifts.put':
 				return writeOp(session, caller, command, 'gifts.put', p, 'active', () => decideGifts(session, p));
 			case 'gifts.give':
-				return writeOp(session, caller, command, 'gift.give', p, 'active', () => decideGive(session, p));
+				return writeOp(session, caller, command, 'gift.give', p, 'active', () => decideGive(session, p, caller));
 			case 'targets.put':
 			case 'targets.delete':
 			case 'targets.audience':

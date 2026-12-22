@@ -86,6 +86,17 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
+	 * Tell the seat that plays a participation, in words, what someone else changed on it (`targetNotice`): sent to that seat's
+	 * sockets alone, never stored. @param {SessionRecord} session @param {import('./targets.js').Target} target @param {string} text
+	 */
+	function tellOwner(session, target, text) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat?.id === target.seat && seat.incarnation === target.incarnation) s.emit('targetNotice', { target: target.id, text });
+		}
+	}
+
+	/**
 	 * A player shows their own participation's sheet, once, to every other seat connected now (`targetShown`). Nothing is stored or
 	 * recorded and no audience changes: a later join, a reconnect or a replacement is sent nothing of it, and no file is granted.
 	 * @param {SessionRecord} session @param {import('./callers.js').Caller} caller @param {unknown} id
@@ -341,5 +352,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, showTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, tellOwner, showTarget, tellHostSnapshotWanted };
 }

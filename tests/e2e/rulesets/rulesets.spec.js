@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { layoutProblems, state } from '../helpers/portal.js';
+import { layoutProblems, state, toasts } from '../helpers/portal.js';
 
 // A table that plays by a rule set (docs/contract-design.md, section 10, step 6): the characters at the table are drawn from the
 // rule set's views, with their live values, and each seat runs the actions it may. The site's own part (registering the
@@ -130,6 +130,9 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'dreamCredits')).toHaveText('3');
 	await expect(value(host, 'dreamCredits')).toHaveText('3');
 	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toHaveCount(0);
+	// The owner is told what the host did, once, in the rule set's words; the host who did it is not (M18)
+	await expect.poll(() => toasts(ana)).toContain('Rook: Awarded 2 Dream Credits. Note: a clever plan');
+	expect((await toasts(host)).filter((t) => t.includes('Awarded'))).toEqual([]);
 
 	// Another seat sees the name and nothing else of the character.
 	await expect(bo.locator('[data-target="rook"] strong').first()).toHaveText('Rook');

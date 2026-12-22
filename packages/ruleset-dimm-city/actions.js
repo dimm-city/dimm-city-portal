@@ -19,6 +19,12 @@ const refuse = (/** @type {string} */ error, status = 400) => ({ error, status }
 
 /** A value as people read it: its label (AP, Dream Credits), not its field name. @param {string} name */
 const word = (name) => VALUES.find((v) => v.field === name)?.label ?? name;
+/** Amounts in words: "2 Dream Credits and 1 AP". @param {Record<string, number>} amounts */
+const inWords = (amounts) => Object.entries(amounts).map(([name, n]) => `${n} ${word(name)}`).join(' and ');
+/** A note after the words, when there is one. @param {unknown} note */
+const noted = (note) => (said(note) ? ` Note: ${/** @type {string} */ (note).trim()}` : '');
+/** The word for a kind of sheet entry, as the owner is told it. */
+const KIND_WORDS = { ability: 'Ability', aug: 'Aug', gear: 'Gear', effect: 'Effect' };
 /** The keys of an input that an action does not take. @param {unknown} input @param {(key: string) => boolean} takes */
 const extra = (input, takes) => (plain(input) ? Object.keys(input).filter((k) => !takes(k)) : []);
 
@@ -127,7 +133,8 @@ export const actions = {
 			const more = extra(input, (k) => k === 'amount');
 			if (more.length) return unasked(more);
 			if (!whole(input?.amount) || input.amount < 1) return refuse('Damage is a whole number, 1 or more.');
-			return debited(before, { hp: input.amount }, 'the damage is');
+			const done = debited(before, { hp: input.amount }, 'the damage is');
+			return done.error ? done : { ...done, notice: `Took ${input.amount} HP of damage.` };
 		}
 	},
 	/** The host gives values: `{ dreamCredits: 2, note? }`, each a whole amount from 1. */
@@ -144,7 +151,7 @@ export const actions = {
 				if (!whole(given[name]) || given[name] < 1) return refuse(`${word(name)} is awarded in whole numbers, 1 or more.`);
 				result[name] += given[name];
 			}
-			return { result };
+			return { result, notice: `Awarded ${inWords(given)}.${noted(note)}` };
 		}
 	},
 	/** The host takes values from a participation, with a note: `{ debit, note }`, one operation, no approval. */
@@ -154,7 +161,8 @@ export const actions = {
 			const more = extra(input, (k) => k === 'debit' || k === 'note');
 			if (more.length) return unasked(more);
 			if (!said(input?.note)) return refuse('Say why in the note.');
-			return debited(before, input.debit, 'this takes');
+			const done = debited(before, input.debit, 'this takes');
+			return done.error ? done : { ...done, notice: `${inWords(input.debit)} taken away.${noted(input.note)}` };
 		}
 	},
 	/**
@@ -169,6 +177,7 @@ export const actions = {
 			if (found.error) return found;
 			const { list, ref, entries } = found;
 			let entry;
+			let name = ref;
 			if (list === 'effects') entry = { text: ref, entryId: op };
 			else {
 				const gift = gifts.find((/** @type {any} */ g) => g.id === ref);
@@ -177,8 +186,9 @@ export const actions = {
 					return refuse('That card is not an ability this sheet can take: it is not an ability, or the sheet has it already.', 409);
 				}
 				entry = { ...gift.data, entryId: op, gift: gift.id };
+				name = gift.name;
 			}
-			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] } };
+			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] }, notice: `${KIND_WORDS[input.kind]} added: ${name}.` };
 		}
 	},
 	/** The host takes an ability, an aug, a piece of gear or an effect off the sheet: `{ kind, ref }`, the card's reference or the effect's text; one entry. */
@@ -190,7 +200,9 @@ export const actions = {
 			const { list, ref, entries } = found;
 			const at = entries.findIndex((/** @type {any} */ e) => (list === 'effects' ? e?.text === ref : named(e, ref)));
 			if (at < 0) return refuse('That is not on the sheet.', 404);
-			return { result: before, data: { ...sheet.data, [list]: entries.filter((/** @type {unknown} */ _e, /** @type {number} */ i) => i !== at) } };
+			const gone = entries[at];
+			const name = list === 'effects' ? ref : gone.name || ref;
+			return { result: before, data: { ...sheet.data, [list]: entries.filter((/** @type {unknown} */ _e, /** @type {number} */ i) => i !== at) }, notice: `${KIND_WORDS[input.kind]} removed: ${name}.` };
 		}
 	}
 };
