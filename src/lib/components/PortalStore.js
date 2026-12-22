@@ -1526,16 +1526,18 @@ function describeRoll(roll) {
 }
 
 /**
- * The line shown for a roll, for example `Ari rolled Lucid (Lucid carried over): Success (15), kept 15 of 15, 6. You do it.`
- * What the next roll will be is told only on a roll that has an outcome.
+ * The one line a roll is told in, in the toast and in the list: `Morgan rolled 2d20: 4 + 13 = 17.`, or
+ * `Ari rolled Lucid (Lucid carried over): 6, 15, kept 15. Success. You do it.` What the next roll will be is
+ * told only on a roll that has an outcome.
  * @param {ReturnType<typeof describeRoll>} r
  */
-function rollText(r) {
-	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: `;
-	text += [r.outcome, `(${r.kept})`].filter(Boolean).join(' ');
-	if (r.dice.length > 1) text += r.picked ? `, kept ${r.kept} of ${r.dice.join(', ')}` : `, from ${r.dice.join(', ')}`;
-	if (r.description) text += `. ${r.description}.`;
-	if (r.next && r.outcome) text += `${r.description ? ' ' : '. '}Next roll is ${r.next}.`;
+export function rollText(r) {
+	const numbers =
+		r.dice.length < 2 ? `${r.kept}` : r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')} = ${r.kept}`;
+	let text = `${r.playerName} rolled ${r.name}${r.note ? ` (${r.note})` : ''}: ${numbers}.`;
+	if (r.outcome) text += ` ${r.outcome}.`;
+	if (r.description) text += ` ${r.description}.`;
+	if (r.next && r.outcome) text += ` Next roll is ${r.next}.`;
 	return text;
 }
 

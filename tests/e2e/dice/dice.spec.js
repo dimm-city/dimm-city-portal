@@ -67,7 +67,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// A roll is shown when the dice settle, or after 6 seconds when they cannot; on a busy
 	// machine that takes longer.
-	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: (${OUTCOMES}) \\(\\d+\\), kept \\d+ of \\d+, \\d+\\.`);
+	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: \\d+, \\d+, kept \\d+\\. (${OUTCOMES})\\.`);
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
 	for (const page of [host, ari, bo]) {
 		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
@@ -86,9 +86,8 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	expect(changes.at(-1).disabled).toBe(false);
 	expect(await diceButtonChanges(bo)).toEqual([]);
 
-	// The roll is in the recent list.
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Ari');
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
+	// The roll is in the recent list, in the toast's own words (Minor 6).
+	await expect(bo.getByRole('list', { name: 'Recent rolls' }).getByRole('listitem').first()).toHaveText((await rolled(bo))[0]);
 });
 
 test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
