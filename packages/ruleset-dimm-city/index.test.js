@@ -179,7 +179,8 @@ describe('add and remove', () => {
 	const GIFTS = [
 		{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
 		{ id: 'ab-207', name: 'Ghost Step', data: { abilityId: 'ab-207', revision: 3, name: 'Ghost Step', actions: [] } },
-		{ id: 'aug-1', name: 'Eye', data: { name: 'Eye' } }
+		{ id: 'aug-1', name: 'Eye', data: { cyberneticId: 4, name: 'Eye' } },
+		{ id: 'rope', name: 'Rope', data: { id: 7, kind: 'gear', name: 'Rope' } }
 	];
 	const run = (name, input, sheet = SHEET) => act(name, { before: BEFORE, sheet, input, op: 'op-1', gifts: GIFTS });
 
@@ -192,7 +193,8 @@ describe('add and remove', () => {
 		assert.deepEqual(ability.result, BEFORE);
 		assert.deepEqual(ability.data.cards.at(-1), { ...GIFTS[0].data, entryId: 'op-1', gift: 'ab-9' });
 		assert.equal(ability.data.cards.length, 2);
-		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ cyberneticId: 4, name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'rope' }), { error: 'That card is not an aug.', status: 409, field: 'ref' }, 'a gear card is no aug');
 		assert.equal(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).status, 409, 'gear is handed out with Give');
 		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
 	});

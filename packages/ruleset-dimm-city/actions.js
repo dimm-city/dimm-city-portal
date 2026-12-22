@@ -186,6 +186,8 @@ export const actions = {
 				if (list === 'cards' && (typeof gift.data?.abilityId !== 'string' || entries.some((/** @type {any} */ e) => e?.abilityId === gift.data.abilityId))) {
 					return refuse('That card is not an ability this sheet can take: it is not an ability, or the sheet has it already.', 409);
 				}
+				// An aug card carries its `cyberneticId`; gear does not, and is handed out with Give
+				if (list === 'augs' && gift.data?.cyberneticId === undefined) return refuse('That card is not an aug.', 409, 'ref');
 				entry = { ...gift.data, entryId: op, gift: gift.id };
 				name = gift.name;
 			}

@@ -8,7 +8,7 @@ import { getRaw } from '../apiFixtures.js';
 const dc = SAMPLES['dimm-city'];
 const GIFTS = [
 	{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
-	{ id: 'eye', name: 'Eye', data: { name: 'Eye', codex: 'aug/eye' } },
+	{ id: 'eye', name: 'Eye', data: { cyberneticId: 4, name: 'Eye', codex: 'aug/eye' } },
 	{ id: 'lamp', name: 'Lamp', data: { name: 'Lamp', codex: 'item/lamp' } }
 ];
 
@@ -57,6 +57,8 @@ describe('adding and removing sheet entries', () => {
 		assert.equal((await t.host('dimm-city/add', { kind: 'aug', ref: 'nope' })).status, 404);
 		assert.equal((await t.host('dimm-city/remove', { kind: 'aug', ref: 'eye' })).status, 404);
 		assert.equal((await t.host('dimm-city/add', { kind: 'ability', ref: 'eye' })).status, 409);
+		const gearAsAug = await t.host('dimm-city/add', { kind: 'aug', ref: 'lamp' });
+		assert.deepEqual([gearAsAug.status, gearAsAug.body?.field], [409, 'ref'], 'a gear card is no aug');
 		assert.deepEqual(await t.sheet(), dc.sheet.data);
 		const bare = await table(dc);
 		ctx.after(() => bare.close());

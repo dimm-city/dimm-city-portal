@@ -9,7 +9,7 @@ import { commandOf, optionsOf, removalOf } from '../../../src/lib/components/par
 const dc = SAMPLES['dimm-city'];
 const GIFTS = [
 	{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
-	{ id: 'eye', name: 'Eye', data: { name: 'Eye' } }
+	{ id: 'eye', name: 'Eye', data: { cyberneticId: 4, name: 'Eye' } }
 ];
 
 const LAMP = { name: 'Lamp', id: 'p-1' };

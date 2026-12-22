@@ -176,7 +176,7 @@ result below zero (409):
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 - `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug` or `effect` (gear is handed out with Give only; `gear` is a 409). For the first two `ref` is the id of a
   prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of
-  `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet. An effect's `ref` is its
+  `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet, an aug a `cyberneticId` (else a 409 at `ref`). An effect's `ref` is its
   text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
 - `dimm-city/remove` (host): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
   An unknown entry or prepared card is a 404.
