@@ -30,7 +30,8 @@ export function createRoomStorage(given, { isApiRoom }) {
 	const storage = given && {
 		load: (/** @type {string} */ id) => given.load(keyOf(id)),
 		loadMeta: (/** @type {string} */ id) => given.loadMeta(keyOf(id)),
-		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta) => given.saveMeta(keyOf(id), meta),
+		// `durable`: synced before it resolves (`diskFiles.js`): a write a site or a host relies on surviving a power loss.
+		saveMeta: (/** @type {string} */ id, /** @type {Record<string, any>} */ meta, /** @type {boolean} */ durable) => given.saveMeta(keyOf(id), meta, durable),
 		appendCommand: (/** @type {string} */ id, /** @type {Command} */ command) => given.appendCommand(keyOf(id), command),
 		saveSnapshot: (/** @type {string} */ id, /** @type {Record<string, any>} */ snapshot) => given.saveSnapshot(keyOf(id), snapshot),
 		// Optional: a storage that cannot keep files refuses them.
@@ -49,8 +50,7 @@ export function createRoomStorage(given, { isApiRoom }) {
 		loadSignIns: given.loadSignIns?.bind(given),
 		saveSignIns: given.saveSignIns?.bind(given),
 		// Optional: the stored tables a browser opened, for the operator's list; they are stored under their own ids.
-		browserTables: given.browserTables?.bind(given),
-		setHeld: given.setHeld ? (/** @type {(id: string) => boolean} */ held) => given.setHeld(held) : undefined
+		browserTables: given.browserTables?.bind(given)
 	};
 	/** The bytes of a table's files: in storage, or in memory when there is no storage; null for a storage that cannot keep them. @type {{ put: (room: string, id: string, bytes: Buffer) => Promise<void>, get: (room: string, id: string) => Promise<Buffer|null>, drop: (room: string, id: string) => Promise<void> }|null} */
 	const fileBytes = !storage
@@ -87,5 +87,5 @@ export function createRoomStorage(given, { isApiRoom }) {
 			: null;
 	/** Whether a sitting's record can be kept: always in memory, and by a storage that has the record calls. */
 	const keepsRecords = !storage || !!(storage.appendRecord && storage.loadRecord && storage.removeRecord);
-	return { keyOf, storage, fileBytes, keepsRecords };
+	return { storage, fileBytes, keepsRecords };
 }

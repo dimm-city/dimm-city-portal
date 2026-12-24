@@ -1,14 +1,15 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems } from '../helpers/portal.js';
 
-test('at 375 px wide a player still has a visible Roll Dice button', async ({ participant, app }) => {
+test('at 375 px wide a player still has a visible Roll dice button', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await expect(ari.getByRole('button', { name: 'Roll Dice', exact: true })).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Player Token' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Roll dice', exact: true })).toBeVisible();
+	// Leave table stands in More on a phone (toolbar-phone.spec.js)
+	await expect(ari.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Player token' })).toBeVisible();
 });
 
 /** The form is on the page, and nothing runs past the window. */
@@ -32,13 +33,13 @@ for (const width of [375, 700, 1100, 1280]) {
 		const viewport = { width, height: 700 };
 		const host = await participant('host', { viewport });
 		await host.goto(app.url);
-		await expectFormFits(host, 'Open a table');
+		await expectFormFits(host, 'Create a table');
 		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 		await expectFits(host);
 
 		const ari = await participant('ari', { viewport });
 		await ari.goto(`${app.url}/?mode=join&session=${id}`);
-		await expectFormFits(ari, 'Join a table');
+		await expectFormFits(ari, 'Join Friday Game');
 		await joinIn(ari, 'Ari');
 		await expectFits(ari);
 	});
@@ -69,7 +70,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await ari.keyboard.press('Escape');
 
 	// A roll: the message is inside the window and carries the whole name, and so does the list of rolls.
-	await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
 	const toastFit = () =>
 		ari.evaluate((n) => {
@@ -96,7 +97,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 		)
 		.toBe('fits');
 
-	await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	const rolls = ari.getByRole('list', { name: 'Recent rolls' });
 	const row = rolls.locator('li', { hasText: name });
 	await expect(row).toBeVisible();
@@ -107,6 +108,8 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	}));
 	expect(fit.over, JSON.stringify(fit)).toBe(0);
 	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.box);
+	// The list is not cut off in a scroll box of its own inside the menu, which scrolls as a whole (Minor 7)
+	expect(await rolls.evaluate((l) => [l.scrollHeight - l.clientHeight, getComputedStyle(l).overflowY])).toEqual([0, 'visible']);
 });
 
 test('the dialog opens with the library\'s own entrance, and the page asks for no animation stylesheet', async ({ participant, app }) => {
@@ -125,7 +128,7 @@ test('the dialog opens with the library\'s own entrance, and the page asks for n
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
-	await host.getByRole('button', { name: 'players', exact: true }).click();
+	await host.getByRole('button', { name: 'Players', exact: true }).click();
 	await expect(host.locator('dialog[open]')).toBeVisible();
 	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
@@ -135,11 +138,11 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const viewport = { width: 320, height: 700 };
 	const host = await participant('host', { viewport });
 	await host.goto(app.url);
-	await expectFormFits(host, 'Open a table');
+	await expectFormFits(host, 'Create a table');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
-	await expectFormFits(ari, 'Join a table');
+	await expectFormFits(ari, 'Join Friday Game');
 });
 
 test('a wrapped heading has room: the title\'s lines stand clear of each other at every width', async ({ participant, app }) => {
@@ -162,7 +165,7 @@ test('a name of 60 characters without a space wraps in the chat panel', async ({
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, name);
-	await ari.getByRole('button', { name: /^chat/ }).click();
+	await ari.getByRole('button', { name: /^Chat/ }).click();
 	await ari.getByRole('textbox', { name: 'Message', exact: true }).fill('hello');
 	await ari.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
 	const who = ari.getByRole('log', { name: 'Chat messages' }).locator('.who');
@@ -230,7 +233,7 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 
 	await createSession(page, app.url, 'Dana', 'Friday Game');
 	expect(await pageWidth(page)).toBe(375);
-	await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await expect(page.locator('.dice-menu')).toBeVisible();
 	expect(await pageWidth(page)).toBe(375);
 	const menu = await page.locator('.dice-menu').boundingBox();
@@ -284,7 +287,7 @@ for (const width of [375, 1440]) {
 		await page.goto(app.url);
 		const seen = [];
 		// focus() from a script is not keyboard focus: one Tab back and forth after it makes it so
-		await page.getByLabel('Your Name').focus();
+		await page.getByLabel('Your name').focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 4; i++) {
@@ -292,7 +295,8 @@ for (const width of [375, 1440]) {
 			await page.keyboard.press('Tab');
 		}
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		await page.locator('.toolbar-button').first().focus();
+		// The first button shown: on a phone the first ones stand in More
+		await page.locator('.toolbar-button:visible').first().focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 10; i++) {
@@ -373,7 +377,8 @@ for (const width of [375, 1440]) {
 		// js-draw thinks a row that runs past its box scrolls, and then moves the names and the buttons
 		await expect(page.locator('.toolbar-tool-row')).not.toHaveClass(/has-scroll/);
 		const toolbarBottom = (await page.locator('.toolbar-root').boundingBox()).y + (await page.locator('.toolbar-root').boundingBox()).height;
-		for (const name of ['End Session', 'Eraser']) {
+		// On a phone End session stands in More
+		for (const name of [width > 600 ? 'End session' : 'Undo', 'Eraser']) {
 			const button = page.getByRole('button', { name, exact: true });
 			await button.hover();
 			const label = button.locator('label');
@@ -387,12 +392,14 @@ for (const width of [375, 1440]) {
 }
 
 for (const text of [1, 2]) {
-	test(`at ${text * 100}% text the End Session question shows whole, and its body is no Tab stop`, async ({ participant, app }) => {
+	test(`at ${text * 100}% text the End session question shows whole, and its body is no Tab stop`, async ({ participant, app }) => {
 		// manualConfirm: the question waits for an answer instead of the test fixture's automatic yes
 		const page = await participant('ask', { viewport: { width: 375, height: 700 }, manualConfirm: true });
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		await page.getByRole('button', { name: 'End Session' }).click();
+		// At 375 px End session stands in More
+		await page.getByRole('button', { name: 'More', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'End session' }).click();
 		const body = page.locator('dialog[open] .dcg-dialog__body');
 		await expect(body).toBeVisible();
 		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));
@@ -421,7 +428,7 @@ test('at 1440 px and twice the text size the dice and fog menus fit js-draw\'s p
 	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
 	await largeText(page);
 	await createSession(page, app.url, 'Dana', 'Friday Game');
-	for (const [button, menu] of [['Roll Dice', '.dice-menu'], ['Fog of war', '.fog-menu']]) {
+	for (const [button, menu] of [['Roll dice', '.dice-menu'], ['Fog of war', '.fog-menu']]) {
 		await page.getByRole('button', { name: button, exact: true }).click();
 		await expect(page.locator(menu)).toBeVisible();
 		const fits = await page.locator(menu).evaluate((m) => {
@@ -456,4 +463,22 @@ test('on a 320 px phone at twice the text size the Pen menu opens under the tool
 	// It scrolls to its last control
 	await menu.evaluate((m) => (m.scrollTop = m.scrollHeight));
 	await expect(menu.locator('button').last()).toBeInViewport();
+});
+
+test('on a 1440 px window a tool’s menu opens under the toolbar, at the end where the tools are', async ({ participant, app }) => {
+	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = page.locator('.toolbar-edgemenu');
+	await expect(page.locator('.dice-menu')).toBeVisible();
+	const toolbarBottom = await page.locator('.toolbar-root').evaluate((t) => t.getBoundingClientRect().bottom);
+	await expect
+		.poll(async () => {
+			const box = await menu.boundingBox();
+			return box.y >= toolbarBottom && box.y < toolbarBottom + 40 && box.x + box.width > 1440 - 48;
+		})
+		.toBe(true);
+	// The drag handle still closes it
+	await page.locator('.toolbar-edgemenu > button.drag-elem').click();
+	await expect(page.locator('.dice-menu')).toBeHidden();
 });

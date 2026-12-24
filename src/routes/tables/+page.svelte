@@ -61,7 +61,7 @@
 	async function end(table) {
 		const yes = await ask.confirm({
 			title: `End ${table.name}`,
-			message: `Play at “${table.name}” stops for everyone at the table. A table opened on the Portal’s front page is removed with its session: its board, chat and rolls.`,
+			message: `Play at “${table.name}” stops for everyone at the table. A table created on the Portal’s front page is removed with its session: its board, chat and rolls.`,
 			yes: `End ${table.name}`
 		});
 		if (!yes) return;
@@ -99,21 +99,22 @@
 				{#each tables as table (table.room)}
 					<li data-table={table.room}>
 						<strong>{table.name}</strong>
-						<small>{table.state === 'active' ? 'under way' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<small>{table.state === 'active' ? 'running' : table.state}{table.role === 'player' ? ' · you play here' : ''}</small>
+						<!-- The table's name stands above; each button's accessible name repeats it -->
 						<ButtonRow>
-							<Button variant="primary" href="/?mode=join&session={encodeURIComponent(table.room)}">Come back to {table.name}</Button>
-							{#if table.manage}<Button variant="outline" href={table.manage}>Manage {table.name}</Button>{/if}
+							<Button variant="primary" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}">Open</Button>
+							{#if table.manage}<Button variant="outline" aria-label="Manage {table.name}" href={table.manage}>Manage</Button>{/if}
 							{#if table.role !== 'player' && (table.state === 'active' || table.state === 'paused')}
-								<Button variant="outline" {...click(() => end(table))}>End {table.name}</Button>
+								<Button variant="outline" aria-label="End {table.name}" {...click(() => end(table))}>End</Button>
 							{/if}
 						</ButtonRow>
 					</li>
 				{:else}
-					<li>No tables in this browser yet. A table you open here is listed until it ends.</li>
+					<li>No tables in this browser yet. A table you create here is listed until it ends.</li>
 				{/each}
 			</ul>
-			{#if mayOpen}<p><Button variant="secondary" href="/">Open a table</Button></p>{/if}
-			{#if !mayOpen && !me && providers.length > 0}<p><small>Tables here are opened by people who are signed in.</small></p>{/if}
+			{#if mayOpen}<p><Button variant="secondary" href="/">Create a table</Button></p>{/if}
+			{#if !mayOpen && !me && providers.length > 0}<p><small>Tables here are created by people who are signed in.</small></p>{/if}
 			{#if me}<p><Button variant="outline" href="/account">Your account</Button></p>{/if}
 		</Card>
 	{/if}

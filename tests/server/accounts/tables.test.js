@@ -5,6 +5,8 @@ import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { newSite, openTable, apiOf } from '../apiFixtures.js';
 import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
 import { startAccounts } from './fixtures.js';
+import { MAX_TABLES } from '../../../src/lib/server/accounts/people.js';
+import { LIST_FULL } from '../../../src/lib/server/limits.js';
 
 const open = [];
 after(async () => {
@@ -186,7 +188,7 @@ describe('what a signed-in person gets', () => {
 		hold.armed = true;
 		const claim = t.http('POST', '/accounts/claim', { cookie: ana, body: { seats: [{ room: held.sessionId, seat: held.player.id, secret: held.secret }] } });
 		await until(() => hold.release, 'the claim\u2019s write has started');
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await emitAck(hostSocket, 'commandsSince', 0); // the chat has reached the hub and is queued (or written)
 		hold.release?.();
 		assert.equal((await claim).body.claimed, 1);
@@ -245,7 +247,7 @@ describe('what a signed-in person gets', () => {
 		const s = await t.connect(ana);
 		const e = once(s, 'error');
 		s.emit('createSession', { name: 'x', player: { name: 'A' } });
-		assert.match((await e).message, /opened by sites/);
+		assert.match((await e).message, /created by sites/);
 	});
 
 	test('sign-out ends the person\u2019s open connections; a cookie sent from another origin makes a guest of the connection', async () => {
@@ -254,7 +256,9 @@ describe('what a signed-in person gets', () => {
 		const socket = await t.connect(ana);
 		await createSession(socket);
 		const gone = new Promise((r) => socket.once('disconnect', r));
+		const told = once(socket, 'signedOut');
 		assert.equal((await t.http('DELETE', '/accounts/me', { cookie: ana })).status, 200);
+		assert.deepEqual(await told, { reason: 'You signed out, so you left the table.' }, 'the page is told why');
 		await gone;
 		// another origin's page
 		const bo = await as(t, 'Bo');
@@ -299,5 +303,22 @@ describe('what a signed-in person gets', () => {
 		const people = JSON.parse(await fs.readFile(path.join(t.directory, 'people.json'), 'utf8')).people;
 		const text = JSON.stringify(exported.body ?? '') + (await t.hub.api.rooms.get({ kind: 'operator' }, { room: 't9' }).then((r) => JSON.stringify(r)));
 		assert.ok(!text.includes(people[0].id), 'a person\u2019s id is in neither the export nor the view');
+	});
+});
+
+describe('a person’s list of tables is full', () => {
+	test('the 201st table is refused with LIST_FULL, told to the person, and opened nowhere', async () => {
+		const t = await accounts();
+		const cookie = await as(t, 'Ana');
+		// A table a socket: the person stays at each one.
+		for (let i = 0; i < MAX_TABLES; i++) await createSession(await t.connect(cookie), `Table ${i}`);
+		await until(async () => (await rooms(t, cookie)).length === MAX_TABLES, 'every table listed');
+		const socket = await t.connect(cookie);
+		const refused = once(socket, 'error');
+		socket.emit('createSession', { name: 'One too many', player: { name: 'Ana' } });
+		assert.equal((await refused).message, LIST_FULL);
+		await t.hub.flush();
+		assert.equal((await rooms(t, cookie)).length, MAX_TABLES);
+		assert.equal(received(socket, 'sessionCreated').length, 0, 'no table was opened');
 	});
 });

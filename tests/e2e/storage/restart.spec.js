@@ -22,7 +22,7 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(dir) } });
 
 const RESTARTED = /loaded again on the server/i;
-const RESTARTED_TEXT = 'The table was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+const RESTARTED_TEXT = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 
 async function table(participant, app) {
 	const host = await participant('host');

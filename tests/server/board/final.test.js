@@ -283,8 +283,10 @@ test('the empty-session timer does not keep the process alive', () => {
 		const c = connect('http://127.0.0.1:' + srv.address().port, { path: '/portal-hub', transports: ['websocket'] });
 		await new Promise((r) => c.once('connect', r));
 		await new Promise((r) => { c.once('sessionCreated', r); c.emit('createSession', { name: 'x', player: { name: 'h' } }); });
+		const [mine] = io.sockets.sockets.values();
+		const gone = new Promise((r) => mine.once('disconnect', r));
 		c.disconnect();
-		await new Promise((r) => setTimeout(r, 100));
+		await gone;
 		await io.close();
 	`;
 	const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {

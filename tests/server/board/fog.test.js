@@ -1,6 +1,9 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startHub, createSession, joinSession, hostAndPlayer, received, settle, emitAck, rawEmit } from '../fixtures.js';
+import { removeTmpDirs, tmpDir } from '../storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { MAX_FOG_OPS, MAX_WAITING_PER_SEAT } from '../../../src/lib/server/limits.js';
 
 const stroke = (op = 'paint', points = [[0, 0], [10, 10]], width = 5) => ({ op, width, points });
 const add = (socket, op) => emitAck(socket, 'fogAdd', op);
@@ -229,5 +232,72 @@ describe('fog', () => {
 		await settle();
 		assert.equal(changes(b).length, 0);
 		assert.deepEqual(other.fog, []);
+	});
+});
+
+describe('a scene’s fog in one write', () => {
+	/** A file storage whose table writes are counted, and held while `hold` is set. */
+	async function counted() {
+		const files = createFileStorage(await tmpDir());
+		const state = { writes: 0, fogWrites: 0, /** @type {Promise<void>|null} */ hold: null };
+		const storage = {
+			...files,
+			saveMeta: async (/** @type {string} */ id, /** @type {Record<string, any>} */ meta, /** @type {boolean} */ durable) => {
+				state.writes++;
+				if ('fog' in meta) state.fogWrites++;
+				await state.hold;
+				return files.saveMeta(id, meta, durable);
+			}
+		};
+		return { state, t: await startHub({ storage }) };
+	}
+	after(removeTmpDirs);
+
+	test('a load of the most operations is one write, the room is told once, and a chat after it is answered in its turn', async () => {
+		const { state, t } = await counted();
+		const { host, player, created } = await hostAndPlayer(t);
+		const ops = Array.from({ length: MAX_FOG_OPS }, (_, i) => stroke('paint', [[i, i]], 2));
+		state.writes = 0;
+		state.fogWrites = 0;
+		const loaded = emitAck(host, 'fogLoad', { ops });
+		const chat = emitAck(player, 'sendChat', { op: 'chat-1', text: 'still here' });
+		assert.deepEqual(await loaded, { ok: true });
+		assert.deepEqual(await chat, { ok: true });
+		assert.equal(state.fogWrites, 1, 'the whole fog in one write');
+		assert.equal(state.writes, 2, 'the fog and the chat line');
+		await settle();
+		assert.deepEqual(changes(player), [{ type: 'load', ops }]);
+		const late = await t.connect();
+		assert.equal((await joinSession(late, created.sessionId, 'Late')).fog.length, MAX_FOG_OPS);
+		await t.close();
+	});
+
+	test('a load past the cap, or with an operation that is not one, is refused whole and the fog stays', async () => {
+		const { state, t } = await counted();
+		const { host, player } = await hostAndPlayer(t);
+		assert.deepEqual(await add(host, { op: 'cover' }), { ok: true });
+		state.fogWrites = 0;
+		const tooMany = Array.from({ length: MAX_FOG_OPS + 1 }, () => ({ op: 'cover' }));
+		assert.equal((await emitAck(host, 'fogLoad', { ops: tooMany })).ok, false);
+		assert.equal((await emitAck(host, 'fogLoad', { ops: [{ op: 'cover' }, { op: 'nope' }] })).ok, false);
+		assert.equal((await emitAck(player, 'fogLoad', { ops: [] })).ok, false, 'a player');
+		assert.equal(state.fogWrites, 0);
+		await settle();
+		assert.deepEqual(changes(player), [{ type: 'add', op: { op: 'cover' } }]);
+		await t.close();
+	});
+
+	test('fog has the queue-full answer board commands have', async () => {
+		const { state, t } = await counted();
+		const { host } = await hostAndPlayer(t);
+		/** @type {() => void} */
+		let release = () => {};
+		state.hold = new Promise((resolve) => (release = resolve));
+		const answers = Array.from({ length: MAX_WAITING_PER_SEAT + 1 }, () => add(host, { op: 'cover' }));
+		const last = await answers.at(-1);
+		assert.deepEqual(last, { ok: false, error: 'Too many changes are waiting to be saved. Try again in a moment.', retryAfterMs: 1000 });
+		release();
+		for (const answer of answers.slice(0, -1)) assert.deepEqual(await answer, { ok: true });
+		await t.close();
 	});
 });

@@ -200,7 +200,7 @@ test('a change over the byte limit but under it in characters is refused on the 
 	expect(answer.ok).toBe(false);
 	expect(answer.error).toMatch(/too large/);
 	expect(await inApp(host, ({ m }) => m.socket.connected)).toBe(true);
-	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/Connection lost/));
+	await expect(host.getByRole('status').filter({ hasText: 'You are offline' })).toHaveCount(0);
 
 	await drawStroke(host, stroke(1));
 	await expectSameCanvas([host, ari], 2);
@@ -233,5 +233,6 @@ test('loading a scene: one element the hub refuses inside a union does not take 
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded \d+/.test(t)), { timeout: 30_000 }).toBe(true);
 	expect((await toasts(host)).filter((t) => /^Loaded/.test(t))).toEqual(['Loaded 11 items.']);
-	await expectSameCanvas([host, ari], 11);
+	// The scene's 11 and Ari's token, placed on the loaded scene (M16)
+	await expectSameCanvas([host, ari], 12);
 });

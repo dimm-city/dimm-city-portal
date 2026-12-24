@@ -1,5 +1,5 @@
 import { AbstractComponent, uniteCommands } from 'js-draw';
-import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sessionName } from '../PortalStore.js';
+import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneLoaded, sessionName } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from './tokens.js';
 import { inlinePictures } from '../pictureFit.js';
@@ -66,7 +66,7 @@ export async function saveScene(editor, chrome) {
 	link.click();
 	link.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
-	const saved = `Saved ${elements.length} item${elements.length === 1 ? '' : 's'}.`;
+	const saved = `Saved the board, ${elements.length} piece${elements.length === 1 ? '' : 's'}.`;
 	if (missing) showWarning(`${saved} ${missing} picture${missing === 1 ? '' : 's'} could not be read from the hub and ${missing === 1 ? 'is' : 'are'} not in the file.`);
 	else showAlert(saved);
 }
@@ -107,9 +107,10 @@ function isAcceptable(elemData) {
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
- * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void }} host
+ * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void, fit: () => void }} host
  *   `hold` is called when the first group is about to be posted and returns what to call when the last one has settled:
- *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet).
+ *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet). `fit` shows the board whole,
+ *   once something was loaded.
  */
 export async function loadScene(editor, chrome, host) {
 	const file = await pickFile('.json,application/json');
@@ -125,7 +126,7 @@ export async function loadScene(editor, chrome, host) {
 		elements = scene.elements;
 		if (Array.isArray(scene.fog)) fogOps = scene.fog;
 	} catch {
-		showError('That file is not a Dimm City scene.');
+		showError('That file is not a scene saved by Save scene.');
 		return;
 	}
 
@@ -180,22 +181,17 @@ export async function loadScene(editor, chrome, host) {
 	}
 
 	// The file's fog goes first, so a connected player has it before the first element of the map arrives.
-	// It replaces the session's fog. The operations are sent without waiting for each answer: the hub keeps the order.
+	// It replaces the session's fog, whole or not at all, in one write (`fogLoad`).
 	let fogLoaded = 0;
 	/** Operations whose answer was lost to a dropped connection: the hub may or may not have them. */
 	let fogLost = 0;
 	/** Why the rest were not loaded. @type {Set<string>} */
 	const fogReasons = new Set();
 	if (fogOps) {
-		const cleared = await changeFog('fogClear', undefined, true);
-		const answers = cleared.ok
-			? await Promise.all(fogOps.map((op) => changeFog('fogAdd', op, true)))
-			: fogOps.map(() => cleared);
-		for (const answer of answers) {
-			if (answer.ok) fogLoaded++;
-			else if (answer.lost) fogLost++;
-			else fogReasons.add(answer.error ?? 'refused');
-		}
+		const answer = await changeFog('fogLoad', { ops: fogOps }, true);
+		if (answer.ok) fogLoaded = fogOps.length;
+		else if (answer.lost) fogLost = fogOps.length;
+		else fogReasons.add(answer.error ?? 'refused');
 	}
 
 	let added = 0;
@@ -251,6 +247,11 @@ export async function loadScene(editor, chrome, host) {
 		return;
 	}
 
+	if (added) {
+		host.fit();
+		// A new scene: each player seat with no token is asked to place one on it (M16)
+		sceneLoaded();
+	}
 	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];
 	if (skipped) {
 		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);

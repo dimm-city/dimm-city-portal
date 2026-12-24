@@ -9,27 +9,39 @@
 // below zero; a `ref` naming a revision other than the sheet's is refused. Which values a spend, an award or an
 // adjustment may name is whatever values the participation has.
 
+import { VALUES } from './views.js';
+
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** @param {unknown} v @returns {v is number} */
 const whole = (v) => Number.isSafeInteger(v) && /** @type {number} */ (v) >= 0;
-const refuse = (/** @type {string} */ error, status = 400) => ({ error, status });
+/** A refusal; `field`, the input path it is about, lets the page say it at that input. */
+const refuse = (/** @type {string} */ error, status = 400, /** @type {string} */ field = '') => ({ error, status, ...(field ? { field } : {}) });
+
+/** A value as people read it: its label (AP, Dream Credits), not its field name. @param {string} name */
+const word = (name) => VALUES.find((v) => v.field === name)?.label ?? name;
+/** Amounts in words: "2 Dream Credits and 1 AP". @param {Record<string, number>} amounts */
+const inWords = (amounts) => Object.entries(amounts).map(([name, n]) => `${n} ${word(name)}`).join(' and ');
+/** A note after the words, when there is one. @param {unknown} note */
+const noted = (note) => (said(note) ? ` Note: ${/** @type {string} */ (note).trim()}` : '');
+/** The word for a kind of sheet entry, as the owner is told it. */
+const KIND_WORDS = { ability: 'Ability', aug: 'Aug', gear: 'Gear', effect: 'Effect' };
 /** The keys of an input that an action does not take. @param {unknown} input @param {(key: string) => boolean} takes */
 const extra = (input, takes) => (plain(input) ? Object.keys(input).filter((k) => !takes(k)) : []);
 
 /**
  * Take `debit` (value name to amount) from `before`. A name the participation does not track, an amount that is not a
  * whole number from 0, and a value that would go below zero are refused; the overdraft is a 409.
- * @param {Record<string, number>} before @param {unknown} debit
+ * @param {Record<string, number>} before @param {unknown} debit @param {string} [what] - the words before the amount in an overdraft's refusal
  */
-function debited(before, debit) {
-	if (!plain(debit) || Object.keys(debit).length < 1) return refuse('Name what is spent: a value and a whole amount of it.');
+function debited(before, debit, what = 'this spends') {
+	if (!plain(debit) || Object.keys(debit).length < 1) return refuse('Say how much is spent.');
 	const result = { ...before };
 	for (const [name, amount] of Object.entries(debit)) {
-		if (!Object.hasOwn(before, name)) return refuse(`${name} is not something this participation has.`);
-		if (!whole(amount)) return refuse(`${name} is spent in whole amounts from 0.`);
+		if (!Object.hasOwn(before, name)) return refuse(`This character has no ${word(name)}.`);
+		if (!whole(amount)) return refuse(`${word(name)} is spent in whole numbers, 0 or more.`);
 		result[name] -= amount;
-		if (result[name] < 0) return refuse(`${name} would go below zero.`, 409);
+		if (result[name] < 0) return refuse(`Not enough ${word(name)}: ${what} ${amount} and the character has ${before[name]}.`, 409);
 	}
 	return { result };
 }
@@ -40,17 +52,17 @@ function debited(before, debit) {
  * @param {any} sheet @param {any} ref
  */
 function cardAction(sheet, ref) {
-	if (!ref) return refuse('This action names the card and the action it is about: { abilityId, revision, actionId }.');
+	if (!ref) return refuse('Choose the card and its action.');
 	const card = Array.isArray(sheet?.data?.cards) ? sheet.data.cards.find((/** @type {any} */ c) => c?.abilityId === ref.abilityId) : undefined;
-	if (!card) return refuse('That card is not in the sheet.', 404);
-	if (card.revision !== ref.revision) return refuse(`The sheet has revision ${card.revision} of that card, not ${ref.revision}.`, 409);
+	if (!card) return refuse('That card is not on this sheet.', 404);
+	if (card.revision !== ref.revision) return refuse('That card has changed since this page showed it. Reload the page to see it as it is now.', 409);
 	const action = Array.isArray(card.actions) ? card.actions.find((/** @type {any} */ a) => a?.actionId === ref.actionId) : undefined;
 	return action ? { action } : refuse('That action is not on the card.', 404);
 }
 
 /** @param {unknown} text */
 const said = (text) => typeof text === 'string' && text.trim() !== '';
-const unasked = (/** @type {string[]} */ keys) => refuse(`This action does not take ${keys.join(', ')}.`);
+const unasked = (/** @type {string[]} */ keys) => refuse(`This action does not take ${keys.map(word).join(', ')}.`);
 
 /** The sheet's lists a host changes, by the word the host uses: abilities are the sheet's `cards`. */
 const LISTS = { ability: 'cards', aug: 'augs', gear: 'gear', effect: 'effects' };
@@ -62,10 +74,10 @@ function sheetChange(sheet, input, add = false) {
 	const more = extra(input, (k) => k === 'kind' || k === 'ref');
 	if (more.length) return unasked(more);
 	const list = typeof input?.kind === 'string' && Object.hasOwn(LISTS, input.kind) ? LISTS[/** @type {keyof typeof LISTS} */ (input.kind)] : null;
-	if (!list) return refuse('Name ability, aug, gear or effect.');
+	if (!list) return refuse('Choose an ability, an aug, gear or an effect.');
 	if (input.kind === 'gear' && add) return refuse('Gear is handed out with Give.', 409);
-	if (!said(input.ref) || input.ref.length > 200) return refuse('Name the card reference (an effect: its text, up to 200 characters).');
-	if (!plain(sheet?.data)) return refuse('That participation has no sheet.', 409);
+	if (!said(input.ref) || input.ref.length > 200) return refuse('Say which card (for an effect, its text, up to 200 characters).');
+	if (!plain(sheet?.data)) return refuse('This character has no sheet.', 409);
 	return { list, ref: input.ref, entries: Array.isArray(sheet.data[list]) ? sheet.data[list] : [] };
 }
 
@@ -84,18 +96,18 @@ export const actions = {
 			const more = extra(input, (k) => ranged.includes(k));
 			if (more.length) return unasked(more);
 			if (cost === null) return { result: before };
-			if (!plain(cost)) return refuse('This action\u2019s cost is not one this rule set can read.', 409);
+			if (!plain(cost)) return refuse('This action\u2019s cost cannot be read, so it cannot be used here.', 409);
 			/** @type {Record<string, number>} */
 			const debit = {};
 			for (const [name, c] of Object.entries(cost)) {
 				if (whole(c)) debit[name] = c;
 				else if (plain(c) && whole(c.min) && whole(c.max)) {
 					const amount = input?.[name];
-					if (!whole(amount) || amount < c.min || amount > c.max) return refuse(`${name} is from ${c.min} to ${c.max}.`);
+					if (!whole(amount) || amount < c.min || amount > c.max) return refuse(`Choose ${word(name)} from ${c.min} to ${c.max}.`);
 					debit[name] = amount;
-				} else return refuse('This action\u2019s cost is not one this rule set can read.', 409);
+				} else return refuse('This action\u2019s cost cannot be read, so it cannot be used here.', 409);
 			}
-			return debited(before, debit);
+			return debited(before, debit, `${found.action.label || 'this'} costs`);
 		}
 	},
 	/** The owner pays something other than the card's cost, with a reason: `{ debit, reason }`, one operation, nobody approves it. */
@@ -106,8 +118,8 @@ export const actions = {
 			if (found.error) return found;
 			const more = extra(input, (k) => k === 'debit' || k === 'reason');
 			if (more.length) return unasked(more);
-			if (!said(input?.reason)) return refuse('An adjusted spend gives its reason.');
-			return debited(before, input.debit);
+			if (!said(input?.reason)) return refuse('Say why the spend is different.');
+			return debited(before, input.debit, 'the spend is');
 		}
 	},
 	/** The owner spends from their own values: `{ ap: 3, dreamCredits: 1 }`. */
@@ -121,8 +133,9 @@ export const actions = {
 		act({ before, input }) {
 			const more = extra(input, (k) => k === 'amount');
 			if (more.length) return unasked(more);
-			if (!whole(input?.amount) || input.amount < 1) return refuse('Damage is a whole amount from 1.');
-			return debited(before, { hp: input.amount });
+			if (!whole(input?.amount) || input.amount < 1) return refuse('Damage is a whole number, 1 or more.');
+			const done = debited(before, { hp: input.amount }, 'the damage is');
+			return done.error ? done : { ...done, notice: `Took ${input.amount} HP of damage.` };
 		}
 	},
 	/** The host gives values: `{ dreamCredits: 2, note? }`, each a whole amount from 1. */
@@ -132,14 +145,14 @@ export const actions = {
 			const { note, ...given } = plain(input) ? input : {};
 			if (note !== undefined && typeof note !== 'string') return refuse('A note is text.');
 			const names = Object.keys(given);
-			if (names.length < 1) return refuse('An award names what is given and how much.');
+			if (names.length < 1) return refuse('Say what is awarded and how much.', 400, VALUES[0].field);
 			const result = { ...before };
 			for (const name of names) {
-				if (!Object.hasOwn(before, name)) return refuse(`${name} is not something this participation has.`);
-				if (!whole(given[name]) || given[name] < 1) return refuse(`${name} is awarded in whole amounts from 1.`);
+				if (!Object.hasOwn(before, name)) return refuse(`This character has no ${word(name)}.`);
+				if (!whole(given[name]) || given[name] < 1) return refuse(`${word(name)} is awarded in whole numbers, 1 or more.`, 400, name);
 				result[name] += given[name];
 			}
-			return { result };
+			return { result, notice: `Awarded ${inWords(given)}.${noted(note)}` };
 		}
 	},
 	/** The host takes values from a participation, with a note: `{ debit, note }`, one operation, no approval. */
@@ -148,8 +161,9 @@ export const actions = {
 		act({ before, input }) {
 			const more = extra(input, (k) => k === 'debit' || k === 'note');
 			if (more.length) return unasked(more);
-			if (!said(input?.note)) return refuse('An adjustment gives its note.');
-			return debited(before, input.debit);
+			if (!said(input?.note)) return refuse('Say why in the note.', 400, 'note');
+			const done = debited(before, input.debit, 'this takes');
+			return done.error ? done : { ...done, notice: `${inWords(input.debit)} taken away.${noted(input.note)}` };
 		}
 	},
 	/**
@@ -164,16 +178,20 @@ export const actions = {
 			if (found.error) return found;
 			const { list, ref, entries } = found;
 			let entry;
+			let name = ref;
 			if (list === 'effects') entry = { text: ref, entryId: op };
 			else {
 				const gift = gifts.find((/** @type {any} */ g) => g.id === ref);
-				if (!gift) return refuse('No such prepared card.', 404);
+				if (!gift) return refuse('That card is not among the prepared ones.', 404);
 				if (list === 'cards' && (typeof gift.data?.abilityId !== 'string' || entries.some((/** @type {any} */ e) => e?.abilityId === gift.data.abilityId))) {
-					return refuse('An ability is a card with an abilityId the sheet does not have yet.', 409);
+					return refuse('That card is not an ability this sheet can take: it is not an ability, or the sheet has it already.', 409);
 				}
+				// An aug card carries its `cyberneticId`; gear does not, and is handed out with Give
+				if (list === 'augs' && gift.data?.cyberneticId === undefined) return refuse('That card is not an aug.', 409, 'ref');
 				entry = { ...gift.data, entryId: op, gift: gift.id };
+				name = gift.name;
 			}
-			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] } };
+			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] }, notice: `${KIND_WORDS[input.kind]} added: ${name}.` };
 		}
 	},
 	/** The host takes an ability, an aug, a piece of gear or an effect off the sheet: `{ kind, ref }`, the card's reference or the effect's text; one entry. */
@@ -184,8 +202,10 @@ export const actions = {
 			if (found.error) return found;
 			const { list, ref, entries } = found;
 			const at = entries.findIndex((/** @type {any} */ e) => (list === 'effects' ? e?.text === ref : named(e, ref)));
-			if (at < 0) return refuse('The sheet has no such entry.', 404);
-			return { result: before, data: { ...sheet.data, [list]: entries.filter((/** @type {unknown} */ _e, /** @type {number} */ i) => i !== at) } };
+			if (at < 0) return refuse('That is not on the sheet.', 404);
+			const gone = entries[at];
+			const name = list === 'effects' ? ref : gone.name || ref;
+			return { result: before, data: { ...sheet.data, [list]: entries.filter((/** @type {unknown} */ _e, /** @type {number} */ i) => i !== at) }, notice: `${KIND_WORDS[input.kind]} removed: ${name}.` };
 		}
 	}
 };

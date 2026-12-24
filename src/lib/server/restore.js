@@ -39,6 +39,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
 			tokenComponentId: tokens[p.id] ?? null,
+			tokenScene: p.tokenScene,
 			diceState: p.diceState,
 			connections: 0,
 			sequences: new Map()
@@ -47,7 +48,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	const host = players.get(meta.hostId);
 	if (!host) throw new Error('The stored session has no host');
 	const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
-		const size = JSON.stringify(op).length;
+		const size = jsonBytes(op);
 		return { op, size };
 	});
 	/** @type {SessionRecord} */
@@ -67,8 +68,11 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		targets: new Map(meta.targets.map((/** @type {Target} */ t) => [t.id, t])),
 		gifts: meta.gifts,
 		epochs: new Map(meta.epochs),
+		locked: meta.locked,
+		removed: meta.removed,
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
+		scene: meta.scene,
 		host,
 		players,
 		diceRolls: meta.diceRolls,

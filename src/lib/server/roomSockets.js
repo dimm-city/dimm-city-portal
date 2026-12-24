@@ -4,10 +4,11 @@
  */
 
 import { itemFor } from './items.js';
-import { owns } from './callers.js';
 import { targetFor } from './targets.js';
+import { owns } from './callers.js';
 import { socketPerson } from './seats.js';
-import { viewer, playersView } from './views.js';
+import { Z_SLOTS } from './limits.js';
+import { viewer, playersView, removedView, seatsTarget, shownSheets } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -25,10 +26,11 @@ import { viewer, playersView } from './views.js';
  *   writers: ReturnType<typeof import('./writers.js').createWriters>['writers'],
  *   persist: (session: SessionRecord) => void,
  *   persistMeta: (session: SessionRecord) => void,
- *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void
- * }} deps - `users`: what the site's hook said about each socket (read, never written, here)
+ *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void,
+ *   tableEnded: (id: string) => void
+ * }} deps - `tableEnded`: a browser's table has ended (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
  */
-export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval }) {
+export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded }) {
 	/**
 	 * @param {SessionRecord} session
 	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
@@ -39,12 +41,20 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		}
 	}
 
-	/** @param {SessionRecord} session */
-	function broadcastPlayers(session) {
-		io.to(session.sessionId).emit('playersUpdated', {
-			sessionId: session.sessionId,
-			...playersView(session)
-		});
+	/**
+	 * Send each socket at the table the roster as its seat is shown it (`playersView`).
+	 * @param {SessionRecord} session
+	 * @param {import('socket.io').Socket} [except] - a socket that is told some other way
+	 */
+	function broadcastPlayers(session, except) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			if (s !== except) s.emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session, session.players.get(s.data.playerId)) });
+		}
+	}
+
+	/** Tell the host's sockets who is removed from the table now (`removedView`): nobody else is told. @param {SessionRecord} session */
+	function tellRemoved(session) {
+		sendWhere(session, 'removedUpdated', { sessionId: session.sessionId, removed: removedView(session) }, (seat) => seat.host);
 	}
 
 	/**
@@ -74,14 +84,26 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * Tell each seat what a participation change is to it, as `tellItem` does: through `targetFor` alone. A seat
+	 * Tell each seat what a participation change is to it, as `tellItem` does: through `seatsTarget` alone. A seat
 	 * that loses the copy and the totals (the audience narrowed, the participation left) is sent the smaller view.
 	 * @param {SessionRecord} session
 	 * @param {Target|null} before
 	 * @param {Target|null} after
 	 */
 	function tellTarget(session, before, after) {
-		tellView(session, targetFor, 'targetChanged', 'targetRemoved', before, after);
+		tellView(session, (who, t) => seatsTarget(session, who, t), 'targetChanged', 'targetRemoved', before, after);
+	}
+
+	/**
+	 * Tell the owner of a participation, in words, what someone else changed on it (`targetNotice`): sent only to the sockets
+	 * `seatsTarget` names its owner (`mine`: the seat at its incarnation, as its person, in its audience), never stored.
+	 * @param {SessionRecord} session @param {import('./targets.js').Target} target @param {string} text
+	 */
+	function tellOwner(session, target, text) {
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat && targetFor(viewer(seat, socketPerson(seat, s.data)), target)?.mine) s.emit('targetNotice', { target: target.id, text });
+		}
 	}
 
 	/**
@@ -97,6 +119,22 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			const seat = session.players.get(s.data.playerId);
 			if (seat && seat.id !== target.seat) s.emit('targetShown', shown);
 		}
+		shownSheets(session).add(target.id);
+		return { ok: true };
+	}
+
+	/**
+	 * The owner hides a sheet they showed: every other seat connected now drops its copy at once (`targetHidden`). @param {SessionRecord} session
+	 * @param {import('./callers.js').Caller} caller @param {unknown} id
+	 */
+	function hideTarget(session, caller, id) {
+		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
+		if (!target || !owns(caller, target)) return { ok: false, error: 'You can hide only a character you play here.' };
+		for (const s of socketsInRoom(session.sessionId)) {
+			const seat = session.players.get(s.data.playerId);
+			if (seat && seat.id !== target.seat) s.emit('targetHidden', { id: target.id });
+		}
+		shownSheets(session).delete(target.id);
 		return { ok: true };
 	}
 
@@ -138,18 +176,27 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		if (session.emptyTimer || hasBoundSockets(session) || (session.api && !storage)) return;
 		session.emptyTimer = setTimeout(() => {
 			session.emptyTimer = null;
-			if (sessions.get(session.sessionId) !== session) return;
-			// With storage the session is only unloaded, and only once everything it has is stored.
-			const w = writers.get(session.sessionId);
-			if (w && (w.running || w.busy || w.meta || w.snapshot)) {
-				persist(session);
-				startEmptyTimerIfNeeded(session);
-				return;
-			}
-			sessions.delete(session.sessionId);
-			writers.delete(session.sessionId);
+			letGo(session);
 		}, emptySessionTtlMs);
 		session.emptyTimer.unref();
+	}
+
+	/**
+	 * Take a table nobody is at out of memory. With storage it is only unloaded, and only once everything it has is stored:
+	 * while a write is pending, the empty timer tries again.
+	 * @param {SessionRecord} session
+	 */
+	function letGo(session) {
+		if (sessions.get(session.sessionId) !== session || hasBoundSockets(session)) return;
+		const w = writers.get(session.sessionId);
+		if (w && (w.running || w.busy || w.meta || w.snapshot)) {
+			persist(session);
+			startEmptyTimerIfNeeded(session);
+			return;
+		}
+		cancelEmptyTimer(session);
+		sessions.delete(session.sessionId);
+		writers.delete(session.sessionId);
 	}
 
 	/**
@@ -170,6 +217,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		delete socket.data.playerId;
 		delete socket.data.incarnation;
 		delete socket.data.person;
+		delete socket.data.zSlot;
 		delete socket.data.secretHash;
 		delete socket.data.ticket;
 	}
@@ -193,6 +241,11 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			persistMeta(session);
 		}
 		player.connections += 1;
+		// The smallest z-index class no other page at the table has now (`Z_SLOTS`): a page that goes gives its class back.
+		const taken = new Set(socketsInRoom(session.sessionId).map((s) => s.data.zSlot));
+		let slot = 0;
+		while (taken.has(slot)) slot += 1;
+		socket.data.zSlot = slot % Z_SLOTS;
 		cancelEmptyTimer(session);
 		socket.join(session.sessionId);
 	}
@@ -205,6 +258,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		cancelEmptyTimer(session);
 		session.sittingEnded = true;
 		sessions.delete(session.sessionId);
+		if (!session.api) tableEnded(session.sessionId);
 		// The table, and the host, are told once the end is stored: a restart before that finds the sitting still going.
 		persistRemoval(session, () => {
 			io.to(session.sessionId).emit('sessionEnded', { sessionId: session.sessionId });
@@ -214,14 +268,16 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * Disconnect a socket from its seat at once, telling it why (`event`). Its seat counts one connection fewer.
+	 * Disconnect a socket from its seat at once, telling it what happened (`event`) and, when its seat has ended, why in words
+	 * (`reason`, which the page shows). Its seat counts one connection fewer.
 	 * @param {SessionRecord} session
 	 * @param {import('socket.io').Socket} s
 	 * @param {string} event
+	 * @param {string} [reason]
 	 */
-	function dropSocket(session, s, event) {
+	function dropSocket(session, s, event, reason) {
 		const player = session.players.get(s.data.playerId);
-		s.emit(event, { sessionId: session.sessionId });
+		s.emit(event, { sessionId: session.sessionId, ...(reason ? { reason } : {}) });
 		unbind(s);
 		if (player) player.connections = Math.max(0, player.connections - 1);
 		s.disconnect(true);
@@ -232,12 +288,13 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 * let in (of one site, or of any) are disconnected, and come back with a fresh ticket.
 	 * @param {SessionRecord} session
 	 * @param {string} [site]
+	 * @param {string} [reason] - why their seats have ended, when they have (not at a Resume, after which they come back)
 	 */
-	function dropTicketSockets(session, site) {
+	function dropTicketSockets(session, site, reason) {
 		let dropped = false;
 		for (const s of socketsInRoom(session.sessionId)) {
 			if (!s.data.ticket || (site !== undefined && s.data.ticket !== site)) continue;
-			dropSocket(session, s, 'ticketEnded');
+			dropSocket(session, s, 'ticketEnded', reason);
 			dropped = true;
 		}
 		if (!dropped) return;
@@ -319,7 +376,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 				player.connections = Math.max(0, player.connections - 1);
 				if (player.connections === 0) broadcastPlayers(session);
 				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
-				if (session.api && !hasBoundSockets(session)) persistMeta(session);
+				if (!hasBoundSockets(session)) persistMeta(session);
 				startEmptyTimerIfNeeded(session);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
@@ -327,5 +384,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, sendWhere, tellItem, tellTarget, showTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

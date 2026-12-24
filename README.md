@@ -38,7 +38,7 @@ To join an existing session, follow these steps:
 1. Enter your name.
 1. Click `Connect` to join the session.
 
-There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player.
+There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player. The host can remove a player in the Players dialog. A signed-in player stays out until the host lets them back in; a guest can come back by the link unless the host locks the table, which lets nobody new join while everyone seated can still return.
 
 To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are kept only when the server has a `DATA_DIR`, see below.
 
@@ -50,7 +50,7 @@ This project is just starting and is under active development. We have a few maj
 - NPM packages for both the Portal Client and the Portal Server.
 - Simple or automated deployment options.
 
-Once these goals are met we will release a stable v1 release. For now, expect a lot of code changes, bugs, and missing features. Check the [TODO](TODO.md) to see a running list of features we are working on.
+Once these goals are met we will release a stable v1 release. For now, expect a lot of code changes, bugs, and missing features.
 
 ## Run Your own Portal
 

@@ -46,7 +46,7 @@ describe('seat tickets', () => {
 		hold.armed = true;
 		const sitting = sitWith(api, ticketFor(table, 'ana', ana.incarnation ?? 1, 'p-ana'));
 		await until(() => hold.release, 'the ticket\u2019s write has started');
-		first.socket.emit('sendChat', { text: 'hello' });
+		first.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await emitAck(first.socket, 'commandsSince', 0); // the chat has reached the hub and is queued (or written)
 		hold.release?.();
 		assert.equal((await sitting).failed, false);
@@ -110,7 +110,17 @@ describe('seat tickets', () => {
 		assert.equal(socket.connected, true);
 		assert.equal((await t.table.send('DELETE', '/seats/ana')).status, 200);
 		await until(() => !socket.connected, 'the socket to be disconnected');
-		assert.equal(received(socket, 'seatRemoved').length, 1);
+		assert.deepEqual(received(socket, 'seatRemoved').map(([d]) => d.reason), ['Your seat at this table was taken away.'], 'the site took it: the holder is told so');
+		await t.close();
+	});
+
+	test('an End tells each seat let in by a ticket that the session has ended', async () => {
+		const t = await world();
+		const { socket } = await sitWith(t, ticketFor(t.table, 'ana', t.inc, 'p'));
+		assert.equal(received(socket, 'sessionJoined')[0][0].apiTable, true, 'a table opened over the API (M29)');
+		assert.equal((await t.table.send('PATCH', `/sittings/${t.table.sitting}`, { state: 'ended' })).status, 200);
+		await until(() => !socket.connected, 'the socket to be disconnected');
+		assert.deepEqual(received(socket, 'ticketEnded').map(([d]) => d.reason), ['The session has ended.']);
 		await t.close();
 	});
 

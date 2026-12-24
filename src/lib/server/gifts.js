@@ -9,7 +9,7 @@ import { MAX_ITEM_JSON, dataOk } from './items.js';
 import { MAX_NAME_LENGTH } from './limits.js';
 import { refusalOf } from './rulesets.js';
 import { ID_PATTERN, MAX_SHEET_JSON, MAX_TABLE_COPY_BYTES, full, tableCopyBytes } from './targets.js';
-import { cleanName, countJsonNodes } from './values.js';
+import { cleanName, countJsonNodes, jsonBytes } from './values.js';
 
 /** What a sitting's gift list may be as JSON: it is one command's body. */
 export const MAX_GIFTS_JSON = 1_000_000;
@@ -18,7 +18,7 @@ export const MAX_GIFTS_JSON = 1_000_000;
 
 /** A gift list as sent, its names trimmed, or null when it is not one: each gift's data is held to an item's. @param {unknown} list @returns {Gift[]|null} */
 export function readGifts(list) {
-	if (!Array.isArray(list) || JSON.stringify(list).length > MAX_GIFTS_JSON) return null;
+	if (!Array.isArray(list) || jsonBytes(list) > MAX_GIFTS_JSON) return null;
 	const gifts = list.map((g) => ({ id: g?.id, name: cleanName(g?.name), data: g?.data ?? null }));
 	const ok = gifts.every((g) => typeof g.id === 'string' && ID_PATTERN.test(g.id) && g.name && dataOk(g.data, countJsonNodes));
 	return ok && new Set(gifts.map((g) => g.id)).size === gifts.length ? /** @type {Gift[]} */ (gifts) : null;
@@ -71,7 +71,7 @@ export function decideGift(session, p, rules) {
 export function placeSheetData(session, target, data) {
 	if (countJsonNodes(data, 64) < 0) return { error: 'The rule set gave no sheet.', status: 500 };
 	const sheet = { ...target.sheet, data };
-	if (JSON.stringify(sheet).length > MAX_SHEET_JSON) return { error: `A sheet is at most ${MAX_SHEET_JSON} bytes of JSON.`, status: 413, code: CODES.copyBudgetFull };
+	if (jsonBytes(sheet) > MAX_SHEET_JSON) return { error: `A sheet is at most ${MAX_SHEET_JSON} bytes of JSON.`, status: 413, code: CODES.copyBudgetFull };
 	const after = { ...target, sheet };
 	const targets = new Map(session.targets).set(target.id, after);
 	if (tableCopyBytes(targets.values(), session.gifts) > MAX_TABLE_COPY_BYTES) return full;

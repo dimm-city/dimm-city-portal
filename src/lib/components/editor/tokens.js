@@ -1,8 +1,8 @@
-import { Erase, ImageComponent, Mat33, SelectionTool, uniteCommands } from 'js-draw';
+import { Erase, ImageComponent, Mat33, SelectionTool, Vec2, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
-import { player, putPicture } from '../PortalStore.js';
-import { SafeImageComponent } from './SafeImageComponent.js';
+import { player, players, putPicture } from '../PortalStore.js';
+import { SafeImageComponent, TOKEN_LABEL_PREFIX } from './SafeImageComponent.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
@@ -17,12 +17,11 @@ const MIN_TOKEN_SIDE = 16;
 const MIN_PLACED_SIDE = 24;
 /** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
 const TOKEN_WAIT_MS = 2500;
-/** Marks an image component as a player's token. It travels in the image's label, which every client keeps. */
-const TOKEN_LABEL_PREFIX = 'Token: ';
+/** How many spots along the top of the board a token placed on joining tries before it stands on another. */
+const MAX_SPOTS = 10;
 
 /**
- * Is `src` something an <img> can load? The default `player.token.src` is a CSS class
- * (`bi bi-person`), which is not.
+ * Is `src` something an <img> can load? A page's `player.token.src` is used only when it is.
  * @param {unknown} src
  * @returns {src is string}
  */
@@ -45,7 +44,7 @@ export function getTokenSource() {
 	const chosen = getChosenImage();
 	if (chosen) return chosen;
 	const profile = get(player)?.token?.src;
-	return isUsableImageSource(profile) ? profile.trim() : assetUrl('/assets/missing-image.png');
+	return isUsableImageSource(profile) ? profile.trim() : assetUrl('/assets/token.svg');
 }
 
 /**
@@ -197,6 +196,32 @@ export class TokenController {
 	}
 
 	/**
+	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot along the top of the
+	 * board's contents, from its left edge, unless the seat has one already.
+	 * @param {import('js-draw').Rect2} board - what the board holds, the tokens included
+	 */
+	async placeOnScene(board) {
+		if (this.busy || this.getToken()) return;
+		this.busy = true;
+		try {
+			const comp = await this.#makeComponent();
+			if (!comp || this.getToken()) return;
+			// Where the others' tokens stand, so this one is put beside them
+			const others = get(players)
+				.map((p) => (typeof p.tokenComponentId === 'string' ? this.editor.image.lookupElement(p.tokenComponentId)?.getBBox() : null))
+				.filter((box) => !!box);
+			const bbox = comp.getBBox();
+			const side = Math.max(bbox.width, bbox.height) * this.#scaleOf(comp);
+			let at = board.topLeft.plus(Vec2.of(side / 2, side / 2));
+			for (let tries = 0; tries < MAX_SPOTS && others.some((box) => box?.containsPoint(at)); tries++) at = at.plus(Vec2.of(side * 1.25, 0));
+			this.pendingId = comp.getId();
+			await this.editor.dispatch(this.#placement(comp, at));
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	/**
 	 * Let the player pick an image file, remember it, and use it for the token.
 	 * @returns {Promise<boolean>} True when a new image is now in use.
 	 */
@@ -246,7 +271,7 @@ export class TokenController {
 
 	async #makeComponent() {
 		const wanted = getTokenSource();
-		const placeholder = assetUrl('/assets/missing-image.png');
+		const placeholder = assetUrl('/assets/token.svg');
 		let url;
 		try {
 			url = await downscaleImage(wanted);
@@ -281,21 +306,27 @@ export class TokenController {
 		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
 	}
 
-	/**
-	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
-	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
-	 * @param {ImageComponent} comp
-	 * @param {import('js-draw').Vec2} [at]
-	 */
-	#placement(comp, at) {
-		const bbox = comp.getBBox();
+	/** How much a token is scaled when placed: its picture a sixth of the view's shorter side, never under MIN_PLACED_SIDE. @param {SafeImageComponent} comp */
+	#scaleOf(comp) {
+		const bbox = comp.getPictureBBox();
 		const visible = this.editor.viewport.visibleRect;
 		const wanted = Math.min(visible.width, visible.height) / 6;
 		const longest = Math.max(bbox.width, bbox.height);
 		const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
-		let scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
-		scale = Math.max(scale, MIN_PLACED_SIDE / shortest);
-		const target = at ?? visible.center;
+		const scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
+		return Math.max(scale, MIN_PLACED_SIDE / shortest);
+	}
+
+	/**
+	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
+	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
+	 * @param {SafeImageComponent} comp
+	 * @param {import('js-draw').Vec2} [at]
+	 */
+	#placement(comp, at) {
+		const bbox = comp.getBBox();
+		const scale = this.#scaleOf(comp);
+		const target = at ?? this.editor.viewport.visibleRect.center;
 		const transform = Mat33.translation(target.minus(bbox.center)).rightMul(
 			Mat33.scaling2D(scale, bbox.center)
 		);

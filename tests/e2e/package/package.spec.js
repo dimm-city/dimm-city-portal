@@ -11,7 +11,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const id = await createSession(host, app.url, 'Dana', 'Icons');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'players', exact: true }).click();
+	await host.getByRole('button', { name: 'Players', exact: true }).click();
 	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
@@ -33,8 +33,8 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
-	await host.getByRole('button', { name: 'Close Players' }).click();
-	await host.getByRole('button', { name: /^chat/ }).click();
+	await host.getByRole('button', { name: 'Close', exact: true }).click();
+	await host.getByRole('button', { name: /^Chat/ }).click();
 	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
 });
 
@@ -48,7 +48,7 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await pushToast(host);
 	const region = host.locator('.portal-container:not(body) .dcg-toasts');
 	await expect(region.locator('.dcg-toast__text').first()).toBeVisible();
@@ -59,15 +59,28 @@ test('the portal brings its own toast region, in the portal, and its toasts go t
 test('a refused join is told at the Table ID field, not in a toast, and goes when the id is edited', async ({ participant, app }) => {
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join`);
-	await guest.getByLabel('Your Name').fill('Dana');
+	await guest.getByLabel('Your name').fill('Dana');
 	await guest.getByLabel('Table ID').fill('no-such-session');
 	await guest.getByRole('button', { name: 'Join', exact: true }).click();
 	const field = guest.getByLabel('Table ID');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
-	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toBeVisible();
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
 	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
 	await field.fill('no-such-session-2');
-	await expect(guest.getByRole('alert').filter({ hasText: 'Invalid portal ID' })).toHaveCount(0);
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
+});
+
+test('the invite link of a table that has ended says so, not that no table has its ID', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Last week');
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table Name')).toBeVisible();
+	const guest = await participant('guest');
+	await guest.goto(`${app.url}/?mode=join&session=${id}`);
+	await guest.getByLabel('Your name').fill('Ari');
+	await guest.getByRole('button', { name: 'Join', exact: true }).click();
+	await expect(guest.getByRole('alert').filter({ hasText: 'That table has ended.' })).toBeVisible();
+	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
 });
 
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
@@ -92,7 +105,7 @@ test('the portal paints its own background, so its text is readable on any host 
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	// The standalone page's <body> is a container around the portal and paints for it; a host page that
 	// has no such wrapper is what this test is about.
 	await host.evaluate(() => document.body.classList.remove('portal-container'));
@@ -107,7 +120,7 @@ for (const width of [1100, 375]) {
 	test(`the 3D dice cover the whole portal in a session, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		const size = (page) =>
 			page.evaluate(() => {
@@ -132,7 +145,7 @@ for (const width of [1100, 375]) {
 test("a portal toast is not covered by a host page's fixed header", async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await pushToast(host);
 	// A header over the whole window, with the highest z-index, after the click: the toast is in the top layer.
 	await host.evaluate(() => {
@@ -144,7 +157,8 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 	const toast = host.locator('.portal-container:not(body) .dcg-toast').first();
 	await expect(toast).toBeVisible();
 	await host.waitForTimeout(600); // the toast flies in
-	const box = await toast.boundingBox();
+	// The toast lets presses through to what is under it, but its dismiss button takes them: that button is hit, not the header
+	const box = await toast.locator('.dcg-toast__dismiss').boundingBox();
 	const hit = await host.evaluate(
 		([x, y]) => {
 			// Top layer elements are drawn above the page whatever its z-index: the toast is hit first
@@ -161,7 +175,7 @@ test("a portal toast is not covered by a host page's fixed header", async ({ par
 test('the portal leaves elements outside it with the browser default styles', async ({ participant, app }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	const styles = await host.evaluate(() => {
 		const outside = document.createElement('div');
 		outside.innerHTML = '<h1>h</h1><a href="#x">link</a><button>b</button><input /><ul role="list"><li>i</li></ul>';
@@ -199,7 +213,7 @@ test('the portal registers no font of its own: every face on the page comes from
 	const own = [];
 	page.on('request', (r) => /\/assets\/(lixdu|titillium)/.test(r.url()) && own.push(r.url()));
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
 	expect(own).toEqual([]);
 	const added = await page.evaluate(() => {
@@ -227,7 +241,7 @@ test('a portal toast stays in the window when the portal is taller than the wind
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	await host.addStyleTag({ content: '.portal-container:not(body) { min-height: 2000px }' });
 	// Scroll until the portal's top is well above the window (the page may still be settling its height).
 	await expect
@@ -276,15 +290,15 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	});
 	await createSession(host, app.url, 'Dana', 'First');
 	const roll = async (count) => {
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		await expect
 			.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 })
 			.toBeGreaterThanOrEqual(count);
 	};
 	await roll(1);
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Table Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);
 	expect(await host.evaluate(() => window.__webgl)).toBe(1);
@@ -298,7 +312,7 @@ test('a .portal-container inside another is transparent; one on its own paints t
 }) => {
 	const host = await participant('host');
 	await host.goto(app.url);
-	await expect(host.getByLabel('Your Name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toBeVisible();
 	const backgrounds = () =>
 		host.evaluate(() => {
 			const inner = document.querySelector('.portal-container:not(body)');
@@ -326,16 +340,18 @@ test('a .portal-container inside another is transparent; one on its own paints t
 });
 
 test('the package entry exports invitedPortalId, and it cannot be set', async ({ participant, app }) => {
-	const host = await participant('host');
-	await host.goto(`${app.url}/?mode=join&session=abcdefghijklmnop`);
-	await expect(host.getByText('You are invited to this table.')).toBeVisible();
-	const seen = await host.evaluate(async () => {
+	// The hub tells the invite's table before joining, so the link is to a table that exists.
+	const id = await createSession(await participant('host'), app.url, 'Dana', 'Friday');
+	const guest = await participant('guest');
+	await guest.goto(`${app.url}/?mode=join&session=${id}`);
+	await expect(guest.getByText('You are invited to this table.')).toBeVisible();
+	const seen = await guest.evaluate(async () => {
 		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
 		let value;
 		entry.invitedPortalId.subscribe((v) => (value = v))();
 		return { value, settable: 'set' in entry.invitedPortalId || 'update' in entry.invitedPortalId };
 	});
-	expect(seen).toEqual({ value: 'abcdefghijklmnop', settable: false });
+	expect(seen).toEqual({ value: id, settable: false });
 });
 
 const WEIGHTS = ['400', '600', '700'];
@@ -367,7 +383,7 @@ for (const assetsBase of ['', '/portal']) {
 			});
 		}
 		await page.goto(app.url);
-		await expect(page.getByLabel('Your Name')).toBeVisible();
+		await expect(page.getByLabel('Your name')).toBeVisible();
 		await expect
 			.poll(() =>
 				page.evaluate(async () => {
@@ -400,7 +416,7 @@ test('the portal makes no request to another origin to show its fonts and icons'
 		if (url.origin !== app.url && /^https?:$/.test(url.protocol) && !/bootstrap-icons/.test(url.href)) foreign.push(r.url());
 	});
 	await page.goto(app.url);
-	await expect(page.getByLabel('Your Name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
 	expect(foreign).toEqual([]);
 });

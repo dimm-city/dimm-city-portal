@@ -39,11 +39,11 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	expect(paused.state, JSON.stringify(paused)).toBe('paused');
 	for (const page of [host, ana]) await expect(pausedLine(page)).toBeVisible();
 
-	await ana.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	await box.fill('are we stopping?');
 	await box.press('Enter');
-	await expect.poll(async () => (await toasts(ana)).some((t) => t.includes('The sitting is paused.'))).toBe(true);
+	await expect.poll(async () => (await toasts(ana)).some((t) => t.includes('The session is paused.'))).toBe(true);
 	await expect(box).toHaveValue('are we stopping?');
 
 	const resumed = await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p1-resume' });
@@ -86,7 +86,7 @@ test('two messages sent at once and both refused are both kept in the box', asyn
 	const { api, as, fence, ana } = await managedTable(participant, app, 'p2');
 	expect((await api.sittings.pause(as, { ...fence, op: 'p2-pause' })).state).toBe('paused');
 	await expect(pausedLine(ana)).toBeVisible();
-	await ana.getByRole('button', { name: /^chat(, \d+ unread)?$/ }).click();
+	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	// Both are sent before the hub answers the first.
 	await box.evaluate((el) => {

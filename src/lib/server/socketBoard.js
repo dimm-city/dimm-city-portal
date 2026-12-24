@@ -5,14 +5,16 @@
  */
 
 import { applyAccepted, interpret, tokenKey, cleanFogOp } from './boardCommands.js';
-import { CODES, endedCode, frozenCode } from './codes.js';
+import { CODES, endedCode, frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
 import { refusal } from './limitsOption.js';
 import { pictureRefusal } from './pictures.js';
 import { MAX_FOG_JSON } from './roomExport.js';
-import { seatWait, shareOf } from './seats.js';
+import { seatWait, shareOf, wantsToken } from './seats.js';
 import { costOf, countJsonNodes, digestOf, fogCost, isPlainObject, jsonBytes } from './values.js';
+
+const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start again.';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').Command} Command */
@@ -34,15 +36,15 @@ import { costOf, countJsonNodes, digestOf, fogCost, isPlainObject, jsonBytes } f
  */
 export function createBoardHandlers({ io, tables, sockets, writing, storage, files, rules, maxCommands, compactAfterCommands }) {
 	const { boundOf, overTotal, sharing, maxLogBytes } = tables;
-	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted } = sockets;
-	const { inOrder, store, queueFull, QUEUE_FULL, persist, metaOf } = writing;
+	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted, socketsInRoom } = sockets;
+	const { inOrder, store, queueFull, QUEUE_FULL, persist, persistMeta, metaOf } = writing;
 	const { boardFiles, takenFiles } = files;
 
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerBoard({ socket, on }) {
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
-			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			const { session, player } = ctx;
 			// A player always learns their token from the hub's decision, accepted or refused.
 			const withToken = (/** @type {Record<string, any>} */ result) =>
@@ -97,9 +99,9 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				// A command names its sitting and generation; one for another sitting, an old generation, or a
 				// sitting that is ended or paused changes nothing.
 				if (session.sittingEnded || payload.sitting !== session.sittingId) {
-					return answer({ ok: false, error: 'That sitting has ended.', code: endedCode(session, payload.sitting) });
+					return answer({ ok: false, error: 'That session has ended.', code: endedCode(session, payload.sitting) });
 				}
-				if (session.paused) return answer({ ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+				if (session.paused) return answer({ ok: false, error: 'The session is paused.', code: CODES.sittingPaused });
 				if (payload.generation !== session.generationId) {
 					return answer({ ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
 				}
@@ -113,7 +115,7 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				if (nodes < 0) {
 					return answer({ ok: false, error: 'Invalid command.' });
 				}
-				if (!player.host && JSON.stringify(data).length > MAX_PLAYER_COMMAND_JSON) {
+				if (!player.host && jsonBytes(data) > MAX_PLAYER_COMMAND_JSON) {
 					return answer({ ok: false, error: 'That command is too large.' });
 				}
 
@@ -132,14 +134,14 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
-						error: 'This session has reached its command limit; no more changes can be saved.'
+						error: 'This table has reached its command limit; no more changes can be saved.'
 					});
 				}
 				if (session.logBytes + cost > boundOf(session)) {
 					wantCompaction([session], cost);
 					return answer({
 						ok: false,
-						error: 'This session has reached its size limit; no more changes can be saved.'
+						error: 'This table has reached its size limit; no more changes can be saved.'
 					});
 				}
 				const full = overTotal(session, cost);
@@ -177,6 +179,11 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 							console.error('Portal broadcast failed', e);
 						}
 						applyAccepted(session, player, judged);
+						// A token placed is this seat's for the scene: one the host removes later is not asked for again (M16)
+						if (!player.host && player.tokenComponentId !== null && player.tokenScene !== session.scene) {
+							player.tokenScene = session.scene;
+							persistMeta(session);
+						}
 						answer({ ok: true, id: command.id });
 						persist(session);
 						if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
@@ -196,19 +203,20 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 			on(event, (...args) => {
 				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
 				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
 				const wait = seatWait(ctx.player, 'fog', rules.fog);
 				if (wait) return reply(ack, refusal(wait));
+				if (queueFull(ctx.player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
 				const { session } = ctx;
 				inOrder(session, () => {
 					// A frozen sitting's export must stay the bytes its record names: an API table's fog waits for the Resume too.
-					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, error: 'The sitting is paused.', code: frozenCode(session) });
+					if (session.paused || (session.api && session.sittingEnded)) return reply(ack, { ok: false, ...frozenRefusal(session) });
 					const result = apply(session, args[0]);
 					if ('error' in result) return reply(ack, { ok: false, error: result.error });
 					return store(
 						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog })),
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { fog: result.fog }), false),
 						() => {
 							session.fog = result.fog;
 							session.fogBytes = result.fogBytes;
@@ -217,17 +225,35 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 						},
 						() => reply(ack, { ok: false, error: 'That change could not be saved. Try again.' })
 					);
-				});
+				}, ctx.player);
 			});
 
 		onFog('fogAdd', (session, payload) => {
 			const op = cleanFogOp(payload);
 			if (!op) return { error: 'That is not a fog operation.' };
-			const size = JSON.stringify(op).length;
+			const size = jsonBytes(op);
 			if (session.fog.length >= MAX_FOG_OPS || session.fogBytes + fogCost(size) > MAX_FOG_JSON) {
-				return { error: 'The fog has reached its size limit. Clear the fog to start again.' };
+				return { error: FOG_FULL };
 			}
 			return { change: { type: 'add', op }, fog: [...session.fog, { op, size }], fogBytes: session.fogBytes + fogCost(size) };
+		});
+
+		// A scene's fog in one write: the list in place of the session's, whole or not at all.
+		onFog('fogLoad', (_session, payload) => {
+			const given = /** @type {any} */ (payload)?.ops;
+			if (!Array.isArray(given)) return { error: 'That is not a list of fog operations.' };
+			if (given.length > MAX_FOG_OPS) return { error: FOG_FULL };
+			const fog = [];
+			let fogBytes = 0;
+			for (const entry of given) {
+				const op = cleanFogOp(entry);
+				if (!op) return { error: 'That is not a fog operation.' };
+				const size = jsonBytes(op);
+				fogBytes += fogCost(size);
+				if (fogBytes > MAX_FOG_JSON) return { error: FOG_FULL };
+				fog.push({ op, size });
+			}
+			return { change: { type: 'load', ops: fog.map((e) => e.op) }, fog, fogBytes };
 		});
 
 		onFog('fogUndo', (session) => {
@@ -237,5 +263,25 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 		});
 
 		onFog('fogClear', () => ({ change: { type: 'clear' }, fog: [], fogBytes: 0 }));
+
+		// The host has loaded a scene: the next scene number, and each seat at the table with no token is asked for one (M16)
+		on('sceneLoaded', (...args) => {
+			const ack = args.at(-1);
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
+			if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host loads a scene.' });
+			const wait = seatWait(ctx.player, 'api', rules.hostCommands);
+			if (wait) return reply(ack, refusal(wait));
+			const { session } = ctx;
+			inOrder(session, () => {
+				session.scene += 1;
+				persistMeta(session);
+				for (const s of socketsInRoom(session.sessionId)) {
+					const seat = session.players.get(s.data.playerId);
+					if (seat && wantsToken(session, seat)) s.emit('tokenWanted', { scene: session.scene });
+				}
+				reply(ack, { ok: true, scene: session.scene });
+			});
+		});
 	};
 }

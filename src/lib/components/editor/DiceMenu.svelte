@@ -1,11 +1,29 @@
 <script>
-	import { Button } from '@dimm-city/ui';
+	import { Button, Field } from '@dimm-city/ui';
 	import { click } from '../attach.js';
-	import { diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	import { PLAIN_DICE, diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
+	import { rollText } from '../rolls.js';
 	let { hideDropdown } = $props();
+
+	// The common dice, with how many of them: the hub rolls 1 to 50 at once
+	const plain = $derived($diceOptions === PLAIN_DICE);
+	const COUNTS = Array.from({ length: 50 }, (_, i) => String(i + 1));
+	let count = $state('1');
+	// A whole number added to the dice (the hub takes -1000 to +1000); a rule set's rolls take none
+	const MAX_MODIFIER = 1000;
+	let modifier = $state('');
+	const added = $derived(modifier.trim() === '' ? 0 : /^[+-]?\d{1,4}$/.test(modifier.trim()) ? parseInt(modifier.trim(), 10) : NaN);
+	let modifierError = $state('');
+	const written = $derived(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER && added !== 0 ? `${added > 0 ? '+' : ''}${added}` : '');
+	/** @param {string} value */
+	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}${written}` : value);
 
 	/** @param {string} value */
 	function roll(value) {
+		if (plain && !(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER)) {
+			modifierError = `Enter a whole number from -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.`;
+			return;
+		}
 		requestDiceRoll(value);
 		hideDropdown?.();
 	}
@@ -16,25 +34,33 @@
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
+	{#if plain}
+		<Field label="How many dice" control="select" value={count} onchange={(v) => (count = v)}>
+			{#each COUNTS as n (n)}<option value={n}>{n}</option>{/each}
+		</Field>
+		<Field
+			label="Modifier"
+			hint="A whole number added to the total, such as 3 or -1."
+			autocomplete="off"
+			value={modifier}
+			error={modifierError}
+			oninput={(v) => {
+				modifier = v;
+				modifierError = '';
+			}}
+		/>
+	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			<li>
-				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(option.value))}>{option.label}</Button>
+				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(expressionOf(option.value)))}>{plain ? expressionOf(option.value) : option.label}</Button>
 			</li>
 		{/each}
 	</ul>
 	<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
 	<ol class="rolls" aria-label="Recent rolls">
 		{#each $diceRolls as r (r.key)}
-			<li>
-				<strong>{r.playerName}</strong>
-				{r.name}{#if r.note}{' '}<small>({r.note})</small>{/if}:
-				{#if r.dice?.length > 1}[{r.dice.join(', ')}]{/if}
-				{#if r.outcome}<em>{r.outcome}</em>{/if}
-				<span class="number">({r.kept})</span>
-				{#if r.next && r.outcome}<small class="next">next: {r.next}</small>{/if}
-				{#if r.description}<small class="description">{r.description}</small>{/if}
-			</li>
+			<li>{rollText(r)}</li>
 		{:else}
 			<li class="empty">No rolls yet.</li>
 		{/each}
@@ -82,27 +108,15 @@
 		margin: 0 0 var(--dc-space-sm);
 		color: var(--dc-accent);
 	}
-	.rolls .description {
-		display: block;
-		color: var(--dc-text-muted);
-		font: var(--dc-type-small);
-	}
-	.rolls .next {
-		color: var(--dc-accent);
-		font-style: italic;
-	}
+	/* No scroll box of its own: a list cut off inside the menu, which scrolls as a whole, hid its last
+	   lines */
 	.rolls {
-		max-height: 12rem;
-		overflow-y: auto;
 		font: var(--dc-type-small);
 		border-top: var(--border-width) solid var(--dc-border);
 	}
 	.rolls li {
 		padding-block: var(--dc-space-xs);
 		overflow-wrap: break-word;
-	}
-	.rolls .number {
-		color: var(--dc-accent);
 	}
 	.rolls .empty {
 		color: var(--dc-text-muted);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Server } from 'socket.io';
 import { table, SAMPLES, REF, NO_COST, opId, dimmCity, testRuleSet } from './rulesetFixtures.js';
 import { startApi, newSite, getRaw, ticketFor } from '../apiFixtures.js';
-import { received, emitAck, fenceOf } from '../fixtures.js';
+import { received, emitAck, fenceOf, caughtUp, once } from '../fixtures.js';
 import { tmpDir, removeTmpDirs } from '../storeFixtures.js';
 import { createFileStorage, createPortalServer } from '../../../src/lib/server/PortalServer.js';
 
@@ -143,9 +143,21 @@ describe('the rule set\u2019s dice are the table\u2019s dice', () => {
 		await api.close();
 	});
 
+	test('people are shown a rule set by its title, or by its name when it has none: in GET /portal and at the table', async () => {
+		const api = await startApi({ ruleSets: [dimmCity, testRuleSet] });
+		const listed = (await api.call(null, 'GET', '/portal')).body.ruleSets;
+		assert.deepEqual(listed.map((/** @type {any} */ r) => [r.name, r.title]), [['dimm-city', 'Dimm City'], [testRuleSet.name, testRuleSet.name]]);
+		const host = await api.connect();
+		const created = once(host, 'sessionCreated');
+		host.emit('createSession', { name: 'T', player: { name: 'H' }, ruleset: 'dimm-city' });
+		await created;
+		assert.equal(received(host, 'sessionCreated')[0][0].ruleset.title, 'Dimm City');
+		await api.close();
+	});
+
 	test('rule sets that are not rule sets are refused at startup', () => {
 		const base = { name: 'g', version: '1', actions: {} };
-		for (const bad of [{ ...base, dice: {} }, { ...base, dice: { resolve() {} } }, { ...base, views: [] }, { ...base, views: { f() {} } }, { ...base, views: { big: 'x'.repeat(21000) } }, { ...base, name: 'a@b' }, { ...base, actions: { x: { who: ['nobody'], act() {} } } }]) {
+		for (const bad of [{ ...base, dice: {} }, { ...base, dice: { resolve() {} } }, { ...base, views: [] }, { ...base, views: { f() {} } }, { ...base, views: { big: 'x'.repeat(21000) } }, { ...base, name: 'a@b' }, { ...base, title: '' }, { ...base, title: 5 }, { ...base, title: 'x'.repeat(61) }, { ...base, actions: { x: { who: ['nobody'], act() {} } } }]) {
 			assert.throws(() => createPortalServer(new Server(), { ruleSets: [bad] }), TypeError, JSON.stringify(Object.keys(bad)));
 		}
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: { participation: { values: [] } } }] }));
@@ -282,7 +294,7 @@ describe('the Dimm City rule set at a table', () => {
 		// a seat acts through its socket, with the fence it was told
 		const done = await emitAck(ana, 'actionUse', { op: opId(), ...fenceOf(ana), target: 'hero', action: 'dimm-city/spend', input: { ap: 1 } });
 		assert.deepEqual([done.ok, done.values.ap, done.rev], [true, 3, 2], JSON.stringify(done));
-		await new Promise((r) => setTimeout(r, 100));
+		await Promise.all([ana, host, bo].map(caughtUp));
 		assert.deepEqual(received(ana, 'targetChanged').at(-1)[0].values.ap, 3);
 		assert.equal(received(host, 'targetChanged').at(-1)[0].values.ap, 3);
 		assert.equal(received(bo, 'targetChanged').length, 0, 'a seat outside the audience is told nothing');
@@ -315,6 +327,18 @@ describe('what the Portal holds a rule set to at the table', () => {
 		assert.equal(r.status, 400);
 		assert.ok(r.body.error.length <= 300);
 		await t.close();
+	});
+
+	test('a refusal that names the input it is about is answered with that field; one too long to be a path is left out', async () => {
+		for (const [field, answered] of [['debit.hp', 'debit.hp'], ['x'.repeat(101), undefined], [7, undefined]]) {
+			const t = await table(sample(odd(() => ({ error: 'Say why.', field }))));
+			await t.register();
+			const r = await t.act('hero', 'odd/x');
+			assert.equal(r.status, 400);
+			assert.equal(r.body.error, 'Say why.');
+			assert.equal(r.body.field, answered);
+			await t.close();
+		}
 	});
 
 	test('a rule set that throws, or answers a promise, is a 500 that changes nothing, and the table goes on', async () => {
@@ -356,7 +380,20 @@ describe('what the Portal holds a rule set to at the table', () => {
 		const views = [
 			{ participation: { values: [{ field: 'hp' }] } },
 			{ participation: { values: [{ field: 'hp', label: 'HP' }, { field: 'hp', label: 'HP again' }] } },
-			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'html' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'html' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', actions: [] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 3, max: 1 }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'choice', from: 'friends' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'text' }], actions: [{ action: 'g/x', label: 'X', input: { other: 'a.b' } }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'entry', list: 'cards' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			// A gifts choice's `match` names a fixed choice of its form and covers each of its values, each with a field and words for none
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'nope', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'text' }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'c', label: 'C', kind: 'choice', options: [{ value: 'a', label: 'A' }], match: { input: 'c', when: { a: { has: 'aId', none: 'No A.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', remove: { action: 'g/rm', entry: { ref: [] } } }] } },
+			{ participation: { actions: [{ action: 'g/x', label: 'X', fields: [{ name: 'n', label: 'N', kind: 'number' }] }] } },
 			{ participation: { lists: [{ title: 'T', path: 'cards', label: 'name', actions: { path: 'actions' } }] } },
 			{ participation: { link: { label: 'Open', field: 'url', href: 'javascript:alert(1)' } } },
 			{ participation: {}, item: {} }
@@ -364,5 +401,7 @@ describe('what the Portal holds a rule set to at the table', () => {
 		for (const v of views) assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: v }] }), TypeError, JSON.stringify(v));
 		assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, name: 'x'.repeat(65) }] }), TypeError, 'a name in every header is short');
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [dimmCity] }));
+		const matched = { participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } };
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: matched }] }));
 	});
 });

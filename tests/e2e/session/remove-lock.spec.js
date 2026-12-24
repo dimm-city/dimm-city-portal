@@ -1,0 +1,126 @@
+import { test, expect } from '../helpers/fixtures.js';
+import { createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts } from '../helpers/portal.js';
+
+// A guest the host removes can come back by the link unless the table is locked: the Remove question offers the lock, and the
+// lock keeps out everyone new until the host unlocks it. A signed-in person's account stays out until let back in, but the same
+// person could come back as a guest or with another account, so the question offers the lock for them too.
+
+const LOCKED = 'This table is locked. Ask the host to let you in.';
+
+/** What the embedding site knows: a token stands for a user; anything else is a guest. */
+const USERS = { ada: { id: 'user-ada', name: 'Ada' }, bo: { id: 'user-bo', name: 'Bo' } };
+test.use({ hubOptions: { authenticate: (h) => USERS[h.auth?.token] ?? { guest: true } } });
+
+test('Remove and lock keeps the guest out by the link; unlocking lets a new guest in', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	await host.getByRole('button', { name: 'Players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	const lock = roster.getByRole('switch', { name: 'Lock the table' });
+	await expect(lock).not.toBeChecked();
+	await roster.getByRole('button', { name: 'Remove Ari' }).click();
+	const question = host.getByRole('dialog', { name: 'Remove Ari' });
+	await expect(question).toContainText('As a guest they can come back by the invite link unless you lock the table.');
+	await expect(question.getByRole('button', { name: /^(Cancel|Remove and lock|Remove)$/ })).toHaveText(['Cancel', 'Remove and lock', 'Remove']);
+	await question.getByRole('button', { name: 'Remove and lock' }).click();
+
+	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
+	await expect(lock).toBeChecked();
+	// The keyboard is back in the dialog, the row gone.
+	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
+	await expect(roster).toBeFocused();
+
+	// The guest's second try by the link is refused with the reason.
+	await ari.goto(`${app.url}/?mode=join&session=${id}`);
+	await ari.getByLabel('Your name').fill('Ari');
+	await ari.getByRole('button', { name: 'Join', exact: true }).click();
+	await expect(ari.getByText(LOCKED)).toBeVisible();
+	expect((await state(ari)).inSession).toBe(false);
+
+	await lock.click();
+	await expect(lock).not.toBeChecked();
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Cy/]);
+});
+
+test('Remove and lock locks the table only once the Remove is done: a refused Remove leaves it unlocked', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+
+	await host.getByRole('button', { name: 'Players' }).click();
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await roster.getByRole('button', { name: 'Remove Ari' }).click();
+	const question = host.getByRole('dialog', { name: 'Remove Ari' });
+	await expect(question).toBeVisible();
+	// Ari leaves while the host is asked, so the seat is gone and the Remove is refused.
+	await inApp(ari, ({ m }) => m.leaveSession());
+	await expect.poll(async () => (await state(host)).players.length).toBe(0);
+	await question.getByRole('button', { name: 'Remove and lock' }).click();
+
+	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('No such seat.');
+	await expect(roster.getByRole('switch', { name: 'Lock the table' })).not.toBeChecked();
+	// The hub agrees: someone new still joins by the link.
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	expect((await state(cy)).inSession).toBe(true);
+});
+
+test('the Players dialog at 375 px with the text doubled: nothing scrolls sideways and every control is 44 px', async ({ participant, app }) => {
+	const host = await participant('host', { viewport: { width: 375, height: 740 } });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	await joinSession(await participant('ari'), app.url, id, 'Ari Long-Named Player');
+	await host.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+	// On a phone Players is under More: the dialog is opened as that entry opens it.
+	await inApp(host, ({ m }) => m.showPlayerList.set(true));
+	const roster = host.getByRole('dialog', { name: 'Players' });
+	await expect(roster.getByRole('switch', { name: 'Lock the table' })).toBeVisible();
+	const sizes = await roster.evaluate((dialog) => ({
+		scrolls: dialog.scrollWidth > dialog.clientWidth || document.documentElement.scrollWidth > document.documentElement.clientWidth,
+		small: [...dialog.querySelectorAll('button, label:has([role="switch"])')]
+			.map((e) => ({ name: e.textContent?.trim(), r: e.getBoundingClientRect() }))
+			.filter(({ r }) => r.width > 0 && (r.height < 44 || r.width < 44))
+			.map(({ name, r }) => `${name}: ${Math.round(r.width)}x${Math.round(r.height)}`)
+	}));
+	expect(sizes).toEqual({ scrolls: false, small: [] });
+});
+
+test.describe('a signed-in person', () => {
+	test('the question says the account stays out and the link still lets them in, and offers the lock until the table is locked', async ({ participant, app }) => {
+		const host = await participant('ada', { manualConfirm: true });
+		await host.goto(app.url);
+		await signIn(host, 'ada');
+		await createIn(host, null, 'Friday Game');
+		const id = (await state(host)).sessionId;
+		const bo = await participant('bo');
+		await bo.goto(`${app.url}/?mode=join&session=${id}`);
+		await signIn(bo, 'bo', id);
+		await expect(bo.getByLabel('Your name')).toHaveCount(0);
+		await joinIn(bo, null);
+		await joinSession(await participant('gus'), app.url, id, 'Gus');
+
+		await host.getByRole('button', { name: 'Players' }).click();
+		const roster = host.getByRole('dialog', { name: 'Players' });
+		await roster.getByRole('button', { name: 'Remove Bo' }).click();
+		const question = host.getByRole('dialog', { name: 'Remove Bo' });
+		await expect(question).toHaveText(/With this account they cannot come back until you let them back in\. As a guest or with another account they can come back by the invite link unless you lock the table\./);
+		await expect(question.getByRole('button', { name: /^(Cancel|Remove and lock|Remove)$/ })).toHaveText(['Cancel', 'Remove and lock', 'Remove']);
+		await question.getByRole('button', { name: 'Remove', exact: true }).click();
+		await expect(roster.getByRole('button', { name: 'Let Bo back in' })).toBeVisible();
+		await expect(roster.getByRole('switch', { name: 'Lock the table' })).not.toBeChecked();
+
+		// Once the table is locked the question says so and offers Remove alone.
+		await roster.getByRole('switch', { name: 'Lock the table' }).click();
+		await expect(roster.getByRole('switch', { name: 'Lock the table' })).toBeChecked();
+		await roster.getByRole('button', { name: 'Remove Gus' }).click();
+		const locked = host.getByRole('dialog', { name: 'Remove Gus' });
+		await expect(locked).toHaveText(/The table is locked, so they cannot come back by the invite link\./);
+		await expect(locked.getByRole('button', { name: /^(Cancel|Remove and lock|Remove)$/ })).toHaveText(['Cancel', 'Remove']);
+		await locked.getByRole('button', { name: 'Cancel' }).click();
+	});
+});

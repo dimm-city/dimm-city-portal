@@ -83,7 +83,7 @@ for (const [mode, transport] of [
 		await signInWith(page, 'ada', 'ok', id);
 		await joinIn(page, null);
 		const seat = (await state(page)).player.id;
-		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null }];
+		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null, guest: false }];
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		const baseline = app.hub.io.engine.clientsCount;
 
@@ -108,8 +108,8 @@ for (const [mode, transport] of [
 		await expect.poll(() => warnings.length).toBeGreaterThanOrEqual(3);
 
 		// still in the session, not on the form, offline, and the manager keeps retrying
-		await expect(page.getByRole('button', { name: 'Leave Table' })).toBeVisible();
-		await expect(page.getByLabel('Table Name')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
+		await expect(page.getByLabel('Table name')).toHaveCount(0);
 		expect(await status(page)).toMatchObject({ connection: 'offline', inSession: true, connected: false, active: true });
 		// nothing is left open between attempts: the hub counts no connection of this page
 		await expect.poll(() => app.hub.io.engine.clientsCount).toBe(baseline - 1);
@@ -124,7 +124,7 @@ for (const [mode, transport] of [
 		expect((await state(page)).player.id).toBe(seat);
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		expect(seen.slice(handshakes).every((auth) => auth.token === 'ada' && auth.sessionId === id)).toBe(true);
-		await expect(page.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
 	});
 }
 
@@ -145,7 +145,7 @@ test('a page opened with a function that throws shows the form and the cannot-re
 	app.hub.io.on('connection', onConnection);
 	try {
 		const handshakes = seen.length;
-		await page.getByLabel('Table Name').fill('Friday Game');
+		await page.getByLabel('Table name').fill('Friday Game');
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		const before = await calls(page);

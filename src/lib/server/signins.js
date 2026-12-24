@@ -9,8 +9,9 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { replaceFile } from './diskFiles.js';
 
 export const SIGNINS_FILE = 'signins.json';
 /** How long a sign-in lasts, and how many of one kind a hub keeps (the oldest of that kind is dropped for a new one). */
@@ -106,16 +107,11 @@ export async function readSignIns(directory, now) {
 }
 
 /**
- * Write the map in one step, as `admin.json` is: a temporary file, its mode set to 0600 every time (a file left by a crash has
- * whatever mode it was made with), then renamed over the file.
+ * Write the map in one step and synced, as `admin.json` is (`replaceFile`, diskFiles.js), mode 0600.
  * @param {string} directory @param {SignInMap} map
  */
 export async function writeSignIns(directory, map) {
-	const file = signInsFile(directory);
-	const tmp = `${file}.tmp`;
-	await writeFile(tmp, signInsText(map), { mode: 0o600 });
-	await chmod(tmp, 0o600);
-	await rename(tmp, file);
+	await replaceFile(signInsFile(directory), signInsText(map), true, 0o600);
 }
 
 /**

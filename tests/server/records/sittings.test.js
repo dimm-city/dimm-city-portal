@@ -2,7 +2,9 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw } from './recordFixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
-import { received } from '../fixtures.js';
+import { received, createSession } from '../fixtures.js';
+import { startApi } from '../apiFixtures.js';
+import { CODES, frozenRefusal } from '../../../src/lib/server/codes.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 
 after(removeTmpDirs);
@@ -121,6 +123,20 @@ describe('the record of a sitting', () => {
 		const part = await getRaw(t.api, t.site.key, `/rooms/c12/sittings/${t.table.sitting}/record/operations?after=1&limit=2`);
 		assert.equal(part.text, text.split('\n').slice(1, 3).map((l) => `${l}\n`).join(''));
 		assert.equal((await t.api.call(t.site.key, 'GET', `/rooms/c12/sittings/nope/record`)).status, 404);
+		await t.close();
+	});
+
+	test('an after or a limit that is not a whole number in range is refused with 400; both absent read every operation', async () => {
+		const t = await world();
+		await t.pause();
+		const { text } = await t.read();
+		const ops = (query) => t.api.call(t.site.key, 'GET', `/rooms/c12/sittings/${t.table.sitting}/record/operations${query}`);
+		const refused = { ok: false, error: 'after is a whole number of 0 or more; limit is a whole number of 1 or more.' };
+		for (const query of ['?after=-1', '?after=x', '?after=1.5', '?after=', '?limit=0', '?limit=-2', '?limit=abc', '?after=0&limit=1e2']) {
+			assert.deepEqual([(await ops(query)).status, (await ops(query)).body], [400, refused], query);
+		}
+		assert.equal((await getRaw(t.api, t.site.key, `/rooms/c12/sittings/${t.table.sitting}/record/operations`)).text, text);
+		assert.equal((await getRaw(t.api, t.site.key, `/rooms/c12/sittings/${t.table.sitting}/record/operations?after=0&limit=1`)).text, text.split('\n')[0] + '\n');
 		await t.close();
 	});
 
@@ -452,16 +468,30 @@ describe('a closed table', () => {
 		const t = await world({ storage });
 		ctx.after(() => t.close());
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
-		ana.emit('sendChat', { text: 'before' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'before' });
 		await until(() => received(ana, 'chatMessage').length === 1, 'the first line');
 		hold.armed = true;
 		const closing = t.api.call(t.site.key, 'PATCH', '/rooms/c12', { op: opId(), state: 'closed' });
 		await until(() => hold.release, 'the close\u2019s write has started');
-		ana.emit('sendChat', { text: 'after' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'after' });
 		await ana.timeout(2000).emitWithAck('commandsSince', 0); // the line has reached the hub and waits behind the close
 		hold.release?.();
 		assert.equal((await closing).status, 200);
 		await t.hub.flush();
 		assert.deepEqual((await real.load(hold.id))?.meta.chat.map((/** @type {any} */ m) => m.text), ['before']);
+	});
+});
+
+describe('the words of a refusal', () => {
+	test('a socket’s refusal on an ended sitting says it has ended, and a Start on a browser’s table says it has none to start', async () => {
+		// End drops the seats' sockets: what a socket sends after it is what was queued behind the End.
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: false, sittingEnded: true })), { error: 'That session has ended.', code: CODES.sittingEnded });
+		assert.deepEqual(frozenRefusal(/** @type {any} */ ({ paused: true })), { error: 'The session is paused.', code: CODES.sittingPaused });
+
+		const api = await startApi();
+		const created = await createSession(await api.connect());
+		const start = await api.call(api.operator, 'POST', `/rooms/${created.sessionId}/sittings`, { op: opId() });
+		assert.deepEqual([start.status, start.body.error], [409, 'A table opened in a browser has no sittings to start.']);
+		await api.close();
 	});
 });

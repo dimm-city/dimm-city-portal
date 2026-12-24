@@ -1,9 +1,11 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { createWriters } from '../../../src/lib/server/writers.js';
 import {
 	startHub,
 	createSession,
@@ -52,8 +54,8 @@ describe('a session survives a restart', () => {
 		await until(async () => received(hostSocket, 'diceRollResult').length === 5, 'five rolls');
 		hostSocket.emit('fogAdd', { op: 'paint', width: 3, points: [[1, 2], [3, 4]] });
 		assert.equal((await emitAck(hostSocket, 'fogAdd', { op: 'cover' })).ok, true);
-		aSocket.emit('sendChat', { text: 'hello' });
-		bSocket.emit('sendChat', { text: 'hi there' });
+		aSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
+		bSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hi there' });
 		await until(async () => received(hostSocket, 'chatMessage').length === 2, 'two chat messages');
 
 		// Compact: the snapshot covers commands up to 6; command 7 stays in the log.
@@ -131,7 +133,7 @@ describe('a session survives a restart', () => {
 		const ack = await hostAgain.send(addElement(stroke('s5')));
 		assert.equal(ack.id, 15, 'ids continue above everything stored (9, then the six accepted above)');
 		await until(() => received(back.a.socket, 'newCommand').some(([c]) => c.id === ack.id), 'the new command');
-		back.a.socket.emit('sendChat', { text: 'again' });
+		back.a.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'again' });
 		await until(() => received(back.host.socket, 'chatMessage').length, 'a chat message');
 		assert.equal(received(back.host.socket, 'chatMessage')[0][0].id, 3);
 
@@ -204,7 +206,7 @@ describe('loading', () => {
 			inFlight += 1;
 			peak = Math.max(peak, inFlight);
 			try {
-				if (delay) await new Promise((r) => setTimeout(r, delay).unref());
+				if (delay) await new Promise((r) => setTimeout(r, delay));
 				if (fail) throw new Error(`${name} is down`);
 				return await inner[name](...args);
 			} finally {
@@ -246,7 +248,7 @@ describe('loading', () => {
 		const client = await t.connect();
 		client.emit('joinSession', { sessionId: 'AAAAAAAAAAAAAAAA', player: { name: 'X' } });
 		await until(() => received(client, 'error').length, 'an error');
-		assert.equal(received(client, 'error')[0][0].message, 'Invalid portal ID');
+		assert.equal(received(client, 'error')[0][0].message, 'No table has that ID.');
 		await t.close();
 	});
 
@@ -297,7 +299,7 @@ describe('loading', () => {
 		const t = await startHub({ storage: store, emptySessionTtlMs: 40 });
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket);
-		hostSocket.emit('sendChat', { text: 'kept' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'kept' });
 		await until(() => received(hostSocket, 'chatMessage').length, 'chat');
 		await t.hub.flush();
 		hostSocket.disconnect();
@@ -342,7 +344,7 @@ describe('writing', () => {
 			calls.push(name === 'appendCommand' ? [name, args[1].id] : [name]);
 			inFlight += 1;
 			state.peak = Math.max(state.peak, inFlight);
-			await new Promise((r) => setTimeout(r, delay).unref());
+			await new Promise((r) => setTimeout(r, delay));
 			inFlight -= 1;
 			if (fail) throw new Error(`${name} failed`);
 		};
@@ -363,7 +365,7 @@ describe('writing', () => {
 		await createSession(hostSocket);
 		const host = sender(hostSocket);
 		for (let i = 1; i <= 40; i++) assert.equal((await host.send(addElement(stroke(`s${i}`, i)))).ok, true);
-		for (let i = 0; i < 40; i++) hostSocket.emit('sendChat', { text: `m${i}` });
+		for (let i = 0; i < 40; i++) hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		await until(async () => received(hostSocket, 'chatMessage').length === 40, 'forty messages');
 		await t.hub.flush();
 		assert.equal(store.peak, 1, 'one call at a time');
@@ -406,7 +408,7 @@ describe('writing', () => {
 		down = true;
 		const refused = await host.send(addElement(stroke('s1', 1)));
 		assert.equal(refused.ok, false);
-		hostSocket.emit('sendChat', { text: 'lost' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'lost' });
 		await until(() => received(hostSocket, 'error').length, 'an error for the chat');
 		assert.equal(received(playerSocket, 'newCommand').length, 0);
 		assert.equal(received(playerSocket, 'chatMessage').length, 0);
@@ -479,7 +481,7 @@ describe('the file store', () => {
 	test('a stored snapshot together with commands it covers: the covered ones are ignored by the hub', async () => {
 		const dir = await tmpDir();
 		const store = createFileStorage(dir);
-		await store.saveMeta(id, meta);
+		await store.saveMeta(id, meta, false);
 		for (let n = 1; n <= 5; n++) await store.appendCommand(id, cmd(n));
 		// What a crash between the two steps of a compaction leaves: the snapshot, and the commands it covers.
 		await fs.writeFile(
@@ -507,7 +509,71 @@ describe('the file store', () => {
 		const loaded = await store.load(id);
 		assert.deepEqual(loaded.commands.map((c) => c.id), [4, 5]);
 		assert.equal(loaded.snapshot.uptoId, 3);
-		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => !/^[a-zA-Z]+\.1\.(nd)?json$/.test(n)).sort(), ['commands.ndjson', 'meta.json', 'snapshot.json']);
+	});
+
+	test('a durable write is synced to the disk: each part, meta.json before its rename and the folder after, a record line; a command is not, and a write not durable syncs its files but no folder', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir);
+		const probe = await fs.open(path.join(dir, 'probe'), 'w');
+		const proto = Object.getPrototypeOf(probe);
+		await probe.close();
+		/** @type {string[]} */
+		const synced = [];
+		const original = proto.sync;
+		const sync = mock.method(proto, 'sync', async function () {
+			synced.push(path.relative(dir, readlinkSync(`/proc/self/fd/${this.fd}`)) || '.');
+			return original.call(this);
+		});
+		/** What `run` synced. @param {() => Promise<unknown>} run */
+		const syncs = async (run) => {
+			synced.length = 0;
+			await run();
+			return [...synced];
+		};
+		try {
+			const folder = id;
+			const durable = await syncs(() => store.saveMeta(id, meta, true));
+			assert.ok(durable.includes(path.join(folder, 'chat.1.json')), 'a part file');
+			assert.ok(durable.indexOf(path.join(folder, 'meta.json.tmp')) >= 0, 'meta.json before its rename');
+			assert.ok(durable.lastIndexOf(folder) > durable.indexOf(path.join(folder, 'meta.json.tmp')), 'the folder after the rename');
+			assert.ok(durable.includes('.'), 'the new table folder in the data folder');
+			assert.ok((await syncs(() => store.appendRecord(id, 'sitting-1', ['{"n":1}']))).includes(path.join(folder, 'records', 'sitting-1.ndjson')), 'an appended record line');
+			assert.ok((await syncs(() => store.saveAdmin({ gone: [] }))).includes('admin.json.tmp'), 'admin.json');
+			assert.ok((await syncs(() => store.saveSignIns(new Map()))).some((f) => f.startsWith('signins')), 'the sign-ins');
+			// A write not durable syncs its files before they are named, and no folder.
+			const light = await syncs(() => store.saveMeta(id, { ...meta, chat: [{ id: 1, text: 'hi' }] }, false));
+			assert.ok(light.includes(path.join(folder, 'chat.2.json')), 'a part file not durable');
+			assert.equal(light.at(-1), path.join(folder, 'meta.json.tmp'), 'meta.json last, before its rename');
+			assert.ok(!light.includes(folder) && !light.includes('.'), 'no folder');
+			assert.deepEqual(await syncs(() => store.appendCommand(id, cmd(1))), [], 'an appended command');
+			assert.deepEqual(await syncs(() => store.saveSnapshot(id, { uptoId: 1, elements: [] })), [path.join(folder, 'snapshot.json.tmp'), path.join(folder, 'commands.ndjson.tmp')], 'a snapshot');
+		} finally {
+			sync.mock.restore();
+		}
+	});
+
+	test('the operations remembered are appended, a line each, and a line meta.json does not count is not read', async () => {
+		const dir = await tmpDir();
+		const store = createFileStorage(dir);
+		const op = (/** @type {number} */ n) => [`op-${n}`, { digest: `d${n}`, sitting: 'sitting-1' }];
+		const ops = [op(1)];
+		await store.saveMeta(id, { ...meta, itemOps: ops }, true);
+		const file = path.join(dir, id, 'itemOps.1.ndjson');
+		for (let n = 2; n <= 50; n++) {
+			ops.push(op(n));
+			await store.saveMeta(id, { ...meta, itemOps: ops }, true);
+		}
+		const names = await fs.readdir(path.join(dir, id));
+		assert.deepEqual(names.filter((n) => n.startsWith('itemOps.')), ['itemOps.1.ndjson'], 'one file, appended to');
+		assert.equal((await fs.stat(file)).size, ops.reduce((n, o) => n + 1 + JSON.stringify(o).length, 0), 'fifty lines, each written once');
+		// What a write cut short by a crash leaves: a line appended that meta.json does not count.
+		await fs.appendFile(file, '\n' + JSON.stringify(op(51)));
+		assert.deepEqual((await createFileStorage(dir).load(id)).meta.itemOps, ops);
+		// A list that lost entries at its start is written whole to a new file; the one before goes.
+		await store.saveMeta(id, { ...meta, itemOps: ops.slice(10) }, true);
+		assert.deepEqual((await fs.readdir(path.join(dir, id))).filter((n) => n.startsWith('itemOps.')), ['itemOps.2.ndjson']);
+		assert.deepEqual((await store.load(id)).meta.itemOps, ops.slice(10));
 	});
 
 	test('a part file left by a crash goes with that part’s next write, and one that cannot be removed does not fail the write', async () => {
@@ -556,143 +622,12 @@ describe('the file store', () => {
 		assert.deepEqual((await fs.readdir(dir)).sort(), ['sessions']);
 		assert.deepEqual(await fs.readdir(inner), []);
 	});
-
-	test('creating the store sweeps once, and a session whose only recent change is a command is kept', async () => {
-		const dir = await tmpDir();
-		const writer = createFileStorage(dir);
-		const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-		const age = async (sessionId, files) => {
-			for (const file of files) await fs.utimes(path.join(dir, sessionId, file), longAgo, longAgo);
-		};
-		const oldId = 'OLDOLDOLDOLDOLD0';
-		const busyId = 'BUSYBUSYBUSYBUS1';
-		for (const sessionId of [oldId, busyId]) {
-			await writer.saveMeta(sessionId, meta);
-			await writer.saveSnapshot(sessionId, { uptoId: 0, elements: [], owners: [], ownersUptoId: 0, tokens: {}, commands: [] });
-			await writer.appendCommand(sessionId, cmd(1));
-		}
-		await age(oldId, ['meta.json', 'snapshot.json', 'commands.ndjson', '']);
-		await age(busyId, ['meta.json', 'snapshot.json', '']); // its log was written to just now
-
-		createFileStorage(dir); // nothing else is called: the store sweeps by itself when it is made
-		await until(() => fs.access(path.join(dir, oldId)).then(() => false, () => true), 'the old session to go');
-		await settle(100);
-		assert.deepEqual(await fs.readdir(dir), [busyId]);
-	});
-
-	test('the sweep deletes sessions idle for longer than the retention and keeps the others', async () => {
-		const dir = await tmpDir();
-		const writer = createFileStorage(dir);
-		const oldId = 'OLDOLDOLDOLDOLD0';
-		const newId = 'NEWNEWNEWNEWNEW1';
-		for (const sessionId of [oldId, newId]) {
-			await writer.saveMeta(sessionId, meta);
-			await writer.appendCommand(sessionId, cmd(1));
-		}
-		const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-		for (const file of ['meta.json', 'commands.ndjson', '']) await fs.utimes(path.join(dir, oldId, file), longAgo, longAgo);
-		await fs.mkdir(path.join(dir, 'not-a-session'));
-
-		const store = createFileStorage(dir); // sweeps at startup, 30 days by default
-		await store.sweep();
-		assert.deepEqual((await fs.readdir(dir)).sort(), [newId, 'not-a-session']);
-
-		const strict = createFileStorage(dir, { retentionMs: 1 });
-		await settle(10);
-		await strict.sweep();
-		assert.deepEqual((await fs.readdir(dir)).sort(), ['not-a-session']);
-	});
 });
 
-describe('the retention sweep and the sessions the hub holds', () => {
-	const ID = (/** @type {string} */ c) => c.repeat(16);
+describe('a storage with the required functions only', () => {
 	const exists = (/** @type {string} */ dir, /** @type {string} */ id) => fs.stat(path.join(dir, id)).then(() => true, () => false);
-	const backdate = async (/** @type {string} */ dir, /** @type {string} */ id) => {
-		const old = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-		for (const f of ['', 'meta.json', 'snapshot.json', 'commands.ndjson']) await fs.utimes(path.join(dir, id, f), old, old).catch(() => {});
-	};
 
-	test('sweep() skips the ids setHeld says are held and deletes the others', async () => {
-		const dir = await tmpDir();
-		const kept = ID('a');
-		const store = createFileStorage(dir, { retentionMs: 1 });
-		for (const id of [kept, ID('b'), ID('c')]) await store.saveMeta(id, { id });
-		store.setHeld((id) => id === kept);
-		await settle(20);
-		await store.sweep();
-		assert.deepEqual([await exists(dir, kept), await exists(dir, ID('b')), await exists(dir, ID('c'))], [true, false, false]);
-	});
-
-	test('before setHeld is called nothing is held', async () => {
-		const dir = await tmpDir();
-		const store = createFileStorage(dir, { retentionMs: 1 });
-		await store.saveMeta(ID('a'), {});
-		await settle(20);
-		await store.sweep();
-		assert.equal(await exists(dir, ID('a')), false);
-	});
-
-	test('a live session whose files are older than the retention survives sweep(), takes a command, and loads in a new hub with every command', async () => {
-		const dir = await tmpDir();
-		const store = createFileStorage(dir, { retentionMs: 1 });
-		const first = await startHub({ storage: store });
-		const socket = await first.connect();
-		const created = await createSession(socket);
-		const host = sender(socket);
-		assert.equal((await host.send(addElement(stroke('s1')))).ok, true);
-		await first.hub.flush();
-		await settle(20);
-		await store.sweep();
-		assert.equal(await exists(dir, created.sessionId), true, 'the live session is still stored');
-		assert.equal((await host.send(addElement(stroke('s2')))).ok, true);
-		await first.hub.flush();
-		await first.close();
-
-		const second = await startHub({ storage: createFileStorage(dir) });
-		const back = await rejoin(second, created);
-		assert.equal(back.failed, false);
-		assert.deepEqual((await readLog(back.socket)).commands.map((c) => c.id), [1, 2]);
-		await second.close();
-	});
-
-	test('a session that is being loaded is not swept', async () => {
-		const dir = await tmpDir();
-		const first = await startHub({ storage: createFileStorage(dir) });
-		const socket = await first.connect();
-		const created = await createSession(socket);
-		assert.equal((await sender(socket).send(addElement(stroke('s1')))).ok, true);
-		await first.hub.flush();
-		await first.close();
-
-		const real = createFileStorage(dir);
-		/** @type {() => void} */
-		let release = () => {};
-		const gate = new Promise((resolve) => (release = () => resolve(undefined)));
-		let loading = false;
-		const second = await startHub({
-			storage: {
-				...real,
-				load: async (/** @type {string} */ id) => {
-					loading = true;
-					await gate;
-					return real.load(id);
-				}
-			}
-		});
-		await settle(40); // the sweep made with the storage is over
-		await backdate(dir, created.sessionId);
-		const rejoining = rejoin(second, created);
-		await until(() => loading, 'the load to start');
-		await real.sweep();
-		assert.equal(await exists(dir, created.sessionId), true, 'not deleted while it loads');
-		release();
-		const back = await rejoining;
-		assert.equal(back.failed, false);
-		assert.deepEqual((await readLog(back.socket)).commands.map((c) => c.id), [1]);
-		await second.close();
-	});
-
-	test('a storage without setHeld is accepted', async () => {
+	test('is accepted', async () => {
 		const dir = await tmpDir();
 		const { load, loadMeta, saveMeta, appendCommand, saveSnapshot, remove } = createFileStorage(dir);
 		const t = await startHub({ storage: { load, loadMeta, saveMeta, appendCommand, saveSnapshot, remove } });
@@ -701,5 +636,32 @@ describe('the retention sweep and the sessions the hub holds', () => {
 		await t.hub.flush();
 		assert.equal(await exists(dir, created.sessionId), true);
 		await t.close();
+	});
+});
+
+describe('the background writer', () => {
+	test('a snapshot marked while the writer leaves its loop is written without another change', async () => {
+		/** @type {Record<string, any>[]} */
+		const written = [];
+		let first = true;
+		/** @type {any} */
+		let writer;
+		const session = { sessionId: 'AAAAAAAAAAAAAAAA', snapshot: { uptoId: 0, elements: [] }, players: new Map(), elements: new Map(), lastId: 0, commands: [] };
+		writer = createWriters({
+			storage: {
+				saveSnapshot: (/** @type {string} */ _id, /** @type {Record<string, any>} */ snapshot) => {
+					written.push(snapshot);
+					if (!first) return Promise.resolve();
+					first = false;
+					// Answered so that the next mark lands after the loop has found nothing more, before it has let go.
+					return { then: (/** @type {() => void} */ resolve) => (resolve(), queueMicrotask(() => writer.persistSnapshot({ ...session, lastId: 1 }))) };
+				}
+			}
+		});
+		writer.trackWriter(session);
+		writer.persistSnapshot(session);
+		await writer.flush();
+		await writer.flush();
+		assert.deepEqual(written.map((s) => s.ownersUptoId), [0, 1]);
 	});
 });

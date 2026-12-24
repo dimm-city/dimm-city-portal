@@ -1057,3 +1057,18 @@ describe('what the total counts and the order it drops in', () => {
 		}
 	});
 });
+
+describe('the Engine.IO the bound reads', () => {
+	test('a hub on an Engine.IO without the fields the bound reads does not start', async () => {
+		const { Socket } = await import('engine.io');
+		const onClose = Socket.prototype.onClose;
+		Socket.prototype.onClose = undefined;
+		try {
+			await assert.rejects(startHub({ limits: {} }), /Engine\.IO is not the one the unread bound reads/);
+		} finally {
+			Socket.prototype.onClose = onClose;
+		}
+		const hub = await startHub({ limits: {} });
+		await hub.close();
+	});
+});

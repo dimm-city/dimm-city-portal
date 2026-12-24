@@ -9,6 +9,7 @@
 import { CODES } from './codes.js';
 import { cleanAudience, incarnationsOf, maySee } from './items.js';
 import { EMBEDDED, embeddedPicture } from './pictures.js';
+import { jsonBytes } from './values.js';
 
 export const MAX_TARGETS = 200;
 /** What a sheet's JSON may be, as sent: its `data` is the rule set's, so the limit is the Portal's. */
@@ -122,7 +123,7 @@ const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) &&
 /** @param {unknown} v */
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 /** @param {unknown} v @param {number} max */
-const jsonOk = (v, max, countNodes) => countNodes(v, 64) >= 0 && JSON.stringify(v).length <= max;
+const jsonOk = (v, max, countNodes) => countNodes(v, 64) >= 0 && jsonBytes(v) <= max;
 
 /** @param {unknown} values @param {Set<string>|null} known - the names allowed; null: any valid name */
 export function valuesOk(values, known) {

@@ -11,16 +11,19 @@ import { boundUnread } from './unreadBound.js';
 /** @typedef {import('./rateLimit.js').Bucket} Bucket */
 /** @typedef {ReturnType<typeof import('./limitsOption.js').resolveLimits>} Limits */
 
+/** @param {unknown} a */
+const known = (a) => (a === undefined || a === null ? null : String(a));
 /**
- * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own.
+ * The client address of a connection, as `limits.address` says; a throw falls back to the connection's own. Null when none
+ * is known (a request handed to the API in-process with no address).
  * @param {Limits} lim
- * @returns {(socket: { handshake: any }) => string}
+ * @returns {(socket: { handshake: any }) => string|null}
  */
 export const addressReader = (lim) => (socket) => {
 	try {
-		return String(lim.address(socket.handshake));
+		return known(lim.address(socket.handshake));
 	} catch {
-		return String(socket.handshake?.address);
+		return known(socket.handshake?.address);
 	}
 };
 
@@ -38,10 +41,21 @@ export function addressWait(buckets, rule, address) {
 }
 
 /**
+ * What `addressWait` would answer now, taking nothing: 0 when the address has a token left.
+ * @param {Map<string, Bucket>} buckets @param {Rule|null} rule @param {string} address
+ */
+export function addressBlocked(buckets, rule, address) {
+	const bucket = rule && buckets.get(address);
+	if (!rule || !bucket) return 0;
+	const tokens = Math.min(rule.burst, bucket.tokens + (Math.max(0, Date.now() - bucket.at) * rule.perSecond) / 1000);
+	return tokens >= 1 ? 0 : Math.ceil(((1 - tokens) * 1000) / rule.perSecond);
+}
+
+/**
  * Bound the connections an engine takes, in all and per address, and what it holds for connections that do not read.
  * @param {import('socket.io').Server} io
  * @param {Limits} lim
- * @param {(socket: { handshake: any }) => string} addressOf
+ * @param {(socket: { handshake: any }) => string|null} addressOf
  */
 export function limitConnections(io, lim, addressOf) {
 	// Engine.IO connections, counted when the handshake request arrives: before Socket.IO's connect, and

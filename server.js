@@ -6,6 +6,7 @@ import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
 import { createSharing } from './sharing.js';
+import { shutdownWith } from './src/lib/server/shutdown.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
@@ -38,7 +39,9 @@ const io = new Server(server, {
 		? { origin: process.env.CORS_ORIGIN, methods: ['GET', 'POST'] }
 		: false,
 	maxHttpBufferSize: 10e6,
-	pingTimeout: 120000
+	// A ping every 25 s, 60 s to answer: pictures and map commands travel over the socket (up to 10 MB), and on a slow uplink a pong
+	// queued behind one can miss Socket.IO's default 20 s and drop the connection mid-upload. A vanished player is gone within 85 s.
+	pingTimeout: 60000
 });
 
 // ALLOWED_ORIGINS: comma separated exact origins, e.g. https://dimm.city,https://play.dimm.city.
@@ -85,7 +88,7 @@ if (sharing) {
 	io.use((socket, next) => {
 		// A stranger who finds the address must not fill this computer with tables of their own.
 		if (!sharing.isHost(socket.handshake.headers)) {
-			socket.use(([event], pass) => (event === 'createSession' ? socket.emit('error', { message: 'Only the host opens tables here. Ask them for an invite link.' }) : pass()));
+			socket.use(([event], pass) => (event === 'createSession' ? socket.emit('error', { message: 'Only the host can create a table here. Ask them for an invite link.' }) : pass()));
 		}
 		next();
 	});
@@ -96,17 +99,17 @@ serveApi = mountApi(portalServer.handler, API_BASE);
 portalServer.ready.catch(() => (healthy = false));
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 
-let stopping = false;
-function shutdown() {
-	if (stopping) return;
-	stopping = true;
-	// Fallback so a stuck connection cannot block shutdown.
-	setTimeout(() => process.exit(0), 3000).unref();
-	sharing?.stop();
-	// also closes the HTTP server; what is still being written to DATA_DIR goes first
-	io.close(() => portalServer.flush().then(() => process.exit(0)));
-	server.closeAllConnections?.();
-}
+// io.close also closes the HTTP server; what is still being written to DATA_DIR goes first.
+const shutdown = shutdownWith({
+	close: (done) => {
+		sharing?.stop();
+		io.close(done);
+		server.closeAllConnections?.();
+	},
+	flush: () => portalServer.flush(),
+	exit: (code) => process.exit(code),
+	graceMs: 3000
+});
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 

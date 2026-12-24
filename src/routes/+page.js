@@ -1,59 +1,19 @@
 import { env } from '$env/dynamic/public';
+import { hostPage } from './manage/api.js';
 
 
 export const load = async () => {
 
-	/***
-	 * NOTE: The player data could be loaded from a database based 
-	 * the logged in user and their profile.
-	 */
 	/** @type {import('../lib/types.js').Player} */
-	let player = {
-		name: '',
-		diceId: [-1],
-		diceTheme: 'default',
-		diceThemeConfig: {
-			name: 'pink',
-			foreground: 'yellow',
-			background: '#ef1ebf',
-			texture: 'glass',
-			description: 'Default pink dice',
-			material: 'glass'
-		},
-		diceThemes: [
-			{
-				name: 'pink',
-				foreground: 'yellow',
-				background: '#ef1ebf',
-				texture: 'glass',
-				description: 'Default pink dice',
-				material: 'glass'
-			}
-		],
-		characters: [
-			{
-				name: 'character name',
-				id: -1,
-				src: 'bi bi-person'
-			}
-		],
-		token: {
-			type: 'icon',
-			name: 'character name',
-			id: -1,
-			src: 'bi bi-person'
-		},
-		host: false
-	};
+	const player = { name: '' };
 
-	/** @type {import("./types.js").PortalConfig} */
+	/** @type {import("../lib/types.js").PortalConfig} */
 	const portalConfig = {
 		hubUrl: env.PUBLIC_PORTAL_HUB_URL || '', // Empty means the same origin as the page.
-		allowHubSwitching: false, //If true, the user can switch between hubs in session manager component.
 		backgroundImageUrl: '',
+		hostPage // this app serves the host's page of a table
 		// No rule set and no dice of the page's own: a table opened here plays by none (plain dice) unless the person opening it picks
 		// one the hub has installed (+page.svelte), and then has that rule set's dice.
-		diceThemes: [...player.diceThemes] //Note: This allows for custom dice themes to be added from the players profile.
 	};
 
 	return {

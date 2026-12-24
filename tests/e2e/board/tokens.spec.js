@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures.js';
 import {
 	createSession,
+	drag,
+	drawStroke,
 	elements,
 	expectSameCanvas,
 	inApp,
@@ -11,14 +14,15 @@ import {
 	placeToken,
 	rawPost,
 	state,
-	tokenInfo
+	tokenInfo,
+	toasts
 } from '../helpers/portal.js';
 
 // A real, decodable one-pixel image.
 const PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-const ASK_ARI = 'Ari left the table. Remove their token from the board?';
+const ARI_LEFT = 'Ari left the table.';
 
 /** A host and two players in one session. */
 async function table(participant, app) {
@@ -31,18 +35,10 @@ async function table(participant, app) {
 	return { host, ari, bo, id };
 }
 
-/**
- * Answer every question the Portal asks on the page with `answer` and keep what was asked in `window.__confirms`,
- * so a test reads the record instead of racing the dialog.
- */
-function answerConfirms(page, answer) {
-	return page.evaluate((yes) => {
-		window.__confirms = [];
-		window.__confirmAnswer = yes ? 'yes' : 'no';
-	}, answer);
-}
-
-const confirms = (page) => page.evaluate(() => window.__confirms.slice());
+/** The toasts on the page that say a player left. @param {import('@playwright/test').Page} page */
+const offers = async (page) => (await toasts(page)).filter((t) => t.endsWith(' left the table.'));
+/** The toast that says `name` left. @param {import('@playwright/test').Page} page @param {string} name */
+const offer = (page, name) => page.locator('.dcg-toast', { hasText: `${name} left the table.` });
 
 test('a saved scene leaves out tokens by id: a host image labelled like a token stays', async ({
 	participant,
@@ -71,7 +67,7 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 	expect(saved.elements.map((e) => e.id)).toEqual(['host-image']);
 });
 
-test('a player leaves and the host accepts the prompt: the token goes from every client', async ({
+test('a player leaves and the host presses Remove token in the toast: the token goes from every client', async ({
 	participant,
 	app
 }) => {
@@ -84,10 +80,12 @@ test('a player leaves and the host accepts the prompt: the token goes from every
 	await expect
 		.poll(async () => (await state(bo)).players.find((p) => p.name === 'Ari')?.tokenComponentId)
 		.toBe(tokenComponentId);
-	await answerConfirms(host, true);
 
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// A toast with its action, not a dialog: the table goes on
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
+	await expect(host.locator('dialog[open]')).toHaveCount(0);
 	await expect.poll(async () => (await elements(host)).length).toBe(1);
 	await expectSameCanvas([host, bo], 1);
 	expect((await elements(bo)).map((e) => e.id)).not.toContain(tokenComponentId);
@@ -98,7 +96,7 @@ test('a player leaves and the host accepts the prompt: the token goes from every
 	expect((await elements(bo)).map((e) => e.id)).toContain(tokenComponentId);
 });
 
-test('a player leaves and the host declines: the token stays on every client', async ({
+test('a player leaves and the host dismisses the toast: the token stays on every client', async ({
 	participant,
 	app
 }) => {
@@ -107,67 +105,86 @@ test('a player leaves and the host declines: the token stays on every client', a
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
 	const { tokenComponentId } = await tokenInfo(ari);
-	await answerConfirms(host, false);
-	await answerConfirms(bo, true);
 
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
-	await expect.poll(() => confirms(host)).toHaveLength(1);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
 		.toEqual(['Bo']);
 	await expectSameCanvas([host, bo], 2);
 	expect((await elements(host)).map((e) => e.id)).toContain(tokenComponentId);
-	// Only the host is asked.
-	expect(await confirms(bo)).toEqual([]);
+	// Only the host is offered it.
+	expect(await offers(bo)).toEqual([]);
 	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(2);
 });
 
-test('a question the host declined is not asked again when the next player leaves', async ({ participant, app }) => {
+test('every leaver is named in one toast, offered once, and the table\'s other toasts still show', async ({ participant, app }) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, id, 'Cy');
+	for (const page of [ari, bo, cy]) await placeToken(page);
+	await expectSameCanvas([host, ari, bo, cy], 3);
+	const ariToken = (await tokenInfo(ari)).tokenComponentId;
+
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(1);
+	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await cy.getByRole('button', { name: 'Leave table' }).click();
+	await expect.poll(async () => (await state(host)).players).toEqual([]);
+
+	// A further leaver replaces the toast with one that names them too: one toast, one action, for all three.
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Ari, Bo and Cy left the table.']);
+	await expect(host.getByRole('button', { name: 'Remove tokens' })).toHaveCount(1);
+	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(0);
+	// Left unanswered, it removes nothing, and a roll's toast is still shown beside it.
+	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.locator('.dice-menu').getByRole('button', { name: '1d20', exact: true }).click();
+	await expect(host.locator('.dcg-toast', { hasText: 'Dana rolled 1d20' })).toBeVisible({ timeout: 45_000 });
+
+	await host.getByRole('button', { name: 'Remove tokens' }).click();
+	await expectSameCanvas([host], 0);
+});
+
+test('a leaver after the toast was dismissed gets a toast of their own', async ({ participant, app }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
-	const ariToken = (await tokenInfo(ari)).tokenComponentId;
-	await answerConfirms(host, false);
-
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
-	await expect.poll(() => confirms(host)).toEqual([ASK_ARI]);
-	await bo.getByRole('button', { name: 'Leave Table' }).click();
-	await expect.poll(async () => (await state(host)).players).toEqual([]);
-
-	// The roster has changed, and the question about each leaver was asked exactly once.
-	expect(await confirms(host)).toEqual([ASK_ARI, 'Bo left the table. Remove their token from the board?']);
-	await expectSameCanvas([host], 2);
-	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Bo left the table.']);
+	await offer(host, 'Bo').getByRole('button', { name: 'Remove token', exact: true }).click();
+	await expectSameCanvas([host], 1);
 });
 
-test('a host who was offline while the player left is asked once they are back', async ({ participant, app }) => {
+test('a host who was offline while the player left is offered it once they are back', async ({ participant, app }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 1);
-	await answerConfirms(host, true);
 
 	await host.context().setOffline(true);
 	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await confirms(host)).toEqual([]);
+	expect(await offers(host)).toEqual([]);
 
 	await host.context().setOffline(false);
-	await expect.poll(() => confirms(host), { timeout: 30_000 }).toEqual([
-		'Ari left the table. Remove their token from the board?'
-	]);
+	await expect.poll(() => offers(host), { timeout: 30_000 }).toEqual([ARI_LEFT]);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expectSameCanvas([host, bo], 0);
 });
 
-test('a departure that arrives while the host canvas is catching up is asked about once the catch-up is done', async ({
+test('a departure that arrives while the host canvas is catching up is offered once the catch-up is done', async ({
 	participant,
 	app
 }) => {
 	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 1);
-	await answerConfirms(host, true);
 
 	// Hold the host's next catch-up (the one after the reconnect) until the test lets it go.
 	await inApp(host, ({ m }) => {
@@ -183,11 +200,277 @@ test('a departure that arrives while the host canvas is catching up is asked abo
 	await host.context().setOffline(false);
 	await expect.poll(() => host.evaluate(() => window.__held.length), { timeout: 30_000 }).toBe(1);
 
-	await ari.getByRole('button', { name: 'Leave Table' }).click();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
 	await expect.poll(async () => (await state(host)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await confirms(host), 'nothing is asked while the canvas is catching up').toEqual([]);
+	expect(await offers(host), 'nothing is offered while the canvas is catching up').toEqual([]);
 
 	await host.evaluate(() => window.__held.forEach((release) => release()));
-	await expect.poll(() => confirms(host)).toEqual(['Ari left the table. Remove their token from the board?']);
+	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expectSameCanvas([host, bo], 0);
+});
+
+test('the token is already gone when Remove token is pressed: nothing happens and no page error is raised', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, id } = await table(participant, app);
+	await placeToken(ari);
+	const { tokenComponentId } = await tokenInfo(ari);
+	const tab = await host.context().newPage();
+	await tab.goto(`${app.url}/?session=${id}`);
+	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
+	const has = (page) => inApp(page, ({ ed }, tid) => !!ed?.image.lookupElement(tid), tokenComponentId);
+	await expect.poll(() => has(tab)).toBe(true);
+
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	// The second tab removes the token, then the first presses Remove token.
+	await offer(tab, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect.poll(() => has(host)).toBe(false);
+	const before = await inApp(host, ({ ed }) => ed.history.undoStackSize);
+	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
+	await expect(offer(host, 'Ari')).toHaveCount(0);
+	expect(await inApp(host, ({ ed }) => ed.history.undoStackSize)).toBe(before);
+});
+
+test('a leaver\'s name with markup is shown as text in the toast, and the toast goes when the host ends the session', async ({
+	participant,
+	app
+}) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const name = '<b>Ari</b>';
+	await joinSession(ari, app.url, id, name);
+	await placeToken(ari);
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expect(offer(host, name)).toBeVisible();
+	await expect(offer(host, name).locator('b')).toHaveCount(0);
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
+});
+
+test('a player with no token image of their own gets the core\'s neutral token (M3)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const asked = [];
+	ari.on('request', (r) => asked.push(new URL(r.url()).pathname));
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	expect(asked).toContain('/assets/token.svg');
+	expect(asked.filter((p) => p.includes('missing-image'))).toEqual([]);
+	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).toBeTruthy();
+});
+
+/** The host loads a scene of one stroke from a file. */
+async function loadAScene(host, testInfo) {
+	const file = testInfo.outputPath('scene.json');
+	const stroke = { name: 'stroke', zIndex: 1, id: 'scene-1', loadSaveData: {}, data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l200,100' }] };
+	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [stroke] }));
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles(file);
+	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded 1 item/.test(t))).toBe(true);
+}
+
+/** Whether the player's token is on its canvas. */
+const hasToken = async (page) => {
+	const t = await tokenInfo(page);
+	return !!t.tokenComponentId && t.images.some((i) => i.id === t.tokenComponentId);
+};
+
+test('a player seated when a scene loads, and one who joins it, each get a token without asking; one the host removes is not put back on reload (M16)', async ({ participant, app }, testInfo) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// No scene yet: no token
+	await expect.poll(() => inApp(ari, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
+	expect(await hasToken(ari)).toBe(false);
+	await loadAScene(host, testInfo);
+	await expect.poll(() => hasToken(ari)).toBe(true);
+	const bo = await participant('bo');
+	await joinSession(bo, app.url, id, 'Bo');
+	await expect.poll(() => hasToken(bo)).toBe(true);
+	// Two tokens, not on one spot
+	const [a, b] = await Promise.all([ari, bo].map((p) => inApp(p, ({ ed, g, m }) => ed.image.lookupElement(g(m.player).tokenComponentId).getBBox().center.xy)));
+	expect(a).not.toEqual(b);
+	// The host takes Bo's token away; Bo's reload does not put it back
+	const boToken = (await tokenInfo(bo)).tokenComponentId;
+	await expect.poll(() => inApp(host, ({ ed }, tokenId) => !!ed.image.lookupElement(tokenId), boToken)).toBe(true);
+	const elem = await inApp(host, ({ ed }, tokenId) => ed.image.lookupElement(tokenId).serialize(), boToken);
+	expect((await rawPost(host, { commandType: 'erase', data: [elem] }, { clientId: 'host-erase' })).ok).toBe(true);
+	await expect.poll(async () => (await state(host)).players.find((p) => p.name === 'Bo')?.tokenComponentId).toBe(null);
+	await bo.reload();
+	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
+	await expect.poll(() => inApp(bo, ({ g, m }) => g(m.tokenWanted))).toBe(false);
+	expect(await hasToken(bo)).toBe(false);
+});
+
+/** The names drawn on the board in its next render, each with where it stands. @param {import('@playwright/test').Page} page */
+const drawnNames = (page) =>
+	inApp(page, async ({ ed }) => {
+		const renderer = ed.display.getDryInkRenderer();
+		const names = [];
+		const draw = renderer.drawText;
+		renderer.drawText = function (text, transform, style) {
+			// Where the start of its baseline stands on the board: the translation of its transform
+			const m = transform.toArray();
+			names.push({ text, at: { x: m[2], y: m[5] } });
+			return draw.call(this, text, transform, style);
+		};
+		ed.rerender();
+		renderer.drawText = draw;
+		return names;
+	});
+
+test('each seat\'s token has its seat\'s name under it, part of the token, cut with an ellipsis when long (M16)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	const long = 'Bartholomew the Exceedingly Long-Named';
+	const bo = await participant('bo');
+	await joinSession(ari, app.url, id, 'Ari');
+	await joinSession(bo, app.url, id, long);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	const ariToken = (await tokenInfo(ari)).tokenComponentId;
+	const boToken = (await tokenInfo(bo)).tokenComponentId;
+	// The name is drawn in the token's own box, under its picture: the box takes it in, so it moves and is selected with the token
+	const box = (page, tokenId) => inApp(page, ({ ed }, t) => { const b = ed.image.lookupElement(t).getBBox(); return { x: b.x, y: b.y, w: b.w, h: b.h }; }, tokenId);
+	await expect.poll(async () => (await drawnNames(host)).map((n) => n.text).sort()).toEqual(['Ari', expect.stringMatching(/^Barth.*…$/)]);
+	for (const page of [host, ari, bo]) {
+		const names = await drawnNames(page);
+		for (const [tokenId, start] of [[ariToken, 'Ari'], [boToken, 'Barth']]) {
+			const { x, y, w, h } = await box(page, tokenId);
+			const name = names.find((n) => n.text.startsWith(start));
+			expect(name.at.x).toBeGreaterThanOrEqual(x);
+			expect(name.at.x).toBeLessThan(x + w);
+			// Under the picture: in the lower part of the box
+			expect(name.at.y).toBeGreaterThan(y + h * 0.75);
+			expect(name.at.y).toBeLessThanOrEqual(y + h);
+		}
+		expect(names.find((n) => n.text.startsWith('Barth')).text.length).toBeLessThan(long.length);
+	}
+});
+
+/**
+ * Where on this page's screen a point of the player's own token's picture is, `on` in parts of the picture's width and height;
+ * also the token's box on the board, and its box's and its picture's size on the screen.
+ * @param {import('@playwright/test').Page} page @param {[number, number]} on
+ */
+const ownToken = (page, on) =>
+	inApp(
+		page,
+		({ ed, g, m }, on) => {
+			const token = ed.image.lookupElement(g(m.player).tokenComponentId);
+			const apply = (matrix, [x, y]) => {
+				const a = matrix.toArray();
+				return [a[0] * x + a[1] * y + a[2], a[3] * x + a[4] * y + a[5]];
+			};
+			const { width, height } = token.image.image;
+			const toScreen = (p) => apply(ed.viewport.canvasToScreenTransform, p);
+			const picture = [[0, 0], [width, height]].map((p) => toScreen(apply(token.image.transform, p)));
+			const box = token.getBBox();
+			const [left, top] = toScreen([box.x, box.y]);
+			const [right, bottom] = toScreen([box.x + box.w, box.y + box.h]);
+			const at = toScreen(apply(token.image.transform, [width * on[0], height * on[1]]));
+			const board = document.querySelector('.imageEditorContainer canvas.dryInkCanvas').getBoundingClientRect();
+			return {
+				at: [Math.round(board.x + at[0]), Math.round(board.y + at[1])],
+				box: { x: box.x, y: box.y, w: box.w, h: box.h },
+				screen: { w: right - left, h: bottom - top },
+				picture: { w: Math.abs(picture[1][0] - picture[0][0]), h: Math.abs(picture[1][1] - picture[0][1]) }
+			};
+		},
+		on
+	);
+
+test('a player moves their own token by a press anywhere on its picture and by the keyboard; on a phone at the board\'s default zoom its picture is no smaller than a finger (M16)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	// A phone: a token is sized by the view, so a narrow view is where it is smallest
+	await ari.setViewportSize({ width: 375, height: 812 });
+	await joinSession(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	await expectSameCanvas([host, ari], 1);
+	const first = await ownToken(ari, [0.5, 0.5]);
+	expect(first.picture.w).toBeGreaterThanOrEqual(44);
+	expect(first.picture.h).toBeGreaterThanOrEqual(44);
+	expect(first.screen.w).toBeGreaterThanOrEqual(44);
+	expect(first.screen.h).toBeGreaterThanOrEqual(44);
+	for (const on of /** @type {const} */ ([[0.5, 0.5], [0.2, 0.7], [0.8, 0.8]])) {
+		const before = await ownToken(ari, on);
+		await drag(ari, [before.at, [before.at[0] + 30, before.at[1] + 15]]);
+		const after = await ownToken(ari, on);
+		// Moved, not scaled or turned (the board's default zoom: a screen pixel is a unit of the board)
+		const { x, y, w, h } = after.box;
+		expect({ w: Math.round(w), h: Math.round(h), dx: Math.round(x - before.box.x), dy: Math.round(y - before.box.y) }, String(on)).toEqual({
+			w: Math.round(before.box.w),
+			h: Math.round(before.box.h),
+			dx: 30,
+			dy: 15
+		});
+	}
+	const before = await ownToken(ari, [0.5, 0.5]);
+	await ari.keyboard.press('ArrowRight');
+	await expect.poll(async () => (await ownToken(ari, [0.5, 0.5])).box.x).toBeGreaterThan(before.box.x);
+	await expectSameCanvas([host, ari], 1);
+});
+
+/** Every element in stacking order, with its z. */
+const stack = (page) =>
+	inApp(page, ({ ed }) => ed.image.getAllElements().filter((e) => !e.isBackground()).map((e) => ({ id: e.getId(), z: e.getZIndex() })));
+
+/** Hold the hub's newCommand events on this page until `release` hands them on, in the order they came. */
+const holdCommands = (page) =>
+	inApp(page, ({ m }) => {
+		const s = m.socket;
+		const listeners = s.listeners('newCommand');
+		const held = [];
+		s.off('newCommand');
+		s.on('newCommand', (c) => held.push(c));
+		window.__release = () => {
+			s.off('newCommand');
+			for (const l of listeners) s.on('newCommand', l);
+			for (const c of held) for (const l of listeners) l(c);
+		};
+	});
+
+test('two players who add a token at the same moment, each before seeing the other\'s, end with one stacking order on every page', async ({
+	participant,
+	app
+}) => {
+	const { host, ari, bo } = await table(participant, app);
+	await drawStroke(host, [
+		[200, 200],
+		[260, 260]
+	]);
+	await expect.poll(async () => (await stack(ari)).length + (await stack(bo)).length).toBe(2);
+	// Neither sees the other's token until both have placed theirs: both are made from the same board.
+	await holdCommands(ari);
+	await holdCommands(bo);
+	await Promise.all([ari, bo].map((p) => inApp(p, ({ m }) => m.tokenWanted.set(true))));
+	await expect.poll(async () => (await stack(ari)).length + (await stack(bo)).length).toBe(4);
+	const [[, a], [, b]] = [await stack(ari), await stack(bo)];
+	// Made from the same board, each the next whole number of its own page's class: the counter alone would have tied them.
+	expect(Number.isInteger(a.z) && Number.isInteger(b.z)).toBe(true);
+	expect(Math.abs(a.z - b.z)).toBeLessThan(2048);
+	expect(a.z).not.toBe(b.z);
+	await Promise.all([ari, bo].map((p) => p.evaluate(() => window.__release())));
+	await expect.poll(async () => (await stack(host)).length).toBe(3);
+	await expect
+		.poll(async () => {
+			const all = await Promise.all([host, ari, bo].map(stack));
+			return all.every((s) => JSON.stringify(s) === JSON.stringify(all[0])) && all[0].length === 3;
+		})
+		.toBe(true);
+	// A late joiner reads the same order.
+	const cy = await participant('cy');
+	await joinSession(cy, app.url, (await state(host)).sessionId, 'Cy');
+	const order = (await stack(host)).map((e) => e.id);
+	await expect.poll(async () => (await stack(cy)).map((e) => e.id).filter((id) => order.includes(id))).toEqual(order);
 });

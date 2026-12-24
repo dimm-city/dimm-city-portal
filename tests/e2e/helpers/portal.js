@@ -124,8 +124,8 @@ async function dialogsClosed(page) {
 export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
 	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
-	await page.getByLabel('Table Name').fill(portal);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
+	await page.getByLabel('Table name').fill(portal);
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await editorReady(page);
 }
@@ -139,7 +139,7 @@ export async function joinSession(page, url, sessionId, name) {
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
-	if (name !== null) await page.getByLabel('Your Name').fill(name);
+	if (name !== null) await page.getByLabel('Your name').fill(name);
 	await page.getByRole('button', { name: 'Join', exact: true }).click();
 	await editorReady(page);
 }
@@ -150,7 +150,8 @@ export async function joinIn(page, name) {
  * @param {[number, number][]} points
  */
 export async function drag(page, points) {
-	// A person draws where no toast stands (a toast in the top layer takes the pointer): wait until none is over the path
+	// A toast's words let a press through to the board, its buttons take it (Dismiss): a person draws past a
+	// toast's button, not on it, so wait until none stands over the path
 	const xs = points.map((p) => p[0]);
 	const ys = points.map((p) => p[1]);
 	const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
@@ -158,7 +159,7 @@ export async function drag(page, points) {
 		.poll(() =>
 			page.evaluate(
 				(b) =>
-					[...document.querySelectorAll('.dcg-toast')].some((t) => {
+					[...document.querySelectorAll('.dcg-toast button')].some((t) => {
 						const r = t.getBoundingClientRect();
 						return r.left <= b.right && r.right >= b.left && r.top <= b.bottom && r.bottom >= b.top;
 					}),
@@ -269,8 +270,8 @@ export const drawnPixels = (page) =>
  * @param {import('@playwright/test').Page} page
  */
 export async function placeToken(page) {
-	await page.getByRole('button', { name: 'Player Token' }).first().click();
-	await page.getByRole('button', { name: 'Player Token' }).last().click();
+	await page.getByRole('button', { name: 'Player token' }).first().click();
+	await page.getByRole('button', { name: 'Player token' }).last().click();
 	await expect
 		.poll(async () => {
 			const t = await tokenInfo(page);
@@ -311,7 +312,8 @@ export const tokenScreenPoint = (page) =>
 	inApp(page, ({ ed, g, m }) => {
 		const token = ed.image.lookupElement(g(m.player).tokenComponentId);
 		const at = ed.viewport.canvasToScreen(token.getBBox().center);
-		const box = ed.getRootElement().getBoundingClientRect();
+		// Screen points are the board's own: the board stands under the toolbar, inside the editor's root
+		const box = document.querySelector('.imageEditorContainer canvas.dryInkCanvas').getBoundingClientRect();
 		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
 	});
 

@@ -58,13 +58,14 @@ export function createWriters({ storage }) {
 	 * What is stored apart from the canvas: all of it with no `change`; with one, the small fields and only the parts
 	 * (`META_PARTS`) the change names.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, locked?: boolean, removed?: SessionRecord['removed'], generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change) {
 		const whole = change === undefined;
 		change ??= {};
 		const meta = {
 			name: change.name ?? session.name,
+			scene: session.scene,
 			hostId: session.host.id,
 			sittingId: change.sittingId ?? session.sittingId,
 			sittingEnded: change.sittingEnded ?? session.sittingEnded,
@@ -76,11 +77,14 @@ export function createWriters({ storage }) {
 			autoEndDays: change.autoEndDays === undefined ? session.autoEndDays : change.autoEndDays,
 			autoDeleteDays: change.autoDeleteDays === undefined ? session.autoDeleteDays : change.autoDeleteDays,
 			privateForGuests: change.privateForGuests ?? session.privateForGuests,
-			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it).
-			activeAt: (session.activeAt = Date.now()),
+			// Whatever is stored of a table is activity: a write, a message, a roll, a seat leaving (section 8's sweeps read it). The
+			// table's own `activeAt` follows once the write has completed (`store`, `drain`): a failed one is no activity.
+			activeAt: Date.now(),
 			targets: [...(change.targets ?? session.targets).values()],
 			gifts: change.gifts === undefined ? session.gifts : change.gifts,
 			epochs: [...(change.epochs ?? session.epochs)],
+			locked: change.locked ?? session.locked,
+			removed: change.removed ?? session.removed,
 			players: (change.players ?? [...session.players.values()]).map((p) => ({
 				id: p.id,
 				incarnation: p.incarnation,
@@ -89,7 +93,8 @@ export function createWriters({ storage }) {
 				secretHash: p.secretHash,
 				userId: p.userId,
 				...(p.personSecret ? { person: p.person ?? null, personSecret: p.personSecret } : {}),
-				diceState: p.diceState
+				diceState: p.diceState,
+				...(p.tokenScene ? { tokenScene: p.tokenScene } : {})
 			})),
 			diceRolls: change.diceRolls ?? session.diceRolls,
 			chat: change.chat ?? session.chat,
@@ -161,7 +166,10 @@ export function createWriters({ storage }) {
 		if (!writers.has(session.sessionId)) return void then();
 		return Promise.resolve()
 			.then(write)
-			.then(then, (e) => {
+			.then(() => {
+				session.activeAt = Date.now();
+				then();
+			}, (e) => {
 				console.error('Portal storage failed; the change was not made', e);
 				failed();
 			});
@@ -185,7 +193,9 @@ export function createWriters({ storage }) {
 				if (w.meta) {
 					w.meta = false;
 					try {
-						await storage?.saveMeta(id, metaOf(session, {}));
+						const meta = metaOf(session, {});
+						await storage?.saveMeta(id, meta, false);
+						session.activeAt = meta.activeAt;
 					} catch (e) {
 						w.meta = true;
 						throw e;
@@ -201,6 +211,9 @@ export function createWriters({ storage }) {
 			if (!w.failed) console.error('Portal storage failed; the session carries on in memory', e);
 			w.failed = true;
 			if (w.removed) setTimeout(() => persist(session), REMOVE_RETRY_MS).unref();
+		} finally {
+			// In the same step as the loop's last look: a mark made after it starts the next drain.
+			w.running = false;
 		}
 	}
 
@@ -209,11 +222,7 @@ export function createWriters({ storage }) {
 		const w = writers.get(session.sessionId);
 		if (!w || w.running) return;
 		w.running = true;
-		inOrder(session, () =>
-			drain(w).finally(() => {
-				w.running = false;
-			})
-		);
+		inOrder(session, () => drain(w));
 	}
 
 	/** The metadata changed. @param {SessionRecord} session */

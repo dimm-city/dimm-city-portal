@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elements, joinSession, inApp, placeImage, PNG_1PX, putTestPicture, state, toasts } from '../helpers/portal.js';
+import { createSession, elements, joinSession, inApp, placeImage, PNG_1PX, putTestPicture, state } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // What the hub holds for a page that does not read is bounded. The bound is 12 MB here: above one page of a
@@ -41,7 +41,7 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 
 	// It is back by itself: no click, no reload.
 	await cdp.send('Debugger.resume');
-	await expect.poll(async () => (await toasts(ari)).includes('Connection lost. Reconnecting...')).toBe(true);
+	await expect(ari.getByRole('status').filter({ hasText: 'You are offline. Reconnecting...' })).toBeVisible();
 	await expect
 		.poll(() => inApp(ari, ({ m }) => m.socket.connected && m.socket.id), { timeout: 60_000 })
 		.not.toBe(socketId);

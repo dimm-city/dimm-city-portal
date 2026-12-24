@@ -170,6 +170,23 @@
 
 }
 
+/* On a phone the secondary entries stand in one menu, More (Editor.js); elsewhere More is not shown. In em, so text
+   made larger takes the menu too. */
+:where(.portal-container) .toolbar-edge-toolbar .portal-more {
+    display: none;
+}
+
+@container (max-width: 37.5em) {
+    :where(.portal-container) .toolbar-edge-toolbar .portal-secondary {
+        display: none;
+    }
+
+    :where(.portal-container) .toolbar-edge-toolbar .portal-more {
+        display: flex;
+        align-items: center;
+    }
+}
+
 /*Dialog */
 :where(.portal-container) .toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
     width: min-content;
@@ -229,6 +246,15 @@
     transition: transform var(--dc-dur-state) ease, padding-bottom var(--dc-dur-state) ease;
 
     margin-bottom: var(--dc-space-md);
+}
+
+/* js-draw's menu container covers the window, so the first press on another tool only closed the open menu (M25).
+   Presses go through it to the toolbar and the board; only the menu itself takes them. Not under :where(), as below. */
+.portal-container div.toolbar-edgemenu-container {
+    pointer-events: none;
+}
+.portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
+    pointer-events: auto;
 }
 
 /* A tool's menu taller than the room under the toolbar (the Pen menu on a phone, more so at a large
@@ -333,8 +359,54 @@
     }
 }
 
-/* js-draw paints a pen's icon in the pen's colour (an inline style): a light pen (yellow) all but disappears on the
-   light board, so every pen icon gets a thin outline in the toolbar's own text colour */
-.portal-container .editor-container .toolbar-edge-toolbar .toolbar-internalWidgetId--pen>.toolbar-button>svg.toolbar-icon {
+/* js-draw paints a pen's icon, and the text tool's, in its colour (an inline style): a light pen (yellow) all but
+   disappears on the light board, the dark purple text on the dark one, so each gets a thin outline in the toolbar's own
+   text colour */
+.portal-container .editor-container .toolbar-edge-toolbar :is(.toolbar-internalWidgetId--pen, .toolbar-internalWidgetId--text-tool-widget)>.toolbar-button>svg.toolbar-icon {
     filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
+}
+
+/* A button's name shows at once, on hover and on keyboard focus: js-draw faded it in after a second on hover, and hid it
+   again on focus */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-element .toolbar-toolContainer .toolbar-button:is(:hover, :focus-visible)>label {
+    animation: none;
+    transition: none;
+    opacity: 1;
+}
+
+/* The Select menu's actions say what they do under their icons: js-draw showed the words only on hover, and hid them on
+   keyboard focus */
+.portal-container div.toolbar-edgemenu-container .toolbar-button-grid button>label {
+    position: static;
+    opacity: 1;
+    animation: none;
+    transition: none;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: var(--dc-type-small);
+}
+.portal-container div.toolbar-edgemenu-container .toolbar-button-grid button:is(:focus-visible, .focus-visible, :has(:focus-visible))>label {
+    animation: none;
+    opacity: 1;
+}
+
+/* On a wide window a tool's menu opens under the toolbar, at the end where the tools are, not as a sheet at the bottom
+   centre far from its button. On a phone it stays js-draw's sheet at the bottom, under the thumb. */
+@media (min-width: 64em) {
+    .portal-container div.toolbar-edgemenu-container {
+        flex-direction: column;
+        align-items: flex-end;
+        padding-block-start: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
+        padding-inline-end: var(--dc-space-md);
+    }
+}
+
+/* A seat's name under its token is drawn on the board in these (SafeImageComponent.js): the library's name type, its body
+   text on its panel surface. The element is never shown. */
+.portal-container .portal-token-label {
+    font: var(--dcg-type-name);
+    color: var(--dc-text-body);
+    background-color: var(--dcg-surface-panel);
 }

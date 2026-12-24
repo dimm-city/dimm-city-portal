@@ -37,7 +37,7 @@ old seat with a link of their own (**Your tables**, **Manage**, **Seats**).
 ## Is it safe?
 
 - Nothing on your computer or home network is opened but the Portal. Your router stays closed, and the connection is encrypted (`https`).
-- Only you, at your own computer, open tables and change these settings. Your friends can join a table, and only with its invite link. Someone who finds the
+- Only you, at your own computer, create tables and change these settings. Your friends can join a table, and only with its invite link. Someone who finds the
   address alone sees "You need an invite link".
 - Everyone who has a table's invite link can join it, so send it only to the people you play with.
 - **Stop sharing** in Settings closes the address at once.

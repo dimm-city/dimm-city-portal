@@ -6,10 +6,12 @@
 		handleCreateSession,
 		handleJoinSession,
 		invitedPortalId,
+		invitedTable,
 		notice,
 		connectionStatus,
 		refusal,
 		joinRefusal,
+		nameRefusal,
 		signedIn
 	} from './PortalStore.js';
 	import { tick } from 'svelte';
@@ -22,6 +24,8 @@
 	let portalName = $state('');
 	// An invite link names the table: while nothing has gone wrong, the person is asked only for a name
 	const invitedView = $derived(!!$invitedPortalId && !$joinRefusal && $connectionStatus !== 'refused');
+	// The table's name, once the hub has told it
+	const invitedName = $derived(invitedView && $invitedTable.id === $invitedPortalId ? $invitedTable.name : '');
 
 	// A field left empty is told at the field, and the keyboard goes to the first one
 	let nameError = $state('');
@@ -29,6 +33,11 @@
 	let idError = $state('');
 	/** @type {HTMLFormElement | undefined} */
 	let form = $state();
+
+	// A name the hub refused: the keyboard goes to the field that says why
+	$effect(() => {
+		if ($nameRefusal) tick().then(() => form?.querySelector('[aria-invalid="true"]')?.focus());
+	});
 
 	/** Says what is missing; true when the form can be sent. */
 	function check() {
@@ -53,7 +62,7 @@
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<Card title={$sessionMode === 'join' ? 'Join a table' : 'Open a table'} headingLevel={3}>
+		<Card title={invitedName ? `Join ${invitedName}` : $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={3}>
 			{#if $notice}
 				<p class="notice" role="status">{$notice}</p>
 			{/if}
@@ -67,13 +76,16 @@
 			<form novalidate onsubmit={submit} bind:this={form}>
 				{#if !$signedIn}
 					<Field
-						label="Your Name"
+						label="Your name"
 						name="player-name"
 						bind:value={$player.name}
 						placeholder="Enter your name"
 						hint="Up to 60 characters."
-						error={nameError}
-						oninput={() => (nameError = '')}
+						error={nameError || $nameRefusal}
+						oninput={() => {
+							nameError = '';
+							$nameRefusal = '';
+						}}
 						maxlength={60}
 						required
 					/>
@@ -95,7 +107,7 @@
 					/>
 				{:else}
 					<Field
-						label="Table Name"
+						label="Table name"
 						name="portal-name"
 						bind:value={portalName}
 						placeholder="Enter a table name"
@@ -117,11 +129,12 @@
 							type="button"
 							onclick={() => {
 								$joinRefusal = '';
+								$nameRefusal = '';
 								nameError = tableError = idError = '';
 								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
 							}}
 						>
-							{$sessionMode === 'join' ? 'open a table' : 'join a table'}
+							{$sessionMode === 'join' ? 'create a table' : 'join a table'}
 						</button>
 					</small>{/if}
 				</footer>

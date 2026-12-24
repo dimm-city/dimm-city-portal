@@ -1,5 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { world as recordWorld } from '../records/recordFixtures.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
@@ -42,6 +43,13 @@ const commands = (table) => {
 		'rooms.delete': ['DELETE', '', undefined]
 	};
 };
+
+test('the version the hub and GET /portal give is the package’s', async () => {
+	const { version } = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+	const hub = await startApi();
+	assert.deepEqual([hub.hub.version, (await hub.call(null, 'GET', '/portal')).body.version], [version, version]);
+	await hub.close();
+});
 
 describe('who may do what', () => {
 	const callers = ['no credential', 'operator', 'owning site', 'another site', 'host', 'player bo', 'player ana, owner of p0'];
@@ -186,7 +194,7 @@ describe('operation ids, status codes and the answers a repeat gets', () => {
 		assert.deepEqual([ended.status, ended.body.state], [200, 'ended']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/c12')).body.state, 'ended', 'the table stays after the sitting ends');
 		const late = await table.send('PUT', '/items/late', { type: 't', audience: 'host' });
-		assert.deepEqual([late.status, late.body.error], [409, 'That sitting has ended.']);
+		assert.deepEqual([late.status, late.body.error], [409, 'That session has ended.']);
 		const again = await api.call(a.key, 'POST', '/rooms/c12/sittings', { op: opId() });
 		assert.equal(again.status, 200);
 		assert.notEqual(again.body.sitting, first.sitting);
@@ -231,13 +239,13 @@ describe('after a restart', () => {
 		assert.ok(!text.includes(site.key), 'a site key is never stored, only its hash');
 	});
 
-	test('a table the API opened is not swept after the retention and is not unloaded away when empty', async () => {
+	test('a site’s table with no autoDeleteDays is not swept however old, and is not unloaded away when empty', async () => {
 		const dir = await tmpDir();
-		const hub = await startApi({ storage: createFileStorage(dir, { retentionMs: 1 }), emptySessionTtlMs: 10 });
+		const hub = await startApi({ storage: createFileStorage(dir), emptySessionTtlMs: 10 });
 		const site = await newSite(hub);
 		await openTable(hub, site, 'long-lived');
 		await settle(60);
-		await createFileStorage(dir, { retentionMs: 1 }).sweep();
+		assert.deepEqual((await hub.hub.sweep(Date.now() + 400 * 24 * 60 * 60 * 1000)).deleted, []);
 		assert.equal((await hub.call(site.key, 'GET', '/rooms/long-lived')).status, 200);
 		assert.ok((await fs.readdir(dir)).some((n) => n !== 'admin.json'), 'its files are still there');
 		await hub.close();
@@ -453,5 +461,44 @@ describe('the browser keeps working beside the API', () => {
 		await until(() => received(host, 'sessionEnded').length, 'the end').catch(() => {});
 		assert.equal(created.sitting.length > 0, true);
 		await api.close();
+	});
+});
+
+describe('a change stored but not applied', () => {
+	test('a throw while applying a stored change answers 500, and the table takes the next change', async (ctx) => {
+		const api = await startApi({ storage: createFileStorage(await tmpDir()) });
+		const table = await openTable(api, await newSite(api), 'c12');
+		// Telling the table starts by looking up who is in its room.
+		const tell = ctx.mock.method(api.io.sockets.adapter.rooms, 'get');
+		tell.mock.mockImplementationOnce(() => {
+			throw new Error('telling the table failed');
+		});
+		const refused = await table.send('PUT', '/seats/ana', { name: 'Ana' });
+		assert.deepEqual([refused.status, refused.body], [500, { ok: false, error: 'Something went wrong.' }]);
+		assert.equal((await table.send('PUT', '/seats/bo', { name: 'Bo' })).status, 200, 'the queue is not held');
+		await api.close();
+	});
+
+	test('the change keeps its number and its line: the next takes the next, and a retry is answered as stored, not made again', async (ctx) => {
+		const t = await recordWorld();
+		try {
+			const tell = ctx.mock.method(t.api.io.sockets.adapter.rooms, 'get');
+			tell.mock.mockImplementationOnce(() => {
+				throw new Error('telling the table failed');
+			});
+			const first = opId();
+			assert.equal((await t.table.send('PUT', '/seats/cy', { name: 'Cy', op: first })).status, 500);
+			const next = await t.table.send('PUT', '/seats/dee', { name: 'Dee' });
+			assert.equal(next.status, 200, JSON.stringify(next));
+			const again = await t.table.send('PUT', '/seats/cy', { name: 'Cy', op: first });
+			assert.equal(again.status, 200, JSON.stringify(again));
+			await t.pause();
+			const seats = (await t.read()).ops.filter((o) => o.type === 'seat.put' && ['cy', 'dee'].includes(o.data.seat));
+			assert.deepEqual(seats.map((o) => o.data.seat), ['cy', 'dee'], 'both lines are in the record, once each');
+			assert.equal(new Set(seats.map((o) => o.n)).size, 2, 'each with its own number');
+			assert.equal(new Set(seats.map((o) => o.seq)).size, 2, 'and its own seq');
+		} finally {
+			await t.close();
+		}
 	});
 });

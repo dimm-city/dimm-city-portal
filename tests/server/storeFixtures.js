@@ -114,6 +114,8 @@ export const storedMeta = (over = {}) => ({
 	targets: [],
 	gifts: null,
 	epochs: [],
+	locked: false,
+	removed: [],
 	players: [{ id: 'h', incarnation: 1, name: 'Dana', host: true, secretHash: 'ab', userId: null, diceState: '' }],
 	diceRolls: [],
 	chat: [],

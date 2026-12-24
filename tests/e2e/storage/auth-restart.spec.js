@@ -12,7 +12,7 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 const USERS = { ada: { id: 'u-ada', name: 'Ada' }, bo: { id: 'u-bo', name: 'Bo' } };
 test.use({ hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token], storage: createFileStorage(dir) } });
 
-const RESTARTED = 'The table was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+const RESTARTED = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 
 /** The page as a signed-in site would open it: sign in, with the invite's id as `portalId`. */
 async function open(page, url, token, id) {
@@ -48,8 +48,8 @@ test('a signed-in user who left and joined again is put back in the seat on a re
 	const bo = await participant('bo');
 	await open(bo, app.url, 'bo', id);
 	await joinIn(bo, null);
-	await bo.getByRole('button', { name: 'Leave Table' }).click();
-	await expect(bo.getByLabel('Table Name')).toBeVisible();
+	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await expect(bo.getByLabel('Table name')).toBeVisible();
 	await bo.getByRole('button', { name: 'join a table' }).click();
 	await bo.getByLabel('Table ID').fill(id);
 	await joinIn(bo, null);

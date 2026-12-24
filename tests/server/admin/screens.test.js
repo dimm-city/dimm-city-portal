@@ -1,4 +1,4 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, opId } from '../apiFixtures.js';
 import { received, createSession } from '../fixtures.js';
@@ -146,12 +146,9 @@ describe('section 8: settings of a table', () => {
 		assert.deepEqual(first.ended.sort(), ['mine', 'theirs']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).body.state, 'ended');
 		assert.equal((await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body.state, 'ended');
-		// Ending was activity: the delete counts its days from then. And an ended sitting's record not yet acknowledged keeps the
-		// table, the operator's as a site's (section 4: kept until it is acknowledged, also when the Portal ended it itself).
+		// Ending was activity: the delete counts its days from then. A site's ended sitting whose record is not acknowledged keeps
+		// its table (section 4); the operator's table has no site to take its record, and is deleted all the same.
 		assert.deepEqual((await api.hub.sweep(now + 20 * day)).deleted, []);
-		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, []);
-		const mineRecord = (await api.call(api.operator, 'GET', `/rooms/mine/sittings/${mine.sitting}/record`)).body;
-		await api.call(api.operator, 'POST', `/rooms/mine/sittings/${mine.sitting}/ack`, { op: opId(), generation: mineRecord.generation, finalSeq: mineRecord.finalSeq, digest: mineRecord.digest });
 		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, ['mine']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).status, 410);
 		// The site's ended sitting is not acknowledged: the table stays however old, until it is.
@@ -184,10 +181,10 @@ describe('section 8: settings of a table', () => {
 		const table = await openTable(api, { key: api.operator, id: null }, 't2');
 		await table.seat('ana');
 		const [host, ana] = await Promise.all(['host', 'ana'].map((seat) => sit(api, table, seat)));
-		host.emit('sendChat', { text: 'only to Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'only to Ana', to: ['ana'] });
 		await until(() => received(ana, 'chatMessage').length, 'the private message');
 		await api.call(api.operator, 'PUT', '/rooms/t2', { settings: { privateForGuests: false } });
-		host.emit('sendChat', { text: 'again only to Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'again only to Ana', to: ['ana'] });
 		await until(() => received(host, 'error').length, 'the refusal');
 		assert.match(received(host, 'error')[0][0].message, /off for guests/);
 		assert.equal(received(ana, 'chatMessage').length, 1);
@@ -217,7 +214,7 @@ describe('section 8: settings of a table', () => {
 		const lastWrite = Date.now();
 		const ana = await sit(api, table, 'ana');
 		await new Promise((r) => setTimeout(r, 150));
-		ana.emit('sendChat', { text: 'still here' });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'still here' });
 		await until(() => received(ana, 'chatMessage').length, 'the message');
 		ana.disconnect();
 		await api.hub.flush();
@@ -302,9 +299,9 @@ describe('the events feed: what was said and rolled, as each reader may see it',
 		await table.seat('ana');
 		await table.seat('bo');
 		const [host, ana, bo] = await Promise.all(['host', 'ana', 'bo'].map((seat) => sit(api, table, seat)));
-		host.emit('sendChat', { text: 'welcome' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'welcome' });
 		await until(() => received(bo, 'chatMessage').length === 1, 'the public message');
-		host.emit('sendChat', { text: 'MK_SECRET for Ana', to: ['ana'] });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'MK_SECRET for Ana', to: ['ana'] });
 		await until(() => received(ana, 'chatMessage').length === 2, 'the private message');
 		bo.emit('requestDiceRoll', { expression: '1d6' });
 		await until(() => received(ana, 'diceRollResult').length === 1, 'the public roll');
@@ -331,5 +328,76 @@ describe('the events feed: what was said and rolled, as each reader may see it',
 		const other = await newSite(api, 'Other');
 		assert.equal((await api.call(other.key, 'GET', '/rooms/talk/events')).status, 404);
 		assert.equal((await api.call(null, 'GET', '/rooms/talk/events')).status, 401);
+	});
+});
+
+describe('a table the sweep loads', () => {
+	test('is let go once its sitting has ended, not held until the empty timer', async () => {
+		const dir = await tmpDir();
+		const first = await open({ storage: createFileStorage(dir) });
+		const site = await newSite(first);
+		await openTable(first, site, 'due1');
+		await first.hub.flush();
+		await first.close();
+		started.splice(started.indexOf(first), 1);
+		const real = createFileStorage(dir);
+		let loads = 0;
+		const api = await open({ storage: { ...real, load: (/** @type {string} */ id) => ((loads += 1), real.load(id)) } });
+		assert.deepEqual((await api.hub.sweep(Date.now() + 31 * 24 * 60 * 60 * 1000)).ended, ['due1']);
+		await api.hub.flush();
+		const before = loads;
+		assert.equal((await api.call(site.key, 'GET', '/rooms/due1')).body.state, 'ended');
+		assert.equal(loads, before + 1, 'read from storage again: the sweep did not keep it');
+	});
+});
+
+describe('activity is what was stored', () => {
+	test('a write that could not be stored is no activity: the sitting still ends by itself', async () => {
+		const real = createFileStorage(await tmpDir());
+		let failing = false;
+		const storage = { ...real, saveMeta: (...a) => (failing ? Promise.reject(new Error('disk full')) : real.saveMeta(...a)) };
+		const api = await startApi({ storage });
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'idle');
+		await api.hub.flush();
+		const day = 24 * 60 * 60 * 1000;
+		mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * day });
+		try {
+			failing = true;
+			assert.equal((await table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} })).status, 503);
+			failing = false;
+			assert.deepEqual((await api.hub.sweep(Date.now())).ended, ['idle']);
+		} finally {
+			mock.timers.reset();
+		}
+		await api.close();
+	});
+});
+
+describe('a settings change in its turn', () => {
+	test('a write queued behind a rename stores the new name, so a restart keeps it', async () => {
+		const dir = await tmpDir();
+		const real = createFileStorage(dir);
+		/** @type {Promise<void>|null} */
+		let held = null;
+		let release = () => {};
+		let entered = false;
+		const storage = { ...real, saveMeta: async (...a) => { if (held) { entered = true; const h = held; held = null; await h; } return real.saveMeta(...a); } };
+		const api = await startApi({ storage });
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'named', { name: 'Old' });
+		await api.hub.flush();
+		held = new Promise((r) => (release = r));
+		const renamed = api.call(site.key, 'PUT', '/rooms/named', { name: 'New' });
+		await until(() => entered, 'the rename to be storing');
+		const written = table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} });
+		release();
+		assert.equal((await renamed).status, 200);
+		assert.equal((await written).status, 200);
+		await api.hub.flush();
+		await api.close();
+		const again = await startApi({ storage: createFileStorage(dir) });
+		assert.equal((await again.call(again.operator, 'GET', '/rooms/named')).body.name, 'New');
+		await again.close();
 	});
 });

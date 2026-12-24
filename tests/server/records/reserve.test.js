@@ -234,7 +234,11 @@ describe('the codes of the refusals a site must tell apart', () => {
 
 	test('copy_budget_full', { timeout: 120_000 }, async () => {
 		const t = await fullTable();
-		const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, '\u20ac') } });
+		// The budget is 20 MB of UTF-8 and a sheet at most 100 000 bytes, so 200 participations alone just reach it: a gift list
+		// of about 1 MB first, then sheets of 99 900 bytes until the budget refuses one (before the 200 participations are reached).
+		const gifts = Array.from({ length: 100 }, (_, i) => ({ id: `g${i}`, name: `Gift ${i}`, data: { note: 'g'.repeat(9_800) } }));
+		assert.equal((await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, { gifts })).status, 200);
+		const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, 'x') } });
 		const { refused } = await until(() => t.table.send('PUT', `/targets/c${Math.random().toString(36).slice(2)}`, { seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana', sheet: sheet(1), values: { hp: 1 } }));
 		assert.deepEqual([refused.status, refused.body.code], [413, CODES.copyBudgetFull]);
 		await t.close();
@@ -400,9 +404,9 @@ describe('the codes of the refusals, on the socket and for another sitting', () 
 		const t = await fullTable();
 		await t.end();
 		const elsewhere = await t.table.send('PATCH', '/items/note', { version: 1, data: {}, sitting: 'no-such-sitting' });
-		assert.deepEqual([elsewhere.status, elsewhere.body.error, elsewhere.body.code], [409, 'That sitting has ended.', CODES.staleGeneration]);
+		assert.deepEqual([elsewhere.status, elsewhere.body.error, elsewhere.body.code], [409, 'That session has ended.', CODES.staleGeneration]);
 		const ended = await t.table.send('PATCH', '/items/note', { version: 1, data: {} });
-		assert.deepEqual([ended.status, ended.body.error, ended.body.code], [409, 'That sitting has ended.', CODES.sittingEnded]);
+		assert.deepEqual([ended.status, ended.body.error, ended.body.code], [409, 'That session has ended.', CODES.sittingEnded]);
 		await t.close();
 	});
 
@@ -413,12 +417,12 @@ describe('the codes of the refusals, on the socket and for another sitting', () 
 		await until(t.update);
 		host.emit('requestDiceRoll', { expression: '1d6' });
 		await waitFor(() => received(host, 'error').length, 'the refusal');
-		assert.deepEqual(received(host, 'error')[0][0], { message: 'This sitting\u2019s record is full: end the sitting.', code: CODES.recordFull });
+		assert.deepEqual(received(host, 'error')[0][0], { message: 'This session\u2019s record is full: end the session.', code: CODES.recordFull });
 		const draw = (seq, fence = {}) => emitAck(host, 'postCommand', { data: addElement(strokeElem(`e${seq}`)), clientId: 'c1', seq, ...fenceOf(host), ...fence });
 		assert.deepEqual(await draw(1, { generation: 'over' }), { ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
-		assert.deepEqual(await draw(2, { sitting: 'no-such-sitting' }), { ok: false, error: 'That sitting has ended.', code: CODES.staleGeneration });
+		assert.deepEqual(await draw(2, { sitting: 'no-such-sitting' }), { ok: false, error: 'That session has ended.', code: CODES.staleGeneration });
 		assert.equal((await t.pause()).status, 200);
-		assert.deepEqual(await draw(3), { ok: false, error: 'The sitting is paused.', code: CODES.sittingPaused });
+		assert.deepEqual(await draw(3), { ok: false, error: 'The session is paused.', code: CODES.sittingPaused });
 		await t.close();
 	});
 });

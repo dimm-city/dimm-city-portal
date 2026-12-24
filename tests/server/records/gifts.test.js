@@ -3,8 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { world, importOn, opId, SHEET } from './recordFixtures.js';
-import { emitAck, received } from '../fixtures.js';
-import { until } from '../storeFixtures.js';
+import { emitAck, received, caughtUp } from '../fixtures.js';
+import { tmpDir, until } from '../storeFixtures.js';
+import { MAX_ITEM_OPS } from '../../../src/lib/server/items.js';
 
 const lantern = (i) => ({ id: `lantern-${i}`, name: `Lantern ${i}`, data: { name: 'Lantern', codex: 'item/lantern', note: 'MK_GIFT' } });
 const LIST = [lantern(1)];
@@ -53,6 +54,23 @@ describe('the gift list', () => {
 });
 
 describe('Give', () => {
+	test('who a gift was given to is the hub’s: sent to the host’s seats at once, in the join, and after a restart', async (ctx) => {
+		const t = await world({ dir: await tmpDir() });
+		ctx.after(() => t.close());
+		await t.register('hero');
+		assert.equal((await prepare(t, [lantern(1), lantern(2)])).status, 200);
+		const host = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(host, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [[], []]);
+		assert.equal((await give(t)).status, 200);
+		await until(() => received(host, 'giftsChanged').some(([d]) => d.gifts[0].givenTo.length), 'the host told');
+		assert.deepEqual(received(host, 'giftsChanged').at(-1)[0].gifts.map((g) => [g.id, g.givenTo]), [['lantern-1', ['hero']], ['lantern-2', []]]);
+		const again = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(again, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [['hero'], []], 'a page loaded again');
+		await t.restart();
+		const after = await t.sit('host', 1, 'p-host');
+		assert.deepEqual(received(after, 'sessionJoined')[0][0].gifts.map((g) => g.givenTo), [['hero'], []], 'after a restart');
+	});
+
 	test('with a full board: the gift goes on the sheet, under its operation id; values and revision stay', async (ctx) => {
 		const t = await world();
 		ctx.after(() => t.close());
@@ -171,6 +189,27 @@ describe('Give', () => {
 });
 
 describe('Show', () => {
+	test('the owner hides a sheet they showed: the other seats drop it at once, and the owner\u2019s page still says it after a reload (M23)', async (ctx) => {
+		const t = await world();
+		ctx.after(() => t.close());
+		await t.register('hero');
+		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
+		const ownHero = (socket) => received(socket, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero');
+		assert.equal(ownHero(ana).shownToTable, undefined);
+		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.equal(ownHero(again).shownToTable, true, 'the owner\u2019s reloaded page is told it stands shown');
+		assert.equal(ownHero(bo).shownToTable, undefined);
+		assert.equal((await emitAck(bo, 'targetHide', { target: 'hero' })).ok, false, 'only its player hides it');
+		assert.deepEqual(await emitAck(again, 'targetHide', { target: 'hero' }), { ok: true });
+		await until(() => received(bo, 'targetHidden').length, 'bo told');
+		assert.deepEqual(received(bo, 'targetHidden'), [[{ id: 'hero' }]]);
+		assert.equal(received(ana, 'targetHidden').length, 0, 'not sent to its own seat');
+		const after = await t.sit('ana', t.ana.incarnation, 'p-ana');
+		assert.equal(ownHero(after).shownToTable, undefined, 'hidden stays hidden after a reload');
+	});
+
 	test('a player shows their own sheet once to the seats present; not to a later join or a reconnect, and nothing is recorded', async (ctx) => {
 		const t = await world();
 		ctx.after(() => t.close());
@@ -193,7 +232,8 @@ describe('Show', () => {
 		bo.disconnect();
 		const back = await t.sit('bo', t.bo.incarnation, 'p-bo');
 		const later = await t.sit('host', 1, 'p-host');
-		await new Promise((r) => setTimeout(r, 100));
+		await until(() => received(back, 'sessionJoined').length && received(later, 'sessionJoined').length, 'both to join');
+		await Promise.all([back, later].map(caughtUp));
 		assert.deepEqual(Object.keys(received(back, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero')), ['id', 'basics'], 'a reconnect is sent basics');
 		assert.equal(received(back, 'targetShown').length + received(later, 'targetShown').length, 0, 'nothing replayed');
 		const view = (await t.api.call(t.asBo(), 'GET', `/rooms/${t.room}`)).body.targets.find((x) => x.id === 'hero');
@@ -212,5 +252,26 @@ describe('Show', () => {
 		const again = await emitAck(ana, 'targetShow', { target: 'hero' });
 		assert.equal(again.ok, false);
 		assert.ok(again.retryAfterMs > 0, JSON.stringify(again));
+	});
+});
+
+describe('an answer is remembered for the whole sitting', () => {
+	test('a gift list retried after more than 500 other operations of the sitting gets its first answer', { timeout: 120_000 }, async () => {
+		const t = await world({ dir: await tmpDir() });
+		const op = opId();
+		const body = { op, gifts: [{ id: 'lamp', name: 'Lamp', data: {} }] };
+		const first = await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, body);
+		assert.equal(first.status, 200);
+		assert.equal((await t.table.send('PUT', '/items/note', { type: 'handout', audience: 'host', data: {} })).status, 200);
+		let version = 1;
+		for (let i = 0; i < MAX_ITEM_OPS + 1; i++) {
+			const r = await t.table.send('PATCH', '/items/note', { version, data: { n: i } });
+			assert.equal(r.status, 200);
+			version = r.body.version;
+		}
+		await t.restart();
+		const again = await t.table.send('PUT', `/sittings/${t.table.sitting}/gifts`, body);
+		assert.deepEqual([again.status, again.body], [first.status, first.body]);
+		await t.close();
 	});
 });

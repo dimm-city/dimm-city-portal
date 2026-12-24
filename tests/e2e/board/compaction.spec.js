@@ -187,7 +187,7 @@ async function openText(page, id) {
 	}, id);
 	await page.mouse.move(x, y);
 	await page.mouse.down();
-	await page.waitForTimeout(100); // js-draw focuses the input a tick after the press
+	await expect(page.locator('.textEditorOverlay textarea')).toBeFocused(); // js-draw focuses the input a tick after the press
 	await page.mouse.up();
 	await expect(page.locator('.textEditorOverlay textarea')).toHaveValue('hello there');
 	expect((await stack(page)).map((e) => e.id)).not.toContain(id); // off the canvas while it is edited
@@ -306,6 +306,7 @@ test('a compaction that falls due while the host drags a selection waits for the
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
+	// No scene is loaded, so nobody is given a token (M16): the 22 strokes alone
 	const same = await expectSameStack([host, ari, late]);
 	expect(same).toHaveLength(22);
 	bare.close();
@@ -428,8 +429,10 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
+	// 19 strokes and the scene's 3, with Ari's, Bo's and Cy's tokens, which each places on the loaded scene (M16)
+	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(25);
 	const same = await expectSameStack([host, ari, late]);
-	expect(same).toHaveLength(22);
+	expect(same).toHaveLength(25);
 	bare.close();
 });
 
@@ -447,8 +450,10 @@ test('a compaction that falls due while js-draw is still applying a chunked comm
 	// but announces it (so it is posted, answered and logged) when the first two are on the canvas.
 	await inApp(host, ({ ed }) => {
 		const first = ed.image.getAllElements().find((e) => e.constructor.name.includes('Stroke'));
+		// Above everything on the board, as js-draw would put them: no z-index another element has.
+		const top = Math.max(...ed.image.getAllElements().map((e) => e.getZIndex()));
 		const adds = Array.from({ length: 300 }, (_, i) =>
-			ed.image.addElement(first.constructor.deserialize({ ...first.serialize(), id: `chunk-${i}`, zIndex: 2000 + i })).serialize()
+			ed.image.addElement(first.constructor.deserialize({ ...first.serialize(), id: `chunk-${i}`, zIndex: top + 1 + i })).serialize()
 		);
 		const Command = ed.image.addElement(first).constructor;
 		ed.dispatch(Command.deserialize({ commandType: 'union', data: { applyChunkSize: 2, data: adds } }, ed));
@@ -548,7 +553,7 @@ test('the state of js-draw that decides whether the canvas is quiet is where thi
 	await useTool(host, TEXT);
 	await host.mouse.move(500, 500);
 	await host.mouse.down();
-	await host.waitForTimeout(100);
+	await expect(host.locator('.textEditorOverlay textarea')).toBeFocused();
 	await host.mouse.up();
 	expect(await read()).toMatchObject({ open: 'TEXTAREA' });
 	await host.keyboard.press('Escape');
@@ -564,6 +569,10 @@ test('two host tabs both want the snapshot: one wins, nobody is told anything, a
 	const tab = await host.context().newPage();
 	await tab.goto(`${app.url}/?session=${id}`);
 	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
+	// The first tab is told its seat is open in the second; the host puts the message away before drawing under it
+	const told = host.locator('.dcg-toast', { hasText: 'This seat is open in another tab too.' });
+	await told.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(told).toHaveCount(0);
 	for (let n = 0; n < 12; n++) await drawStroke(host, stroke(n));
 	for (let n = 12; n < 24; n++) await drawStroke(tab, stroke(n));
 	await expectSameStack([host, tab, ari]);
@@ -574,7 +583,10 @@ test('two host tabs both want the snapshot: one wins, nobody is told anything, a
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
 	expect(await expectSameStack([host, tab, ari, late])).toHaveLength(24);
-	expect((await toasts(host)).filter((t) => !/ joined\.$/.test(t))).toEqual([]); // only the joins are told
+	// Only the joins are told, and the first tab that its seat is open in the second (Minor 17): nothing of the snapshot
+	expect((await toasts(host)).filter((t) => !/ joined\.$/.test(t))).toEqual([
+		'This seat is open in another tab too.'
+	]);
 	expect((await toasts(tab)).filter((t) => !/ joined\.$/.test(t))).toEqual([]);
 });
 
@@ -669,8 +681,7 @@ for (const transport of ['polling', 'websocket']) {
 		app.hub.io.engine.opts.allowUpgrades = transport === 'websocket';
 		try {
 			const { host } = await table(participant, app);
-			await host.waitForTimeout(1500);
-			expect(await inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe(transport);
+			await expect.poll(() => inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe(transport);
 			const gate = holdSnapshotEnd(app);
 			const second = holdSecondBegin(app);
 			const bare = await bareHost(app, host);
@@ -702,7 +713,8 @@ async function blip(page, host) {
 	await expect.poll(() => connectedOf(name)).toBe(false);
 	await page.context().setOffline(false);
 	await expect.poll(() => connectedOf(name), { timeout: 20_000 }).toBe(true);
-	await page.waitForTimeout(1500);
+	// Back in the session: the page has decided, in the same step, whether to rebuild its canvas.
+	await expect.poll(() => inApp(page, ({ m, g }) => g(m.connectionStatus))).toBe('connected');
 }
 
 test('a player connected throughout a compaction whose own move is the last command it covers is not rebuilt on a short reconnect', async ({
@@ -855,8 +867,7 @@ test('[polling] a request that arrives behind a snapshotEnd answer saying nothin
 	app.hub.io.engine.opts.allowUpgrades = false;
 	try {
 		const { host } = await table(participant, app);
-		await host.waitForTimeout(1500);
-		expect(await inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe('polling');
+		expect(await inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe('polling'); // upgrades are off
 		// Every poll of the host reaches the hub 200 ms late, so packets written meanwhile share one response.
 		await host.route(/portal-hub\/\?.*transport=polling/, async (route) => {
 			if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 200));
@@ -912,8 +923,7 @@ test('[polling] a request that arrives behind a refusal saying nothing is wanted
 	app.hub.io.engine.opts.allowUpgrades = false;
 	try {
 		const { host, id } = await table(participant, app);
-		await host.waitForTimeout(1500);
-		expect(await inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe('polling');
+		expect(await inApp(host, ({ m }) => m.socket.io.engine.transport.name)).toBe('polling'); // upgrades are off
 		// Every poll of the host reaches the hub 200 ms late, so what is written meanwhile shares one response.
 		await host.route(/portal-hub\/\?.*transport=polling/, async (route) => {
 			if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 200));

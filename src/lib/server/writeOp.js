@@ -11,7 +11,7 @@ import { refusal } from './limitsOption.js';
 import { actorOf, answerOf, append, asks, newRecord, opsOf, takes } from './records.js';
 import { seatWait } from './seats.js';
 import { MAX_SHEET_JSON } from './targets.js';
-import { countJsonNodes, digestOf, fail } from './values.js';
+import { countJsonNodes, digestOf, fail, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./records.js').SittingRecord} SittingRecord */
@@ -54,7 +54,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 			return Promise.resolve(fail(400, items ? 'An item change names its sitting and generation.' : 'A change names its sitting and generation.'));
 		}
 		const limit = command === 'gifts.put' ? MAX_GIFTS_JSON + MAX_ITEM_JSON : command.startsWith('targets.') ? MAX_SHEET_JSON + 3 * MAX_ITEM_JSON : 2 * MAX_ITEM_JSON;
-		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || JSON.stringify(rest).length > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
+		if (countJsonNodes(rest, MAX_JSON_DEPTH) < 0 || jsonBytes(rest) > limit) return Promise.resolve(fail(400, items ? 'Invalid item change.' : 'Invalid change.'));
 		const player = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 		if (player) {
 			const wait = seatWait(player, items ? 'item' : 'api', player.host ? hostRule : playerRule);
@@ -65,6 +65,8 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 		return new Promise((resolve) => {
 			/** @param {(answer: Record<string, any>) => void} done */
 			const run = async (done) => {
+				// A seat taken away or replaced while this waited is nobody now, as `dispatch` makes it before the queue.
+				if (caller.kind === 'seat' && session.players.get(caller.seat)?.incarnation !== caller.incarnation) return done(fail(401, 'A credential is required.'));
 				const seen = session.itemOps.get(op);
 				const other = () => done(fail(409, 'That operation id was already used for a different change.'));
 				if (seen && seen.digest !== digest) return other();
@@ -76,12 +78,12 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					const lines = /** @type {string[]} */ (current?.lines);
 					return seen || (p.sitting === session.sittingId && asks(lines[n - 1], kind, p)) ? done(answerOf(lines, n)) : other();
 				}
-				if (seen) return done(seen.answer ?? fail(409, 'That operation was recorded in a sitting that is over.'));
+				if (seen) return done(seen.answer ?? fail(409, 'That operation was recorded in a session that is over.'));
 				// A table closed from outside accepts nothing more but the close again and the acknowledgement of a sitting that ended before.
 				if (session.closed && kind !== 'close' && kind !== 'ack') return done(fail(409, 'That table is closed.', { code: CODES.roomClosed }));
 				if (fence !== 'none') {
-					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That sitting has ended.', { code: endedCode(session, p.sitting) }));
-					if (session.paused && fence === 'active') return done(fail(409, 'The sitting is paused.', { code: CODES.sittingPaused }));
+					if (session.sittingEnded || p.sitting !== session.sittingId) return done(fail(409, 'That session has ended.', { code: endedCode(session, p.sitting) }));
+					if (session.paused && fence === 'active') return done(fail(409, 'The session is paused.', { code: CODES.sittingPaused }));
 					if (p.generation !== session.generationId) return done(fail(409, 'That generation is over: the table was resumed.', { code: CODES.staleGeneration }));
 				}
 				let decided = await decide();
@@ -103,7 +105,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 						if (!decided.unchanged) {
 							const full = fail(409, RECORD_FULL, { code: CODES.recordFull });
 							if (flagged === records) return done(full);
-							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
+							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
 						}
 						// A restriction that changes nothing is done, together with that guarantee: the current version, no line, no change.
 						({ answer, seq, records } = { answer: decided.unchanged, seq: session.seq, records: flagged });
@@ -116,20 +118,32 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					const rec = /** @type {SittingRecord} */ (records.get(session.sittingId));
 					answer = answerOf(/** @type {string[]} */ (rec.lines), rec.count);
 				}
-				// The last operations' digests; the answer only of one the record does not hold, whose line answers it.
-				const itemOps = new Map(session.itemOps).set(op, line ? { digest } : { digest, answer: decided.kept ?? answer });
-				while (itemOps.size > MAX_ITEM_OPS) itemOps.delete(/** @type {string} */ (itemOps.keys().next().value));
+				// The operations' digests; the answer only of one the record does not hold, whose line answers it. Every operation of
+				// the sitting is kept (the contract: an answer is remembered); past MAX_ITEM_OPS, those of earlier sittings go first.
+				const itemOps = new Map(session.itemOps).set(op, line ? { digest, sitting: session.sittingId } : { digest, sitting: session.sittingId, answer: decided.kept ?? answer });
+				for (const [id, o] of itemOps) {
+					if (itemOps.size <= MAX_ITEM_OPS) break;
+					if (o.sitting !== session.sittingId) itemOps.delete(id);
+				}
 				await decided.prepare?.();
 				return store(
 					session,
 					// The line first: one the metadata after it does not count is skipped when the record is read (`storedLines`).
 					async () => {
 						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
-						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }));
+						await storage?.saveMeta(session.sessionId, metaOf(session, { ...decided.change, itemOps, seq, records }), true);
 					},
 					() => {
-						decided.apply();
+						// The operation is stored: memory holds its id, its number and its line whatever applying it does, so the next operation
+						// takes the next number and a retry is answered as stored.
 						Object.assign(session, { itemOps, seq, records });
+						// Stored, so not "try again": a throw here is a bug, and memory may now differ from the disk until the table is loaded again.
+						try {
+							decided.apply();
+						} catch (e) {
+							console.error('Portal bug: a stored change could not be applied', e);
+							return done(fail(500, 'Something went wrong.'));
+						}
 						done(answer);
 					},
 					() => done(fail(503, 'That change could not be saved. Try again.'))

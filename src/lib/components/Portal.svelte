@@ -1,7 +1,7 @@
 <script>
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { Button } from '@dimm-city/ui';
+	import { Button, Switch } from '@dimm-city/ui';
 	import { ConfirmDialog, Dialog, Notice, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
@@ -11,6 +11,7 @@
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
 
 	import {
+		connectionStatus,
 		connectPortal,
 		copySessionUrl,
 		disconnectPortal,
@@ -18,9 +19,15 @@
 		host,
 		inSession,
 		isHost,
+		apiTable,
 		player as playerStore,
 		players,
 		rejoining,
+		removeSeat,
+		letBackIn,
+		lockTable,
+		tableLocked,
+		removedPeople,
 		showPlayerList,
 		sessionId,
 		sessionName,
@@ -28,8 +35,8 @@
 		sittingPaused
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
-	import { answer, cancelQuestions, question } from './confirm.js';
-	import { toast, toasts } from './toast.js';
+	import { answer, ask, cancelQuestions, question } from './confirm.js';
+	import { clearErrors, toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -51,6 +58,111 @@
 	/** @type {import('svelte').Component<any> | null} */
 	let DiceRoller = $state(null);
 
+	/** @type {HTMLUListElement | undefined} */
+	let roster = $state();
+	/** @type {HTMLUListElement | undefined} */
+	let removedList = $state();
+
+	/**
+	 * Wait until `gone()` is true, or the Players dialog closes, or the session ends: answers whether it came true. Every
+	 * subscription ends with it, so an answer that never comes (the connection dropped) leaves nothing behind.
+	 * @param {() => boolean} gone
+	 */
+	function waitFor(gone) {
+		return new Promise((/** @type {(v: boolean) => void} */ resolve) => {
+			/** @type {(() => void)[]} */
+			const stops = [];
+			let over = false;
+			const check = () => {
+				if (over) return;
+				const done = gone();
+				if (!done && get(inSession) && get(showPlayerList)) return;
+				over = true;
+				resolve(done && !!get(inSession) && get(showPlayerList));
+				queueMicrotask(() => stops.forEach((stop) => stop()));
+			};
+			for (const store of [players, removedPeople, inSession, showPlayerList]) stops.push(store.subscribe(check));
+		});
+	}
+
+	/**
+	 * After a row of `list` went, the keyboard goes to the button that took its place, else the one before, else `fallback`.
+	 * @param {HTMLUListElement | undefined} list @param {number} row @param {() => HTMLElement | null | undefined} fallback
+	 */
+	async function focusAfter(list, row, fallback) {
+		await tick();
+		// The question's dialog may still be fading out over this one, which takes no focus until it has closed.
+		const own = roster?.closest('dialog');
+		const over = [...document.querySelectorAll('dialog[open]')].find((d) => d !== own);
+		if (over) await new Promise((resolve) => over.addEventListener('close', resolve, { once: true }));
+		const left = [...(list?.querySelectorAll('button') ?? [])];
+		(left[row] ?? left.at(-1) ?? fallback())?.focus();
+	}
+
+	/**
+	 * The host takes a player's seat away, once they have said yes: the hub tells the player why. Who may come back is the
+	 * question's to say: a site decides on its tables; on a table opened in the browser a signed-in person's account stays out until
+	 * let back in, and anyone else, a guest or the same person signed out or with another account, stays out only while the table is
+	 * locked, which the question offers while it is not.
+	 * @param {{ id: string, name: string, guest?: boolean }} p
+	 */
+	async function remove(p) {
+		const left = `Remove ${p.name} from the table? They leave it at once.`;
+		const offerLock = !get(apiTable) && !get(tableLocked);
+		const account = `${left} With this account they cannot come back until you let them back in.`;
+		const text = get(apiTable)
+			? `${left} The site that runs this table decides whether they return.`
+			: !p.guest
+				? offerLock
+					? `${account} As a guest or with another account they can come back by the invite link unless you lock the table.`
+					: `${account} The table is locked, so nobody new can join by the invite link.`
+				: offerLock
+					? `${left} As a guest they can come back by the invite link unless you lock the table. While it is locked, nobody new can join.`
+					: `${left} The table is locked, so they cannot come back by the invite link.`;
+		const said = await ask(text, 'Remove', 'Cancel', { title: `Remove ${p.name}`, ...(offerLock ? { also: 'Remove and lock' } : {}) });
+		if (!said) return;
+		const row = get(players).findIndex((q) => q.id === p.id);
+		const done = await removeSeat(p.id);
+		if (!done.ok) return void toast.push(done.error, { classes: ['warning'] });
+		// The table is locked only once the Remove is done: a refused Remove changes nothing.
+		const locked = said === 'also' ? await lockTable(true) : { ok: true };
+		toast.push(
+			locked.ok ? `${p.name} was removed.` : `${p.name} was removed, but the table was not locked: ${locked.error}`,
+			locked.ok ? {} : { classes: ['warning'] }
+		);
+		// The roster drops the row when the hub's next roster comes, which may be after the answer.
+		if (await waitFor(() => !get(players).some((q) => q.id === p.id))) await focusAfter(roster, row, () => roster?.closest('dialog'));
+	}
+
+	/**
+	 * The host lets a person they removed back in: they may join again by the link, with a new seat. The keyboard then goes to
+	 * the next Let back in, else the one before, else the last Remove, else the dialog.
+	 * @param {{ seat: string, name: string }} r
+	 */
+	async function letIn(r) {
+		const row = get(removedPeople).findIndex((q) => q.seat === r.seat);
+		const done = await letBackIn(r.seat);
+		toast.push(done.ok ? `${r.name} can join again.` : done.error, done.ok ? {} : { classes: ['warning'] });
+		if (!done.ok) return;
+		if (await waitFor(() => !get(removedPeople).some((q) => q.seat === r.seat))) {
+			await focusAfter(removedList, row, () => [...(roster?.querySelectorAll('button') ?? [])].at(-1) ?? roster?.closest('dialog'));
+		}
+	}
+
+	// The switch shows the hub's state: a refused change goes back to it.
+	let lockShown = $state(false);
+	$effect(() => {
+		lockShown = $tableLocked;
+	});
+	/** @param {boolean} on */
+	async function setLock(on) {
+		const done = await lockTable(on);
+		if (!done.ok) {
+			lockShown = get(tableLocked);
+			toast.push(done.error, { classes: ['warning'] });
+		}
+	}
+
 	/** @param {unknown} e */
 	function loadFailed(e) {
 		console.error('The portal could not load a part of itself', e);
@@ -71,9 +183,17 @@
 		$sessionId;
 		cancelQuestions();
 	});
+	// Going between the form and the table leaves the error toasts of the screen left behind
+	/** @type {boolean | undefined} */
+	let screen;
+	$effect(() => {
+		const now = $inSession;
+		if (screen !== undefined && now !== screen) untrack(clearErrors);
+		screen = now;
+	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
-	/** @type {{ text: string, yes: string, no: string } | null} */
+	/** @type {{ text: string, yes: string, no: string, also?: string, title?: string } | null} */
 	let asked = $state(null);
 	$effect(() => {
 		asking = !!$question;
@@ -85,11 +205,13 @@
 	<ToastRegion {toasts} placement="top" max={2} />
 	<ConfirmDialog
 		bind:open={asking}
-		title={asked?.yes ?? ''}
+		title={asked?.title ?? asked?.yes ?? ''}
 		message={asked?.text ?? ''}
 		confirmLabel={asked?.yes}
 		cancelLabel={asked?.no}
+		alternateLabel={asked?.also}
 		onconfirm={() => answer(true)}
+		onalternate={() => answer('also')}
 		oncancel={() => answer(false)}
 	/>
 	{#if !mounted}
@@ -102,7 +224,7 @@
 		{/if}
 	{:else if $inSession}
 		<Dialog bind:open={$showPlayerList} title="Players">
-			<ul class="roster">
+			<ul class="roster" bind:this={roster}>
 				<li class:offline={$host && !$host.connected}>
 					{$host?.name} (host)
 					{#if $host && !$host.connected}<small>not connected</small>{/if}
@@ -111,13 +233,32 @@
 					<li class:offline={!p.connected}>
 						{p.name}
 						{#if !p.connected}<small>not connected</small>{/if}
+						{#if $isHost}<Button variant="secondary" aria-label="Remove {p.name}" onclick={() => remove(p)}>Remove</Button>{/if}
 					</li>
 				{/each}
 			</ul>
+			{#if $isHost && !$apiTable}
+				{#if $removedPeople.length}
+					<h3 class="removed-heading" id="removed-heading">Removed</h3>
+					<ul class="roster" aria-labelledby="removed-heading" bind:this={removedList}>
+						{#each $removedPeople as r (r.seat)}
+							<li>
+								{r.name}
+								<Button variant="secondary" aria-label="Let {r.name} back in" onclick={() => letIn(r)}>Let back in</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<Switch label="Lock the table" hint="Nobody new can join by the invite link. Everyone seated can still come back." bind:checked={lockShown} onchange={setLock} />
+			{:else if $tableLocked}
+				<p>The host has locked this table: nobody new can join.</p>
+			{/if}
 		</Dialog>
 		{#if Editor}
 			<Editor backgroundImageUrl={config.backgroundImageUrl} />
 			<div class="table-panels">
+				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
+				{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting...</Notice>{/if}
 				{#if $sittingEnded}<Notice tone="warning" role="status">The session has ended. Nothing more can be played at this table until a new one starts.</Notice>
 				{:else if $sittingPaused}<Notice tone="warning" role="status">The session is paused.</Notice>{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
@@ -137,7 +278,8 @@
 			<p class="portal-loading" role="status">Loading the canvas...</p>
 		{/if}
 	{/if}
-	{#if DiceRoller}<DiceRoller bind:this={$roller} />{/if}
+	<!-- One dice box for the portal's life; away from a table its layer is hidden and cleared -->
+	{#if DiceRoller}<DiceRoller bind:this={$roller} shown={!!$inSession} />{/if}
 </div>
 
 <style>

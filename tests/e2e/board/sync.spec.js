@@ -12,6 +12,7 @@ import {
 	joinSession,
 	placeImage,
 	putTestPicture,
+	PNG_1PX,
 	UNDECODABLE_PNG,
 	placeToken,
 	rawPost,
@@ -296,11 +297,47 @@ test('two tabs of one player share a seat, and leaving in one returns the other 
 	await expect.poll(async () => (await state(second)).inSession).toBe(true);
 	expect((await state(second)).player.id).toBe((await state(ari)).player.id);
 
-	await second.getByRole('button', { name: 'Leave Table' }).click();
-	await expect(second.getByLabel('Your Name')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toHaveCount(0);
+	await second.getByRole('button', { name: 'Leave table' }).click();
+	await expect(second.getByLabel('Your name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
 		.toEqual(['Bo']);
+});
+
+/** Whether the element `id` is inside this page's board, on screen. */
+const onScreen = (page, id) =>
+	inApp(
+		page,
+		({ ed }, elementId) => {
+			const box = ed.image.lookupElement(elementId)?.getBBox();
+			if (!box) return false;
+			const [a, b] = [ed.viewport.canvasToScreen(box.topLeft), ed.viewport.canvasToScreen(box.bottomRight)];
+			const { width, height } = ed.getRootElement().getBoundingClientRect();
+			return a.x >= 0 && a.y >= 0 && b.x <= width && b.y <= height;
+		},
+		id
+	);
+
+test('a seat opens with the board fitted to its window, and Fit to window brings it back after a pan (M27)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	// A map far to the right of where a phone looks
+	const src = await putTestPicture(host, PNG_1PX);
+	expect((await rawPost(host, placeImage('far-map', src, 2400, 1200, 5, 600, 400))).ok).toBe(true);
+	const ari = await participant('ari', { viewport: { width: 375, height: 812 } });
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect.poll(() => onScreen(ari, 'far-map')).toBe(true);
+	// Panned away, one press shows it whole again
+	await inApp(ari, ({ ed }) => {
+		const Mat33 = ed.viewport.transform.constructor;
+		ed.viewport.resetTransform(new Mat33(1, 0, -5000, 0, 1, -5000, 0, 0, 1));
+		ed.queueRerender();
+	});
+	expect(await onScreen(ari, 'far-map')).toBe(false);
+	// At 375 px Fit to window stands in More
+	await ari.getByRole('button', { name: 'More', exact: true }).click();
+	await ari.getByRole('menuitem', { name: 'Fit to window' }).click();
+	await expect.poll(() => onScreen(ari, 'far-map')).toBe(true);
 });

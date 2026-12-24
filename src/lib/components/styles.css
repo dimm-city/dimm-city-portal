@@ -47,11 +47,6 @@
     font: inherit;
 }
 
-:where(.portal-container) a {
-    text-decoration: none;
-    color: inherit;
-}
-
 :where(.portal-container) ul[role='list'],
 :where(.portal-container) ol[role='list'] {
     list-style: none;
@@ -98,12 +93,12 @@
 }
 
 :where(.portal-container) h1 > small {
-    /* The line above a title ("Welcome to the"): the library's label role */
+    /* The line above a title ("Welcome to the"): the library's lead role, larger than the body text */
     display: block;
-    font: var(--dc-type-label);
-    letter-spacing: var(--dc-type-label-tracking);
-    text-transform: var(--dc-type-label-case);
+    font: var(--dc-type-lead);
+    letter-spacing: normal;
     word-spacing: normal;
+    text-transform: none;
 }
 
 :where(.portal-container) a {

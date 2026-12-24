@@ -73,19 +73,19 @@ const test = base.extend({
 test('the built app: create a session, join by the invite link, roll', async ({ participant, built }) => {
 	const host = await participant('host');
 	await host.goto(built);
-	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Table Name').fill('Friday Game');
+	await host.getByLabel('Your name').fill('Dana');
+	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
-	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 	await expect(host).toHaveURL(/\?mode=join&session=[\w-]{16}$/);
 
 	const ari = await participant('ari');
 	await ari.goto(host.url());
-	await ari.getByLabel('Your Name').fill('Ari');
+	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
 
-	await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await ari.getByRole('button', { name: '1d20', exact: true }).click();
 	for (const page of [host, ari]) {
 		await expect
@@ -100,15 +100,15 @@ test('the built app: shrinking the window from 1280 to 375 px keeps every toolba
 }) => {
 	const host = await participant('host');
 	await host.goto(built);
-	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Table Name').fill('Friday Game');
+	await host.getByLabel('Your name').fill('Dana');
+	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
-	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 	const ari = await participant('ari');
 	await ari.goto(host.url());
-	await ari.getByLabel('Your Name').fill('Ari');
+	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
 
 	for (let width = 1280; width >= 375; width -= 10) {
 		for (const page of [host, ari]) {
@@ -163,12 +163,12 @@ for (const colorScheme of ['light', 'dark']) {
 		const host = await participant('host', { colorScheme });
 		await host.goto(built);
 		await host.getByLabel('Rule set for a new table').selectOption('dimm-city');
-		await host.getByLabel('Your Name').fill('Dana');
-		await host.getByLabel('Table Name').fill('Friday Game');
+		await host.getByLabel('Your name').fill('Dana');
+		await host.getByLabel('Table name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create', exact: true }).click();
-		await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+		await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 
-		await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
 		const dice = await host.evaluate(contrasts, '.dice-menu .choices .dc-button__label');
 		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
@@ -223,10 +223,10 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 		if (r.url().includes('/portal-hub')) hubRequests.push(r.url());
 	});
 	await host.goto(pageUrl);
-	await host.getByLabel('Your Name').fill('Dana');
-	await host.getByLabel('Table Name').fill('Far Hub');
+	await host.getByLabel('Your name').fill('Dana');
+	await host.getByLabel('Table name').fill('Far Hub');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
-	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 	const invite = new URL(host.url());
 	expect(invite.origin).toBe(pageOrigin);
 
@@ -237,9 +237,9 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	// The session exists on the hub server: a second player joins it through the hub server's own page.
 	const ari = await participant('ari');
 	await ari.goto(`${hubUrl}${invite.pathname}${invite.search}`);
-	await ari.getByLabel('Your Name').fill('Ari');
+	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join', exact: true }).click();
-	await expect(ari.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
 });
 
 test('HOME_SHARING: the host picks a way in when they invite, and the link they copy lets a friend join and nobody open a table', async ({
@@ -288,7 +288,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 			socket.once('error', (e) => resolve(e.message));
 		});
 		socket.close();
-		expect(said).toBe('Only the host opens tables here. Ask them for an invite link.');
+		expect(said).toBe('Only the host can create a table here. Ask them for an invite link.');
 
 		// The settings page turns it off, and the address is gone from the next link.
 		const again = await host.context().newPage();
@@ -414,9 +414,9 @@ test('PORTAL_AUTH_SECRET: a token makes a signed-in user, no token is a guest, a
 		const received = [];
 		page.on('websocket', (ws) => ws.on('framereceived', (frame) => received.push(String(frame.payload))));
 		await page.goto(`${built}/?mode=join&session=${host.sessionId}`);
-		await page.getByLabel('Your Name').fill('Pia');
+		await page.getByLabel('Your name').fill('Pia');
 		await page.getByRole('button', { name: 'Join', exact: true }).click();
-		await expect(page.getByRole('button', { name: 'Leave Table' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
 		const joinedFrame = received.find((f) => f.startsWith('42["sessionJoined"'));
 		const view = JSON.parse(joinedFrame.slice(2))[1];
 		expect(view.player.name).toBe('Pia');

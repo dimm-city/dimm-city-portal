@@ -8,10 +8,10 @@ import { CODES } from './codes.js';
 import { reply } from './connection.js';
 import { parseDice } from './dice.js';
 import { refusal } from './limitsOption.js';
-import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
+import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_CLIENT_ID_LENGTH, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
 import { actorOf } from './records.js';
 import { newOpaqueId, seatWait } from './seats.js';
-import { countJsonNodes, isPlainObject } from './values.js';
+import { countJsonNodes, isPlainObject, jsonBytes } from './values.js';
 import { feedTime, isForSeat, recipientsOf, trimFeed } from './views.js';
 import { randomInt } from 'crypto';
 
@@ -40,13 +40,13 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 	return function registerFeed({ socket, on, sendError, tooFast, callerOf }) {
 		on('requestDiceRoll', (data) => {
 			const ctx = context(socket);
-			if (!ctx) return sendError('Not in a session.');
+			if (!ctx) return sendError('Not at a table.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'dice', diceRule);
 			if (wait) return tooFast('requestDiceRoll', wait);
 			inOrder(session, () => {
-				if (session.paused) return sendError('The sitting is paused.', { code: CODES.sittingPaused });
-				if (session.api && session.sittingEnded) return sendError('The sitting has ended.', { code: CODES.sittingEnded });
+				if (session.paused) return sendError('The session is paused.', { code: CODES.sittingPaused });
+				if (session.api && session.sittingEnded) return sendError('That session has ended.', { code: CODES.sittingEnded });
 				const asked = parseDice(data?.expression);
 				if ('error' in asked) return sendError(asked.error);
 
@@ -58,6 +58,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				let extra = null;
 				let nextState = player.diceState;
 				const rules = diceOf(session);
+				// A rule set's roll is totalled by its `read`: a modifier is refused before it is asked, as no failure of it
+				if (rules && asked.modifier) return sendError('A roll at this table takes no modifier.');
 				if (rules) {
 					try {
 						const who = { host: player.host };
@@ -70,6 +72,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						if (note.length > MAX_RULESET_TEXT) throw new Error('note too long');
 						const parsed = parseDice(resolved.expression);
 						if ('error' in parsed) throw new Error(parsed.error);
+						// A rule set's roll is totalled by its `read`: what it rolls is dice alone
+						if (parsed.modifier) throw new Error('a rule set rolls no modifier');
 						rolled = parsed;
 					} catch (e) {
 						console.error('Portal dice rules failed', e);
@@ -78,7 +82,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				}
 				const values = [];
 				for (let i = 0; i < rolled.count; i++) values.push(randomInt(1, rolled.sides + 1));
-				const result = `${rolled.expression}@${values.join(',')}`;
+				// The result is what the 3D roller draws: the dice and their values. A modifier is the roll's own field.
+				const result = `${rolled.count}d${rolled.sides}${rolled.expression.replace(/^[^{]*/, '')}@${values.join(',')}`;
 				if (rules) {
 					try {
 						const who = { host: player.host };
@@ -100,7 +105,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 							structuredClone(player.diceState),
 							who
 						);
-						if (countJsonNodes(newState, 8) < 0 || JSON.stringify(newState ?? null).length > MAX_STATE_JSON) {
+						if (countJsonNodes(newState, 8) < 0 || jsonBytes(newState ?? null) > MAX_STATE_JSON) {
 							throw new Error('bad state');
 						}
 						nextState = structuredClone(newState);
@@ -126,7 +131,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				let diceTheme = null;
 				if (isPlainObject(data.diceTheme)) {
 					try {
-						if (JSON.stringify(data.diceTheme).length <= MAX_DICE_THEME_JSON) {
+						if (jsonBytes(data.diceTheme) <= MAX_DICE_THEME_JSON) {
 							diceTheme = data.diceTheme;
 						}
 					} catch {
@@ -143,6 +148,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					playerName: player.name,
 					expression: rolled.expression,
 					result,
+					...(rolled.modifier ? { modifier: rolled.modifier } : {}),
 					diceTheme,
 					at: feedTime(session),
 					...(extra ?? {}),
@@ -155,12 +161,12 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				/** @type {string|null} */
 				let line = null;
 				if (session.api && !to) {
-					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result } });
+					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result, ...(rolled.modifier ? { modifier: rolled.modifier } : {}) } });
 					if (!added) {
 						const flagged = reductionsOnlyIn(session, records);
 						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
 						if (flagged === records) return full();
-						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged })), () => { session.records = flagged; full(); }, full);
+						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; full(); }, full);
 					}
 					({ line, records } = added);
 				}
@@ -168,7 +174,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					session,
 					async () => {
 						if (line) await storage?.appendRecord?.(session.sessionId, session.sittingId, [line]);
-						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }));
+						await storage?.saveMeta(session.sessionId, metaOf(session, { diceRolls, records, ...(line ? { seq } : {}), players: [...session.players.values()].map((p) => (p === player ? { ...p, diceState: nextState } : p)) }), !!line);
 					},
 					() => {
 						player.diceState = nextState;
@@ -189,7 +195,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				reply(ack, { ok: false, error: message, ...more });
 			};
 			const ctx = context(socket);
-			if (!ctx) return refuse('Not in a session.');
+			if (!ctx) return refuse('Not at a table.');
 			const { session, player } = ctx;
 			const wait = seatWait(player, 'chat', chatRule);
 			if (wait) {
@@ -197,14 +203,18 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				return reply(ack, refusal(wait));
 			}
 			inOrder(session, () => {
+				// A message sent again (its answer was lost) is answered as it was, while the feed holds it.
+				const op = data?.op;
+				if (session.chat.some((m) => m.op === op && m.playerId === player.id)) return reply(ack, { ok: true });
 				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
-				if (session.paused) return refuse('The sitting is paused.', { code: CODES.sittingPaused });
+				if (session.paused) return refuse('The session is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
 				if (to && 'error' in to) return refuse(to.error);
 				const text = typeof data?.text === 'string' ? data.text.trim() : '';
 				if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
 					return refuse(`A message is 1 to ${MAX_CHAT_LENGTH} characters.`);
 				}
+				if (typeof op !== 'string' || op.length < 1 || op.length > MAX_CLIENT_ID_LENGTH) return refuse('Invalid operation id.');
 				/** @type {ChatMessage} */
 				const message = {
 					id: to ? newOpaqueId() : session.chatId + 1,
@@ -212,17 +222,19 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					playerName: player.name,
 					text,
 					at: feedTime(session),
-					...(to ? { to } : {})
+					...(to ? { to } : {}),
+					op
 				};
+				const { op: _op, ...shown } = message;
 				const chat = trimFeed([...session.chat, message], MAX_CHAT_MESSAGES, session.players);
 				const chatId = to ? session.chatId : /** @type {number} */ (message.id);
 				return store(
 					session,
-					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId })),
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat, chatId }), false),
 					() => {
 						session.chat = chat;
 						session.chatId = chatId;
-						sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+						sendWhere(session, 'chatMessage', shown, (seat) => isForSeat(seat, message));
 						reply(ack, { ok: true });
 					},
 					() => refuse('That message could not be saved. Try again.')

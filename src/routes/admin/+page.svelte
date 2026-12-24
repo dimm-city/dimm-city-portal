@@ -127,7 +127,7 @@
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 		<Card title="Tables" headingLevel={2}>
-			{#if portal}<p><small>Who may open a table here: {portal.whoMayOpen === 'sites' ? 'sites and the operator' : 'anyone'}.</small></p>{/if}
+			{#if portal}<p><small>Who may create a table here: {portal.whoMayOpen === 'sites' ? 'sites and the operator' : 'anyone'}.</small></p>{/if}
 			<ul class="rows" aria-label="Tables">
 				{#each tables as table (table.room)}
 					<li>
@@ -141,15 +141,15 @@
 			<form onsubmit={openTable}>
 				<Field label="Table id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={tableId} required />
 				<Field label="Table name" maxlength={60} autocomplete="off" bind:value={tableName} required />
-				<Button type="submit">Open a table</Button>
+				<Button type="submit">Create a table</Button>
 			</form>
 		</Card>
 
 		<Card title="Import a table" headingLevel={2}>
 			<form onsubmit={importTable}>
-				<Field label="Id for the imported table" hint="The table is opened from the export under this id." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={importId} required />
+				<Field label="Id for the imported table" hint="The table is created from the export under this id." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={importId} required />
 				<label class="file">
-					Room export (a JSON file)
+					Table export (a JSON file)
 					<input type="file" accept="application/json,.json" bind:files={importFiles} required />
 				</label>
 				<Button type="submit">Import the table</Button>

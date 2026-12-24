@@ -68,8 +68,10 @@ describe('each part of an export is at most its bound', () => {
 
 describe('a table at its limits goes round', () => {
 	const big = (mark, size) => Buffer.concat([png(mark), Buffer.alloc(size - png(mark).length)]);
-	// A sheet of just under 100 000 characters of JSON, three bytes each: about 300 000 bytes as exported.
-	const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, '\u20ac') } });
+	// A sheet of just under its 100 000 bytes. The budget is 20 MB, which 200 participations alone just reach: a gift list of about
+	// 1 MB is put first, so the budget refuses a copy before the count of participations does.
+	const sheet = (i) => ({ type: 'test/sheet', revision: 1, files: [], data: { note: `${i}`.padEnd(99_900, 'x') } });
+	const gifts = Array.from({ length: 100 }, (_, i) => ({ id: `g${i}`, name: `Gift ${i}`, data: { note: 'g'.repeat(9_800) } }));
 
 	test('files at 50 MB, copies at their budget with a chain of returns: it exports, imports on another Portal and resumes with the same digest; one more copy is refused and changes nothing', { timeout: 120_000 }, async () => {
 		const api = await startApi({ maxLogBytes: 1_000_000 });
@@ -78,6 +80,7 @@ describe('a table at its limits goes round', () => {
 		await table.seat('ana');
 		for (let i = 0; i < MAX_TABLE_FILE_BYTES / MAX_FILE_BYTES; i++) assert.equal((await putFile(api, table, `f${i}`, big(i, MAX_FILE_BYTES))).status, 200);
 
+		assert.equal((await table.send('PUT', `/sittings/${table.sitting}/gifts`, { gifts })).status, 200);
 		const put = (id, body) => table.send('PUT', `/targets/${id}`, { seat: 'ana', incarnation: 1, person: 'p-ana', ...body });
 		// A chain: a character leaves and returns three times, each return holding its predecessor's copy again.
 		assert.equal((await put('chain-0', { sheet: sheet(0), values: { hp: 3 } })).status, 200);

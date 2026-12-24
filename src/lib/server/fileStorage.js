@@ -1,28 +1,34 @@
 /**
  * A `storage` for the hub (see `createPortalServer`) that keeps each session in a directory of its own:
- * `meta.json`, a file for each part of the metadata (`<part>.<n>.json`, `META_PARTS`), `snapshot.json` and `commands.ndjson`;
- * an API table also `files/<file>` and `records/<sitting>.ndjson`.
+ * `meta.json`, a file for each part of the metadata (`<part>.<n>.json`, `META_PARTS`; `itemOps.<n>.ndjson`, a line an operation),
+ * `snapshot.json` and `commands.ndjson`; an API table also `files/<file>` and `records/<sitting>.ndjson`.
  */
 
 import { createReadStream, mkdirSync } from 'node:fs';
-import { appendFile, chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
+import { appendTo, makeDir, replaceFile, writeWhole } from './diskFiles.js';
 import { readSignIns, writeSignIns } from './signins.js';
 import { META_PARTS } from './writers.js';
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
-const FILES = ['meta.json', 'snapshot.json', 'commands.ndjson'];
+/** The file of a part: the operations remembered (`itemOps`) are a line each, so one more is appended, not the list rewritten. @param {string} part @param {number} n */
+const partFile = (part, n) => (part === 'itemOps' ? `${part}.${n}.ndjson` : `${part}.${n}.json`);
 const FILE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const DEFAULT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
 /**
- * @param {string} directory - where the sessions are kept; made if it does not exist
- * @param {{ retentionMs?: number }} [options] - `retentionMs`: how long a session may sit unchanged before it is deleted (30 days)
+ * @param {string} directory - where the sessions are kept; made if it does not exist. The hub's sweep deletes the tables nobody
+ * has used for their `autoDeleteDays` (`createPortalServer`); this storage deletes nothing by itself.
  */
-export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_MS } = {}) {
+export function createFileStorage(directory) {
 	mkdirSync(directory, { recursive: true });
+	/**
+	 * What this storage last wrote of each table's operations, so the next write that only adds at the end appends: the file's
+	 * number, how many lines `meta.json` counts, and the first and last operation ids. Not kept across a restart or a failed write:
+	 * the next write then writes the list whole to a new file. @type {Map<string, { n: number, count: number, first: string, last: string }>}
+	 */
+	const opsWritten = new Map();
 
 	/** The session's directory. An id that is not a plain 16 character id never gets a path. @param {string} id */
 	const dirOf = (id) => {
@@ -30,11 +36,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		return path.join(directory, id);
 	};
 
-	/** Replace a file in one step: write a temporary file next to it, then rename it over. */
-	async function replace(/** @type {string} */ file, /** @type {unknown} */ value) {
-		await writeFile(file + '.tmp', JSON.stringify(value));
-		await rename(file + '.tmp', file);
-	}
+	/** Replace a JSON file in one step. @param {string} file @param {unknown} value @param {boolean} durable */
+	const replace = (file, value, durable) => replaceFile(file, JSON.stringify(value), durable);
 
 	/** @param {string} file */
 	async function readJson(file) {
@@ -82,32 +85,6 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		});
 	}
 
-	/** Whether the hub holds a session; given by `setHeld`. Until then nothing is held. @type {(id: string) => boolean} */
-	let isHeld = () => false;
-
-	/** Delete every session nobody has changed for `retentionMs`, except the ones the hub holds. */
-	async function sweep() {
-		for (const name of await readdir(directory).catch(() => /** @type {string[]} */ ([]))) {
-			if (!SESSION_ID_PATTERN.test(name)) continue;
-			try {
-				if (isHeld(name)) continue;
-				let newest = (await stat(path.join(directory, name))).mtimeMs;
-				for (const file of FILES) {
-					const info = await stat(path.join(directory, name, file)).catch(() => null);
-					if (info) newest = Math.max(newest, info.mtimeMs);
-				}
-				// A table a site opened through the API is the site's to delete.
-				if (Date.now() - newest > retentionMs && (await readJson(path.join(directory, name, 'meta.json')).catch(() => null))?.api === true) continue;
-				if (Date.now() - newest > retentionMs && !isHeld(name)) await rm(path.join(directory, name), { recursive: true, force: true });
-			} catch (e) {
-				console.error('Portal storage sweep failed', e);
-			}
-		}
-	}
-
-	sweep();
-	setInterval(() => sweep(), SWEEP_EVERY_MS).unref();
-
 	return {
 		/** The data folder, where accounts (accounts/) keep their own files. */
 		directory,
@@ -116,9 +93,13 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 			const dir = dirOf(id);
 			const core = await readJson(path.join(dir, 'meta.json'));
 			if (!core) return null;
-			const { parts, ...meta } = core;
+			const { parts, opsCount, ...meta } = core;
 			// A part `meta.json` names is there: one missing is a table that cannot be read, not one without it.
-			for (const [part, n] of Object.entries(parts)) meta[part] = JSON.parse(await readFile(path.join(dir, `${part}.${n}.json`), 'utf8'));
+			for (const [part, n] of Object.entries(parts)) {
+				const text = await readFile(path.join(dir, partFile(part, n)), 'utf8');
+				// The operations: the lines `meta.json` counts, so a line appended by a write that did not complete is not read.
+				meta[part] = part === 'itemOps' ? text.split('\n').slice(1, 1 + opsCount).map((line) => JSON.parse(line)) : JSON.parse(text);
+			}
 			return {
 				meta,
 				snapshot: await readJson(path.join(dir, 'snapshot.json')),
@@ -129,63 +110,86 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async loadMeta(id) {
 			const core = await readJson(path.join(dirOf(id), 'meta.json'));
 			if (!core) return null;
-			const { parts, ...meta } = core;
-			void parts;
-			return meta;
+			delete core.parts;
+			delete core.opsCount;
+			return core;
 		},
 		/**
 		 * The metadata: each part it carries (`META_PARTS`) in a new file of its own, `<part>.<n>.json`, then `meta.json`, which names
 		 * the file of each part, replaced in one step. That rename is the write: a crash before it leaves the files `meta.json` named
 		 * before, and a part the write does not carry keeps its file. The files of a part written that `meta.json` no longer names go
-		 * after it; that cleanup cannot fail the write, and one a crash left behind goes with the part's next write.
-		 * @param {string} id @param {Record<string, any>} meta
+		 * after it; that cleanup cannot fail the write, and one a crash left behind goes with the part's next write. Every file is
+		 * synced before `meta.json` names it, so a power loss never leaves `meta.json` naming a file cut short; `durable`: the folder is
+		 * synced too, so the write itself survives one (`diskFiles.js`).
+		 * @param {string} id @param {Record<string, any>} meta @param {boolean} durable
 		 */
-		async saveMeta(id, meta) {
+		async saveMeta(id, meta, durable) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
+			await makeDir(dir, durable);
 			const file = path.join(dir, 'meta.json');
+			const stored = await readJson(file);
 			/** @type {Record<string, number>} */
-			const before = (await readJson(file))?.parts ?? {};
+			const before = stored?.parts ?? {};
 			const parts = { ...before };
 			const core = { ...meta };
+			let opsCount = stored?.opsCount;
+			/** @type {{ n: number, count: number, first: string, last: string }|null} */
+			let ops = null;
+			const last = opsWritten.get(id);
+			if ('itemOps' in meta) opsWritten.delete(id);
 			for (const part of META_PARTS) {
 				if (!(part in meta)) continue;
-				parts[part] = (before[part] ?? 0) + 1;
-				await writeFile(path.join(dir, `${part}.${parts[part]}.json`), JSON.stringify(meta[part]));
 				delete core[part];
+				if (part === 'itemOps') {
+					/** @type {[string, unknown][]} */
+					const list = meta.itemOps;
+					// Only added at the end since this storage last wrote it: the new lines are appended.
+					const grew = last && last.n === before.itemOps && list.length >= last.count && list[0]?.[0] === last.first && list[last.count - 1]?.[0] === last.last;
+					const from = grew ? last.count : 0;
+					if (!grew) parts.itemOps = (before.itemOps ?? 0) + 1;
+					const lines = list.slice(from).map((entry) => '\n' + JSON.stringify(entry)).join('');
+					const name = path.join(dir, partFile(part, parts.itemOps));
+					// `meta.json` counts these lines: they are on the disk first.
+					if (grew) await appendTo(name, lines, durable, true);
+					else await writeWhole(name, lines);
+					opsCount = list.length;
+					ops = { n: parts.itemOps, count: list.length, first: list[0]?.[0] ?? '', last: list.at(-1)?.[0] ?? '' };
+					continue;
+				}
+				parts[part] = (before[part] ?? 0) + 1;
+				await writeWhole(path.join(dir, partFile(part, parts[part])), JSON.stringify(meta[part]));
 			}
-			await replace(file, { ...core, parts });
+			await replace(file, { ...core, parts, ...(opsCount === undefined ? {} : { opsCount }) }, durable);
+			if (ops) opsWritten.set(id, ops);
 			const written = META_PARTS.filter((part) => part in meta);
 			const stale = (await readdir(dir).catch(() => [])).filter((name) => {
 				const [part, n] = name.split('.');
-				return written.includes(/** @type {any} */ (part)) && name === `${part}.${n}.json` && Number(n) !== parts[part];
+				return written.includes(/** @type {any} */ (part)) && name === partFile(part, Number(n)) && Number(n) !== parts[part];
 			});
 			await Promise.all(stale.map((name) => rm(path.join(dir, name), { force: true }).catch(() => {})));
 		},
 		/** Each command starts a new line, so a line cut off by a crash cannot swallow the next one. @param {string} id @param {Record<string, any>} command */
 		async appendCommand(id, command) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
-			await appendFile(path.join(dir, 'commands.ndjson'), '\n' + JSON.stringify(command));
+			await makeDir(dir, false);
+			await appendTo(path.join(dir, 'commands.ndjson'), '\n' + JSON.stringify(command), false);
 		},
 		/** @param {string} id @param {Record<string, any>} snapshot */
 		async saveSnapshot(id, snapshot) {
 			const dir = dirOf(id);
-			await mkdir(dir, { recursive: true });
-			await replace(path.join(dir, 'snapshot.json'), snapshot);
+			await makeDir(dir, false);
+			await replace(path.join(dir, 'snapshot.json'), snapshot, false);
 			// What the snapshot covers can go. If this part fails or is cut short, loading ignores those commands anyway.
 			const log = path.join(dir, 'commands.ndjson');
 			const kept = (await readCommands(log)).filter((c) => c.id > snapshot.uptoId);
-			await writeFile(log + '.tmp', kept.map((c) => '\n' + JSON.stringify(c)).join(''));
-			await rename(log + '.tmp', log);
+			await replaceFile(log, kept.map((c) => '\n' + JSON.stringify(c)).join(''), false);
 		},
 		/** A table's file (a picture): its bytes in `files/<name>`, replaced in one step. @param {string} id @param {string} name @param {Buffer} bytes */
 		async saveFile(id, name, bytes) {
 			const dir = path.join(dirOf(id), 'files');
 			if (!FILE_ID_PATTERN.test(name)) throw new Error('Invalid file name');
-			await mkdir(dir, { recursive: true });
-			await writeFile(path.join(dir, name + '.tmp'), bytes);
-			await rename(path.join(dir, name + '.tmp'), path.join(dir, name));
+			await makeDir(dir, true);
+			await replaceFile(path.join(dir, name), bytes, true);
 		},
 		/** @param {string} id @param {string} name @returns {Promise<Buffer|null>} */
 		async loadFile(id, name) {
@@ -204,8 +208,8 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async appendRecord(id, sitting, lines) {
 			const dir = path.join(dirOf(id), 'records');
 			if (!FILE_ID_PATTERN.test(sitting)) throw new Error('Invalid sitting id');
-			await mkdir(dir, { recursive: true });
-			await appendFile(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''));
+			await makeDir(dir, true);
+			await appendTo(path.join(dir, `${sitting}.ndjson`), lines.map((l) => '\n' + l).join(''), true);
 		},
 		/** @param {string} id @param {string} sitting @returns {Promise<string|null>} */
 		async loadRecord(id, sitting) {
@@ -219,6 +223,7 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		},
 		/** @param {string} id */
 		async remove(id) {
+			opsWritten.delete(id);
 			await rm(dirOf(id), { recursive: true, force: true });
 		},
 		/** What is not about one table: the operator key, the sites' keys (hashed), the ids that are gone for good. */
@@ -227,19 +232,11 @@ export function createFileStorage(directory, { retentionMs = DEFAULT_RETENTION_M
 		async saveAdmin(admin) {
 			// The operator key is in this file: only its owner may read it. `mode` applies only when the file is made, so a
 			// temporary file left behind by a crash is set again before it takes the key file's place.
-			const tmp = path.join(directory, 'admin.json.tmp');
-			await writeFile(tmp, JSON.stringify(admin), { mode: 0o600 });
-			await chmod(tmp, 0o600);
-			await rename(tmp, path.join(directory, 'admin.json'));
+			await replaceFile(path.join(directory, 'admin.json'), JSON.stringify(admin), true, 0o600);
 		},
 		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
 		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
 		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
-		sweep,
-		browserTables,
-		/** @param {(id: string) => boolean} held */
-		setHeld(held) {
-			isHeld = held;
-		}
+		browserTables
 	};
 }

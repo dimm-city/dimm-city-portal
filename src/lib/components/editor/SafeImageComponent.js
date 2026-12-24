@@ -1,5 +1,6 @@
-import { AbstractComponent, ImageComponent } from 'js-draw';
-import { pictureAccess, pictureUrl } from '../PortalStore.js';
+import { AbstractComponent, Color4, ImageComponent, Mat33, Rect2, TextComponent, Vec2 } from 'js-draw';
+import { get } from 'svelte/store';
+import { host, pictureAccess, pictureUrl, players } from '../PortalStore.js';
 
 /** An empty picture, what a `file:` picture is until the hub has sent the file (and what keeps the browser from asking for `file:`). */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -23,6 +24,50 @@ export function onPictureLoaded(again) {
 		redraw = () => {};
 		unread.clear();
 	};
+}
+
+/** Marks an image component as a player's token (tokens.js). It travels in the image's label, which every client keeps; such an
+ * image keeps a band under its picture for its seat's name. */
+export const TOKEN_LABEL_PREFIX = 'Token: ';
+/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is twice the picture's
+ * width, centred under it, so a name of a few words fits before it is cut. */
+const LABEL_BAND = 0.36;
+const LABEL_SIZE = 0.72;
+/** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
+let labelLook = null;
+/**
+ * Draw each seat's name under its token as `element`'s styles say; a name that changes, or a seat that takes a token, is drawn again.
+ * @param {HTMLElement} element @returns {() => void} Stops it.
+ */
+export function drawTokenLabelsAs(element) {
+	labelLook = element;
+	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw())];
+	return () => {
+		stops.forEach((stop) => stop());
+		if (labelLook === element) labelLook = null;
+	};
+}
+
+/** A token's band under its picture, in the picture's own units; null for an image that is no token. @param {any} image @returns {Rect2 | null} */
+function bandOf(image) {
+	if (!image.label?.startsWith(TOKEN_LABEL_PREFIX)) return null;
+	const { width, height } = image.image;
+	return new Rect2(-width / 2, height, width * 2, Math.max(width, height) * LABEL_BAND);
+}
+
+/** The name of the seat whose token `id` is, by the roster; '' when it is no seat's. @param {string} id */
+function seatNameOf(id) {
+	const seat = [get(host), ...get(players)].find((p) => p?.tokenComponentId === id);
+	return typeof seat?.name === 'string' ? seat.name : '';
+}
+
+/** `name` cut with an ellipsis to fit `width` in `style`. @param {string} name @param {number} width @param {any} style */
+function fitted(name, width, style) {
+	const wide = (/** @type {string} */ text) => TextComponent.getTextDimens(text, style).w;
+	if (wide(name) <= width) return name;
+	let chars = [...name];
+	while (chars.length > 1 && wide(`${chars.join('').trimEnd()}\u2026`) > width) chars = chars.slice(0, -1);
+	return `${chars.join('').trimEnd()}\u2026`;
 }
 
 /** Read a file as this seat and draw it in the image; a file the hub does not send waits for `pictureAccess`. @param {string} file @param {HTMLImageElement} image */
@@ -68,6 +113,44 @@ export class SafeImageComponent extends ImageComponent {
 			}
 		}
 		canvas.endObject(this.getLoadSaveData());
+		this.#drawLabel(canvas);
+	}
+
+	/** A seat's token has its seat's name under it, part of the token: it moves and scales with it. @param {any} canvas */
+	#drawLabel(canvas) {
+		const band = bandOf(this.image);
+		const name = band && labelLook ? seatNameOf(this.getId()) : '';
+		if (!band || !name || !labelLook) return;
+		const look = getComputedStyle(labelLook);
+		const style = {
+			size: band.h * LABEL_SIZE,
+			fontFamily: look.fontFamily.split(',')[0].trim(),
+			fontWeight: look.fontWeight,
+			renderingStyle: { fill: Color4.fromString(look.color) }
+		};
+		const text = fitted(name, band.w * 0.94, style);
+		const dimens = TextComponent.getTextDimens(text, style);
+		const plate = new Rect2(band.x + (band.w - dimens.w) / 2 - band.h * 0.1, band.y, dimens.w + band.h * 0.2, band.h);
+		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
+		const placed = plate.transformedBoundingBox(this.image.transform);
+		canvas.startObject(placed);
+		canvas.fillRect(placed, Color4.fromString(look.backgroundColor));
+		canvas.endObject();
+		const baseline = band.y + (band.h - dimens.h) / 2 - dimens.y;
+		canvas.drawText(text, this.image.transform.rightMul(Mat33.translation(Vec2.of(band.x + (band.w - dimens.w) / 2, baseline))), style);
+	}
+
+	/** The picture alone, without a token's band: what a token's size is measured by. */
+	getPictureBBox() {
+		const { width, height } = this.image.image;
+		return new Rect2(0, 0, width, height).transformedBoundingBox(this.image.transform);
+	}
+
+	/** A token's box takes in the band under its picture, so its name is drawn, selected and moved with it. */
+	recomputeBBox() {
+		super.recomputeBBox();
+		const band = bandOf(this.image);
+		if (band) this.contentBBox = this.contentBBox.union(band.transformedBoundingBox(this.image.transform));
 	}
 
 	createClone() {

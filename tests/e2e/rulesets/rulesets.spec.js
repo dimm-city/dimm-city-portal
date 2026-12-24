@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { layoutProblems, state } from '../helpers/portal.js';
+import { inApp, layoutProblems, state, toasts } from '../helpers/portal.js';
 
 // A table that plays by a rule set (docs/contract-design.md, section 10, step 6): the characters at the table are drawn from the
 // rule set's views, with their live values, and each seat runs the actions it may. The site's own part (registering the
@@ -18,7 +18,8 @@ const SHEET = {
 				name: 'Ghost Step',
 				actions: [
 					{ actionId: 'act-1', label: 'Step through', cost: { ap: 2 } },
-					{ actionId: 'act-2', label: 'Carry another', cost: null }
+					{ actionId: 'act-2', label: 'Carry another', cost: null },
+					{ actionId: 'act-3', label: 'Push through', cost: { ap: { min: 1, max: 4 } } }
 				]
 			}
 		],
@@ -27,10 +28,11 @@ const SHEET = {
 };
 
 /**
- * Open the table as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links.
- * Each test names a table of its own: a worker's tests share one hub, and an invite asked again under the same `op` has no secret.
+ * Open table `room` as the operator, play by the Dimm City rule set, seat ana and bo, register Rook for ana and hand out the links.
+ * Each test opens a table of its own: a worker's hub outlives a test, and a table set up again ends its first session.
+ * @param {string} room
  */
-async function setUp(app, room) {
+async function setUp(app, room, gifts) {
 	await app.hub.ready;
 	const { api, callers } = app.hub;
 	const as = callers.operator;
@@ -56,6 +58,7 @@ async function setUp(app, room) {
 		values: { hp: 9, ap: 4, dreamCredits: 1 },
 		sheet: SHEET
 	});
+	if (gifts) await send(api.gifts.put, { gifts });
 	const link = async (seat) => {
 		const invite = await send(api.seats.invite, { seat });
 		return `${app.url}/?mode=join&session=${room}#seat=${seat}&secret=${encodeURIComponent(invite.secret)}`;
@@ -84,10 +87,19 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'hp')).toHaveText('9');
 	await expect(value(ana, 'ap')).toHaveText('4');
 	await expect(value(ana, 'dreamCredits')).toHaveText('1');
+	// Each value is its label and its number on one line, as a pair (Minor 23)
+	for (const field of ['hp', 'ap', 'dreamCredits']) {
+		const [label, number] = await value(ana, field).evaluate((dd) => [dd.previousElementSibling.getBoundingClientRect(), dd.getBoundingClientRect()]);
+		expect(Math.abs(label.top - number.top), field).toBeLessThan(label.height);
+		expect(number.left, field).toBeGreaterThan(label.right);
+	}
 	await expect(ana.getByRole('link', { name: 'Open personal sheet' })).toHaveAttribute('href', 'https://example.test/characters/rook');
 
-	// The keyboard alone: type, Enter.
-	await ana.locator('summary', { hasText: /^\s*Spend\s*$/ }).click();
+	// One list of the forms the owner may use; the keyboard alone: choose, type, Enter.
+	const actions = (page) => page.locator('[data-target="rook"]').getByLabel('Action', { exact: true });
+	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Pay another amount', 'Correct a value']);
+	await actions(ana).selectOption('Spend');
+	await expect(ana.getByText('Takes from your values for something no card\u2019s action covers.')).toBeVisible();
 	await ana.getByLabel('AP', { exact: true }).first().fill('1');
 	await ana.getByLabel('AP', { exact: true }).first().press('Enter');
 	await expect(value(ana, 'ap')).toHaveText('3');
@@ -101,27 +113,35 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
 	await expect(value(ana, 'ap')).toHaveText('1');
 	await expect(ana.getByText('Carry another', { exact: true })).toBeVisible();
-	await expect(ana.getByText('by hand, no cost')).toBeVisible();
+	await expect(ana.getByText('no set cost', { exact: true })).toBeVisible();
+	// A range the owner is asked for is said once, by its field (Minor 24)
+	const push = ana.locator('[data-action="act-3"]');
+	await expect(push.getByLabel('AP (1 to 4)')).toBeVisible();
+	await expect(push.locator('small')).toHaveCount(0);
 
 	// More than there is is refused, in words, and nothing changes.
 	await ana.getByRole('button', { name: 'Use Step through' }).click();
-	await expect(ana.getByText('ap would go below zero')).toBeVisible();
+	await expect(ana.getByText('Not enough AP: Step through costs 2 and the character has 1.')).toBeVisible();
 	await expect(value(ana, 'ap')).toHaveText('1');
 
-	// The host awards; the owner's page shows it at once. The owner has no Award, the host no Spend.
-	await expect(ana.getByText('Award', { exact: true })).toHaveCount(0);
-	await expect(host.locator('summary', { hasText: /^\s*Spend\s*$/ })).toHaveCount(0);
-	await host.locator('summary', { hasText: /^\s*Award\s*$/ }).click();
-	await host.getByLabel('Dream Credits to give').fill('2');
+	// The host adds to a value; the owner's page shows it at once. Each seat is offered the forms it may use, no other.
+	await expect(actions(host).locator('option')).toHaveText(['Damage', 'Change values', 'Add a card', 'Add an effect']);
+	await actions(host).selectOption('Change values');
+	await host.getByLabel('Dream Credits', { exact: true }).fill('2');
 	await host.getByLabel('Note').first().fill('a clever plan');
-	await host.getByRole('button', { name: 'Award', exact: true }).click();
+	await host.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(value(ana, 'dreamCredits')).toHaveText('3');
 	await expect(value(host, 'dreamCredits')).toHaveText('3');
 	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toHaveCount(0);
+	// The owner is told what the host did, once, in the rule set's words; the host who did it is not (M18)
+	await expect.poll(() => toasts(ana)).toContain('Rook: Awarded 2 Dream Credits. Note: a clever plan');
+	expect((await toasts(host)).filter((t) => t.includes('Awarded'))).toEqual([]);
 
 	// Another seat sees the name and nothing else of the character.
 	await expect(bo.locator('[data-target="rook"] strong').first()).toHaveText('Rook');
 	await expect(bo.locator('[data-target="rook"] [data-value]')).toHaveCount(0);
+	await expect(bo.locator('[data-target="rook"]')).toContainText('Its sheet is not shown to you.');
+	await expect(ana.locator('[data-target="rook"]')).not.toContainText('not shown to you');
 	expect(await bo.locator('body').innerText()).not.toContain('MK_GEAR');
 
 	// The record holds what happened, with who did it.
@@ -137,12 +157,11 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
-	await ana.locator('summary', { hasText: /^\s*Spend\s*$/ }).click();
 	await ana.getByText('Abilities (1)').click();
-	await ana.getByText('Correct a value').click();
+	await ana.locator('[data-target="rook"]').getByLabel('Action', { exact: true }).selectOption('Correct a value');
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 	const small = await ana.evaluate(() =>
-		[...document.querySelectorAll('[data-panel] button, [data-panel] summary, [data-panel] input, [data-panel] a')]
+		[...document.querySelectorAll('[data-panel] button, [data-panel] summary, [data-panel] input:not([type="radio"]), [data-panel] select, [data-panel] a')]
 			.filter((e) => e.getBoundingClientRect().width > 0)
 			.map((e) => [e.textContent?.trim().slice(0, 30) || e.getAttribute('aria-label') || e.tagName, Math.round(e.getBoundingClientRect().height)])
 			.filter(([, h]) => h < 40)
@@ -165,7 +184,7 @@ test('on a phone an open sheet takes the height under the toolbar, and its name 
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
 	await ana.getByText('Abilities (1)').click();
-	await ana.getByText('Correct a value').click();
+	await ana.locator('[data-target="rook"]').getByLabel('Action', { exact: true }).selectOption('Correct a value');
 	const panels = ana.locator('.table-panels');
 	expect((await panels.boundingBox()).height).toBeGreaterThan(812 * 0.5);
 	await panels.evaluate((p) => (p.scrollTop = p.scrollHeight));
@@ -176,4 +195,168 @@ test('on a phone an open sheet takes the height under the toolbar, and its name 
 	});
 	expect(inView).toBe(true);
 	await expect(value(ana, 'ap')).toBeVisible();
+});
+
+const GIFTS = [
+	{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
+	{ id: 'eye', name: 'Eye', data: { cyberneticId: 4, name: 'Eye' } },
+	{ id: 'rope', name: 'Rope', data: { id: 7, kind: 'gear', name: 'Rope' } }
+];
+/** Keep each action a page sends, as the hub is sent it: `{ action, ref?, input }`. */
+const keepSent = (page) =>
+	inApp(page, ({ m }) => {
+		window.sent = [];
+		m.socket.onAnyOutgoing((event, payload) => event === 'actionUse' && window.sent.push({ action: payload.action, ...(payload.ref ? { ref: payload.ref } : {}), input: payload.input }));
+	});
+const sent = (page) => page.evaluate(() => window.sent);
+const actionsOf = (page) => page.locator('[data-target="rook"]').getByLabel('Action', { exact: true });
+
+test('the host acts on a sheet by picking: values up and down, damage, a card and an effect by name, Remove on the entry; the hub is sent what it always was (M19, M20)', async ({ participant, app }) => {
+	const links = await setUp(app, 't4', GIFTS);
+	const host = await enter(participant, 'host', links.host);
+	const ana = await enter(participant, 'ana', links.ana);
+	await keepSent(host);
+	const rook = host.locator('[data-target="rook"]');
+
+	// Damage: what the Portal can check is said at the field and nothing is sent; then the HP is taken.
+	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.')).toBeVisible();
+	await rook.getByLabel('HP lost').fill('two');
+	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
+	await expect(rook.getByText('Enter a whole number, 1 or more.')).toBeVisible();
+	await expect(rook.getByLabel('HP lost')).toBeFocused();
+	await rook.getByLabel('HP lost').fill('2');
+	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
+	await expect(value(ana, 'hp')).toHaveText('7');
+
+	// One form changes values both ways: Add, then Take away with the note. A refusal about one input is said at its field, the
+	// Portal's own and the rule set's alike, and the keyboard goes there; nothing is said in the form's alert.
+	await actionsOf(host).selectOption('Change values');
+	const change = rook.locator('form[data-form="Change values"]');
+	await change.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(change.getByLabel('HP', { exact: true })).toHaveAccessibleDescription('Say what is awarded and how much.');
+	await expect(change.getByLabel('HP', { exact: true })).toBeFocused();
+	await change.getByLabel('AP', { exact: true }).fill('0');
+	await change.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Enter a whole number, 1 or more.');
+	await expect(change.getByLabel('AP', { exact: true })).toBeFocused();
+	await change.getByLabel('AP', { exact: true }).fill('1');
+	await change.getByRole('radio', { name: 'Take away' }).check();
+	await change.getByRole('button', { name: 'Take away', exact: true }).click();
+	await expect(change.getByLabel('Note')).toHaveAccessibleDescription('Say why in the note.');
+	await expect(change.getByLabel('Note')).toBeFocused();
+	await expect(change.locator(':scope > [role="alert"]')).toHaveCount(0);
+	await change.getByLabel('AP', { exact: true }).fill('');
+	await change.getByRole('radio', { name: 'Add' }).check();
+	await rook.getByLabel('Dream Credits', { exact: true }).fill('2');
+	await rook.getByLabel('Note').fill('a clever plan');
+	await rook.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(value(ana, 'dreamCredits')).toHaveText('3');
+	await rook.getByRole('radio', { name: 'Take away' }).check();
+	await rook.getByLabel('AP', { exact: true }).fill('1');
+	await rook.getByLabel('Note').fill('house rule');
+	await rook.getByRole('button', { name: 'Take away', exact: true }).click();
+	await expect(value(ana, 'ap')).toHaveText('3');
+
+	// A card is chosen by name from the prepared ones of the kind chosen from a list, gear under neither; an effect is its words.
+	await actionsOf(host).selectOption('Add a card');
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Ping']);
+	await rook.getByLabel('Add as').selectOption({ label: 'Aug' });
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Eye']);
+	await rook.getByLabel('Card').selectOption({ label: 'Eye' });
+	// Another kind clears the card chosen: Add card sends the ability shown, not the aug
+	await rook.getByLabel('Add as').selectOption({ label: 'Ability' });
+	await expect(rook.getByLabel('Card').locator('option')).toHaveText(['Ping']);
+	await expect(rook.getByLabel('Card')).toHaveValue('ab-9');
+	await rook.getByRole('button', { name: 'Add card', exact: true }).click();
+	await expect(rook.getByText('Abilities (2)')).toBeVisible();
+	await actionsOf(host).selectOption('Add an effect');
+	await rook.getByLabel('Effect').fill('Bleeding');
+	await rook.getByRole('button', { name: 'Add effect', exact: true }).click();
+	await expect(rook.getByText('Effects (1)')).toBeVisible();
+
+	// Remove is on the entry, behind the confirm; the keyboard goes to the entry that took its place, else to the character.
+	await rook.getByText('Abilities (2)').click();
+	await rook.getByRole('button', { name: 'Remove Ghost Step' }).click();
+	await expect(rook.getByText('Abilities (1)')).toBeVisible();
+	await expect(rook.getByRole('button', { name: 'Remove Ping' })).toBeFocused();
+	await rook.getByText('Effects (1)').click();
+	await rook.getByRole('button', { name: 'Remove Bleeding' }).click();
+	await expect(rook.getByText('Effects (1)')).toHaveCount(0);
+	await expect(rook.locator('[data-name]')).toBeFocused();
+	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ghost Step from Rook\u2019s sheet?', 'Remove Bleeding from Rook\u2019s sheet?']);
+	// Gear with nothing to name it by has no Remove
+	await rook.getByText('Gear (1)').click();
+	await expect(rook.locator('[data-list="gear"] [data-remove]')).toHaveCount(0);
+
+	expect(await sent(host)).toEqual([
+		{ action: 'dimm-city/damage', input: { amount: 2 } },
+		{ action: 'dimm-city/award', input: {} },
+		{ action: 'dimm-city/adjust', input: { debit: { ap: 1 } } },
+		{ action: 'dimm-city/award', input: { dreamCredits: 2, note: 'a clever plan' } },
+		{ action: 'dimm-city/adjust', input: { debit: { ap: 1 }, note: 'house rule' } },
+		{ action: 'dimm-city/add', input: { kind: 'ability', ref: 'ab-9' } },
+		{ action: 'dimm-city/add', input: { kind: 'effect', ref: 'Bleeding' } },
+		{ action: 'dimm-city/remove', input: { kind: 'ability', ref: 'ab-207' } },
+		{ action: 'dimm-city/remove', input: { kind: 'effect', ref: 'Bleeding' } }
+	]);
+	// The owner has no Remove
+	await ana.getByText('Abilities (1)').click();
+	await expect(ana.locator('[data-remove]')).toHaveCount(0);
+});
+
+test('with no prepared card of the kind chosen, the card list says so in the rule set\u2019s words', async ({ participant, app }) => {
+	const links = await setUp(app, 't8', GIFTS.slice(2));
+	const host = await enter(participant, 'host', links.host);
+	const rook = host.locator('[data-target="rook"]');
+	await actionsOf(host).selectOption('Add a card');
+	await expect(rook.getByLabel('Card').locator('option')).toHaveCount(0);
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription('No prepared ability cards.');
+	await rook.getByLabel('Add as').selectOption({ label: 'Aug' });
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription('No prepared aug cards.');
+	await rook.getByRole('button', { name: 'Add card', exact: true }).click();
+	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription(/No prepared aug cards\./);
+	await expect(rook.getByText('Augs (1)')).toHaveCount(0);
+});
+
+test('the owner pays another amount for a card\u2019s action by choosing it, and a refusal is said in the form', async ({ participant, app }) => {
+	const links = await setUp(app, 't5');
+	const ana = await enter(participant, 'ana', links.ana);
+	await keepSent(ana);
+	const rook = ana.locator('[data-target="rook"]');
+	await actionsOf(ana).selectOption('Pay another amount');
+	await expect(rook.getByLabel('Card action').locator('option')).toHaveText(['Ghost Step: Step through', 'Ghost Step: Carry another', 'Ghost Step: Push through']);
+	await rook.getByLabel('Card action').selectOption({ label: 'Ghost Step: Carry another' });
+	await rook.getByLabel('AP', { exact: true }).fill('9');
+	await rook.getByLabel('Reason').fill('carried Ben too');
+	await rook.getByRole('button', { name: 'Pay', exact: true }).click();
+	await expect(rook.locator('form[data-form="Pay another amount"]').getByRole('alert')).toHaveText('Not enough AP: the spend is 9 and the character has 4.');
+	await rook.getByLabel('AP', { exact: true }).fill('1');
+	await rook.getByRole('button', { name: 'Pay', exact: true }).click();
+	await expect(value(ana, 'ap')).toHaveText('3');
+	expect((await sent(ana)).at(-1)).toEqual({ action: 'dimm-city/adjust-spend', ref: { abilityId: 'ab-207', revision: 3, actionId: 'act-2' }, input: { debit: { ap: 1 }, reason: 'carried Ben too' } });
+});
+
+test('the host\u2019s open sheet fits a short window: one list of actions, one form at a time, at 375px with the text doubled', async ({ participant, app }) => {
+	const links = await setUp(app, 't6', GIFTS);
+	const host = await participant('host', { viewport: { width: 375, height: 540 } });
+	await (await host.context().newCDPSession(host)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+	await host.goto(links.host);
+	await expect.poll(async () => (await state(host)).inSession).toBe(true);
+	await host.getByText('Characters', { exact: true }).click();
+	const rook = host.locator('[data-target="rook"]');
+	for (const form of ['Damage', 'Change values', 'Add a card', 'Add an effect']) {
+		await actionsOf(host).selectOption(form);
+		await expect(rook.locator('form')).toHaveCount(1);
+		expect((await layoutProblems(host)).problems, form).toEqual([]);
+		const small = await rook.evaluate((li) =>
+			[...li.querySelectorAll('button, summary, input:not([type="radio"]), select, label:has(input[type="radio"])')]
+				.filter((e) => e.getBoundingClientRect().width > 0)
+				.map((e) => [e.textContent?.trim().slice(0, 30) || e.getAttribute('aria-label') || e.tagName, Math.round(e.getBoundingClientRect().height)])
+				.filter(([, h]) => h < 44)
+		);
+		expect(small, form).toEqual([]);
+	}
+	// Closed folds are the sheet's lists alone: no action is a fold
+	await expect(rook.locator('summary')).toHaveText([/Abilities/, /Gear/]);
+	expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

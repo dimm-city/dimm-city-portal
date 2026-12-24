@@ -132,7 +132,7 @@ describe('the sign-in flow', () => {
 		assert.ok(failed(await t.http('GET', '/accounts/google/callback?code=c&state=wrong', { cookie: s.cookie })), 'wrong state');
 		assert.ok(failed(await t.http('GET', `/accounts/google/callback?code=c&state=${s.state}`)), 'no cookie');
 		assert.ok(failed(await t.http('GET', `/accounts/itch/callback?code=c&state=${s.state}`, { cookie: s.cookie })), 'another provider\u2019s callback');
-		assert.ok(failed(await t.http('GET', `/accounts/google/callback?code=c&state=${s.state.slice(0, -1)}A`, { cookie: s.cookie })), 'one character off');
+		assert.ok(failed(await t.http('GET', `/accounts/google/callback?code=c&state=${s.state.slice(0, -1)}${s.state.endsWith('A') ? 'B' : 'A'}`, { cookie: s.cookie })), 'one character off');
 		assert.equal(t.google.finished.length, 0, 'the provider was never asked for any of them');
 		// an expired flow
 		const flow = JSON.parse(Buffer.from(s.cookie.split('=')[1], 'base64url').toString());
@@ -214,6 +214,14 @@ describe('the sign-in flow', () => {
 		assert.equal(limited.status, 429);
 		assert.ok(limited.body.retryAfterMs > 0);
 		assert.equal((await t.http('GET', '/accounts/google/start', { address: '10.0.0.10' })).status, 303, 'another address is not held back');
+	});
+
+	test('an address that reads "undefined" is an address like any other, and is throttled', async () => {
+		const t = await accounts({ limits: { joinSession: { burst: 1, perSecond: 0.001 }, address: () => 'undefined' } });
+		await t.turnOn();
+		const go = () => t.http('GET', '/accounts/google/start', { address: '10.0.0.9' });
+		assert.equal((await go()).status, 303);
+		assert.equal((await go()).status, 429);
 	});
 
 	test('a failure never shows what the provider gave: the secret and the code are in no answer', async () => {

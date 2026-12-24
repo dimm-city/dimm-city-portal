@@ -6,7 +6,7 @@
 import { CODES } from './codes.js';
 import { retiredFiles } from './files.js';
 import { RESERVE_MISSING } from './limits.js';
-import { freezeHeader, kept, newRecord, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
+import { freezeHeader, kept, newRecord, operationsRefusal, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
 import { MAX_GENERATIONS, exportText } from './roomExport.js';
 import { newestPin, pinKey } from './rulesets.js';
 import { newOpaqueId, socketPerson } from './seats.js';
@@ -41,7 +41,8 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 	 * @param {SessionRecord} session @param {Record<string, any>} p
 	 */
 	function decideStart(session, p) {
-		if (!session.api || !session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
+		if (!session.api) return { error: 'A table opened in a browser has no sittings to start.', status: 409 };
+		if (!session.sittingEnded) return { error: 'A sitting is under way.', status: 409 };
 		if (!keepsRecords) return { error: 'This Portal\u2019s storage cannot keep a sitting\u2019s record.', status: 501 };
 		// The table's chosen rule set gives the pin unless the Start names a version of it (another rule set than the table's is refused).
 		const pin = p.ruleset ?? (session.ruleSetName ? newestPin(ruleSets, session.ruleSetName) ?? undefined : undefined);
@@ -133,7 +134,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 				else Object.assign(session, { paused: state === 'paused', generationId: generation });
 				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: session.paused, ...(state === 'ended' ? { ended: true } : {}) });
 				// A ticket names its sitting and generation: once they are over, the sockets it let in go (Pause keeps both).
-				if (state !== 'paused') dropTicketSockets(session);
+				if (state !== 'paused') dropTicketSockets(session, undefined, state === 'ended' ? 'The session has ended.' : undefined);
 			}
 		};
 	}
@@ -161,7 +162,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 				Object.assign(session, { closed: receipt, sittingEnded: true, paused: false, targets });
 				if (unfinished) storage?.removeRecord?.(session.sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 				io.to(session.sessionId).emit('sittingChanged', { sitting, generation: session.generationId, paused: false, ended: true });
-				for (const s of socketsInRoom(session.sessionId)) dropSocket(session, s, 'ticketEnded');
+				for (const s of socketsInRoom(session.sessionId)) dropSocket(session, s, 'ticketEnded', 'The table was closed.');
 				broadcastPlayers(session);
 				startEmptyTimerIfNeeded(session);
 			}
@@ -212,6 +213,8 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 	 * @param {SessionRecord} session @param {'records.header'|'records.operations'} command @param {Record<string, any>} p
 	 */
 	function readRecord(session, command, p) {
+		const refused = command === 'records.operations' && operationsRefusal(p.after, p.limit);
+		if (refused) return Promise.resolve(fail(400, refused));
 		return inTurn(session, async () => {
 			const rec = typeof p.sitting === 'string' ? session.records.get(p.sitting) : undefined;
 			if (!rec) return fail(404, 'No such sitting record.');

@@ -9,10 +9,10 @@ export { createFileStorage } from './fileStorage.js';
 export { DEFAULT_LIMITS } from './limitsOption.js';
 export { CONTRACT } from './limits.js';
 
-import { addressReader, addressWait, limitConnections } from './connections.js';
+import { addressBlocked, addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { importLimit } from './roomExport.js';
-import { installRuleSets, pinKey } from './rulesets.js';
+import { installRuleSets, pinKey, titleOf } from './rulesets.js';
 import { authorize, ID_PATTERN } from './callers.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
@@ -45,7 +45,7 @@ import { accountCommands } from './accounts/commands.js';
 import { createAccountRoutes } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
 import { PERSON_ID } from './accounts/people.js';
-import { CONTRACT, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
+import { CONTRACT, VERSION, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
 import { resolveLimits } from './limitsOption.js';
 import { fail, isPlainObject } from './values.js';
 
@@ -76,7 +76,7 @@ export function createPortalServer(io, options = {}) {
 	const adminState = createAdmin(options.storage);
 	const { admin, opening, readAdmin, adminSettled } = adminState;
 	const roomStorage = createRoomStorage(options.storage, { isApiRoom: adminState.isApiRoom });
-	const { keyOf, storage, fileBytes, keepsRecords } = roomStorage;
+	const { storage, fileBytes, keepsRecords } = roomStorage;
 	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	const allowedOrigins = options.allowedOrigins;
@@ -150,8 +150,8 @@ export function createPortalServer(io, options = {}) {
 
 	const writing = createWriters({ storage });
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
-	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval });
-	const { wantsSnapshot, wantCompaction, hasBoundSockets, destroySession, context, watchDisconnect } = sockets;
+	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded: adminState.tableEnded });
+	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
 	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
@@ -162,14 +162,11 @@ export function createPortalServer(io, options = {}) {
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { loads, fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad: leaving.afterLoad });
+	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad: leaving.afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
 	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
-
-	// A session the hub holds, in memory or being loaded, is not the storage's to delete.
-	if (typeof storage?.setHeld === 'function') storage.setHeld((key) => [...sessions.keys(), ...loads.keys()].some((id) => keyOf(id) === key));
 
 	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
 	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
@@ -183,6 +180,13 @@ export function createPortalServer(io, options = {}) {
 			return createAccounts({ signIns });
 		});
 		await readAdmin();
+		// A table deleted is gone from the admin state before its folder is removed: a stop in between leaves the folder, which no
+		// sweep looks at (an API table's is the site's). Each start removes the folders of the ids that are gone.
+		for (const id of admin.gone.keys()) {
+			adminState.apiIds.add(id);
+			await storage?.remove(id).catch((e) => console.error('Portal could not remove a deleted table', e));
+			adminState.apiIds.delete(id);
+		}
 	})();
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
@@ -211,7 +215,11 @@ export function createPortalServer(io, options = {}) {
 		},
 		why: authenticate ? 'site' : accountsFolder ? 'unreadable' : 'memory',
 		dropSockets: (key) => {
-			for (const s of io.sockets.sockets.values()) if (users.get(s)?.person === key) s.disconnect(true);
+			for (const s of io.sockets.sockets.values()) {
+				if (users.get(s)?.person !== key) continue;
+				s.emit('signedOut', { reason: 'You signed out, so you left the table.' });
+				s.disconnect(true);
+			}
 		}
 	});
 	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
@@ -228,8 +236,8 @@ export function createPortalServer(io, options = {}) {
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
 	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson });
-	const registerJoin = createJoinHandlers({ tables, users, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
-	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, rules: lim });
+	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
+	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 
@@ -250,8 +258,9 @@ export function createPortalServer(io, options = {}) {
 	 * Section 8's two sweeps, through the same commands anyone else would send: a sitting with no activity for the table's
 	 * `autoEndDays` ends (as the operator's End), and a table with no activity for its `autoDeleteDays` is deleted (as the
 	 * operator's Delete). Activity is anything stored of the table (`activeAt`: a write, a message, a roll, the last seat
-	 * leaving) or a seat being there now. A table with an ended sitting whose record is not acknowledged is never deleted:
-	 * the record is kept until it is, also when the Portal ended the sitting by itself (section 4).
+	 * leaving) or a seat being there now. A site's table with an ended sitting whose record is not acknowledged is not deleted:
+	 * the record is kept until the site has it, also when the Portal ended the sitting by itself (section 4). A table the
+	 * operator opened has no site to take its record, so its delete does not wait for one.
 	 * @param {number} [now]
 	 * @returns {Promise<{ ended: string[], deleted: string[] }>}
 	 */
@@ -259,23 +268,36 @@ export function createPortalServer(io, options = {}) {
 		await ready;
 		const operator = /** @type {Caller} */ ({ kind: 'operator' });
 		const done = { ended: /** @type {string[]} */ ([]), deleted: /** @type {string[]} */ ([]) };
-		/** What is due of a table: its sitting ends, it is deleted, or nothing. @param {SessionRecord} session */
-		const dueOf = (session) => {
+		/** What is due of a table: its sitting ends, it is deleted, or nothing. @param {string} room @param {SessionRecord} session */
+		const dueOf = (room, session) => {
 			const idle = now - session.activeAt;
 			if (session.autoEndDays && !session.closed && !session.sittingEnded && idle > session.autoEndDays * DAY_MS) return 'end';
-			if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && ![...session.records.values()].some((r) => r.state === 'ended')) return 'delete';
+			const waits = admin.rooms.get(room)?.owner != null && [...session.records.values()].some((r) => r.state === 'ended');
+			if (session.autoDeleteDays && idle > session.autoDeleteDays * DAY_MS && !waits) return 'delete';
 			return null;
 		};
-		for (const room of [...admin.rooms.keys()]) {
+		// A browser's table has no site and no record to wait for: it is deleted as a table the operator opened is, and its id is
+		// random, so it leaves none behind (`destroySession`, the way an empty table goes).
+		const browser = ((await storage?.browserTables?.()) ?? []).map((t) => t.id);
+		for (const room of [...admin.rooms.keys(), ...browser]) {
 			// Decided from what is stored, so a table that is not due is not loaded and stays out of memory; one that is, is loaded and checked again.
 			const stored = await peekSession(room).catch(() => null);
-			if (!stored || !dueOf(stored)) continue;
+			if (!stored || !dueOf(room, stored)) continue;
+			const held = sessions.has(room);
 			const session = await fetchSession(room).catch(() => null);
 			if (!session || hasBoundSockets(session)) continue;
-			const due = dueOf(session);
+			const due = dueOf(room, session);
 			if (due === 'end') {
 				const ended = await api('sittings.change', operator, { room, op: `auto-${newOpaqueId()}`, sitting: session.sittingId, generation: session.generationId, state: 'ended' });
 				if (ended.ok !== false) done.ended.push(room);
+				// Loaded only to be ended: once what it has is stored it goes again.
+				if (!held && storage) {
+					await writers.get(room)?.tail;
+					letGo(session);
+				}
+			} else if (due === 'delete' && !session.api) {
+				await new Promise((resolve) => destroySession(session, () => resolve(undefined)));
+				done.deleted.push(room);
 			} else if (due === 'delete') {
 				if ((await api('rooms.delete', operator, { room })).ok) done.deleted.push(room);
 			}
@@ -306,7 +328,16 @@ export function createPortalServer(io, options = {}) {
 	const signInBuckets = new Map();
 	const signInWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote) => {
 		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
-		return address && address !== 'undefined' ? addressWait(signInBuckets, lim.joinSession, address) : 0;
+		return address === null ? 0 : addressWait(signInBuckets, lim.joinSession, address);
+	};
+	// A request whose credential does not hold, or that names a table with none, may load that table from disk: such requests
+	// are limited by address with the same rule, so a loop of guesses cannot fill the memory with tables. `take` counts one.
+	/** @type {Map<string, Bucket>} */
+	const failedBuckets = new Map();
+	const failedWait = (/** @type {Headers} */ headers, /** @type {string|undefined} */ remote, /** @type {boolean} */ take) => {
+		const address = addressOf(/** @type {any} */ ({ handshake: { headers: Object.fromEntries(headers), address: remote } }));
+		if (address === null) return 0;
+		return take ? addressWait(failedBuckets, lim.joinSession, address) : addressBlocked(failedBuckets, lim.joinSession, address);
 	};
 	/** The sign-in's two navigations, made once the data folder is read; only an address under `/accounts` waits for it. @type {ReturnType<typeof createAccountRoutes>|null} */
 	let accountRoutesOf = null;
@@ -317,10 +348,10 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: '0.1.0', contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map(({ name, version }) => ({ name, version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
 
 	return {
-		version: '0.1.0',
+		version: VERSION,
 		io,
 		flush: async () => {
 			await flush();

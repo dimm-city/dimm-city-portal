@@ -27,31 +27,18 @@
 		{@render children()}
 	</section>
 	{#if !$inSession}
+		<!-- Each link says where it goes, in words beside its mark -->
 		<footer>
-			<a
-				title="GitHub Repository"
-				aria-label="GitHub Repository"
-				href="https://github.com/dimm-city/dimm-city-portal"
-				target="_blank"
-			>
-				<i class="bi bi-github"></i>
+			<a href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">
+				<i class="bi bi-github" aria-hidden="true"></i> Source code
 			</a>
 			{#if page.url.pathname === '/'}
-				<a aria-label="About Dimm City Portal" title="About Dimm City Portal" href="/about">
-					<i class="bi bi-patch-question"></i>
-				</a>
+				<a href="/about"><i class="bi bi-patch-question" aria-hidden="true"></i> About</a>
 			{:else}
-				<a aria-label="Dimm City Portal" title="Dimm City Portal" href="/">
-					<i class="bi bi-brilliance"></i>
-				</a>
+				<a href="/"><i class="bi bi-brilliance" aria-hidden="true"></i> Front page</a>
 			{/if}
-			<a
-				title="Dimm City"
-				aria-label="Dimm City"
-				href="https://dimm.city"
-				target="_blank"
-			>
-				<i class="bi bi-house"></i>
+			<a href="https://dimm.city" target="_blank" rel="noopener noreferrer">
+				<i class="bi bi-house" aria-hidden="true"></i> Dimm City
 			</a>
 		</footer>
 	{/if}
@@ -66,23 +53,21 @@
 		container-type: inline-size;
 	}
 
+	/* In one line where it fits, wrapped in a narrow window or with large text */
 	footer {
-		display: grid;
-		grid-auto-flow: column;
+		display: flex;
+		flex-wrap: wrap;
 		align-items: end;
-		gap: var(--dc-space-md);
+		gap: 0 var(--dc-space-md);
 		justify-content: center;
-		grid-template-columns: auto;
 		/* The links' focus marks hang below them: room above the window's bottom edge */
 		padding-bottom: var(--dc-focus-room);
 	}
-	footer a:nth-child(2) {
-		font-size: 1.5rem;
-	}
-	/* Each icon link is a 44 px target */
+	/* Each link is a 44 px target, its mark beside its words */
 	footer a {
-		display: inline-grid;
-		place-items: center;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--dc-space-xs);
 		min-width: 44px;
 		min-height: 44px;
 		color: var(--dc-accent);

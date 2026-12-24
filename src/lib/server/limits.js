@@ -20,13 +20,17 @@ export const ENTRY_COST = 64;
 export const LOAD_TIMEOUT_MS = 10000;
 /** How long after a failed removal from storage it is tried again. */
 export const REMOVE_RETRY_MS = 30000;
+/** How long a room export being downloaded holds the one slot for exports and imports: a download not taken by then fails. */
+export const MOVE_HOLD_MS = 10 * 60 * 1000;
+/** How many ended browser tables the hub remembers, the newest first, to tell a join that its table has ended. */
+export const MAX_ENDED_TABLES = 10000;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_USER_ID_LENGTH = 128;
 export const MAX_CLIENT_ID_LENGTH = 64;
 /** How many client ids a seat remembers sequence numbers for; the least recently used goes first. */
 export const MAX_CLIENT_IDS_PER_SEAT = 16;
-export const RESERVE_MISSING = 'The sitting\u2019s record has no room left for the reductions the table still needs: end the sitting (or close the table), it cannot be resumed.';
-export const RECORD_FULL = 'This sitting\u2019s record is full: end the sitting.';
+export const RESERVE_MISSING = 'The session\u2019s record has no room left for the changes the table still needs: end the session (or close the table); it cannot be resumed.';
+export const RECORD_FULL = 'This session\u2019s record is full: end the session.';
 /** How many of a seat's commands, pauses and resumes may wait for the session's writes; beyond it they are refused at once. */
 export const MAX_WAITING_PER_SEAT = 16;
 export const MAX_DICE_ROLLS = 50;
@@ -37,6 +41,12 @@ export const MAX_COMMAND_DEPTH = 8;
 export const MAX_JSON_DEPTH = 64;
 export const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;
 export const MAX_PLAYERS = 64;
+/**
+ * How many z-index classes a table's connected pages are given (`zSlot`): each page makes the z-index of the elements it adds a
+ * whole number in its own class (z = zSlot mod Z_SLOTS), so two pages never add two elements at one z. At least the hub's
+ * default limit of connections (2000, `limitsOption.js`).
+ */
+export const Z_SLOTS = 2048;
 /** What a person whose list of tables is full is told when they open or join one more. */
 export const LIST_FULL = `You have as many tables as one person may keep (${MAX_TABLES}). Ask the operator to delete the ones you no longer need.`;
 /** The most seats one `account.claim` names. */
@@ -65,3 +75,5 @@ export const TOKEN_KIND = 'image-component';
  * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
  */
 export const CONTRACT = 1;
+/** This package's version, as package.json says (a test holds the two equal). */
+export const VERSION = '0.1.0';

@@ -7,7 +7,6 @@
 import { reply } from './connection.js';
 import { seatOf, socketPerson } from './seats.js';
 import { isPlainObject, secretMatches } from './values.js';
-import { playersView } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -31,7 +30,7 @@ import { playersView } from './views.js';
  */
 export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson }) {
 	const { loadingOf, loadable } = loader;
-	const { bind, context } = sockets;
+	const { bind, context, broadcastPlayers } = sockets;
 	const { ticketSeat, ticketHolds } = identity;
 	const { leave, leaveLater } = leaving;
 
@@ -63,11 +62,8 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 			bind(socket, session, player);
 			// A holder by the seat's invite secret is the person that secret stands for (`socketPerson`), as long as it stays.
 			if (!mine) socket.data.secretHash = player.secretHash;
-			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data)));
-			socket.to(session.sessionId).emit('playersUpdated', {
-				sessionId: session.sessionId,
-				...playersView(session)
-			});
+			socket.emit('sessionJoined', joinPayload(session, player, true, undefined, socketPerson(player, socket.data), socket.data.zSlot));
+			broadcastPlayers(session, socket);
 		}, true);
 	}
 
@@ -92,7 +88,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				rememberPerson(session, player, claims.person, (ok) => {
 					waited();
 					if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
-					if (!ok) return void socket.emit('rejoinUnavailable', { sessionId: session.sessionId, message: 'This portal could not be loaded right now. Try again in a moment.' });
+					if (!ok) return void socket.emit('rejoinUnavailable', { sessionId: session.sessionId, message: 'This table could not be loaded right now. Try again in a moment.' });
 					if (!ticketHolds(session, player, claims)) return refuse();
 					bind(socket, session, player);
 					socket.data.person = claims.person;
@@ -101,14 +97,14 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 						player.name = claims.name;
 						persistMeta(session);
 					}
-					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person));
-					socket.to(session.sessionId).emit('playersUpdated', { sessionId: session.sessionId, ...playersView(session) });
+					socket.emit('sessionJoined', joinPayload(session, player, true, undefined, claims.person, socket.data.zSlot));
+					broadcastPlayers(session, socket);
 				});
 			},
 			(e) => {
 				console.error('Portal could not check a ticket', e);
 				rejoining.delete(socket);
-				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This portal could not be loaded right now. Try again in a moment.' });
+				if (socket.connected) socket.emit('rejoinUnavailable', { sessionId: typeof sessionId === 'string' ? sessionId : null, message: 'This table could not be loaded right now. Try again in a moment.' });
 			}
 		);
 	}
@@ -133,7 +129,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				},
 				(e) => {
 					console.error('Portal could not load a session', e);
-					const message = 'This portal could not be loaded right now. Try again in a moment.';
+					const message = 'This table could not be loaded right now. Try again in a moment.';
 					if (rejoin) rejoining.delete(socket);
 					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
 					if (rejoin && leftWhileLoading.delete(socket)) return;

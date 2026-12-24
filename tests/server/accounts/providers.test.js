@@ -156,4 +156,13 @@ describe('the operator turns providers on and off', () => {
 		assert.equal((await t.asOperator('GET', '/accounts/providers')).body.why, 'unreadable');
 		assert.equal(await fs.readFile(path.join(directory, 'people.json'), 'utf8'), '{ not json');
 	});
+
+	test('a file whose tables cannot be read is unreadable as a whole, and is not written over', async () => {
+		const directory = await tmpDir();
+		const damaged = JSON.stringify({ people: [{ id: 'u1', provider: 'google', subject: 's1', name: 'Ana', createdAt: '2026-01-01T00:00:00.000Z' }], tables: { u1: 5 } });
+		await fs.writeFile(path.join(directory, 'people.json'), damaged);
+		const t = await accounts({}, { directory });
+		assert.equal((await t.asOperator('GET', '/accounts/providers')).body.why, 'unreadable');
+		assert.equal(await fs.readFile(path.join(directory, 'people.json'), 'utf8'), damaged);
+	});
 });
