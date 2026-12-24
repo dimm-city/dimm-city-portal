@@ -5,6 +5,7 @@
  */
 
 import { authorize } from './callers.js';
+import { MAX_ENDED_TABLES } from './limits.js';
 import { newOpaqueId } from './seats.js';
 import { ticketSecret } from './token.js';
 import { cleanName, fail, hashSecret } from './values.js';
@@ -31,7 +32,9 @@ export function createAdmin(storage) {
 		/** The receipt of each table closed from outside, kept for good: a retried close answers it, also after the table is deleted. @type {Map<string, Record<string, any>>} */
 		receipts: new Map(),
 		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
-		rooms: new Map()
+		rooms: new Map(),
+		/** The browsers' tables that have ended, the newest `MAX_ENDED_TABLES`: joining one is told it has ended. @type {Set<string>} */
+		ended: new Set()
 	};
 
 	/** API tables being opened, or deleted, that are not in `admin.rooms` at this moment: their storage key is still an API one. @type {Set<string>} */
@@ -52,7 +55,8 @@ export function createAdmin(storage) {
 				sites: [...admin.sites.values()],
 				gone: [...admin.gone],
 				receipts: [...admin.receipts],
-				rooms: [...admin.rooms]
+				rooms: [...admin.rooms],
+				ended: [...admin.ended]
 			})
 		);
 		adminTail = run.catch(() => {});
@@ -65,23 +69,33 @@ export function createAdmin(storage) {
 	/** Read the admin state, or make it on first start: the operator key is kept in the storage's folder, never in a setting. */
 	async function readAdmin() {
 		const stored = await storage?.loadAdmin?.();
-		if (stored && typeof stored.operatorKey === 'string') {
+		// An admin state with no operator key is not this Portal's: making a new one would drop its sites and tables.
+		if (stored && typeof stored.operatorKey !== 'string') throw new Error('Portal: admin.json has no operator key; it is left as it is and the API is off');
+		if (stored) {
 			admin.portalId = stored.portalId;
 			admin.operatorKey = stored.operatorKey;
 			for (const site of stored.sites ?? []) admin.sites.set(site.id, site);
 			for (const [id, owner] of stored.gone ?? []) admin.gone.set(id, owner);
 			for (const [id, receipt] of stored.receipts ?? []) admin.receipts.set(id, receipt);
 			for (const [id, room] of stored.rooms ?? []) admin.rooms.set(id, room);
+			for (const id of stored.ended ?? []) admin.ended.add(id);
 			return;
 		}
 		admin.operatorKey = `dco_${randomBytes(24).toString('base64url')}`;
 		await saveAdmin();
 	}
 
+	/** A browser's table has ended: from now on, joining it is told so. The oldest is forgotten past `MAX_ENDED_TABLES`. @param {string} id */
+	function tableEnded(id) {
+		admin.ended.add(id);
+		if (admin.ended.size > MAX_ENDED_TABLES) admin.ended.delete(/** @type {string} */ (admin.ended.values().next().value));
+		saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
+	}
+
 	/** Resolves when the admin writes asked for so far are done or have failed. */
 	const adminSettled = () => adminTail;
 
-	return { admin, apiIds, opening, isApiRoom, saveAdmin, readAdmin, adminSettled };
+	return { admin, apiIds, opening, isApiRoom, saveAdmin, readAdmin, adminSettled, tableEnded };
 }
 
 /**
@@ -91,7 +105,7 @@ export function createAdmin(storage) {
  *   admin: ReturnType<typeof createAdmin>['admin'],
  *   saveAdmin: ReturnType<typeof createAdmin>['saveAdmin'],
  *   sessions: Map<string, SessionRecord>,
- *   dropTicketSockets: (session: SessionRecord, site?: string) => void
+ *   dropTicketSockets: (session: SessionRecord, site?: string, reason?: string) => void
  * }} deps
  */
 export function createSiteCommands({ admin, saveAdmin, sessions, dropTicketSockets }) {
@@ -129,7 +143,7 @@ export function createSiteCommands({ admin, saveAdmin, sessions, dropTicketSocke
 				return fail(503, 'That could not be saved. Try again.');
 			}
 			// Its tickets let nobody in now, and nobody they let in stays.
-			for (const session of sessions.values()) dropTicketSockets(session, site.id);
+			for (const session of sessions.values()) dropTicketSockets(session, site.id, 'The site that runs this table can no longer let anyone in.');
 		}
 		return { ok: true, site: site.id, revoked: true };
 	}

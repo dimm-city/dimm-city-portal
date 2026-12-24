@@ -956,7 +956,7 @@ describe('what the total counts and the order it drops in', () => {
 			// Four players, each with one answer in flight (8 MB, a copy of its own) and the second command queued
 			// (its text and its frame, 16 MB, held once): 48 MB. Counted once per player the queue would make it 96 MB.
 			const t = await hubWith(only({ unreadBytes: 100 * MB, totalUnreadBytes: 50 * MB }), { maxHttpBufferSize: 10e6 });
-			const { host, sessionId } = await table(t);
+			const { host, player, sessionId } = await table(t);
 			const clients = [];
 			for (let i = 0; i < 4; i++) {
 				const c = await pollingClient(t, sessionId, `S${i}`);
@@ -985,6 +985,9 @@ describe('what the total counts and the order it drops in', () => {
 			assert.equal((await post(host, bigCommand())).ok, true);
 			assert.equal((await post(host, bigCommand())).ok, true);
 			await until(() => clients.every((c) => !c.eio.transport.writable && c.eio.writeBuffer.length >= 1), 'one answer is out and one command waits');
+			// The table's WebSocket player reads: once it has both commands its frames are written and it holds none of them, however
+			// slowly the system's TCP buffers let them out. Until then the hub does hold a third 8 MB, and the total would count it.
+			await until(() => received(player, 'newCommand').length === 2, 'the reading player has both commands');
 			mock.timers.tick(1000);
 			assert.ok(clients.every((c) => c.eio.readyState === 'open'), 'nobody is dropped');
 			// They read now, and ask again for the second command.
@@ -1052,5 +1055,20 @@ describe('what the total counts and the order it drops in', () => {
 		} finally {
 			mock.timers.reset();
 		}
+	});
+});
+
+describe('the Engine.IO the bound reads', () => {
+	test('a hub on an Engine.IO without the fields the bound reads does not start', async () => {
+		const { Socket } = await import('engine.io');
+		const onClose = Socket.prototype.onClose;
+		Socket.prototype.onClose = undefined;
+		try {
+			await assert.rejects(startHub({ limits: {} }), /Engine\.IO is not the one the unread bound reads/);
+		} finally {
+			Socket.prototype.onClose = onClose;
+		}
+		const hub = await startHub({ limits: {} });
+		await hub.close();
 	});
 });

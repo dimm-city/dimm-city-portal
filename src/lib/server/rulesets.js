@@ -25,20 +25,28 @@
  */
 
 import { valuesOk, withValues } from './targets.js';
+import { jsonBytes } from './values.js';
 
 const WHO = ['owner', 'host'];
 const MAX_INPUT_JSON = 4000;
 const MAX_ROLLS = 8;
 const MAX_VIEWS_JSON = 20000;
 const MAX_ERROR_LENGTH = 300;
+/** The longest input path a refusal may name as its `field`. */
+const MAX_FIELD_LENGTH = 100;
 const DICE_FUNCTIONS = ['resolve', 'read', 'after', 'label'];
 /** A rule set's name and version: they are in every export and record header. */
 const PIN_PART = /^[A-Za-z0-9._-]{1,64}$/;
+/** What a rule set's `title` may be. */
+const MAX_TITLE = 60;
+
+/** The name people are shown for a rule set: its `title`, else its `name`. @param {{ name: string, title?: string }} set */
+export const titleOf = (set) => set.title ?? set.name;
 
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -49,6 +57,7 @@ export function installRuleSets(list) {
 	for (const set of /** @type {any[]} */ (list)) {
 		if (!set || !PIN_PART.test(set.name) || !PIN_PART.test(set.version)) throw bad('each need a name and a version: 1 to 64 letters, digits, ., _ or -');
 		if (sets.has(pinKey(set))) throw bad(`${pinKey(set)} twice`);
+		if (set.title !== undefined && (typeof set.title !== 'string' || !set.title.trim() || set.title.length > MAX_TITLE)) throw bad(`${pinKey(set)}: title, the name people are shown, is 1 to ${MAX_TITLE} characters`);
 		const actions = set.actions;
 		if (!actions || typeof actions !== 'object') throw bad(`${pinKey(set)} needs actions`);
 		for (const [name, a] of Object.entries(actions)) {
@@ -101,14 +110,60 @@ const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map(
 /** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
-const inputOk = (/** @type {any} */ f) => isObject(f, ['name', 'label', 'kind']) && word(f.name) && word(f.label) && ['number', 'text'].includes(f.kind);
+/** A whole number a form's input may be bounded by. @param {unknown} n */
+const bound = (n) => n === undefined || Number.isSafeInteger(n);
+/** A choice's option: the value sent and the label shown. */
+const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && word(o.value) && word(o.label);
+/** A gifts choice's `match`: the input whose value narrows it and, for each value, the gift data field it needs and the words for none. */
+const matchOk = (/** @type {any} */ m) =>
+	isObject(m, ['input', 'when']) && word(m.input) && plainObject(m.when) && Object.values(m.when).every((w) => isObject(w, ['has', 'none']) && word(w.has) && word(w.none));
+/**
+ * An input of a form (docs/rulesets.md, "Forms"): a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
+ * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`, narrowed by `match`), or one of the character's own card actions (`entry`, `list`).
+ * @param {any} i
+ */
+const inputOk = (i) =>
+	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list', 'match']) &&
+	word(i.name) &&
+	word(i.label) &&
+	((i.kind === 'whole' && isObject(i, ['name', 'label', 'kind'], ['min', 'max']) && bound(i.min) && bound(i.max) && (i.min === undefined || i.max === undefined || i.min <= i.max) && (i.min ?? 0) >= 0) ||
+		(i.kind === 'text' && isObject(i, ['name', 'label', 'kind'], ['max']) && bound(i.max) && (i.max === undefined || i.max >= 1)) ||
+		(i.kind === 'choice' && (isObject(i, ['name', 'label', 'kind', 'options']) ? i.options.length >= 1 && listOf(i.options, optionOk, 'value') : isObject(i, ['name', 'label', 'kind', 'from'], ['match']) && i.from === 'gifts' && (i.match === undefined || matchOk(i.match)))) ||
+		(i.kind === 'entry' && isObject(i, ['name', 'label', 'kind', 'list']) && word(i.list)));
+/** A plain object of any keys. @param {unknown} v @returns {v is Record<string, any>} */
+const plainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Values an action is always sent with, by input path: plain data. @param {unknown} f */
+const fixedOk = (f) => f === undefined || (plainObject(f) && Object.keys(f).every(word));
+/** An action a form sends: `input` moves one of the form's inputs to another path, `fixed` adds values. @param {any} a @param {string[]} names */
+const formActionOk = (a, names) =>
+	isObject(a, ['action', 'label'], ['input', 'fixed']) && word(a.action) && word(a.label) && fixedOk(a.fixed) && (a.input === undefined || (plainObject(a.input) && Object.entries(a.input).every(([k, v]) => names.includes(k) && word(v))));
+/** A `match` names a fixed choice of the same form and says what each of its values needs. @param {any} i @param {any[]} inputs */
+const matchedOk = (i, inputs) => {
+	if (!i.match) return true;
+	const by = inputs.find((o) => o.name === i.match.input && o.options);
+	return !!by && by.options.length === Object.keys(i.match.when).length && by.options.every((/** @type {any} */ o) => Object.hasOwn(i.match.when, o.value));
+};
+/** A form: its name, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
+const formOk = (f) =>
+	isObject(f, ['label', 'actions'], ['about', 'inputs']) &&
+	word(f.label) &&
+	(f.about === undefined || word(f.about)) &&
+	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1 && f.inputs.every((/** @type {any} */ i) => matchedOk(i, f.inputs)))) &&
+	Array.isArray(f.actions) &&
+	f.actions.length >= 1 &&
+	listOf(f.actions, (a) => formActionOk(a, (f.inputs ?? []).map((/** @type {any} */ i) => i.name)), 'label');
+/** Remove on an entry: the action, its fixed values, and for each input path the entry's fields to take it from, the first that has a value. */
+const removeOk = (/** @type {any} */ r) =>
+	isObject(r, ['action', 'entry'], ['fixed']) && word(r.action) && fixedOk(r.fixed) && plainObject(r.entry) && Object.keys(r.entry).length >= 1 && Object.entries(r.entry).every(([k, v]) => word(k) && Array.isArray(v) && v.length >= 1 && v.every(word));
 /** A dice button of the toolbar: its label and the dice expression it rolls. */
 const diceOptionOk = (/** @type {any} */ o) => isObject(o, ['label', 'value']) && word(o.label) && word(o.value);
-const actionOk = (/** @type {any} */ a) => isObject(a, ['action', 'label', 'fields']) && word(a.action) && word(a.label) && listOf(a.fields, inputOk, 'name');
-const entryActionsOk = (/** @type {any} */ a) =>
-	isObject(a, ['path', 'key', 'label', 'cost', 'use'], ['adjust']) && [a.path, a.key, a.label, a.cost, a.use].every(word) && (a.adjust === undefined || actionOk(a.adjust));
+const entryActionsOk = (/** @type {any} */ a) => isObject(a, ['path', 'key', 'label', 'cost', 'use']) && [a.path, a.key, a.label, a.cost, a.use].every(word);
 const listOk = (/** @type {any} */ l) =>
-	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture']) && [l.title, l.path, l.label].every(word) && (l.picture === undefined || pictureOk(l.picture)) && (l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
+	isObject(l, ['title', 'path', 'label'], ['key', 'revision', 'actions', 'picture', 'remove']) &&
+	[l.title, l.path, l.label].every(word) &&
+	(l.picture === undefined || pictureOk(l.picture)) &&
+	(l.remove === undefined || removeOk(l.remove)) &&
+	(l.actions === undefined ? true : word(l.key) && word(l.revision) && entryActionsOk(l.actions));
 /** How an item of one type is drawn: `title` and each field's `field` are dotted paths into the item's `data`. @param {any} v */
 const itemViewOk = (v) =>
 	isObject(v, [], ['title', 'fields', 'picture', 'link']) &&
@@ -120,12 +175,14 @@ const itemViewOk = (v) =>
 const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArray(items) && Object.entries(items).every(([type, v]) => type.length <= 64 && itemViewOk(v));
 /** @param {any} p */
 const participationOk = (p) =>
-	isObject(p, [], ['basics', 'values', 'link', 'lists', 'actions']) &&
+	isObject(p, [], ['basics', 'values', 'link', 'lists', 'forms']) &&
 	(p.basics === undefined || listOf(p.basics, fieldOk, 'field')) &&
 	(p.values === undefined || listOf(p.values, fieldOk, 'field')) &&
 	(p.link === undefined || fieldOk(p.link)) &&
 	(p.lists === undefined || listOf(p.lists, listOk, 'path')) &&
-	(p.actions === undefined || listOf(p.actions, actionOk, 'action'));
+	(p.forms === undefined || listOf(p.forms, formOk, 'label')) &&
+	// An `entry` input names a list of the view that has actions
+	(p.forms ?? []).every((/** @type {any} */ f) => (f.inputs ?? []).every((/** @type {any} */ i) => i.kind !== 'entry' || (p.lists ?? []).some((/** @type {any} */ l) => l.path === i.list && l.actions)));
 
 /**
  * The pin a table's chosen rule set starts a sitting with: the newest version of `name` this Portal has (the one installed
@@ -139,23 +196,25 @@ export function newestPin(sets, name) {
 
 /** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
 export const ruleSetFor = (set) =>
-	set ? { name: set.name, version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
+	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
 
 /** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
 const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;
 
-const isRef = (/** @type {any} */ r) =>
-	r && typeof r === 'object' && !Array.isArray(r) && typeof r.abilityId === 'string' && typeof r.actionId === 'string' && (typeof r.revision === 'string' || Number.isFinite(r.revision)) && Object.keys(r).length === 3;
+/** A `ref` is the rule set's to read: what the core takes is any small plain object, as an input is. @param {unknown} r */
+const isRef = (r) => r !== null && typeof r === 'object' && !Array.isArray(r) && jsonBytes(r) <= MAX_INPUT_JSON;
 
 /**
- * A rule set's refusal (`{ error, status? }` from `act` or `give`) as the Portal answers it: the rule set's own words, briefly,
- * with a 4xx, never a status that would read as success or as the Portal's fault. Null when the answer is no refusal.
+ * A rule set's refusal (`{ error, status?, field? }` from `act` or `give`) as the Portal answers it: the rule set's own words,
+ * briefly, with a 4xx, never a status that would read as success or as the Portal's fault, and `field`, the input path the words
+ * are about, when it names one. Null when the answer is no refusal.
  * @param {any} done
  */
 export function refusalOf(done) {
 	if (done === null || typeof done !== 'object' || typeof done.error !== 'string') return null;
 	const status = Number.isInteger(done.status) && done.status >= 400 && done.status <= 499 ? done.status : 400;
-	return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status };
+	const field = typeof done.field === 'string' && done.field.length > 0 && done.field.length <= MAX_FIELD_LENGTH ? { field: done.field } : {};
+	return { error: done.error.slice(0, MAX_ERROR_LENGTH) || 'The rule set refused that.', status, ...field };
 }
 
 /**
@@ -166,9 +225,9 @@ export function decideAction({ rules, target, p, roll, gifts }) {
 	if (!rules) return { error: 'This table has no rule set.', status: 409 };
 	const spec = typeof p.action === 'string' && Object.hasOwn(rules.actions, p.action) ? rules.actions[p.action] : null;
 	if (!spec) return { error: 'That is not an action of this table\u2019s rule set.', status: 400 };
-	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action names its ability, the revision and the action: { abilityId, revision, actionId }.', status: 400 };
+	if (p.ref !== undefined && !isRef(p.ref)) return { error: 'An action\u2019s ref is a small plain object.', status: 400 };
 	const input = p.input ?? {};
-	if (input === null || typeof input !== 'object' || Array.isArray(input) || JSON.stringify(input).length > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
+	if (input === null || typeof input !== 'object' || Array.isArray(input) || jsonBytes(input) > MAX_INPUT_JSON) return { error: 'An action\u2019s input is a small plain object.', status: 400 };
 	/** @type {{ dice: string, values: number[] }[]} */
 	const rolls = [];
 	try {
@@ -183,11 +242,14 @@ export function decideAction({ rules, target, p, roll, gifts }) {
 		const refused = refusalOf(done);
 		if (refused) return refused;
 		if (!resultOk(done?.result, target.values)) return { error: 'The rule set gave values that are not the participation\u2019s.', status: 500 };
+		if (done.notice !== undefined && typeof done.notice !== 'string') return { error: 'The rule set gave words that are not text.', status: 500 };
 		const after = withValues(target, { ...done.result });
 		return {
 			before: target,
 			after,
 			data: done.data,
+			// What the owner is told when someone else did it: the rule set's words, never recorded
+			notice: done.notice?.trim().slice(0, MAX_ERROR_LENGTH) || null,
 			answer: { ok: true, target: target.id, rev: after.rev, values: after.values, rolls },
 			record: { type: 'action', target: target.id, data: { action: p.action, ...(p.ref ? { ref: p.ref } : {}), input, rolls, rev: after.rev, before: target.values, result: after.values } }
 		};

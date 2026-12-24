@@ -6,6 +6,7 @@
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import { call, hostLink, opId, playLink, readText, write } from './api.js';
+	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
 	/** @type {{ room: string, role: 'operator'|'host', onleft?: () => void, onexpired?: () => void }} */
 	let { room, role, onleft, onexpired } = $props();
@@ -30,11 +31,15 @@
 	let ruleset = $state('');
 	/** @type {string[]} */
 	let ruleSetNames = $state([]);
+	/** The name people are shown for each, by name (`title`). @type {Record<string, string>} */
+	let ruleSetTitles = $state({});
 
-	let seatId = $state('');
 	let seatName = $state('');
+	let seatNameError = $state('');
 	/** The new name typed for each seat, by id. @type {Record<string, string>} */
 	let renames = $state({});
+	/** A refused new name, at its seat's field, by id. @type {Record<string, string>} */
+	let renameErrors = $state({});
 	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
 	let links = $state(null);
 
@@ -76,7 +81,11 @@
 		}
 	}
 	onMount(() => {
-		call('GET', '/portal').then((portal) => (ruleSetNames = [...new Set((portal.ruleSets ?? []).map((/** @type {{ name: string }} */ r) => r.name))]));
+		call('GET', '/portal').then((portal) => {
+			const sets = /** @type {{ name: string, title: string }[]} */ (portal.ruleSets ?? []);
+			ruleSetNames = [...new Set(sets.map((r) => r.name))];
+			ruleSetTitles = Object.fromEntries(sets.map((r) => [r.name, r.title]));
+		});
 		load();
 	});
 
@@ -92,8 +101,9 @@
 	 * @param {string} what - what is being done, for the busy state
 	 * @param {() => Promise<Record<string, any>>} send
 	 * @param {string} [done] - what to say when it worked
+	 * @param {() => Promise<unknown>} [then] - how the table is read again after it worked
 	 */
-	async function act(what, send, done = '') {
+	async function act(what, send, done = '', then = load) {
 		busy = what;
 		error = '';
 		notice = '';
@@ -105,28 +115,31 @@
 			return answer;
 		}
 		notice = done;
-		await load();
+		await then();
 		return answer;
 	}
 
 	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
-	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The sitting has started.');
-	/** @param {'paused'|'active'|'ended'} state @param {string} done */
-	const change = (state, done) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done);
+	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The session has started.');
+	/** @param {'paused'|'active'|'ended'} state @param {string} done @param {() => Promise<unknown>} [then] */
+	const change = (state, done, then) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done, then);
 
 	async function end() {
 		const yes = await ask.confirm({
-			title: `End the sitting at ${view.name}`,
-			message: `The sitting at “${view.name}” ends for good. Its seats and items stay; its record is kept.`,
-			yes: `End the sitting at ${view.name}`
+			title: `End the session at ${view.name}`,
+			message: `The session at “${view.name}” ends for good. A table a site or the operator created keeps its seats, items and record; a table created in the browser is deleted with its board, chat and rolls.`,
+			yes: `End the session at ${view.name}`
 		});
-		if (yes) await change('ended', 'The sitting has ended.');
+		if (!yes) return;
+		// A table created in the browser went with its session: it is not there to read again
+		await change('ended', 'The session has ended.', async () => ((await call('GET', base)).ok ? load() : onleft?.()));
 	}
+
 
 	async function close() {
 		const yes = await ask.confirm({
 			title: `Close ${view.name}`,
-			message: `Closing “${view.name}” refuses every later command and discards the unfinished sitting, its record and its Pauses. Only a receipt is kept. It cannot be undone.`,
+			message: `Closing “${view.name}” refuses every later command and discards the unfinished session, its record and its Pauses. Only a receipt is kept. It cannot be undone.`,
 			yes: `Close ${view.name}`
 		});
 		if (yes) await act('close', () => call('PATCH', base, { op: opId(), state: 'closed' }), 'The table is closed.');
@@ -157,18 +170,36 @@
 		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays: end, autoDeleteDays: del, ruleset: ruleset || null } }), 'Saved.');
 	}
 
+	/**
+	 * A new seat's id, made from its name: its letters and digits, with a number after it when another seat has that id.
+	 * @param {string} typed
+	 */
+	function seatIdFor(typed) {
+		const plain = typed.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+		const base = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'seat';
+		const taken = new Set(view.seats.map((/** @type {{ id: string }} */ s) => s.id));
+		let id = base;
+		for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+		return id;
+	}
+
 	/** @param {SubmitEvent} event */
 	async function addSeat(event) {
 		event.preventDefault();
-		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seatId.trim())}`, view, { name: seatName.trim() }), 'The seat is added.');
-		if (answer?.ok) {
-			seatId = '';
-			seatName = '';
-		}
+		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
+		if (seatNameError) return;
+		const seat = { id: seatIdFor(seatName.trim()), name: seatName.trim(), host: false };
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }), 'The seat is added.');
+		if (!answer?.ok) return;
+		seatName = '';
+		// A new seat is sent its link: it is shown at once
+		await makeLink(seat, `${seat.name} is added. Send them this link; it is shown once.`);
 	}
 
 	/** @param {{ id: string, name: string }} seat */
 	async function rename(seat) {
+		renameErrors[seat.id] = (renames[seat.id] ?? '').trim() ? '' : 'Enter the new name.';
+		if (renameErrors[seat.id]) return;
 		await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: (renames[seat.id] ?? '').trim() }), 'Renamed.');
 		renames[seat.id] = '';
 	}
@@ -177,18 +208,31 @@
 	async function dropSeat(seat) {
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}`,
-			message: `Removing ${seat.name} (${seat.id}) disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same id.`,
+			message: `Removing ${seat.name}${operator ? ` (${seat.id})` : ''} disconnects them now and ends their links. Their items and characters do not carry over to a seat added again under the same name.${view.managed ? '' : ' The table’s invite link still lets anyone join, them included.'}`,
 			yes: `Remove ${seat.name}`
 		});
-		if (yes) await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+		if (!yes) return;
+		const answer = await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+		// The link shown for a removed seat no longer opens anything
+		if (answer?.ok && links?.seat === seat.id) links = null;
 	}
 
-	/** @param {{ id: string, name: string, host: boolean }} seat */
+	/** A new link for a seat, which ends the one it has: asked first. @param {{ id: string, name: string, host: boolean }} seat */
 	async function invite(seat) {
+		const yes = await ask.confirm({
+			title: seat.host ? `New host links for ${seat.name}` : `New link for ${seat.name}`,
+			message: `The link${seat.host ? 's' : ''} ${seat.name} has now stop${seat.host ? '' : 's'} working at once, and ${seat.name} will need the new one.`,
+			yes: seat.host ? 'Make new host links' : 'Make a new link'
+		});
+		if (yes) await makeLink(seat, `A new link for ${seat.name}. It is shown once, and the old one has stopped working.`);
+	}
+
+	/** @param {{ id: string, name: string, host: boolean }} seat @param {string} said */
+	async function makeLink(seat, said) {
 		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
 		if (!answer?.ok) return;
 		links = { seat: seat.id, name: seat.name, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
-		notice = `A new link for ${seat.name}. It is shown once, and the old one has stopped working.`;
+		notice = said;
 	}
 
 	/** @param {string} line */
@@ -229,6 +273,8 @@
 	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
 	/** @param {string} at */
 	const when = (at) => (at ? new Date(at).toLocaleString() : '');
+	/** The table's state in words. @type {Record<string, string>} */
+	const STATE_WORDS = { none: 'Not started', active: 'Running', paused: 'Paused', ended: 'Ended', closed: 'Closed' };
 	/** @param {any} actor */
 	const who = (actor) => actor?.seat ?? actor?.caller ?? '';
 </script>
@@ -243,64 +289,81 @@
 	<div class="manager" data-table={room}>
 		<header>
 			<h2>{view.name}</h2>
+			<!-- The table's id is the operator's to know; a host is shown the table by its name -->
 			<p>
-				<code>{room}</code> · <strong data-testid="state">{view.state}</strong>
+				{#if operator}<code>{room}</code> ·{/if}
+				<strong>{STATE_WORDS[view.state] ?? view.state}</strong>
 			</p>
+			<!-- The host's way back to the table, as Your tables opens it -->
+			{#if !operator && sitting !== 'closed'}<p><a href="/?mode=join&session={encodeURIComponent(room)}">Open the table</a></p>{/if}
 		</header>
 		{#if error}<p class="refusal" role="alert">{error}</p>{/if}
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 		{#if sitting !== 'closed'}
-			<Card title="Sitting" headingLevel={3}>
+			<Card title="Session" headingLevel={3}>
 				<p>
-					{#if sitting === 'none'}No sitting has been played at this table.
-					{:else if sitting === 'ended'}The last sitting has ended.
-					{:else if sitting === 'paused'}The sitting is paused: nothing is accepted until it is resumed.
-					{:else}A sitting is under way.{/if}
+					{#if sitting === 'none'}No session has been played at this table.
+					{:else if sitting === 'ended'}The last session has ended.
+					{:else if sitting === 'paused'}The session is paused: nothing is accepted until it is resumed.
+					{:else}A session is running.{/if}
 				</p>
 				<ButtonRow>
 					{#if (sitting === 'none' || sitting === 'ended') && view.managed}
-						<p data-testid="site-starts">The site that runs this table starts its next sitting.</p>
+						<p data-testid="site-starts">The site that runs this table starts its next session.</p>
 					{:else if sitting === 'none' || sitting === 'ended'}
-						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a sitting</Button>
+						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a session</Button>
 					{:else}
 						{#if sitting === 'active'}
-							<Button variant="secondary" busy={busy === 'paused'} {...click(() => change('paused', 'The sitting is paused.'))}>Pause</Button>
+							<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
 						{:else if view.managed}
-							<p data-testid="site-resumes">The site that runs this table resumes the sitting.</p>
+							<p data-testid="site-resumes">The site that runs this table resumes the session.</p>
 						{:else}
-							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The sitting is resumed.'))}>Resume</Button>
+							<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The session is resumed.'))}>Resume</Button>
 						{/if}
-						<Button variant="outline" {...click(end)}>End the sitting</Button>
+						<Button variant="outline" {...click(end)}>End the session</Button>
 					{/if}
 				</ButtonRow>
 			</Card>
 
 			<Card title="Seats" headingLevel={3}>
-				{#if !canSeat}<p>Start or resume a sitting to add or change seats.</p>{/if}
+				{#if !canSeat}<p>Start or resume a session to add or change seats.</p>{/if}
 				<ul class="seats">
 					{#each view.seats as seat (seat.id)}
 						<li data-seat={seat.id}>
 							<span class="seat-name">{seat.name}</span>
-							<small>{seat.id}{seat.host ? ' · host' : ''} · {seat.connected ? 'here' : 'away'}</small>
+							<small>{operator ? `${seat.id} · ` : ''}{seat.host ? 'host · ' : ''}{seat.connected ? 'here' : 'away'}</small>
 							<ButtonRow>
 								{#if canLink && !(seat.host && !operator)}
-									<Button variant="secondary" {...click(() => invite(seat))}>{seat.host ? 'New host links' : `New link for ${seat.name}`}</Button>
+									<!-- The seat's name is in the button's accessible name; on screen it stands at the row's head -->
+									<Button variant="outline" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
 								{/if}
 								{#if canSeat && !seat.host}
-									<Button variant="outline" {...click(() => dropSeat(seat))}>Remove {seat.name}</Button>
+									<Button variant="outline" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
 								{/if}
 							</ButtonRow>
 							{#if canSeat}
 								<details>
-									<summary>Rename {seat.name}</summary>
+									<summary aria-label="Rename {seat.name}">Rename</summary>
 									<form
+										novalidate
 										onsubmit={(event) => {
 											event.preventDefault();
 											rename(seat);
 										}}
 									>
-										<Field label="New name for {seat.name}" maxlength={60} value={renames[seat.id] ?? ''} oninput={(typed) => (renames[seat.id] = typed)} required />
+										<Field
+											label="New name for {seat.name}"
+											hint="Up to 60 characters."
+											maxlength={60}
+											value={renames[seat.id] ?? ''}
+											error={renameErrors[seat.id] ?? ''}
+											oninput={(typed) => {
+												renames[seat.id] = typed;
+												renameErrors[seat.id] = '';
+											}}
+											required
+										/>
 										<Button type="submit">Rename</Button>
 									</form>
 								</details>
@@ -315,9 +378,8 @@
 					</div>
 				{/if}
 				{#if canSeat}
-					<form class="add-seat" onsubmit={addSeat}>
-						<Field label="Seat id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={seatId} required />
-						<Field label="Seat name" maxlength={60} autocomplete="off" bind:value={seatName} required />
+					<form class="add-seat" novalidate onsubmit={addSeat}>
+						<Field label="Seat name" hint="Up to 60 characters." maxlength={60} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required />
 						<Button type="submit" busy={busy === 'seat'}>Add seat</Button>
 					</form>
 				{/if}
@@ -329,7 +391,7 @@
 				<p>This table was closed and accepts nothing more. Only the receipt is kept.</p>
 				<dl class="facts" data-receipt={room}>
 					<div><dt>At</dt><dd>{when(view.receipt?.at)}</dd></div>
-					<div><dt>Sitting</dt><dd>{view.receipt?.sitting ?? 'none'}</dd></div>
+					<div><dt>Session</dt><dd>{view.receipt?.sitting ?? 'none'}</dd></div>
 					<div><dt>Last number</dt><dd>{view.receipt?.finalSeq}</dd></div>
 					<div><dt>Discarded</dt><dd>{view.receipt?.discarded ? 'yes' : 'no'}</dd></div>
 				</dl>
@@ -341,16 +403,22 @@
 				<ol class="operations" aria-label="Log">
 					{#each events as event (event.id)}
 						<li>
-							<strong>{event.name}</strong>
-							<small>{event.type === 'roll' ? 'rolled' : 'said'}{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
-							<span>{event.type === 'roll' ? `${event.data.expression}: ${event.data.outcome || event.data.result}` : event.data.text}</span>
+							{#if event.type === 'roll'}
+								<!-- As the table tells it -->
+								<span>{rollText(rollParts({ ...event.data, playerName: event.name }))}</span>
+								<small>{event.data.to ? 'privately · ' : ''}{when(event.at)}</small>
+							{:else}
+								<strong>{event.name}</strong>
+								<small>said{event.data.to ? ' privately' : ''} · {when(event.at)}</small>
+								<span>{event.data.text}</span>
+							{/if}
 						</li>
 					{/each}
 				</ol>
 			{:else}
 				<p>Nothing yet.</p>
 			{/if}
-			<ButtonRow><Button variant="secondary" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
+			<ButtonRow><Button variant="outline" {...click(() => readEvents())}>Read newer</Button></ButtonRow>
 		</Card>
 		{/if}
 
@@ -358,20 +426,25 @@
 			<Card title="Settings" headingLevel={3}>
 				<form onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
-					<Field label="Rule set" control="select" hint="The next sitting plays by it; the one under way keeps its own." bind:value={ruleset}>
-						<option value="">No rule set</option>
-						{#each ruleSetNames as name (name)}<option value={name}>{name}</option>{/each}
+					<Field label="Rule set" control="select" hint="The next session plays by it; a running one keeps its own." bind:value={ruleset}>
+						<option value="">No rule set (plain dice)</option>
+						{#each ruleSetNames as name (name)}<option value={name}>{ruleSetTitles[name]}</option>{/each}
 					</Field>
 					<Switch label="Invite links" hint="Off: the table is joined by ticket only." bind:checked={invites} layout="row" />
-					<Switch label="Private messages and rolls for guests" bind:checked={guestsPrivate} layout="row" />
-					<Field label="End a sitting after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
+					<Switch
+						label="Private messages and rolls for guests"
+						hint="For a client that sends to chosen seats, such as a site's own. This Portal's table sends every message and roll to everyone."
+						bind:checked={guestsPrivate}
+						layout="row"
+					/>
+					<Field label="End a session after no activity (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoEnd} />
 					<Field label="Delete the table after no change (days)" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={autoDelete} error={settingsError} />
 					<Button type="submit" busy={busy === 'settings'}>Save settings</Button>
 				</form>
 			</Card>
 
 			{#if record}
-				<Card title="Record of the sitting" headingLevel={3}>
+				<Card title="Record of the session" headingLevel={3}>
 					<dl class="facts" data-record={record.state}>
 						<div><dt>State</dt><dd>{record.state}</dd></div>
 						<div><dt>At</dt><dd>{when(record.at)}</dd></div>
@@ -379,8 +452,8 @@
 						<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
 					</dl>
 					<ButtonRow>
-						<Button variant="secondary" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
-						<Button variant="secondary" {...click(download)}>Download the export</Button>
+						<Button variant="outline" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
+						<Button variant="outline" {...click(download)}>Download the export</Button>
 						{#if record.state === 'ended'}<Button variant="outline" {...click(acknowledge)}>Acknowledge the record</Button>{/if}
 					</ButtonRow>
 					{#if operations.length}
@@ -401,7 +474,7 @@
 
 		{#if operator}
 			<Card title="Close or delete" headingLevel={3}>
-				<p>Closing discards the unfinished sitting. Deleting removes the table and its id for good.</p>
+				<p>Closing discards the unfinished session. Deleting removes the table and its id for good.</p>
 				<ButtonRow>
 					{#if sitting !== 'closed'}<Button variant="outline" {...click(close)}>Close {view.name}</Button>{/if}
 					<Button variant="outline" {...click(remove)}>Delete {view.name}</Button>

@@ -9,7 +9,7 @@ export function setAssetsBase(value) {
 	base = typeof value === 'string' ? value.replace(/\/+$/, '') : '';
 }
 
-/** @param {string} path An asset path that starts with a slash, such as `/assets/missing-image.png`. */
+/** @param {string} path An asset path that starts with a slash, such as `/assets/token.svg`. */
 export function assetUrl(path) {
 	return base + path;
 }

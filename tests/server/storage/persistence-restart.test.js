@@ -162,7 +162,7 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 		const gate = { dead: false };
 		const calls = [];
 		const storage = { saveFile: real.saveFile, loadFile: real.loadFile, removeFile: real.removeFile };
-		for (const name of ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
+		for (const name of ['load', 'loadMeta', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
 			storage[name] = async (...args) => {
 				calls.push(name);
 				if (gate.dead) return new Promise(() => {});
@@ -172,7 +172,6 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 			};
 		}
 		const t = await startHub({ storage, compactAfterCommands: 4 });
-		started.push(t);
 		const hostSocket = await t.connect();
 		const created = await createSession(hostSocket, 'Game', 'Dana');
 		const host = sender(hostSocket);
@@ -185,6 +184,8 @@ describe('what storage holds when the process stops (metadata before snapshot)',
 		await compact(hostSocket, host, 6, [1, 2, 3, 4, 5, 6].map((i) => stroke(`s${i}`, i)));
 		await until(() => gate.dead, 'the snapshot written');
 		await settle(100);
+		// The process is gone: what it still had to write (the seats leaving) never reaches the disk.
+		await t.close({ crashed: true });
 
 		const second = await startHub({ storage: createFileStorage(dir), compactAfterCommands: 4 });
 		started.push(second);
@@ -207,7 +208,7 @@ describe('what storage holds when the process stops', () => {
 			if (name === 'saveSnapshot') crashed = true;
 			return result;
 		};
-		const storage = { saveFile: real.saveFile, loadFile: real.loadFile, removeFile: real.removeFile, ...Object.fromEntries(['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].map((n) => [n, wrap(n)])) };
+		const storage = { saveFile: real.saveFile, loadFile: real.loadFile, removeFile: real.removeFile, ...Object.fromEntries(['load', 'loadMeta', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove'].map((n) => [n, wrap(n)])) };
 		const first = await startHub({ storage, compactAfterCommands: 1 });
 		const hostSocket = await first.connect();
 		const created = await createSession(hostSocket, 'Game', 'Dana');
@@ -222,7 +223,7 @@ describe('what storage holds when the process stops', () => {
 		assert.equal(ok(await pat.send(placeToken('T1')), 'Pat places T1').id, 3);
 		await compact(hostSocket, host, 2, [stroke('s1'), stroke('s2')]);
 		await until(() => crashed, 'the snapshot to be written');
-		await first.close();
+		await first.close({ crashed: true });
 
 		const second = await startHub({ storage: createFileStorage(dir) });
 		const hostBack = await rejoin(second, created);

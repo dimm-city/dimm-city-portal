@@ -70,7 +70,7 @@ export const testRuleSet = {
 			who: ['host'],
 			act({ before, input }) {
 				if (!Number.isInteger(input.credits) || input.credits < 1) return { error: 'An award is a whole number of credits.' };
-				return { result: { ...before, credits: before.credits + input.credits } };
+				return { result: { ...before, credits: before.credits + input.credits }, notice: `Awarded ${input.credits} credits.` };
 			}
 		},
 		/** Spends AP and rolls a d20; a 15 or more earns a credit. The host's house rule is an explicit `adjust` in the input, with its note. */

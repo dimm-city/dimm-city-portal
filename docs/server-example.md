@@ -72,7 +72,7 @@ const webSocketServer = {
 				methods: ['GET', 'POST']
 			},
 			maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-			pingTimeout: 120000 // 120 seconds, adjust according to your needs
+			pingTimeout: 60000 // a pong queued behind a large upload on a slow uplink is still in time
 		});
 
 		// `ruleSets` installs the Dimm City rule set: it adds the outcome and its description to each roll, and the carry-over from a natural 20 or 1.
@@ -128,7 +128,7 @@ const io = new Server(httpServer, {
 		methods: ['GET', 'POST']
 	},
 	maxHttpBufferSize: 10e6, // 10MB, adjust according to your needs
-	pingTimeout: 120000 // 120 seconds, adjust according to your needs
+	pingTimeout: 60000 // a pong queued behind a large upload on a slow uplink is still in time
 });
 
 const portalServer = createPortalServer(io);
@@ -152,6 +152,8 @@ Notes:
   the browser makes a picture smaller to fit what the connection carries (the limit the client is told),
   and a site that sets `maxHttpBufferSize` above 5 MB needs nothing else for pictures. The HTTP route and
   the transport are limited separately, so a picture of 5 MB is accepted by both.
+- `pingTimeout: 60000`: pictures and map commands are large messages on the socket, and on a slow uplink the answer to a
+  ping can wait behind one past Socket.IO's default of 20 s, which drops the connection in the middle of the upload.
 - `createPortalServer(io, options)` accepts these optional settings:
   - `emptySessionTtlMs`: how long a session with nobody connected is kept before it is deleted.
     Defaults to 2 hours. A person reconnecting in that time returns to their seat. With `storage`
@@ -217,7 +219,7 @@ import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 
 const server = http.createServer(handler);
-const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6, pingTimeout: 120000 });
+const io = new Server(server, { path: '/portal-hub', maxHttpBufferSize: 10e6, pingTimeout: 60000 });
 const portalServer = createPortalServer(io, { storage: createFileStorage('./portal-data') });
 
 function shutdown() {
@@ -237,31 +239,29 @@ path answers 404). Pass `authenticate`, `allowedOrigins` and the other options t
 ## Keeping sessions across restarts: `storage`
 
 With `storage`, a session is written as it changes and loaded again the first time someone joins it or
-rejoins it with a seat after a restart. `createFileStorage(directory, { retentionMs })` is exported next to
-`createPortalServer`: one directory per session holding `meta.json`, `snapshot.json` and `commands.ndjson`.
-Sessions unchanged for `retentionMs` (default 30 days) are deleted, at startup and every six hours.
-It also has `sweep()`, which does that once. The sweep leaves alone every session the hub holds (in memory or being
-loaded): the hub tells the store which with `setHeld(isHeld)` when it is made, so a session that is still in use is not
-deleted under it.
+rejoins it with a seat after a restart. `createFileStorage(directory)` is exported next to
+`createPortalServer`: one directory per session holding `meta.json`, a file for each part of the metadata, `snapshot.json`
+and `commands.ndjson` (configuration.md, "A table's metadata in parts"). It deletes nothing by itself: the hub's hourly
+sweep deletes a table nobody has used for its `autoDeleteDays` (30 by default), a browser's table as well.
 
 ```js
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
 createPortalServer(io, { storage: createFileStorage('/var/lib/portal') });
 ```
 
-To keep sessions in your own database, pass an object with these five functions, each returning a promise. If your storage
-deletes old sessions by itself, also give it `setHeld(isHeld)`: the hub calls it once, when it is made, and `isHeld(sessionId)`
-answers true for a session it holds (in memory or being loaded), which your storage must not delete. It is optional.
+To keep sessions in your own database, pass an object with these six functions, each returning a promise. It should
+delete nothing by itself: the hub's sweep removes old tables through `remove`.
 
 ```
 load(sessionId)                    -> { meta, snapshot, commands } | null
-saveMeta(sessionId, meta)          -> void   // replaces the whole metadata object
+loadMeta(sessionId)                -> meta's small fields, no part | null   // see configuration.md
+saveMeta(sessionId, meta, durable) -> void   // the small fields, and only the parts that changed; durable (required): the folder synced too (configuration.md)
 appendCommand(sessionId, command)  -> void
 saveSnapshot(sessionId, snapshot)  -> void   // replaces the snapshot; stored commands with ids up to snapshot.uptoId may go
 remove(sessionId)                  -> void
 ```
 
-- Store `meta` and `snapshot` as the JSON the hub gives you, and give back exactly that. `load` returns
+- Store `meta` and `snapshot` as the JSON the hub gives you, and give back exactly that: `meta` with the last value of each part. `load` returns
   `snapshot: null` when there is none (before the first compaction) and the commands in the order they were
   appended; the hub ignores any with an id the snapshot covers, and a duplicate. `load` returns `null` for a
   session you do not have, and rejects when it cannot tell: the client is then told to try again and keeps its seat.
@@ -305,7 +305,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
 | `diceRolls` | burst 10, 60 a minute | `requestDiceRoll`, per seat |
 | `chat` | burst 10, 30 a minute | `sendChat`, per seat |
-| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo` and `fogClear`, host's seat. The burst is two scene loads: one `fogClear` and up to 1,000 `fogAdd` at once each |
+| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear` and `fogLoad` (a scene load), host's seat |
 | `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
 | `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. For `connections` it is called before the handshake, with only the `headers`, `address` and `query` of the request. A throw falls back to `handshake.address` |
 
@@ -357,7 +357,7 @@ value still refuse the connection.
 
 `createPortalServer(io, { guestsCanCreate: false })` keeps guests from creating sessions: a connection that has no user (the
 hook answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
-`canCreate` gets ("You are not allowed to create a portal."), and no session is made. Such a connection joins sessions
+`canCreate` gets ("You are not allowed to create a table."), and no session is made. Such a connection joins sessions
 as before, and `canCreate` still decides for users. Only `false` turns it off; the form is not changed, so a guest who
 presses Create is shown the message. The standalone server has no environment variable for it.
 

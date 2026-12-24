@@ -21,7 +21,8 @@ server install it and choose it as the default of a browser-made table.
 
 ```js
 export default {
-  name: 'dimm-city',            // letters, digits, '.', '_' and '-', 1 to 64 (no '@')
+  name: 'dimm-city',            // letters, digits, '.', '_' and '-', 1 to 64 (no '@'): the id a table and a pin name
+  title: 'Dimm City',           // optional: the name people are shown, 1 to 60 characters; without it they are shown `name`
   version: '1.0.0',             // a string of the same letters
   dice: { resolve, read, after, label },   // optional: the table's dice (docs/spec.md 4.7)
   actions: {
@@ -47,11 +48,17 @@ checked: replay it from the record alone (`before`, the sheet named by `ref`, th
 `rolls`) and the result is the recorded one.
 
 `act` gets `before` (the participation's tracked values now), `sheet` (the participation's sheet), `ref`
-(`{ abilityId, revision, actionId }` or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
+(a plain object of at most 4000 bytes of JSON whose shape is the rule set's, such as Dimm City's `{ abilityId, revision, actionId }`, or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
-same names, each a finite number, and nothing else. Or it returns `{ error, status? }`, a refusal that changes and
-records nothing and answers the caller alone with its words (cut to 300 characters) and its status (a 4xx; any
-other is 400). The input is recorded as it was asked: a rule set accepts it or refuses it, it never rewrites it,
+same names, each a finite number, and nothing else. Or it returns `{ error, status?, field? }`, a refusal that changes and
+records nothing and answers the caller alone with its words (cut to 300 characters), its status (a 4xx; any
+other is 400) and `field`, the path in the input the words are about (`note`, `debit.hp`; at most 100 characters, else left
+out), which a form says at that input. An accepted action may also return `notice`, a sentence (at most 300 characters, never recorded) that the
+participation's seat is sent as `targetNotice({ target, text })` when someone else took the action (Dimm City's award, damage,
+adjust, add and remove say what changed: "Awarded 2 Dream Credits. Note: a clever plan"); a notice that is not text is a 500.
+The page shows the words as they are, to the person who asked, so they are the rule set's to write in plain
+words for the people at the table: a value by its label, not its field name ("Not enough AP: Step through costs 2 and the
+character has 1."), never a field name or the shape of an input. The input is recorded as it was asked: a rule set accepts it or refuses it, it never rewrites it,
 so a retry is known by its record line. A result of another shape, a throw or a promise is a 500 that changes
 nothing; the table goes on.
 
@@ -80,20 +87,59 @@ text is 1 to 200 characters:
 - `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label }]` — the tracked values, for
   those who may read them; `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
   or a path of this site, with no white space or backslash, and opened with `rel="noopener noreferrer"`).
-- `lists`: `[{ title, path, label, key?, revision?, actions? }]` — lists in the sheet (`path`), each entry
-  named by `label`; `actions` is `{ path, key, label, cost, use, adjust? }` (it needs the list's `key` and
-  `revision`): `use` is the action to run on an entry, `cost` where its cost is in the entry (a number, a
-  `{ min, max }` range, or none for "by hand, no cost"), `adjust` `{ action, label, fields }` the owner's adjust-spend.
-- `actions`: `[{ action, label, fields: [{ name, label, kind }] }]` — table-level actions (damage, spend, award,
-  adjust); `kind` is `number` or `text`; a dotted `name` (`debit.ap`) is an object path of the input.
+- `lists`: `[{ title, path, label, key?, revision?, actions?, remove?, picture? }]` — lists in the sheet (`path`), each
+  entry named by `label`. `actions` is `{ path, key, label, cost, use }` (it needs the list's `key` and `revision`): `use` is
+  the action a card's action runs, `cost` where its cost is in the entry (a number, a `{ min, max }` range the seat is asked
+  for, or none for "no set cost"). `remove` puts a Remove button on each entry (see "Forms").
+- `forms`: the forms a seat acts on a character with (see "Forms").
+
+### Forms
+
+A form is data: what it asks and which action it sends. The Portal draws it with the UI library's controls and knows no
+game word. A seat sees a form when it may take one of its actions; with more than one form, it picks one from a list.
+
+```js
+forms: [{
+  label: 'Change values',                         // the form's name, in the list of forms
+  about: 'Adds to or takes away from the values.', // one plain sentence under it: what it does
+  inputs: [                                       // the controls, in order; `name` is the input's path (dotted: `a.b`)
+    { name: 'hp', label: 'HP', kind: 'whole', min: 1, max: 99 }, // a whole number; min and max optional
+    { name: 'note', label: 'Note', kind: 'text', max: 200 },     // a line of text; max (characters) optional
+    { name: 'kind', label: 'Kind', kind: 'choice', options: [{ value: 'aug', label: 'Aug' }] }, // a fixed list
+    { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts', // the sitting's prepared gifts, by name (the host's)
+      match: { input: 'kind', when: { aug: { has: 'augId', none: 'No prepared augs.' } } } }, // optional: narrowed by `kind`
+    { name: 'card', label: 'Action', kind: 'entry', list: 'cards' } // one of the character's own card actions: sent as `ref`
+  ],
+  actions: [                                      // one or more; with more, the seat chooses one before sending
+    { action: 'game/award', label: 'Add' },
+    { action: 'game/adjust', label: 'Take away', input: { hp: 'debit.hp' }, fixed: { reason: 'table' } }
+  ]
+}]
+```
+
+- An input left empty is not sent. A whole number is sent as a number, anything else as the text typed or the value chosen.
+  `input` maps an input's name to another path for that action; `fixed` adds values the action is always sent with.
+- A `from: 'gifts'` choice may have `match: { input, when: { <value>: { has, none } } }`: `input` names a fixed choice of the
+  same form, and `when` has an entry for each of its values, no other. With a value chosen, the gifts offered are those whose `data`
+  has a value at the path `has`; with none, the field says `none`. Choosing another value clears the gift chosen. It only narrows
+  what is offered: the command and the record line are the same, and the action still decides.
+- An `entry` input (at most one a form) lists the actions on the entries of the list at `list` (a list with `actions`)
+  and is sent as the action's `ref`, the same `ref` a card's Use sends.
+- The seat is told at the field what the Portal can check itself (a whole number, its range, a choice); the action's own
+  refusal is said at the input its `field` names (the path the action is sent the input at), else in the form. The keyboard
+  goes to the first field that says what is wrong. An action with no inputs is its button alone. Nothing else is read: the record line is
+  `{ action, ref?, input }` exactly as before.
+- `remove` on a list is `{ action, fixed?, entry: { <input path>: [<entry field>, …] } }`: Remove on an entry, after the
+  library's confirm, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
+  value. An entry with none of them has no Remove.
 
 Who is offered an action is the action's `who`, which the Portal sends with the views as
 `{ action: [roles] }`; the hub enforces it again on every run. The Portal reads no number out of a sheet or a
 view: the rule set's `act` does.
 
 `views.dice` is `[{ label, value }]` (at least one, each `value` once): the dice buttons of a table that plays by the rule set, `label`
-shown and `value` the dice expression asked of the hub. A page that passes its own `diceOptions` keeps them. Without it a table has one
-plain `1d20`.
+shown and `value` the dice expression asked of the hub. A page that passes its own `diceOptions` keeps them. Without it a table has the
+common dice, d4 to d100, with how many of them and a whole-number modifier.
 
 `views.items` is `{ <item type>: view }` (a type is 1 to 64 characters): how an item of that `type` is drawn in the items panel, in the
 same vocabulary and as safe as the participation view. A view is `{ title?, fields?, picture?, link? }`: `title` is a dotted path into the
@@ -113,7 +159,7 @@ the viewer's own view of it (`targetChanged`, with `mine` for its owner): values
 audience, basics for the others. The seat runs an action with the socket event `actionUse`
 (`{ target, action, ref?, input }`) or `api.actions.use`; the result is applied and recorded as one operation and
 delivered as a values change to the seats that may read the participation. A refusal goes to the caller alone.
-The owner's "Correct a value" is the existing `values.correct`.
+The owner's "Correct a value" is the existing `values.correct`, drawn as the last of the owner's forms.
 
 ## The Dimm City rule set
 
@@ -130,10 +176,16 @@ result below zero (409):
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 - `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug` or `effect` (gear is handed out with Give only; `gear` is a 409). For the first two `ref` is the id of a
   prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of
-  `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet. An effect's `ref` is its
+  `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet, an aug a `cyberneticId` (else a 409 at `ref`). An effect's `ref` is its
   text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
 - `dimm-city/remove` (host): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
   An unknown entry or prepared card is a 404.
+
+Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a
+list, the card by name from the prepared gifts of that kind: an ability's data has `abilityId`, an aug's `cyberneticId`, gear neither) and Add an effect; the owner's Damage, Spend and Pay another amount (the card's
+action chosen from the sheet, sent as `adjust-spend`'s `ref`). Every list has Remove on its entries (`remove`, `{ kind, ref }`):
+an ability by its `abilityId`, gear and an aug by the prepared card it came from or else its own `id`, an effect by its text. The
+inputs each sends are the ones above, unchanged.
 
 Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). The sheet a sitting returns is the one admitted, plus what a Give and the host's add and remove did.
 

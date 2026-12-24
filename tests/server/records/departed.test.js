@@ -3,8 +3,10 @@
 // it had. An export holds that, an import takes it back, and a new holder of the seat id (a later incarnation) sees nothing of it.
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { world, opId, ticketFor, importOn } from './recordFixtures.js';
-import { removeTmpDirs } from '../storeFixtures.js';
+import { world, opId, ticketFor, importOn, putFile, png, getRaw } from './recordFixtures.js';
+import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
+import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
+import { MAX_WAITING_PER_SEAT } from '../../../src/lib/server/limits.js';
 
 after(removeTmpDirs);
 
@@ -116,6 +118,33 @@ describe('a table whose seat was taken away exports and imports', () => {
 		assert.equal(await refused((d) => (d.items[0].inc.ana = 2)), 400, 'an incarnation the seat id has not had');
 		assert.equal(await refused((d) => (d.epochs = d.epochs.filter(([id]) => id !== 'ana'))), 400, 'a seat id with no history');
 		assert.equal(await refused(() => {}), 200, 'the export as it is');
+		await t.close();
+	});
+});
+
+describe('a seat is checked again in its turn', () => {
+	test('a player’s writes that waited behind the removal of their seat are refused, and none is applied', async () => {
+		const real = createFileStorage(await tmpDir());
+		/** @type {Promise<void>|null} */
+		let held = null;
+		let release = () => {};
+		let entered = false;
+		const storage = { ...real, saveMeta: async (...a) => { if (held) { entered = true; await held; } return real.saveMeta(...a); } };
+		const t = await world({ storage, limits: false });
+		const asAna = t.asAna();
+		held = new Promise((r) => (release = () => ((held = null), r())));
+		const removed = t.table.send('DELETE', '/seats/ana');
+		await until(() => entered, 'the removal to be storing');
+		// Ana's picture puts are queued behind it: one more than MAX_WAITING_PER_SEAT, so the last is refused as the queue full,
+		// which says the others are all waiting.
+		const statuses = [];
+		const puts = Array.from({ length: MAX_WAITING_PER_SEAT + 1 }, (_, i) => putFile(t.api, t.table, `ana-${i}`, png(100 + i), asAna).then((a) => (statuses.push(a.status), a)));
+		await until(() => statuses.includes(429), 'one put to be refused as the queue full');
+		release();
+		assert.equal((await removed).status, 200);
+		await Promise.all(puts);
+		assert.deepEqual(statuses.sort(), [...Array(MAX_WAITING_PER_SEAT).fill(401), 429]);
+		for (let i = 0; i < MAX_WAITING_PER_SEAT; i++) assert.equal((await getRaw(t.api, t.site.key, `/rooms/c12/files/ana-${i}`)).status, 404, 'no file of hers was kept');
 		await t.close();
 	});
 });

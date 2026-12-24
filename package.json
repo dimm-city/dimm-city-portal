@@ -48,14 +48,14 @@
 		"!packages/**/*.test.js",
 		"static/dice",
 		"static/assets/bootstrap-icons.svg",
-		"static/assets/missing-image.png"
+		"static/assets/token.svg"
 	],
 	"peerDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#3000c7fd94bb0545aa003238a445a050cf67049b",
+		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
 		"svelte": "^5.0.0"
 	},
 	"devDependencies": {
-		"@dimm-city/ui": "github:dimm-city/ui#3000c7fd94bb0545aa003238a445a050cf67049b",
+		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
 		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
@@ -84,7 +84,8 @@
 	"dependencies": {
 		"@3d-dice/dice-box-threejs": "^0.0.12",
 		"js-draw": "^1.33.0",
-		"socket.io": "^4.8.4",
+		"engine.io": "6.6.13",
+		"socket.io": "4.8.4",
 		"socket.io-client": "^4.8.4"
 	},
 	"overrides": {

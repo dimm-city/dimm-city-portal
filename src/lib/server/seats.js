@@ -74,6 +74,12 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 }
 
 /**
+ * Whether a seat is asked to place its token (M16): a player seat with none on the board and none placed on the scene the host
+ * last loaded. Once placed, a token the host removes is not asked for again on that scene. @param {SessionRecord} session @param {PlayerRecord} player
+ */
+export const wantsToken = (session, player) => !player.host && session.scene > 0 && player.tokenScene !== session.scene && player.tokenComponentId === null;
+
+/**
  * How much of the retained log a seat's commands take; counted when first needed, and again after a compaction.
  * @param {SessionRecord} session
  * @param {PlayerRecord} player

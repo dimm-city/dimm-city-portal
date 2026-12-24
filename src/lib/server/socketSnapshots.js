@@ -4,7 +4,7 @@
  */
 
 import { isElementId, isFiniteNumber } from './boardCommands.js';
-import { frozenCode } from './codes.js';
+import { frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_JSON_DEPTH, PAGE_BYTES, TOKEN_KIND } from './limits.js';
 import { refusal } from './limitsOption.js';
@@ -99,7 +99,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			if (!up) return;
 			const { session, refuse } = up;
 			// A frozen sitting of an API table keeps its board as its export holds it.
-			if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
+			if (session.api && (session.paused || session.sittingEnded)) return refuse(frozenRefusal(session).error, { code: frozenRefusal(session).code });
 			const mine = session.upload?.socket === socket;
 			if (session.upload && !mine) return refuse('Another snapshot is being uploaded.');
 			session.upload = null;
@@ -157,7 +157,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 				if (nodes < 0) return fail('Invalid snapshot element.');
 				const size = jsonBytes(elem);
 				upload.cost += costOf(size, nodes);
-				if (upload.cost > boundOf(session)) return fail('This session has reached its size limit; the snapshot is too large.');
+				if (upload.cost > boundOf(session)) return fail('This table has reached its size limit; the snapshot is too large.');
 				upload.ids.add(elem.id);
 				upload.elements.push(elem);
 				upload.sizes.push(size);
@@ -177,7 +177,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			session.upload = null;
 			// Installed in the table's turn, after any write that is being stored: what it names is checked against the table it joins.
 			inOrder(session, () => {
-				if (session.api && (session.paused || session.sittingEnded)) return refuse('The sitting is paused.', { code: frozenCode(session) });
+				if (session.api && (session.paused || session.sittingEnded)) return refuse(frozenRefusal(session).error, { code: frozenRefusal(session).code });
 				if (upload.elements.length !== upload.count) return refuse('The snapshot is incomplete.');
 				if (upload.uptoId < (session.snapshot?.uptoId ?? 0)) return refuse('A newer snapshot was saved meanwhile.');
 				// The board's files and the protected files are disjoint: no element, however deep, brings a file an item or a participation names.
@@ -195,7 +195,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 				for (const id of upload.ids) if (!session.elements.has(id)) entries += entryCost(id);
 				cost += entries;
 				if (cost > boundOf(session)) {
-					return refuse('This session has reached its size limit; the snapshot is too large.');
+					return refuse('This table has reached its size limit; the snapshot is too large.');
 				}
 				// A snapshot replaces what it covers: only what it adds to the log counts against the total.
 				if (cost > session.logBytes && overTotal(session, cost - session.logBytes)) {

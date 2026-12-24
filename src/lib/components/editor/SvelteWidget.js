@@ -7,7 +7,7 @@ import { mount, unmount } from "svelte";
  * @example
  * 
     toolbar.addWidget(new SvelteWidget(_editor,
-        'Player Token',
+        'Player token',
         PlayerIcon,
         'TokenSelector',
         TokenSelector,

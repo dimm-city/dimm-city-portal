@@ -68,9 +68,9 @@ describe('the limits option', () => {
 	test('a rule may name one of its two numbers; the other keeps its default', async () => {
 		const t = await hubWith({ chat: { burst: 1 } });
 		const { host } = await hostAndPlayer(t);
-		host.emit('sendChat', { text: 'a' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'a' });
 		await once(host, 'chatMessage');
-		host.emit('sendChat', { text: 'b' });
+		host.emit('sendChat', { op: crypto.randomUUID(), text: 'b' });
 		const error = await nextError(host);
 		// The default is 30 a minute, so the wait is two seconds, not the 1,000,000 s of "never".
 		assert.equal(error.retryAfterMs, 2000);
@@ -79,14 +79,14 @@ describe('the limits option', () => {
 	test('false switches every limit off; Infinity switches one off', async () => {
 		const off = await hubWith(false);
 		const a = await hostAndPlayer(off);
-		for (let i = 0; i < 40; i++) a.host.emit('sendChat', { text: `m${i}` });
+		for (let i = 0; i < 40; i++) a.host.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		await settle(100);
 		assert.equal(received(a.host, 'chatMessage').length, 40);
 		assert.equal(received(a.host, 'error').length, 0);
 
 		const one = await hubWith({ chat: Infinity, diceRolls: never(1) });
 		const b = await hostAndPlayer(one);
-		for (let i = 0; i < 40; i++) b.host.emit('sendChat', { text: `m${i}` });
+		for (let i = 0; i < 40; i++) b.host.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		b.host.emit('requestDiceRoll', { expression: '1d6' });
 		b.host.emit('requestDiceRoll', { expression: '1d6' });
 		await nextError(b.host);
@@ -245,13 +245,26 @@ describe('canvas commands', () => {
 		slow(await post(host, addElement(stroke('h5'))));
 	});
 
+	test('a scene load takes from the host\'s command rule: past it the load is refused and no seat is asked for a token', async () => {
+		const t = await hubWith({ hostCommands: never(4) });
+		const { host, player } = await hostAndPlayer(t);
+		// The rule's bucket is the one the host's other table writes take from too: load until it is empty
+		let loaded = 0;
+		let answer;
+		while ((answer = await emitAck(host, 'sceneLoaded')).ok && loaded < 5) assert.equal(answer.scene, ++loaded);
+		slow(answer);
+		assert.ok(loaded >= 1 && loaded <= 4);
+		await settle(30);
+		assert.equal(received(player, 'tokenWanted').length, loaded, 'the refused load asked nobody');
+	});
+
 	test('the count belongs to the seat: a new socket does not reset it', async () => {
 		const t = await hubWith({ playerCommands: never(2), chat: never(2) });
 		const { player, joined } = await hostAndPlayer(t);
 		assert.equal((await post(player, placeToken('t1'))).ok, true);
 		assert.equal((await post(player, transformElement('t1'))).ok, true);
-		player.emit('sendChat', { text: 'a' });
-		player.emit('sendChat', { text: 'b' });
+		player.emit('sendChat', { op: crypto.randomUUID(), text: 'a' });
+		player.emit('sendChat', { op: crypto.randomUUID(), text: 'b' });
 		await once(player, 'chatMessage');
 		player.disconnect();
 		await settle(30);
@@ -260,7 +273,7 @@ describe('canvas commands', () => {
 		assert.equal(received(back, 'sessionJoined')[0][0].rejoined, true);
 		// A new client id starts at seq 1; it is the same seat, so the same bucket.
 		slow(await post(back, transformElement('t1'), 'c2'));
-		back.emit('sendChat', { text: 'c' });
+		back.emit('sendChat', { op: crypto.randomUUID(), text: 'c' });
 		assert.equal((await nextError(back)).action, 'sendChat');
 	});
 });
@@ -410,7 +423,7 @@ describe('dice, chat and fog', () => {
 	test('chat: refused with an error, nothing is stored, and a late joiner does not see it', async () => {
 		const t = await hubWith({ chat: { burst: 2, perSecond: 1 } });
 		const { host, player, created } = await hostAndPlayer(t);
-		for (const text of ['a', 'b', 'c']) player.emit('sendChat', { text });
+		for (const text of ['a', 'b', 'c']) player.emit('sendChat', { op: crypto.randomUUID(), text });
 		const error = await nextError(player);
 		assert.equal(error.action, 'sendChat');
 		assert.equal(error.retryAfterMs, 1000);
@@ -418,8 +431,11 @@ describe('dice, chat and fog', () => {
 		assert.deepEqual(received(host, 'chatMessage').map((a) => a[0].text), ['a', 'b']);
 		const late = await t.connect();
 		assert.deepEqual((await joinSession(late, created.sessionId)).chat.map((m) => m.text), ['a', 'b']);
+		// With an ack, the refusal is the answer too: the page keeps that text.
+		const answer = await player.timeout(2000).emitWithAck('sendChat', { op: crypto.randomUUID(), text: 'd' });
+		assert.deepEqual([answer.ok, typeof answer.retryAfterMs], [false, 'number']);
 		tick(1000);
-		player.emit('sendChat', { text: 'd' });
+		player.emit('sendChat', { op: crypto.randomUUID(), text: 'd' });
 		assert.equal((await once(player, 'chatMessage')).text, 'd');
 	});
 
@@ -814,7 +830,7 @@ describe('what each rule of the order of checks says', () => {
 		const t = await hubWith({ joinSession: never(1) });
 		const guess = await t.connect();
 		guess.emit('joinSession', { sessionId: 'nope', player: { name: 'G' } });
-		assert.equal((await nextError(guess)).message, 'Invalid portal ID');
+		assert.equal((await nextError(guess)).message, 'No table has that ID.');
 		guess.emit('joinSession', { sessionId: 'nope', player: { name: 'G' } });
 		const second = await nextError(guess);
 		assert.equal(second.action, 'joinSession');
@@ -850,7 +866,7 @@ describe('what each rule of the order of checks says', () => {
 		for (const chat of [{ burst: Infinity }, { perSecond: Infinity }, Infinity]) {
 			const t = await hubWith({ chat });
 			const { host } = await hostAndPlayer(t);
-			for (let i = 0; i < 40; i++) host.emit('sendChat', { text: `m${i}` });
+			for (let i = 0; i < 40; i++) host.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 			await settle(100);
 			assert.equal(received(host, 'chatMessage').length, 40, JSON.stringify(chat));
 		}
@@ -887,7 +903,7 @@ describe('what each rule of the order of checks says', () => {
 		const bo = await t.connect({ who: 'bo' });
 		await joinSession(bo, created.sessionId);
 		for (const text of ['a', 'b']) {
-			bo.emit('sendChat', { text });
+			bo.emit('sendChat', { op: crypto.randomUUID(), text });
 			await once(bo, 'chatMessage');
 		}
 		assert.equal((await post(bo, placeToken('t1'))).ok, true);
@@ -895,7 +911,7 @@ describe('what each rule of the order of checks says', () => {
 		bo.emit('leaveSession');
 		await settle(40);
 		assert.equal((await joinSession(bo, created.sessionId)).rejoined, true);
-		bo.emit('sendChat', { text: 'c' });
+		bo.emit('sendChat', { op: crypto.randomUUID(), text: 'c' });
 		assert.equal((await nextError(bo)).action, 'sendChat');
 		assert.match((await post(bo, transformElement('t1'))).error, /share/);
 	});

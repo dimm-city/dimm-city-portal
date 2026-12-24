@@ -16,7 +16,7 @@ import { decideAction } from './rulesets.js';
 import { newPlayer, newSecret } from './seats.js';
 import { decideTarget, mayRead, targetFiles } from './targets.js';
 import { cleanName, countJsonNodes, hashSecret } from './values.js';
-import { viewer } from './views.js';
+import { giftsView, viewer } from './views.js';
 import { randomInt } from 'crypto';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -31,7 +31,7 @@ import { randomInt } from 'crypto';
  * }} deps
  */
 export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
-	const { broadcastPlayers, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget } = sockets;
+	const { broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
 	function actionWho(session, action) {
@@ -42,7 +42,8 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 	/** The values of `expression`'s dice as they fell, or null for an expression that is not dice. @param {string} expression */
 	function rollValues(expression) {
 		const rolled = parseDice(expression);
-		return 'error' in rolled ? null : Array.from({ length: rolled.count }, () => randomInt(1, rolled.sides + 1));
+		// An action's rolls are dice alone: what is added to them is the rule set's to decide
+		return 'error' in rolled || rolled.modifier ? null : Array.from({ length: rolled.count }, () => randomInt(1, rolled.sides + 1));
 	}
 
 	/**
@@ -69,12 +70,46 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			apply() {
 				session.targets = targets;
 				tellTarget(session, decided.before, after);
+				if (decided.notice && !owns(caller, after)) tellOwner(session, after, decided.notice);
 			}
 		};
 	}
 
-	/** Seats: add or rename, take away, a new invite. @param {SessionRecord} session @param {'put'|'delete'|'invite'} kind @param {Record<string, any>} p */
-	function decideSeat(session, kind, p) {
+	/**
+	 * A browser's table: the host locks or unlocks it (`lock`, `p.locked`), or lets a removed user back in (`readmit`, by the seat they
+	 * held). An API table's seats are its caller's to make, so it has neither. @param {SessionRecord} session @param {'lock'|'readmit'} kind @param {Record<string, any>} p
+	 */
+	function decideDoor(session, kind, p) {
+		if (session.api) return { error: 'This table’s seats are given by the site that runs it.', status: 409 };
+		if (kind === 'lock') {
+			if (typeof p.locked !== 'boolean') return { error: 'locked is true or false.', status: 400 };
+			const locked = p.locked;
+			return {
+				change: { locked },
+				answer: { ok: true, locked },
+				apply() {
+					session.locked = locked;
+					broadcastPlayers(session);
+				}
+			};
+		}
+		if (!session.removed.some((r) => r.seat === p.seat)) return { error: 'That person is not removed from this table.', status: 404 };
+		const removed = session.removed.filter((r) => r.seat !== p.seat);
+		return {
+			change: { removed },
+			answer: { ok: true, seat: p.seat },
+			apply() {
+				session.removed = removed;
+				tellRemoved(session);
+			}
+		};
+	}
+
+	/**
+	 * Seats: add or rename, take away, a new invite. @param {SessionRecord} session @param {'put'|'delete'|'invite'} kind @param {Record<string, any>} p
+	 * @param {Caller['kind']} [by] - who takes a seat away: its holder is told so
+	 */
+	function decideSeat(session, kind, p, by) {
 		const id = p.seat;
 		if (typeof id !== 'string' || !ID_PATTERN.test(id)) return { error: 'A seat id is 1 to 64 letters, digits, - or _.', status: 400 };
 		const seat = session.players.get(id);
@@ -96,7 +131,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			if (p.host === true) return { error: 'A table has one host seat.', status: 409 };
 			let others = 0;
 			for (const q of session.players.values()) if (!q.host) others += 1;
-			if (others >= MAX_PLAYERS) return { error: 'This session is full.', status: 409 };
+			if (others >= MAX_PLAYERS) return { error: 'This table is full.', status: 409 };
 			// Every seat id the table has had is kept, and an export carries them all: past MAX_SEAT_IDS no new one is taken.
 			if (!session.epochs.has(id) && session.epochs.size >= MAX_SEAT_IDS) return { error: `A table has at most ${MAX_SEAT_IDS} seat ids over its life.`, status: 409 };
 			const incarnation = (session.epochs.get(id) ?? 0) + 1;
@@ -121,18 +156,30 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			const without = (/** @type {any[]} */ feed) => feed.map((m) => (m.to?.includes(id) ? { ...m, to: m.to.filter((/** @type {string} */ r) => r !== id) } : m));
 			const chat = without(session.chat);
 			const diceRolls = without(session.diceRolls);
+			// The host's Remove is a departure: the participations played from that seat incarnation leave with their final values.
+			const byHost = by === 'seat' || by === 'person';
+			const leaving = byHost ? [...session.targets.values()].filter((t) => t.state === 'present' && t.seat === id && t.incarnation === seat.incarnation) : [];
+			const targets = new Map(session.targets);
+			for (const t of leaving) targets.set(t.id, { ...t, state: 'left' });
+			// On a browser's table the host's Remove keeps a user out until the host lets them back in; a guest has no user to know
+			// again (the table's lock is for them). The newest MAX_SEAT_IDS are kept. An API table's seats are its caller's to make.
+			const userId = byHost && !session.api ? seat.userId : null;
+			const removed = userId ? [...session.removed.filter((r) => r.userId !== userId), { seat: id, name: seat.name, userId }].slice(-MAX_SEAT_IDS) : session.removed;
 			return {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls },
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed },
 				answer: { ok: true, seat: id },
 				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				reduction: true,
 				apply() {
 					session.players.delete(id);
-					Object.assign(session, { epochs, chat, diceRolls });
+					Object.assign(session, { epochs, chat, diceRolls, targets, removed });
+					for (const t of leaving) tellTarget(session, t, /** @type {any} */ (targets.get(t.id)));
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
-					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved');
+					const reason = byHost ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
+					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved', reason);
 					seat.connections = 0;
 					broadcastPlayers(session);
+					if (userId) tellRemoved(session);
 					startEmptyTimerIfNeeded(session);
 				}
 			};
@@ -247,7 +294,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			answer: { ok: true, sitting: session.sittingId, count: gifts.length },
 			apply() {
 				session.gifts = gifts;
-				for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
+				tellGifts(session);
 			}
 		};
 	}
@@ -256,7 +303,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 	 * Give one prepared gift: the participation's sheet as the rule set's `give` leaves it, recorded as `gift.give`. Its values and
 	 * revision do not change. @param {SessionRecord} session @param {Record<string, any>} p
 	 */
-	function decideGive(session, p) {
+	function decideGive(session, p, /** @type {Caller} */ caller) {
 		const decided = decideGift(session, p, ruleSetOf(session));
 		if ('error' in decided) return decided;
 		const { before, after, targets, gift } = decided;
@@ -267,9 +314,17 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 			apply() {
 				session.targets = targets;
 				tellTarget(session, before, after);
+				if (!owns(caller, after)) tellOwner(session, after, `Received ${gift.name}.`);
+				tellGifts(session);
 			}
 		};
 	}
 
-	return { decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };
+	/** The host's seats are sent the gift list as it now stands, who each was given to included. @param {SessionRecord} session */
+	function tellGifts(session) {
+		const gifts = giftsView(session);
+		for (const s of socketsInRoom(session.sessionId)) if (session.players.get(s.data.playerId)?.host) s.emit('giftsChanged', { gifts });
+	}
+
+	return { decideDoor, decideSeat, decideItems, correctable, decideTargets, actionWho, decideActionOp, decideGifts, decideGive };
 }

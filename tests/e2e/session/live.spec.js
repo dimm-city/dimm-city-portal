@@ -36,6 +36,9 @@ test('a player who goes offline catches up, and the roster follows', { tag: '@sm
 	await ari.context().setOffline(true);
 	await inApp(ari, ({ m }) => m.socket.io.engine.close());
 	await expect.poll(() => connectedOf(host, 'Ari')).toBe(false);
+	// A standing mark while the connection is out, until it is back (Minor 18)
+	const offline = ari.getByRole('status').filter({ hasText: 'You are offline. Reconnecting...' });
+	await expect(offline).toBeVisible();
 	await drawStroke(host, [
 		[600, 400],
 		[700, 450]
@@ -48,9 +51,10 @@ test('a player who goes offline catches up, and the roster follows', { tag: '@sm
 	await expect
 		.poll(async () => (await toasts(ari)).some((t) => /back in the session/.test(t)), { timeout: 20_000 })
 		.toBe(true);
+	await expect(offline).toHaveCount(0);
 });
 
-for (const action of ['Connect', 'Create']) {
+for (const action of ['Join', 'Create']) {
 	test(`a ${action} pressed while the hub cannot be reached is sent once the hub is back, once`, async ({
 		participant,
 		app
@@ -70,11 +74,11 @@ for (const action of ['Connect', 'Create']) {
 			await inApp(page, ({ m }) => m.socket.io.engine.close());
 			await expect.poll(() => inApp(page, ({ m, g }) => g(m.connectionStatus))).toBe('offline');
 
-			await page.getByLabel('Your Name').fill('Ari');
-			if (action === 'Create') await page.getByLabel('Portal Name').fill('Second Table');
+			await page.getByLabel('Your name').fill('Ari');
+			if (action === 'Create') await page.getByLabel('Table name').fill('Second Table');
 			else {
-				await page.getByRole('button', { name: 'connect mode' }).click();
-				await page.getByLabel('Portal ID').fill(id);
+				await page.getByRole('button', { name: 'join a table' }).click();
+				await page.getByLabel('Table ID').fill(id);
 			}
 			const before = await inApp(page, () => window.__failedAttempts);
 			const button = page.getByRole('button', { name: action, exact: true });
@@ -89,7 +93,7 @@ for (const action of ['Connect', 'Create']) {
 
 			await page.context().setOffline(false);
 			await expect.poll(async () => (await state(page)).inSession, { timeout: 30_000 }).toBe(true);
-			if (action === 'Connect') expect((await state(page)).sessionId).toBe(id);
+			if (action === 'Join') expect((await state(page)).sessionId).toBe(id);
 			else expect((await state(page)).sessionId).not.toBe(id);
 			await page.waitForTimeout(300); // only to show that no second request follows
 			expect(requests.count.n).toBe(1);
@@ -112,8 +116,8 @@ test('a Create pressed while the hub cannot be reached is dropped when the porta
 		await page.route('**/portal-hub/**', (r) => r.abort());
 		await inApp(page, ({ m }) => m.socket.io.engine.close());
 		await expect.poll(() => inApp(page, ({ m, g }) => g(m.connectionStatus))).toBe('offline');
-		await page.getByLabel('Your Name').fill('Ari');
-		await page.getByLabel('Portal Name').fill('Pressed long ago');
+		await page.getByLabel('Your name').fill('Ari');
+		await page.getByLabel('Table name').fill('Pressed long ago');
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		// the site unmounts the portal, then the hub is reachable again and the portal is mounted anew
 		await inApp(page, ({ m }) => m.disconnectPortal());

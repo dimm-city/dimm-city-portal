@@ -6,8 +6,10 @@ import { removeTmpDirs } from '../storeFixtures.js';
 
 after(removeTmpDirs);
 
-test('view=access is the whole read without items, gifts, sheets and basics; any other view is refused', async () => {
+test('view=access is the whole read without items, gifts, sheets and basics, with the seats taken away; any other view is refused', async (t) => {
 	const api = await startApi();
+	// Closed however the test ends: a failed assertion must not leave the hub listening and the file never ending.
+	t.after(() => api.close());
 	const site = await newSite(api, 'Site A');
 	const table = await openTable(api, site, 'c12');
 	const ana = await table.seat('ana');
@@ -23,8 +25,10 @@ test('view=access is the whole read without items, gifts, sheets and basics; any
 	assert.ok(!('items' in compact.body));
 
 	const { items: _items, gifts: _gifts, targets, ...rest } = whole;
-	const { targets: lean, ...compactRest } = compact.body;
+	const { targets: lean, retiredSeats, hostRemovedSeats, ...compactRest } = compact.body;
 	assert.deepEqual(compactRest, rest, 'everything else is the same read');
+	assert.deepEqual(retiredSeats, [], 'and the seats taken away, none here');
+	assert.deepEqual(hostRemovedSeats, [], 'and the seats the host removed, none here');
 	assert.deepEqual(
 		lean,
 		targets.map(({ sheet: _sheet, basics: _basics, ...t }) => t),
@@ -33,5 +37,4 @@ test('view=access is the whole read without items, gifts, sheets and basics; any
 	for (const key of ['id', 'seat', 'incarnation', 'state', 'audience', 'audienceVersion', 'values']) assert.ok(key in lean[0], key);
 
 	assert.equal((await api.call(site.key, 'GET', '/rooms/c12?view=other')).status, 400);
-	await api.close();
 });

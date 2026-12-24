@@ -5,6 +5,7 @@ import {
 	drag,
 	drawStroke,
 	elements,
+	elementsOfKind,
 	inApp,
 	joinSession,
 	placeToken,
@@ -95,15 +96,15 @@ const changeView = (page, step) =>
 /** The toolbar button: its role is `button` until the tool is chosen and `switch` after, so it is found by its widget. */
 const fogButton = (host) => host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button');
 
-/** The fog menu opens over the map, and the next press anywhere closes it without reaching the map: tests close it before they paint. */
+/** The fog menu opens over the map: tests close it before they paint. */
 const menu = (host) => host.locator('.fog-menu');
 async function openFog(host) {
 	if (!(await menu(host).isVisible())) await fogButton(host).click();
 	await expect(menu(host)).toBeVisible();
 }
 async function closeFog(host) {
-	// While it is open a layer over the page catches the next press, which closes it.
-	if (await menu(host).isVisible()) await host.locator('.toolbar-edgemenu-container').click({ position: { x: 5, y: 5 } });
+	// The fog's button opens and closes its menu.
+	if (await menu(host).isVisible()) await fogButton(host).click();
 	await expect(menu(host)).toBeHidden();
 }
 /** Press one of the menu's buttons; the menu closes by itself. */
@@ -380,11 +381,11 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	await download.saveAs(scenePath);
 	expect(JSON.parse(await fs.readFile(scenePath, 'utf8')).fog).toEqual(list);
 
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);
-	await host.getByLabel('Portal Name').fill('Second');
+	await host.getByLabel('Table name').fill('Second');
 	await host.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect.poll(async () => (await state(host)).sessionId).not.toBe(first);
 	await expect.poll(() => inApp(host, ({ ed }) => !!ed)).toBe(true);
@@ -495,11 +496,12 @@ test('a scene load gives a connected player the fog of the file before the first
 		host.getByRole('button', { name: 'Load scene' }).click()
 	]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await elements(ari)).length, { timeout: 60_000 }).toBe(12);
+	// The scene's strokes (Ari's own token is placed on the scene too, M16)
+	await expect.poll(async () => (await elementsOfKind(ari, 'Stroke')).length, { timeout: 60_000 }).toBe(12);
 	const order = await ari.evaluate(() => window.__order);
 	expect(order.filter((e) => e === 'map').length).toBeGreaterThan(0);
-	expect(order.slice(0, 2)).toEqual(['fog clear', 'fog add']);
-	expect(order.indexOf('map')).toBeGreaterThan(order.lastIndexOf('fog add'));
+	expect(order[0]).toBe('fog load');
+	expect(order.filter((e) => e.startsWith('fog'))).toEqual(['fog load']);
 	expect(await fogList(ari)).toEqual(fog);
 });
 
@@ -509,14 +511,14 @@ test('a fog change whose answer is lost to a dropped connection is reported as l
 	const fog = [{ op: 'cover' }, { op: 'erase', width: 60, points: [[100, 100], [300, 100]] }];
 	const file = testInfo.outputPath('drop.json');
 	await fs.writeFile(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [], fog }));
-	// Close the transport right after the first fog operation has been handed to it.
+	// Close the transport right after the fog has been handed to it.
 	await inApp(host, ({ m }) => {
 		const s = m.socket;
 		const send = s.emitWithAck.bind(s);
 		let armed = true;
 		s.emitWithAck = (event, ...args) => {
 			const answer = send(event, ...args);
-			if (event === 'fogAdd' && armed) {
+			if (event === 'fogLoad' && armed) {
 				armed = false;
 				setTimeout(() => s.io.engine.close(), 0);
 			}

@@ -5,12 +5,54 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { MAX_FILE_BYTES } from './files.js';
+import { MOVE_HOLD_MS } from './limits.js';
 import { MAX_SIGNINS, SIGNIN_MS, createSignIns, hashToken } from './signins.js';
 import { PERSON_COOKIE } from './accounts/routes.js';
 import { readCookie, setCookie } from './accounts/oauth.js';
 
 const MAX_BODY_BYTES = 1_100_000;
+/** A room export or import holds the whole room in memory, as text and as values: one at a time, the others refused (M9). */
+const MOVE_BUSY = 'Another room export or import is under way. Try again in a moment.';
+/** The pieces an export is sent in: the slot is held until the last of them is taken. */
+const MOVE_CHUNK = 64 * 1024;
+
+/**
+ * An export's text as a stream that calls `release` once, when it is read to the end, cancelled or failed, or `MOVE_HOLD_MS` after
+ * it starts: a download not taken by then fails, so a reader that stops reading cannot hold every export and import.
+ * @param {string} text @param {() => void} release
+ */
+function releasing(text, release) {
+	const bytes = Buffer.from(text);
+	let at = 0;
+	/** @type {ReturnType<typeof setTimeout>|undefined} */
+	let deadline;
+	let held = true;
+	const done = () => {
+		clearTimeout(deadline);
+		if (held) release();
+		held = false;
+	};
+	return new ReadableStream({
+		start(controller) {
+			deadline = setTimeout(() => {
+				controller.error(new Error('A room export was not taken in time.'));
+				done();
+			}, MOVE_HOLD_MS);
+			deadline.unref?.(); // it keeps no process running
+		},
+		pull(controller) {
+			if (at >= bytes.length) {
+				controller.close();
+				return done();
+			}
+			controller.enqueue(bytes.subarray(at, (at += MOVE_CHUNK)));
+		},
+		cancel: done
+	}, { highWaterMark: 0 }); // a piece is made when it is asked for, so the end is reached when the client takes the last
+}
 /** A copy without the properties that are undefined: a request's JSON never has them. @param {Record<string, any>} o */
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -38,8 +80,15 @@ export function mountApi(handle, base) {
 			const request = new Request(`http://${req.headers.host ?? 'localhost'}${url}`, { method: req.method, headers, body: hasBody ? /** @type {any} */ (req) : undefined, duplex: 'half' });
 			const response = await handle(request, { base, address: req.socket.remoteAddress });
 			res.writeHead(response.status, Object.fromEntries(response.headers));
-			res.end(Buffer.from(await response.arrayBuffer()));
+			// Streamed, so a slow download is read as the client takes it, and one that is dropped cancels the body.
+			if (response.body) await pipeline(Readable.fromWeb(/** @type {any} */ (response.body)), res);
+			else res.end();
 		} catch (e) {
+			if (res.headersSent) {
+				// A client that went away is no error; anything else after the answer began (an export not taken in time) is.
+				if (!['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_UNABLE_TO_PIPE'].includes(/** @type {any} */ (e)?.code)) console.error('Portal API response failed', e);
+				return true;
+			}
 			console.error('Portal API request failed', e);
 			res.writeHead(500, { 'content-type': 'application/json' });
 			res.end('{"ok":false,"error":"Something went wrong."}');
@@ -81,15 +130,16 @@ async function bodyBytes(request, max) {
 const ownOrigin = (request, url) => `${request.headers.get('x-forwarded-proto')?.split(',')[0].trim() === 'https' ? 'https:' : url.protocol}//${url.host}`;
 
 /**
- * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, importBytes: number, accountRoutes?: (request: Request, parts: string[], where: { base: string, origin: string, address?: string }) => Promise<Response|null>, signIns?: ReturnType<typeof createSignIns>, operatorHeader?: () => string }} deps
+ * @param {{ api: (command: string, caller: any, params: Record<string, any>) => Promise<Record<string, any>>, identify: (header: string|null) => Promise<any>, mayUpload: (command: string, caller: any, room: string) => Promise<{ status: number, error: string }|null>, portal: () => Record<string, any>, signInWait: (headers: Headers, address: string|undefined) => number, failedWait: (headers: Headers, address: string|undefined, take: boolean) => number, importBytes: number, accountRoutes?: (request: Request, parts: string[], where: { base: string, origin: string, address?: string }) => Promise<Response|null>, signIns?: ReturnType<typeof createSignIns>, operatorHeader?: () => string }} deps
  *   `mayUpload`: whether the caller may send a picture or a whole room to that table, asked before the body is read;
  *   `signInWait`: the milliseconds a sign-in from that client address must wait (0: none), the hub's address rate limit;
+ *   `failedWait`: the same for a request that identified as nobody and named a credential or a table (`take` counts one);
  *   `signIns`: where the operator's sign-ins are kept (`signins.js`; in memory when none is given);
  *   `operatorHeader`: the `Authorization` value of the operator key, which an operator's sign-in stands for and `identify` checks again;
  *   `importBytes`: the most a room export of this Portal can be (`importLimit`, roomExport.js), what `PUT …/export` reads;
  *   `accountRoutes`: the sign-in's two navigations (accounts/routes.js), where accounts are on
  */
-export function createApiHandler({ api, identify, mayUpload, portal, signInWait, importBytes, accountRoutes, signIns = createSignIns(), operatorHeader = () => '' }) {
+export function createApiHandler({ api, identify, mayUpload, portal, signInWait, failedWait, importBytes, accountRoutes, signIns = createSignIns(), operatorHeader = () => '' }) {
 	/**
 	 * A host link's sign-in: a random token (the cookie) to the `Authorization` value it stands for, which `identify` checks again on
 	 * every request. The value is a credential, so it is kept in memory only and a restart ends these. The operator's sign-ins are
@@ -97,6 +147,8 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 	 * @type {Map<string, { header: string, expires: number }>}
 	 */
 	const logins = new Map();
+	/** Whether a room export or import is under way. */
+	let moving = false;
 	/** @param {Request} request */
 	const tokenOf = (request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
 	/** The sign-in a request's cookie stands for: its token and the `Authorization` value to check again, or null. @param {Request} request @returns {Promise<{ token: string, header: string }|null>} */
@@ -260,6 +312,8 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 	 * @returns {Promise<Response>}
 	 */
 	return async function handle(request, { base = '', address } = {}) {
+		/** Ends this request's hold on the export slot; null when it holds none, or the response's body holds it now. @type {(() => void)|null} */
+		let release = null;
 		try {
 			const url = new URL(request.url);
 			let path = url.pathname;
@@ -293,7 +347,21 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			if (cookie && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}
+			// A credential that does not hold, and a table named with none, may load a table: limited by address (`failedWait`). A site's
+			// or the operator's key is checked in memory and loads nothing, so it never waits for others' refusals.
+			const keyed = /^Bearer dc[os]_/.test(given ?? '');
+			const blocked = keyed ? 0 : failedWait(request.headers, address, false);
+			if (blocked) return reply(429, { ok: false, error: 'Too many requests that were refused from here. Try again in a moment.', retryAfterMs: blocked }, { 'retry-after': String(Math.ceil(blocked / 1000)) });
 			const caller = await identify(given ?? cookie);
+			if (!keyed && caller.kind === 'none' && (given !== null || (parts[0] === 'rooms' && parts.length > 1))) failedWait(request.headers, address, true);
+			// Refused when busy before the body is read and before the table is looked at.
+			if (whole || (request.method === 'GET' && parts[0] === 'rooms' && parts[2] === 'export' && parts.length === 3)) {
+				if (moving) return reply(503, { ok: false, error: MOVE_BUSY, retryAfterMs: 1000 }, { 'retry-after': '1' });
+				moving = true;
+				release = () => {
+					moving = false;
+				};
+			}
 			const denied = picture || whole ? await mayUpload(picture ? 'files.put' : 'rooms.import', caller, parts[1]) : null;
 			if (denied) return reply(denied.status, { ok: false, error: denied.error }, denied.status === 401 ? { 'www-authenticate': 'Bearer' } : {});
 			const max = picture ? MAX_FILE_BYTES : whole ? importBytes : MAX_BODY_BYTES;
@@ -330,7 +398,11 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			const params = routed.command === 'account.signout' ? { ...routed.params, token: personToken } : routed.params;
 			const { status = 200, raw, ...answer } = await api(routed.command, caller, params);
 			// What a command serves as it is (a file, the record's operations, an export) is sent as bytes, never wrapped in JSON.
-			if (raw) return new Response(raw.body, { status, headers: { 'content-type': raw.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+			if (raw) {
+				const body = release && routed.command === 'rooms.export' ? releasing(raw.body, release) : raw.body;
+				if (body !== raw.body) release = null;
+				return new Response(body, { status, headers: { 'content-type': raw.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+			}
 			return reply(status, answer, {
 				...(status === 401 ? { 'www-authenticate': 'Bearer' } : {}),
 				...(routed.command === 'account.signout' && answer.ok ? { 'set-cookie': setCookie(PERSON_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'Strict', secure }) } : {}),
@@ -339,6 +411,8 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		} catch (e) {
 			console.error('Portal request failed', e);
 			return reply(503, { ok: false, error: 'That could not be done right now. Try again in a moment.' });
+		} finally {
+			release?.();
 		}
 	};
 }

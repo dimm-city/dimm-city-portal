@@ -474,6 +474,7 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 		'resolve returns an invalid expression': { resolve: () => ({ expression: 'banana' }) },
 		'resolve returns an over-cap expression': { resolve: () => ({ expression: '51d6' }) },
 		'resolve returns too many sides': { resolve: () => ({ expression: '1d1001' }) },
+		'resolve returns a modifier, which a rule set does not roll: its read totals': { resolve: () => ({ expression: '1d6+2' }) },
 		'resolve returns a non-string note': { resolve: () => ({ expression: '1d6', note: 5 }) },
 		'resolve returns a promise': { resolve: () => Promise.resolve({ expression: '1d6' }) },
 		'read throws': { read: () => { throw new Error('boom'); } },
@@ -536,6 +537,28 @@ describe('a misbehaving ruleset never takes the hub down or changes the state', 
 			}
 		});
 	}
+
+	test('a roll with a modifier at a rule-set table is refused before the rule set is asked, and nothing is logged', async () => {
+		const errors = mock.method(console, 'error', () => {});
+		let asked = 0;
+		const healthy = withState(make());
+		const t = await startHub({ ruleSets: [gameWith({ ...healthy, resolve: (...a) => (asked++, healthy.resolve(...a)) })] });
+		try {
+			const host = await t.connect();
+			const created = await createSession(host, undefined, undefined, 'game');
+			const p = await t.connect();
+			await joinSession(p, created.sessionId, 'Pat');
+			await settle();
+			const err = once(p, 'error');
+			p.emit('requestDiceRoll', { expression: '1d6+3' });
+			assert.equal((await err).message, 'A roll at this table takes no modifier.');
+			await settle(60);
+			assert.deepEqual([asked, errors.mock.callCount(), received(host, 'diceRollResult').length], [0, 0, 0]);
+		} finally {
+			mock.restoreAll();
+			await t.close();
+		}
+	});
 
 	test('a failed roll leaves the state alone and a later good roll sees it', async () => {
 		let breakNow = false;

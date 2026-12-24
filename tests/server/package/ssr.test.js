@@ -40,7 +40,7 @@ test('the package entry imports and Portal renders a placeholder on the server',
 
 	const body = await renderPortal({ config: {} });
 	assert.match(body, /portal-container/);
-	assert.match(body, /class="portal-loading[^"]*" role="status">Loading the portal\.\.\./);
+	assert.match(body, /class="portal-loading[^"]*" role="status">Loading\.\.\./);
 	assert.doesNotMatch(body, /Create/, 'the session form is client-side only');
 });
 

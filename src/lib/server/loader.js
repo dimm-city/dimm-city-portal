@@ -6,6 +6,7 @@
 import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
+/** @typedef {Pick<SessionRecord, 'activeAt'|'autoEndDays'|'autoDeleteDays'|'closed'|'sittingId'|'sittingEnded'|'paused'|'records'>} TableState - what the sweep and the room list decide from */
 
 /**
  * @param {{
@@ -16,11 +17,10 @@ import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
  *   ended: ReturnType<typeof import('./writers.js').createWriters>['ended'],
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   trackWriter: (session: SessionRecord) => void,
- *   persistMeta: (session: SessionRecord) => void,
  *   afterLoad: (session: SessionRecord) => SessionRecord|null
  * }} deps - `afterLoad`: what the hub does with a table just loaded (leaves pressed meanwhile, the empty timer); null when the table is gone by then
  */
-export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, persistMeta, afterLoad }) {
+export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad }) {
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
 	const loads = new Map();
 
@@ -32,17 +32,28 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 	 * @returns {Promise<SessionRecord|null>}
 	 */
 	async function load(sessionId, attempt) {
-		const stored = await storage?.load(sessionId);
-		if (!stored || attempt.abandoned) return null;
-		// What is stored under a key is that key's table only: an API table's files are never another id's table.
-		if ((stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
-		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
-		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
-		const session = restore(sessionId, { ...stored, record });
+		const session = await readStored(sessionId);
+		if (!session || attempt.abandoned) return null;
+		// The record a close discarded, and an acknowledged one, are removed then; one whose removal failed goes now.
+		const gone = [...session.records].filter(([, rec]) => rec.state === 'acknowledged').map(([sitting]) => sitting);
+		if (session.closed?.discarded && session.closed.sitting) gone.push(session.closed.sitting);
+		for (const sitting of gone) storage?.removeRecord?.(sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 		sessions.set(sessionId, session);
 		trackWriter(session);
-		if (typeof stored.meta.sittingId !== 'string' || typeof stored.meta.generation !== 'string') persistMeta(session);
 		return afterLoad(session);
+	}
+
+	/**
+	 * A session as storage holds it, made from its files but not put in memory. Null when storage has none; rejects when it cannot be read.
+	 * @param {string} sessionId
+	 */
+	async function readStored(sessionId) {
+		const stored = await storage?.load(sessionId);
+		// What is stored under a key is that key's table only: an API table's files are never another id's table.
+		if (!stored || (stored.meta?.api === true) !== admin.rooms.has(sessionId)) return null;
+		const current = new Map(stored.meta.records ?? []).get(stored.meta.sittingId);
+		const record = current && current.state !== 'acknowledged' ? await storage?.loadRecord?.(sessionId, stored.meta.sittingId) : null;
+		return restore(sessionId, { ...stored, record });
 	}
 
 	/** An id the hub may look for in storage: a browser's table has 16 characters; the others are the tables a site opened. @param {string} id */
@@ -82,5 +93,23 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		return loadingOf(sessionId);
 	}
 
-	return { loads, fetchSession, loadingOf, loadable };
+	/**
+	 * Where a table stands, as its stored small fields say, read without loading it: no part, snapshot, log or record is read and the
+	 * hub keeps nothing of it, so a look at every table (the sweep, the list) holds none and counts none against the limits. One in
+	 * memory is that one. Null when there is none; rejects when storage cannot be read.
+	 * @param {string} sessionId
+	 * @returns {Promise<TableState|null>}
+	 */
+	async function peekSession(sessionId) {
+		await opening.get(sessionId);
+		const live = sessions.get(sessionId);
+		if (live) return live;
+		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
+		const meta = await storage.loadMeta(sessionId);
+		if (!meta || (meta.api === true) !== admin.rooms.has(sessionId)) return null;
+		const { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused } = meta;
+		return { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, records: new Map(meta.records) };
+	}
+
+	return { fetchSession, peekSession, loadingOf, loadable };
 }

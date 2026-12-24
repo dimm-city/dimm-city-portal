@@ -345,7 +345,7 @@ describe('authenticate: seats', () => {
 			const cy = await connectAs(t, 'cy');
 			const failed = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await failed).message, /not allowed to create/);
+			assert.match((await failed).message, /not allowed to create a table/);
 			await settle();
 			assert.equal(received(cy, 'sessionCreated').length, 0);
 
@@ -443,7 +443,7 @@ describe('authenticate: seats', () => {
 			await settle();
 			const roster = received(host, 'playersUpdated').at(-1)[0];
 			assert.ok(received(host, 'playersUpdated').length > beforeLeave);
-			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token' }]);
+			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token', guest: false }]);
 			assert.equal(received(tab2, 'rejoinFailed').length, 1, 'the other tab is sent back to the form');
 			assert.equal(received(bo, 'rejoinFailed').length, 0, 'the tab that left is told nothing');
 			// both are unbound: they can no longer act in the session
@@ -480,7 +480,7 @@ describe('authenticate: seats', () => {
 			const late = await connectAs(t, 'bo');
 			const err = once(late, 'error');
 			late.emit('joinSession', { sessionId: created.sessionId });
-			assert.equal((await err).message, 'Invalid portal ID');
+			assert.equal((await err).message, 'That table has ended.');
 		} finally {
 			await t.close();
 		}
@@ -645,7 +645,7 @@ describe('authenticate: seats', () => {
 			const late = await t.connect({ token: 'late' });
 			const full = once(late, 'error');
 			late.emit('joinSession', { sessionId: created.sessionId });
-			assert.equal((await full).message, 'This session is full.');
+			assert.equal((await full).message, 'This table is full.');
 			const again = await t.connect({ token: '7' });
 			assert.equal((await joinSession(again, created.sessionId)).rejoined, true);
 		} finally {
@@ -781,7 +781,7 @@ describe('what a hook may throw, and who owns the user', { timeout: 60000 }, () 
 			const cy = await connectAs(t, 'cy');
 			const refused = once(cy, 'error');
 			cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-			assert.match((await refused).message, /not allowed to create/, 'the hook says cy cannot create');
+			assert.match((await refused).message, /not allowed to create a table/, 'the hook says cy cannot create');
 			const ada = await connectAs(t, 'ada');
 			const created = await createSession(ada);
 			assert.equal(created.player.name, 'Ada');
@@ -881,7 +881,7 @@ describe('connection state recovery with a hook', { timeout: 30000 }, () => {
 			c.emit('leaveSession');
 			const refused = once(c, 'error');
 			c.emit('createSession', { name: 'X', player: { name: 'Mallory' } });
-			assert.match((await refused).message, /not allowed to create/, 'still the hook user, who cannot create');
+			assert.match((await refused).message, /not allowed to create a table/, 'still the hook user, who cannot create');
 		} finally {
 			c.close();
 			await t.close();
@@ -964,7 +964,7 @@ describe('authenticate: guests', () => {
 					const guest = await t.connect({ token: 'expired-or-missing' });
 					const refused = once(guest, 'error');
 					guest.emit('createSession', { name: 'Guest table', player: { name: 'Gus' } });
-					assert.equal((await refused).message, 'You are not allowed to create a portal.');
+					assert.equal((await refused).message, 'You are not allowed to create a table.');
 					await settle();
 					assert.equal(received(guest, 'sessionCreated').length, 0);
 					assert.deepEqual(sessionRooms(t), [], 'no session was made');
@@ -1001,7 +1001,7 @@ describe('authenticate: guests', () => {
 					const cy = await connectAs(t, 'cy');
 					const refused = once(cy, 'error');
 					cy.emit('createSession', { name: 'X', player: { name: 'Cy' } });
-					assert.match((await refused).message, /not allowed to create/);
+					assert.match((await refused).message, /not allowed to create a table/);
 					const ada = await connectAs(t, 'ada');
 					assert.equal((await createSession(ada)).player.name, 'Ada');
 				} finally {
@@ -1184,7 +1184,7 @@ describe('authenticate: guests', () => {
 				assert.equal(c.recovered, true);
 				assert.equal(c.names.includes('rejoinFailed'), !stillValid);
 				c.names.length = 0;
-				ada.emit('sendChat', { text: 'for the table only' });
+				ada.emit('sendChat', { op: crypto.randomUUID(), text: 'for the table only' });
 				await settle(200);
 				// a refused seat is not in the room, the user's own seat is
 				assert.deepEqual(
@@ -1225,7 +1225,7 @@ describe('authenticate: guests', () => {
 				await settle(150);
 				assert.equal(c.recovered, true);
 				c.names.length = 0;
-				host.emit('sendChat', { text: 'for the table only' });
+				host.emit('sendChat', { op: crypto.randomUUID(), text: 'for the table only' });
 				await settle(200);
 				assert.deepEqual(c.names.filter((e) => e === 'chatMessage'), [], 'a connection with no seat got the chat');
 			} finally {
@@ -1292,7 +1292,7 @@ describe('authenticate: guests', () => {
 				const settled = once(c, answer === 'refuse' ? 'connect_error' : 'connect', 8000);
 				c.io.engine.close();
 				await settle(150);
-				ada.emit('sendChat', { text: 'said while Bo was away' });
+				ada.emit('sendChat', { op: crypto.randomUUID(), text: 'said while Bo was away' });
 				await settled;
 				await settle(250);
 				const chats = (names) => names.filter((e) => e === 'chatMessage').length;
@@ -1313,7 +1313,7 @@ describe('authenticate: guests', () => {
 				assert.deepEqual(wire.filter((e) => e === 'playersUpdated'), [], `${answer}: no roster on the wire`);
 				if (answer === 'guest') {
 					const posted = await post(c, placeToken('guest-thing'));
-					c.emit('sendChat', { text: 'I am Bo' });
+					c.emit('sendChat', { op: crypto.randomUUID(), text: 'I am Bo' });
 					await settle(200);
 					assert.equal(posted.ok, false, 'a guest connection acted as the seat of the user');
 					assert.deepEqual(received(ada, 'chatMessage').map((a) => a[0].text), ['said while Bo was away']);

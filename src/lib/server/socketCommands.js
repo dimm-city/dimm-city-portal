@@ -20,11 +20,12 @@ const wire = ({ status: _status, ...answer }) => answer;
  *   api: (command: string, caller: Caller, params: Record<string, any>) => Promise<Record<string, any>>,
  *   context: (socket: import('socket.io').Socket) => { session: SessionRecord, player: PlayerRecord }|null,
  *   show: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
+ *   hide: (session: SessionRecord, caller: Caller, target: unknown) => Record<string, any>,
  *   rules: { hostCommands: import('./rateLimit.js').Rule|null, playerCommands: import('./rateLimit.js').Rule|null }
  * }} deps - `api`: the hub's one entry; `context`: the seat a socket is bound to (roomSockets.js); `show`: a player's one-time
  *   Show of their own sheet (`showTarget`, roomSockets.js), held to the seat's command limit as every API command is (`writeOp`)
  */
-export function createCommandHandlers({ api, context, show, rules }) {
+export function createCommandHandlers({ api, context, show, hide, rules }) {
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerCommands({ socket, on, callerOf }) {
 		/**
@@ -38,7 +39,7 @@ export function createCommandHandlers({ api, context, show, rules }) {
 			on(event, (...args) => {
 				const ack = args.at(-1); // an event with no payload has the ack first
 				const ctx = context(socket);
-				if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 				const payload = isPlainObject(args[0]) ? args[0] : {};
 				api(name, callerOf(ctx), { ...shape(payload, ctx.session), room: ctx.session.sessionId }).then((answer) => reply(ack, short(wire(answer))));
 			});
@@ -74,13 +75,26 @@ export function createCommandHandlers({ api, context, show, rules }) {
 		through('itemDelete', 'items.delete');
 		// The host gives one of the sitting's prepared gifts to a present participation.
 		through('giftGive', 'gifts.give');
+		// The host takes a player's seat away (the Players dialog's Remove).
+		through('seatDelete', 'seats.delete');
+		// A browser's table: the host lets a person they removed back in, and locks or unlocks the table.
+		through('seatReadmit', 'seats.readmit');
+		through('tableLock', 'rooms.lock');
 		// A player shows their own sheet, once, to the seats connected now: not a command of the API, nothing is stored.
 		on('targetShow', (payload, ack) => {
 			const ctx = context(socket);
-			if (!ctx) return reply(ack, { ok: false, error: 'Not in a session.' });
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
 			if (wait) return reply(ack, refusal(wait));
 			reply(ack, show(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
+		});
+		// The owner hides a sheet they showed: the other seats drop it at once.
+		on('targetHide', (payload, ack) => {
+			const ctx = context(socket);
+			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
+			const wait = seatWait(ctx.player, 'api', ctx.player.host ? rules.hostCommands : rules.playerCommands);
+			if (wait) return reply(ack, refusal(wait));
+			reply(ack, hide(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
 		});
 		// A seat's owner corrects a tracked value of a participation of its own.
 		through('valuesCorrect', 'values.correct');

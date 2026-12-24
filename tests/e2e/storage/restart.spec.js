@@ -22,7 +22,7 @@ process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 test.use({ hubOptions: { ruleSets: [dimmCity], storage: createFileStorage(dir) } });
 
 const RESTARTED = /loaded again on the server/i;
-const RESTARTED_TEXT = 'The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.';
+const RESTARTED_TEXT = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
 
 async function table(participant, app) {
 	const host = await participant('host');
@@ -74,7 +74,7 @@ test('after a reload the seat survives a reconnect, though the payload carries n
 	await app.restartHub();
 	await expect.poll(async () => (await toasts(bo)).some((t) => RESTARTED.test(t))).toBe(true);
 	await expect.poll(async () => (await state(bo)).inSession).toBe(true);
-	await expect(bo.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+	await expect(bo.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
 	expect((await state(bo)).sessionId).toBe(id);
 	await drawStroke(host, [[300, 500], [400, 550]]);
 	await expectSameCanvas([host, ari, bo], (await elements(host)).length);

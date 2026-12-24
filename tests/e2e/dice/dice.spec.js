@@ -32,16 +32,64 @@ function hubClockFrom(at) {
 test('the front page opens a table with no rule set and plain dice; picking an installed rule set gives its dice', async ({ participant, app }) => {
 	const plain = await participant('plain');
 	const plainId = await createSession(plain, app.url, 'Dana', 'Plain Game');
-	expect(await inApp(plain, ({ m, g }) => [g(m.ruleSet), g(m.diceOptions)])).toEqual([null, [{ label: '1d20', value: '1d20' }]]);
+	expect(await inApp(plain, ({ m, g }) => [g(m.ruleSet), g(m.diceOptions).map((o) => o.value)])).toEqual([
+		null,
+		['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']
+	]);
 	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: plainId })).ruleset).toBeNull();
 
 	const dc = await participant('dc');
 	await dc.goto(app.url);
 	await expect(dc.getByLabel('Rule set for a new table')).toHaveValue('');
-	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['None (plain dice)', 'dimm-city']);
+	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['No rule set (plain dice)', 'Dimm City']);
+	await expect(dc.getByLabel('Rule set for a new table').locator('option').last()).toHaveAttribute('value', 'dimm-city'); // shown by its title, picked by its name (Minor 3)
+	// What the pick does, and where sheets and gifts come from: a table opened here has none (B1).
+	await expect(dc.getByLabel('Rule set for a new table')).toHaveAccessibleDescription(/gives the table its dice.*sheets and gifts are put on a table by a site that runs it or by the operator, not here/);
 	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
 	expect(await inApp(dc, ({ m, g }) => g(m.diceOptions).map((o) => o.label))).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
 	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: dcId })).ruleset.name).toBe('dimm-city');
+});
+
+test('with no rule set the dice menu offers d4 to d100 and how many, and rolls that through the hub', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = host.locator('.dice-menu');
+	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
+	await menu.getByLabel('How many dice').selectOption('3');
+	await expect(menu.getByRole('button')).toHaveText(['3d4', '3d6', '3d8', '3d10', '3d12', '3d20', '3d100']);
+	await menu.getByRole('button', { name: '3d6', exact: true }).click();
+	// The hub rolled three six-sided dice, and the other seat is told
+	await expect.poll(async () => (await toasts(ari)).find((t) => t.startsWith('Dana rolled 3d6')), { timeout: 45_000 }).toMatch(/^Dana rolled 3d6: [1-6] \+ [1-6] \+ [1-6] = \d+/);
+});
+
+test('with no rule set the dice menu takes a modifier, sent with the roll and told in its sentence; a rule set\'s menu has none (M28)', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	const menu = host.locator('.dice-menu');
+	await menu.getByLabel('How many dice').selectOption('2');
+	const field = menu.getByLabel('Modifier');
+	await expect(field).toHaveAccessibleDescription('A whole number added to the total, such as 3 or -1.');
+	// Not a whole number: told at the field, and nothing is rolled
+	await field.fill('2.5');
+	await menu.getByRole('button', { name: '2d6', exact: true }).click();
+	await expect(field).toHaveAccessibleDescription(/Enter a whole number from -1000 to 1000, or leave it empty\./);
+	await expect(field).toHaveAttribute('aria-invalid', 'true');
+	await field.fill('-1');
+	await expect(menu.getByRole('button', { name: '2d6-1', exact: true })).toBeVisible();
+	await field.fill('3');
+	await menu.getByRole('button', { name: '2d6+3', exact: true }).click();
+	await expect.poll(async () => (await toasts(ari)).find((t) => t.startsWith('Dana rolled 2d6+3')), { timeout: 45_000 }).toMatch(/^Dana rolled 2d6\+3: [1-6] \+ [1-6] \+ 3 = \d+\./);
+
+	const dc = await participant('dc');
+	await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
+	await dc.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await expect(dc.locator('.dice-menu').getByLabel('Modifier')).toHaveCount(0);
 });
 
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', { tag: '@smoke' }, async ({
@@ -57,7 +105,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// The menu's buttons exist in the page once the menu has been opened.
 	for (const page of [ari, bo]) {
-		await page.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Lucid', exact: true })).toBeVisible();
 		await recordDiceButtons(page);
 	}
@@ -65,7 +113,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// A roll is shown when the dice settle, or after 6 seconds when they cannot; on a busy
 	// machine that takes longer.
-	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: (${OUTCOMES}) \\(\\d+\\), kept \\d+ of \\d+, \\d+\\.`);
+	const shape = new RegExp(`^Ari rolled Lucid(?: \\(.*?\\))?: \\d+, \\d+, kept \\d+\\. (${OUTCOMES})\\.`);
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
 	for (const page of [host, ari, bo]) {
 		await expect.poll(async () => (await rolled(page)).length, { timeout: 45_000 }).toBeGreaterThan(0);
@@ -84,9 +132,8 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	expect(changes.at(-1).disabled).toBe(false);
 	expect(await diceButtonChanges(bo)).toEqual([]);
 
-	// The roll is in the recent list.
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Ari');
-	await expect(bo.getByRole('list', { name: 'Recent rolls' })).toContainText('Lucid');
+	// The roll is in the recent list, in the toast's own words (Minor 6).
+	await expect(bo.getByRole('list', { name: 'Recent rolls' }).getByRole('listitem').first()).toHaveText((await rolled(bo))[0]);
 });
 
 test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
@@ -116,7 +163,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 		};
 		find();
 	});
-	await host.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
 	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
 	await expect(host.locator('.dice-container.rolling')).toHaveCount(0, { timeout: 15_000 });
@@ -147,7 +194,7 @@ test('a roll shows the roller\'s name as text: a name with markup runs nothing',
 	await joinSession(mark, app.url, id, name);
 	await joinSession(bo, app.url, id, 'Bo');
 
-	await mark.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+	await mark.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await mark.getByRole('button', { name: 'Lucid', exact: true }).click();
 
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
@@ -336,7 +383,7 @@ for (const how of ['reload', 'reconnect']) {
 		// Held back: the roll is not listed and the dice control has not been told what it made next.
 		expect((await state(ari)).diceRolls).toEqual([]);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
-		await ari.getByRole('button', { name: 'Roll Dice', exact: true }).click();
+		await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await expect(ari.locator('.dice-menu .pending')).toHaveCount(0);
 
 		// Listed: it is what a revealed roll sets.
@@ -598,9 +645,24 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 test('the open dice tray has a heading, a solid surface and no loose button name', async ({ participant, app }) => {
 	const page = await participant('tray');
 	await createSession(page, app.url, 'Dana', 'Tray');
-	await page.getByRole('button', { name: 'Roll Dice' }).click();
+	await page.getByRole('button', { name: 'Roll dice' }).click();
 	const tray = page.locator('.toolbar-edgemenu', { has: page.locator('.dice-menu') });
 	await expect(tray.getByRole('heading', { name: 'Roll dice' })).toBeVisible();
 	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
+});
+
+test('under reduced motion no dice tumble: the result is shown without them', async ({ participant, app }) => {
+	const host = await participant('host', { reducedMotion: 'reduce' });
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.locator('.dice-container')).toHaveCount(1);
+	await host.evaluate(() => {
+		window.__tumbled = false;
+		const container = document.querySelector('.dice-container');
+		new MutationObserver(() => container.classList.contains('rolling') && (window.__tumbled = true)).observe(container, { attributes: true });
+	});
+	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await host.getByRole('button', { name: '1d20', exact: true }).click();
+	await expect.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length).toBe(1);
+	expect(await host.evaluate(() => window.__tumbled)).toBe(false);
 });

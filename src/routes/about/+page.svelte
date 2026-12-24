@@ -1,46 +1,29 @@
 <svelte:head>
-	<title>Dimm City Portal</title>
+	<title>About · Dimm City Portal</title>
 </svelte:head>
+<main>
 <h1><small>About the</small>Dimm City Portal</h1>
 <section>
 	<p>
-		Welcome to the <strong>Dimm City Portal</strong>, an innovative, open-source platform designed
-		for enthusiasts and players of tabletop roleplaying games (TTRPGs). The portal makes it easy to
-		play your favorite TTRPG adventures directly in your web browser—no complicated setups or
-		subscriptions required.
+		The <strong>Dimm City Portal</strong> is a shared table in the browser for any tabletop roleplaying game. The host opens
+		a table and sends the players its link; there is nothing to install.
 	</p>
 
-	<h3>Check out the demo</h3>
+	<h2>At the table</h2>
 	<ul>
-		<li>
-			<strong>Web-Based Gameplay:</strong> Enjoy your favorite TTRPGs directly in your web browser, eliminating
-			the need for additional software or installations.
-		</li>
-		<li>
-			<strong>Seamless Multiplayer:</strong> Invite friends to join your gaming sessions with effortless
-			multiplayer support for an engaging, collaborative experience.
-		</li>
-		<li>
-			<strong>User-Friendly Interface:</strong> Navigate through an intuitive interface designed to keep
-			the focus on the adventure, not the technology.
-		</li>
+		<li>A shared board: the host draws, writes and puts pictures on it, and each player moves their own token.</li>
+		<li>Fog of war, which the host paints over the board and takes away again.</li>
+		<li>Dice, and the recent rolls for everyone to see.</li>
+		<li>Chat, and handouts the host shows to everyone or to one player.</li>
+		<li>Save scene and Load scene, which keep the host's preparation between sessions.</li>
 	</ul>
 
-	<h3>Join the Adventure</h3>
+	<h2>Get involved</h2>
 	<p>
-		Dive into a new realm of TTRPG experiences with Dimm City Portal. Whether you're a seasoned
-		player or new to the world of roleplaying games, our platform offers a seamless and enjoyable
-		way to embark on your next adventure.
+		The Portal is open source. Ideas, bug reports and changes are welcome on
+		<a href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">GitHub</a>.
 	</p>
-
-	<h3>Get Involved</h3>
-	<p>
-		Dimm City Portal is an open-source project driven by a passionate community. We're always
-		looking for new contributors to help improve and expand the platform. Whether you're a
-		developer, designer, or simply a TTRPG enthusiast with ideas, we'd love to hear from you!
-	</p>
-	<h3>Meet Our Contributors ✨</h3>
-	<p>We are proud to showcase the amazing people who make Dimm City Portal possible:</p>
+	<h2>Contributors</h2>
 	<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 	<table>
 		<tbody>
@@ -86,7 +69,7 @@
 		> specification. Contributions of any kind are welcome!
 	</p>
 
-	<h3>License</h3>
+	<h2>License</h2>
 	<p>
 		Dimm City Portal is licensed under the MIT License. See the
 		<a
@@ -95,8 +78,13 @@
 		> file for details.
 	</p>
 </section>
+</main>
 
 <style>
+	main {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+	}
 	section {
 		margin-inline: var(--dc-space-md);
 		margin-block-end: var(--dc-space-md);
@@ -107,7 +95,7 @@
 		text-align: center;
 		margin-block: var(--dc-space-lg);
 	}
-	h3 {
+	h2 {
 		margin-block: var(--dc-space-md);
 	}
 

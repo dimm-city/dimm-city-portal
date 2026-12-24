@@ -10,8 +10,7 @@ import {
 	inApp,
 	joinSession,
 	state,
-	toasts
-} from '../helpers/portal.js';
+	toasts, invited } from '../helpers/portal.js';
 
 test('create and join: names, no password, address bar', { tag: '@smoke' }, async ({ participant, app }) => {
 	const host = await participant('host');
@@ -24,16 +23,16 @@ test('create and join: names, no password, address bar', { tag: '@smoke' }, asyn
 
 	const form = await participant('form');
 	await form.goto(app.url);
-	await expect(form.getByLabel('Portal Name')).toBeVisible();
+	await expect(form.getByLabel('Table name')).toBeVisible();
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 
 	// No password in join mode either.
 	await form.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect(form.getByLabel('Portal ID')).toHaveValue(id);
+	await expect.poll(() => invited(form)).toBe(id);
 	await expect(form.locator('input[type=password]')).toHaveCount(0);
 });
 
-test('the roster is the same on every client and local profile fields survive joining', async ({
+test('the roster is the same on every client and the player is the hub’s seat', async ({
 	participant,
 	app
 }) => {
@@ -53,9 +52,6 @@ test('the roster is the same on every client and local profile fields survive jo
 			.toEqual(['Ari', 'Bo', 'Dana']);
 	}
 	const mine = (await state(ari)).player;
-	expect(mine.token).toBeTruthy();
-	expect(mine.characters).toBeTruthy();
-	expect(mine.diceThemeConfig).toBeTruthy();
 	expect(mine.name).toBe('Ari');
 	expect(mine.id).toBeTruthy();
 });
@@ -73,7 +69,7 @@ test('the host reloads and keeps the seat and the canvas', { tag: '@smoke' }, as
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
 	await expect.poll(async () => await elements(host)).toEqual(before);
-	await expect(host.getByRole('button', { name: 'End Session' })).toBeVisible();
+	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
 });
 
 test('save a scene, end the session, load it into a new one', async ({ participant, app }, testInfo) => {
@@ -99,9 +95,9 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
 
-	await host.getByRole('button', { name: 'End Session' }).click();
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
-	await expect(ari.getByLabel('Your Name')).toBeVisible();
+	await host.getByRole('button', { name: 'End session' }).click();
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect((await state(ari)).credentials).toEqual([]);
 	expect((await state(ari)).url).toBe('/');
 
@@ -119,7 +115,8 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, second, 'Bo');
-	await expectSameCanvas([host, bo], 2);
+	// The two strokes and Bo's token, placed on the loaded scene (M16)
+	await expectSameCanvas([host, bo], 3);
 	// A loaded scene gets new element ids, so compare positions.
 	const places = (list) =>
 		list
@@ -127,6 +124,31 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 			.map(({ x, y, w, h }) => [x, y, w, h])
 			.sort((a, b) => a[0] - b[0]);
 	expect(places(await elements(bo))).toEqual(places(strokes));
+});
+
+test('a loaded scene is shown whole on the host\'s window, wherever the view was (M27)', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Old scene');
+	await inApp(host, ({ ed }) => {
+		const Mat33 = ed.viewport.transform.constructor;
+		ed.viewport.resetTransform(new Mat33(1, 0, -5000, 0, 1, -5000, 0, 0, 1));
+		ed.queueRerender();
+	});
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
+	await expect.poll(async () => (await elements(host)).length).toBe(3);
+	await expect
+		.poll(() =>
+			inApp(host, ({ ed }) => {
+				const { width, height } = ed.getRootElement().getBoundingClientRect();
+				return ed.image.getAllElements().filter((c) => !c.isBackground()).every((c) => {
+					const box = c.getBBox();
+					const [a, b] = [ed.viewport.canvasToScreen(box.topLeft), ed.viewport.canvasToScreen(box.bottomRight)];
+					return a.x >= 0 && a.y >= 0 && b.x <= width && b.y <= height;
+				});
+			})
+		)
+		.toBe(true);
 });
 
 test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image reach everyone', async ({
@@ -145,8 +167,10 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, (await state(host)).sessionId, 'Bo');
-	await expectSameCanvas([host, bo], 3);
-	const seen = await elements(bo);
+	// The file's three and Bo's token, placed on the loaded scene (M16), which the rest leaves out
+	await expectSameCanvas([host, bo], 4);
+	const token = (await state(bo)).player.tokenComponentId;
+	const seen = (await elements(bo)).filter((e) => e.id !== token);
 	expect(seen.map((e) => e.kind).sort()).toEqual(['ImageComponent', 'Stroke', 'TextComponent']);
 	const of = (kind) => seen.find((e) => e.kind === kind);
 	expect(of('Stroke')).toMatchObject({ x: 448, y: 199 });
@@ -158,11 +182,15 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 	expect(saved.elements.map((e) => e.name)).toEqual(['stroke', 'text', 'image-component']);
 	expect(saved.elements[1].data.style).toEqual({ size: 32, fontFamily: 'sans-serif', renderingStyle: { fill: '#803380' } });
 	for (const page of [host, bo]) {
-		const arrived = await inApp(page, ({ ed }) =>
-			ed.image
-				.getAllElements()
-				.map((e) => e.serialize())
-				.sort((a, b) => a.zIndex - b.zIndex)
+		const arrived = await inApp(
+			page,
+			({ ed }, tokenId) =>
+				ed.image
+					.getAllElements()
+					.filter((e) => e.getId() !== tokenId)
+					.map((e) => e.serialize())
+					.sort((a, b) => a.zIndex - b.zIndex),
+			token
 		);
 		expect(arrived.map((e) => e.name)).toEqual(saved.elements.map((e) => e.name));
 		// A picture of an old scene file is put as a file of the table when it is loaded, and the board names the file.

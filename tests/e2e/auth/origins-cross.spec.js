@@ -18,8 +18,8 @@ test('a page on localhost whose hub is on 127.0.0.1 is refused and its user is t
 }) => {
 	const page = await participant('stranger');
 	await page.goto(app.url.replace('127.0.0.1', 'localhost'));
-	await expect(page.getByText('The portal hub refused the connection: Origin not allowed.')).toBeVisible();
-	await expect(page.getByText('Cannot reach the portal hub')).toHaveCount(0);
+	await expect(page.getByText('The server refused the connection: Origin not allowed.')).toBeVisible();
+	await expect(page.getByText('Cannot reach the server')).toHaveCount(0);
 	expect(await inApp(page, ({ m }) => m.socket.connected)).toBe(false);
 });
 

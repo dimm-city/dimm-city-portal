@@ -55,13 +55,13 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   and `types.js`.
 
 `options`:
-- `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md).
+- `ruleSets` (default none): the installed rule sets (dice, actions, views), see 4.7 and [rulesets.md](rulesets.md). People are
+  shown a rule set by its `title` (its `name` when it has none): the hub sends `title` with each in `GET /portal`'s `ruleSets` and
+  in a seat's `ruleset`, and the front page's and the table manager's lists show it.
 - `emptySessionTtlMs` (default 2 hours): how long a session with no connected sockets survives.
 - `storage` (default none): where sessions are kept so they survive a restart, see 4.5. An object with the
-  functions `load`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
-  `createPortalServer` throw. It may also have `setHeld(isHeld)`, which the hub calls once, when it is made:
-  `isHeld(id)` says whether the hub holds that session (in memory or being loaded), and a storage that deletes
-  sessions by itself must leave those alone; storages without it are accepted. Without `storage` the hub is in memory only. `createFileStorage(directory, { retentionMs })`
+  functions `load`, `loadMeta`, `saveMeta`, `appendCommand`, `saveSnapshot` and `remove`; anything else makes
+  `createPortalServer` throw. Without `storage` the hub is in memory only. `createFileStorage(directory)`
   is exported next to `createPortalServer`.
 - `maxCommands` (default 10000): number of retained commands (those after the snapshot, see 4.3)
   at which new commands are refused.
@@ -79,7 +79,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   `Origin` (a `<script src>` on any site sends it) and would let that site in.
 - `guestsCanCreate` (default `true`): only `false` turns it off. With `false` a connection that has no user (the hook
   answered `{ guest: true }`, or there is no hook) is refused `createSession` with the message a user without
-  `canCreate` gets ("You are not allowed to create a portal."), and no session is made; it joins sessions as before.
+  `canCreate` gets ("You are not allowed to create a table."), and no session is made; it joins sessions as before.
   Users are not affected (`canCreate` decides for them).
 - `authenticate(handshake)` (default none): called once per connection with
   `{ headers, auth, query, address }`, may be async, returns `{ id, name, canCreate }`, `{ guest: true }`
@@ -123,7 +123,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage` together, per seat |
   | `diceRolls` | burst 10, 1 a second | `requestDiceRoll`, per seat |
   | `chat` | burst 10, 1 every 2 seconds | `sendChat`, per seat |
-  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, per host seat |
+  | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad`, per host seat |
   | `playerShare` | 0.25 | a player seat's part of `maxCommands` and of `maxLogBytes` |
   | `address` | `handshake => handshake.address` | how the client address of a connection is found |
 
@@ -224,7 +224,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
   **Every other handler takes the session and the player from `socket.data`, never from the
   payload.** A socket with no `socket.data.sessionId` is not in a session.
 - One player may have several sockets (two tabs). Track a connection count per player.
-- The server stores only `{ id, name, host, secretHash, userId, person, personSecret, tokenComponentId, diceState, connections, sequences }`
+- The server stores only `{ id, name, host, secretHash, userId, person, personSecret, tokenComponentId, tokenScene, diceState, connections, sequences }`
   per player (`person` and `personSecret` are the person the seat's invite secret stands for and the secret hash it was remembered under, see "Who a seat's holder is" below; `diceState` is the ruleset's state for that seat, see 4.7; `sequences` is the seat's
   command numbering, see 4.3; `userId` is the site's user id, only with `authenticate`, see below).
   It never stores or echoes other client-supplied player fields.
@@ -254,20 +254,26 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 ### 4.2 Shapes
 
 ```
-PublicPlayer = { id, name, connected, tokenComponentId }
+PublicPlayer = { id, name, connected, tokenComponentId, guest? }
                                                   // connected = at least one socket bound;
-                                                  // tokenComponentId = the player's token element, null when none (always null for the host)
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
+                                                  // tokenComponentId = the player's token element, null when none (always null for the host);
+                                                  // guest = the seat has no user (not signed in, no site's user), in the host's roster only
+                                                  // (join payload and playersUpdated): the host's Remove question needs it; nobody else is told
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
-                                                  // fog = the whole fog list in order (4.8)
+                                                  // fog = the whole fog list in order (4.8); locked = the host has locked the table;
+                                                  // removed = [{ seat, name }], the people the host removed (host only, 4.4)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret?,                                         // the recipient's rejoin secret: only when the seat was just made
+                 tokenWanted?,                                    // true: a player seat with no token on the scene the host last loaded (4.7a)
                  epoch,                                           // random; new each time the session is created or loaded into memory
                  now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
                  rejoined: boolean,
                  limits: { maxCommandBytes },
+                 zSlot, zSlots,                                   // this page's z-index class: the smallest number no other page
+                                                                  // bound to the table has now, of zSlots (2048), freed when it goes
                  snapshotWanted?: true                            // host only, present while a snapshot is wanted
                }
 Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
@@ -292,11 +298,12 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 
 | Event | Payload | Result |
 |---|---|---|
-| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed Session'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
-| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. Unknown id, or the session already has 64 players: `error({ message })`. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
+| `createSession` | `{ name, player: { name } }` | caller gets `sessionCreated(JoinPayload)`. Session name falls back to `'Unnamed table'`. With `authenticate`: `error` when the user's `canCreate` is `false`; the host's name is the hook's. Over the session cap: `error({ message, action: 'createSession' })` and no session is made. Over the address's rate: `error({ message, action, retryAfterMs })` (4). |
+| `tableName` | `{ sessionId }`, ack | The name of the table an invite link names, before joining, and nothing else: `{ ok: true, name }`; an id no table has, or an API table's: `{ ok: false, error: 'No table has that ID.' }`; a browser's table that has ended: `{ ok: false, error: 'That table has ended.' }`. Counted against the address's `joinSession` rate (over it: `{ ok: false, error, retryAfterMs }`). The form of an invite link asks it once connected and is titled "Join <name>"; a refusal is shown at the Table ID field at once. |
+| `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A user the host removed from a browser's table, asking for a new seat: `error({ message: 'The host removed you from this table.' })`; anyone asking for a new seat at a browser's table its host has locked: `error({ message: 'This table is locked. Ask the host to let you in.' })`. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
-| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. |
-| `pauseSitting`, `resumeSitting` | none, ack | Host only. Pause freezes the generation: `postCommand`, `sendChat`, `requestDiceRoll` and the fog events are refused (`The sitting is paused.`) until Resume. Resume keeps the sitting id and makes a new generation. Both are stored, then every socket in the room gets `sittingChanged({ sitting, generation, paused })` and the ack is `{ ok: true, sitting, generation, paused }`. Pausing a paused sitting, resuming one that is not paused, a Resume on a table a site runs (the site resumes it), and any non-host get `{ ok: false, error }`. |
+| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("the table is deleted with its board, chat and rolls") and offers Save and end, which downloads the board as a scene file and then ends, beside End without saving and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept by whoever runs it. |
+| `pauseSitting`, `resumeSitting` | none, ack | Host only. Pause freezes the generation: `postCommand`, `sendChat`, `requestDiceRoll` and the fog events are refused (`The session is paused.`) until Resume. Resume keeps the sitting id and makes a new generation. Both are stored, then every socket in the room gets `sittingChanged({ sitting, generation, paused })` and the ack is `{ ok: true, sitting, generation, paused }`. Pausing a paused sitting, resuming one that is not paused, a Resume on a table a site runs (the site resumes it), and any non-host get `{ ok: false, error }`. |
 | `postCommand` | `{ data, clientId, seq, sitting, generation }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. Over the seat's read rate: `{ ok: false, error, retryAfterMs }` and no `commands`: it is not the end of the log, the client asks again after the wait (5.3). When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
 | `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). Over the seat's read rate, the same `{ ok: false, error, retryAfterMs }`, with no `elements`: not a compaction (5.3). The two reads share one bucket per seat. |
@@ -304,9 +311,13 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
 | `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
-| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. See 4.9. |
+| `sendChat` | `{ text }` | whole room including sender gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'sendChat', retryAfterMs })`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
-| `fogAdd`, `fogUndo`, `fogClear` | `FogOp`; none; none; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing) `{ ok: false, error, retryAfterMs }`. |
+| `seatDelete` | `{ op, sitting, generation, seat }`, ack | Host only: Remove, see 4.4. |
+| `seatReadmit` | `{ op, seat }`, ack | Host only, a browser's table only: Let back in, the person who held `seat` when the host removed them. ack `{ ok: true, seat }`; nobody removed by that seat: `{ ok: false, error }`; an API table: `{ ok: false, error: 'This table’s seats are given by the site that runs it.' }`. Counted as the host's other commands (`hostCommands`). |
+| `tableLock` | `{ op, locked }`, ack | Host only, a browser's table only: lock (`true`) or unlock (`false`) the table. ack `{ ok: true, locked }`; an API table as `seatReadmit`. Counted as the host's other commands. |
+| `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a Load scene that put something on the board: the table's scene number (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
+| `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
 else changes.
@@ -315,7 +326,7 @@ else changes.
 
 **Operation ids.** An operation id is a command's `(clientId, seq)`: the outbox's, nothing new. Per seat and client id the hub keeps the last operation: its `seq`, its answer and a digest of what it asked. The same `seq` again with the same `data` is answered as before and changes nothing; with other `data` it is refused (`That operation id was already used for a different change.`). The memory is stored with the change: an accepted command's log line carries `clientId` and `seq`, and a snapshot carries every seat's last operation, so a repeat after a restart or a compaction is still answered (`{ ok: true, id }`; a refused answer is remembered only through a snapshot). One operation per client id is enough because the outbox sends one at a time and repeats only the one it has no answer for. Its bound is the one that was already there: at most `MAX_CLIENT_IDS_PER_SEAT` client ids per seat, one operation each, and it goes with the seat and the session. Data stored before this change loads: its log lines already carry `clientId` and `seq`, and a snapshot without operations leaves the memory of the commands it covers empty.
 
-**Sittings and generations.** A session is one sitting from `createSession` to `endSession` (or the host leaving), with an opaque `sitting` id made with it. The room's `generation` is an opaque id the hub makes at Start and at every Resume; the sitting id stays. Both, and `paused`, are in the join payloads and stored in the session's metadata (a session stored before this gets them when it is loaded). A command names `sitting` and `generation` (the client's outbox keeps the ones it was made in, and sends them again with each retry); one without both strings is refused (`A command names its sitting and generation.`) and does not use its number. One that names another sitting, an ended sitting (`That sitting has ended.`), a generation that is not the current one (`That generation is over: the table was resumed.`) or arrives while paused is refused, uses its number and changes nothing; the editor undoes it and says why, and does not send it again. Chat, dice and fog do not name them: they are refused while paused. A command queued before the end of the sitting and answered after it is refused. End still deletes the session; the table is told (`sessionEnded`) once the removal is stored.
+**Sittings and generations.** A session is one sitting from `createSession` to `endSession` (or the host leaving), with an opaque `sitting` id made with it. The room's `generation` is an opaque id the hub makes at Start and at every Resume; the sitting id stays. Both, and `paused`, are in the join payloads and stored in the session's metadata (a session stored before this gets them when it is loaded). A command names `sitting` and `generation` (the client's outbox keeps the ones it was made in, and sends them again with each retry); one without both strings is refused (`A command names its sitting and generation.`) and does not use its number. One that names another sitting, an ended sitting (`That session has ended.`), a generation that is not the current one (`That generation is over: the table was resumed.`) or arrives while paused is refused, uses its number and changes nothing; the editor undoes it and says why, and does not send it again. Chat, dice and fog do not name them: they are refused while paused. A command queued before the end of the sitting and answered after it is refused. End still deletes the session; the table is told (`sessionEnded`) once the removal is stored.
 
 `postCommand` rules:
 - Sender must be in a session. `data` must be a plain object with a string `commandType`.
@@ -402,8 +413,13 @@ There is no other trigger.
   validated snapshot replaces them.
 
 `requestDiceRoll` rules:
-- `expression` must match `^(\d{1,3})d(\d{1,4})((?:\{[a-z]{1,16}\}){0,4})$` (case-insensitive)
-  with 1 <= count <= 50 and 2 <= sides <= 1000.
+- `expression` must match `^(\d{1,3})d(\d{1,4})([+-]\d{1,4})?((?:\{[a-z]{1,16}\}){0,4})$` (case-insensitive)
+  with 1 <= count <= 50, 2 <= sides <= 1000 and a modifier from -1000 to +1000 (`2d6+3`, `1d20-1`; `+0` is written as none).
+  A modifier is added to the total: the roll carries it as `modifier` (only when it is not 0), its `expression` says it, its
+  record line's `data` has it too, and the roll's sentence says it ("Morgan rolled 2d6+3: 4 + 5 + 3 = 12."). The `result`
+  stays the dice alone, which is what the 3D roller draws. A rule set's roll and an action's rolls take none: one asked with
+  a modifier at a rule-set table is refused ("A roll at this table takes no modifier.") before the rule set is asked, and a rule set's
+  `resolve` that returns one is a failure of the rule set, as any bad expression is, since its `read` gives the total.
 - `result` is a string, which the 3D roller consumes:
   `${count}d${sides}${modifiers}@${v1},${v2},...` using `crypto.randomInt`.
 - `playerName` comes from the server's player record, never from the payload.
@@ -413,10 +429,69 @@ There is no other trigger.
 ### 4.4 Server to client
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
-`playersUpdated({ sessionId, host, players })`, `sessionEnded({ sessionId })`,
+`playersUpdated({ sessionId, host, players, locked })` (`locked`: the host has locked the table, see 4.4's Remove), `removedUpdated({ sessionId, removed })` (host only), `sessionEnded({ sessionId })`,
 `newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `itemChanged(item)`, `itemRemoved({ id })` (4.10), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
+A player's Show (`targetShow { target }`) marks the sheet shown to the table until its owner hides it (`targetHide { target }`):
+the hub keeps the mark in memory with the table, never stored, and sends it to the owner alone as `shownToTable: true` on the
+participation (in the join payload and in `targetChanged`), so the owner's page shows "Shown to the table" with Show again and
+Hide my sheet after a reload too. Hide sends `targetHidden({ id })` to every other seat connected now, which drops its copy at
+once; a new sitting starts with nothing shown.
+
+`targetNotice({ target, text })` goes to the seat that plays a participation, and to it alone, when someone else changed it: the
+rule set's `notice` for an action, "Received <gift>." for a Give. The page shows it once as a toast, under the character's name.
+The one who did it is sent nothing; a value correction is the owner's alone, so it tells nobody.
+
+The characters panel draws each participation from the rule set's view: its values, its lists (Remove on an entry, behind the
+confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
+("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
+Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
+said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
+with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
+there is none; changing that other input clears the card chosen. The keyboard goes to the first field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
+"Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
+place, else the one before, else the character's name.
+
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
+
+**When a seat ends, the hub says why.** Just before it lets a connection go because its seat has ended, the hub sends it the
+event with a `reason` in words, which the page shows once on the form it goes back to (instead of its own guess):
+`seatRemoved({ sessionId, reason })` when the seat is taken away ("The host removed you from the table." when the host did it,
+"Your seat at this table was taken away." when a site or the operator did), `ticketEnded({ sessionId, reason? })` at an End ("The
+session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
+a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away from the
+Players dialog: Remove beside each other seat, after a yes, sends the socket command `seatDelete { op, sitting, generation, seat }`,
+which is `seats.delete` (the host's seat cannot be taken away). After the removal the keyboard goes to the next row's Remove, else
+the one before, else the dialog, which its heading names.
+
+**Who comes back after a Remove.** On a table a site runs, the site decides: the question says they leave at once and that the
+site decides whether they return. On a table opened in the browser:
+- A seat that belongs to a user (a signed-in person, or a site's user through `authenticate`): the hub keeps the user, with the
+  name and the id of the seat they held, in the table's metadata (`removed`, stored with the change, so it holds through a restart,
+  a Pause and a Resume), and refuses them a new seat (`joinSession`) and the claim of a guest seat (`account.claim`) at that
+  table until the host lets them back in. The question says they cannot come back until the host lets them back in. The Players
+  dialog lists them under the seated people, each with Let back in (`seatReadmit`), which only lifts the refusal: they join again
+  themselves, with a new seat. The host is sent the list in the join payload (`removed: [{ seat, name }]`) and in
+  `removedUpdated`, and nobody else is; the person learns it only when they try to join.
+- A guest has no user the Portal could know again (a private window or another device is a new guest), so a guest is not kept.
+  The table's lock keeps them out: the host's switch in the Players dialog and beside the invite link sends `tableLock`. While a
+  table is locked nobody new joins by its link, guest or signed in; a seat that exists (a rejoin, a link that names a seat, a
+  user's own seat) still comes back. `locked` is stored with the table and is in every `playersUpdated`, so everyone sees that the
+  table is locked. The question to remove someone says who can come back: a signed-in person's account not until the host lets
+  them back in, and anyone by the link (a guest, or that person signed out or with another account) unless the table is locked.
+  While the table is unlocked it offers Remove and Remove and lock, which locks the table only once the Remove is done; once
+  it is locked, Remove alone.
+
+A browser's table keeps no record (section 8's record is a managed table's), so neither change is a record line; a browser's
+table is not exported. On a managed table it is the record's `seat.delete` line,
+`data: { seat, incarnation }`, as a site's would be, so the site reads it in the frozen record and the export. The host's Remove is
+also a departure: each participation played from that seat incarnation goes to `left` with its final values, as a
+`DELETE …/targets/{target}` would leave it (its copy stops being served at once, every seat is sent `targetRemoved`), with no
+line of its own; the frozen header, the export and a Resume carry it. A site's own `seats.delete` leaves its participations as they
+are, for the site to end. A seat the host removed is in `?view=access`'s `retiredSeats` and `hostRemovedSeats`, one the site deleted in `retiredSeats` only.
+
+The words the hub sends to people (`error`'s `message`, an ack's `error`) use the screen's words: "table" for the place,
+"session" for one stretch of play at it (the protocol's sitting). They say neither "portal", "room" nor "sitting".
 
 ### 4.5 Rejoin, presence, cleanup
 
@@ -432,7 +507,7 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   its `connect` listeners run.
 - **With `storage`** a session the hub does not hold in memory is loaded from storage when a `joinSession` or
   a handshake rejoin names it; two requests for one id share one load. The id must match
-  `^[A-Za-z0-9_-]{16}$` first, else it is "no such session" (`Invalid portal ID`, or `rejoinFailed`) and
+  `^[A-Za-z0-9_-]{16}$` first, else it is "no such session" (`No table has that ID.`, or `rejoinFailed`) and
   storage is not called. Loading is asynchronous: until it ends the socket is in no session, and a socket
   that has gone by then is not bound; so is one that pressed Leave meanwhile (the seat is left, nothing is
   bound). A load that fails (storage rejects, the data is unreadable, a stored command is missing from the
@@ -444,7 +519,7 @@ There are no separate joined and left events: `playersUpdated` carries the whole
   the socket does next (creates, joins, goes away); up to `MAX_PLAYERS` per session and 500 sessions, and none
   without `storage`. Nothing else a socket in no session sends is kept. A page that pressed Leave with no
   connection sends it as soon as the connection is back, and creates or joins straight after. `leaveSession` takes an optional ack, called once the leave is handled (bound, loading or not bound); until the page has it, it does not take a `sessionJoined` with `rejoined` for the portal it left. The next request loads again. A load writes nothing to
-  storage (a refused rejoin does not restart the retention clock). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
+  storage (a refused rejoin does not count as activity). A load builds the session again: seats and secret hashes, dice states, recent rolls, chat, fog,
   the snapshot and the commands after it; the derived numbers (`logBytes`, command sizes and costs,
   `fogBytes`, whether a snapshot is wanted) are worked out again. Ownership starts from the map stored with
   the snapshot (and each seat's token then, `ownersUptoId` = the last command id when the snapshot was
@@ -513,6 +588,15 @@ loop forever.
   `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
   host's command re-adds an id owned by a player who currently has no token, it becomes that
   player's `tokenComponentId` again.
+- **A token on joining (4.7a, M16).** A player seat is asked for its token (`wantsToken`, seats.js) when a scene has been loaded
+  (`scene > 0`), it has no token on the board, and it has not placed one on this scene: the hub keeps on each seat the scene it
+  last placed its token on (`tokenScene`, stored with the seats), set when a token the seat adds is accepted. The join payload
+  says `tokenWanted: true`, at every join and reconnect until a token is placed, and `sceneLoaded` tells the seats seated
+  then (`tokenWanted`). The page then places the token itself once its canvas has caught up, with the same placement as Player
+  token (`TokenController.placeOnScene`): from the top left of the board's contents, at the first spot along the top that no
+  other seat's token stands on. Its picture is the person's chosen or configured token, else the core's neutral token. The host
+  moves or removes it as any token; a removed one is not asked for again on that scene. A table with no scene loaded asks for
+  none. An imported room starts at scene 0.
 - A compaction never forgets or changes an entry (not for an erased element, not for a player who
   left): the ids stay taken, so nobody can address a snapshot element they do not own. Ids in a
   snapshot the hub had no entry for are recorded as the host's and live. The snapshot has no
@@ -639,25 +723,26 @@ others is accepted without them. Anything else is refused: not a plain object, a
 `width` that is not a number or is not above 0, `points` not an array, longer than 2,000, or with an
 entry that is not a pair of finite numbers.
 
-- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation) and `fogClear()` are host-only.
+- **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation), `fogClear()` and `fogLoad({ ops })` (the list in place of the
+  session's, in one write: a scene load) are host-only.
   From a non-host, or a socket that is not in a session, the answer is `{ ok: false, error }` and
   nothing changes or is sent. The host is the seat's host: a host who rejoins (4.5) still controls
   the fog. `fogUndo` on an empty list is refused with an error. `fogClear` on an empty list succeeds.
   Each handler answers through its ack (a missing or non-function ack is tolerated) and never throws.
 - **Caps.** At most 1,000 operations, and the sum of the operations' JSON lengths plus one for each
   operation at most 1,000,000 (so the JSON of a full list, with its brackets, is at most 1,000,001 bytes). A `fogAdd` that would pass either is refused with an `error` that
-  tells the host to clear the fog; nothing is dropped. Undo and clear give the room back.
+  tells the host to clear the fog; nothing is dropped. A `fogLoad` with an operation that is not one, or a list past either cap,
+  is refused whole and the fog stays as it was. Undo and clear give the room back.
 - **Broadcast.** An accepted change is sent to the whole room, the sender and the host's other tabs
-  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })` or
-  `fogChanged({ type: 'clear' })`, before the ack. The sender's own client learns of its change from the
+  included, as `fogChanged({ type: 'add', op })`, `fogChanged({ type: 'undo' })`,
+  `fogChanged({ type: 'clear' })` or `fogChanged({ type: 'load', ops })`, before the ack. The sender's own client learns of its change from the
   event. A refused change sends nothing.
 - **Join.** `JoinPayload.fog` (`SessionState.fog`) is the whole list, so a late joiner and a reload get
   it, and so does a rejoin, which replaces the list a client held.
 - **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
   opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
-- **Rate.** The three events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
-  second. The burst is two scene loads (one `fogClear` and up to 1,000 `fogAdd` at once each, which the host's canvas
-  burst (600) would refuse), the second after the wrong scene was picked; a load refills in ten seconds. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
+- **Rate.** The four events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
+  second. A scene load is one `fogLoad`. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
   `{ ok: false, error, retryAfterMs }`, nothing changes or is sent. A non-host is refused for that reason first
   and uses nothing.
 
@@ -698,7 +783,10 @@ in all (deleted ones count).
   put) brings it back.
 - **Gifts** are not items (docs/contract-design.md, "Gifts"). The site or the operator puts a sitting's prepared gifts once,
   `PUT /rooms/{room}/sittings/{sitting}/gifts { op, generation, gifts: [{ id, name, data }] }`, private to the host (its session
-  state's `gifts`, the event `giftsChanged`). **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
+  state's `gifts`, the event `giftsChanged`, sent to the host's seats when the list is put and after each Give). There each gift
+  also has `givenTo`, the participations it was given to, in order, read from the sitting's `gift.give` lines, so the host's
+  Gifts panel says "Given to …" after a reload or a restart as before, each by the character's name, else its seat's (one with
+  neither, or no longer at the table, is left out); the HTTP view and the export carry the list as it was put. **Give** is `POST /rooms/{room}/sittings/{sitting}/gifts/{gift}/give { op, generation,
   target }` or the host's socket command `giftGive { op, sitting, generation, gift, target }`, for the operator, a site and the host:
   the table's rule set's `give` puts the gift on the participation's sheet, recorded as `gift.give`, `target` the receiving
   participation and `data: { gift }`, its actor whoever gave it. An unknown gift or participation is 404, a participation that has
@@ -708,10 +796,10 @@ in all (deleted ones count).
 - **Show**: `targetShow { target }`, from the seat that holds the participation, sends `targetShown { id, basics, values, rev, sheet }`
   once to every other seat connected then; nothing is stored or recorded.
 - An accepted operation is remembered: the same `op` with the same content gets the same answer and changes nothing twice, with
-  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of the last 500
-  operations, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
+  other content it is refused. A refused operation is not remembered. The table's metadata keeps the digest of every operation of
+  the current sitting, and of earlier sittings' until 500 are kept, and the answer only of those the sitting's record does not hold. An operation the record holds is answered from its
   line (`answerOf`, `records.js`: the same function makes its first answer, so it is the same before and after a restart or an
-  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is among the 500, else, for as
+  import; a move's `rev` is the last one the lines before it set): checked by its digest while that is kept, else, for as
   long as its sitting is the room's and its lines are held (until the acknowledgement), by what the line holds of the command
   (`asks`: its type, sitting, generation and the fields the line keeps). What a line never holds (an item's `data`, `audiences` or
   `files`, a participation's copy, basics and audience, the version a Hide named) cannot be compared there. A remembered
@@ -750,13 +838,15 @@ table's sittings are started by the site that runs it.`), because the site store
 before the next Start. Resume (`sittings.change` to `active`, the `resumeSitting` event too) is the site's alone in the same way,
 refused 403 (`This table's sittings are resumed by the site that runs it.`); Pause and End stay with the host and the operator. A
 room no site owns (the operator's, or opened in a browser) is started and resumed by its host or the operator as before.
-`GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`; any other `view` is 400.
+`GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`, and with `retiredSeats: [{ id, incarnation }]` (for the site, the operator and a host credential): for each seat id the table has had, the last incarnation that has been taken away, every one before it too, from the seat epochs and the live seats (an empty list when none). A seat removed before anything was registered for it is there, so a site tells a removed seat from one it has not seen yet. Beside it, `hostRemovedSeats: [{ id, incarnation }]` (an empty list when none): for each seat id, the last incarnation the host removed with Remove (`seatDelete`) in this sitting, from the record's `seat.delete` lines whose actor is the host, so it holds through a restart, a Pause and a Resume. A site's or the operator's seat delete is never in it; it may be older than the id's `retiredSeats` entry. Any other `view` is 400.
 
 `GET /rooms/{room}` answers `managed: true` for a room a site opened, which is how the built-in screens know not to offer Start or
 Resume. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
 content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (a picture 5 MB, a room import what an export can be), read no further, 415 a body that is not
-`application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit. No CORS header is sent: the API
+`application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit (with `Retry-After`; requests from one client address
+whose credential does not hold, or that name a table with none, share that address's `joinSession` rule, a site's or the operator's
+key excepted). No CORS header is sent: the API
 answers its own origin only. The operator key is made on first start and kept in `DATA_DIR/admin.json` (mode 0600, set again on
 every write); it is never logged. Only a SHA-256 hash of each site key is kept for checking it, plus the secret tickets are signed with
 (an HMAC of the key, which does not give the key back: whoever reads it can sign tickets for that site's tables, but cannot call the
@@ -783,7 +873,7 @@ paused). No other refusal has one: a site goes by the status and the text.
 | `copy_budget_full` | 413 | The table's sheets and basics would pass 20 MB (a registration or a return). |
 | `files_full` | 413 | The table already holds the most files, or the most bytes of them, it may (a file put). |
 | `stale_audience_version` | 409 | A change of a participation's audience named a version that is not the current one; the answer carries `audienceVersion`. |
-| `stale_generation` | 409 | The command names a sitting that is not the table's current one (an earlier one, or one it never had; the text says "That sitting has ended."), or a generation of it that is over. |
+| `stale_generation` | 409 | The command names a sitting that is not the table's current one (an earlier one, or one it never had; the text says "That session has ended."), or a generation of it that is over. |
 | `sitting_paused` | 409 | The sitting is paused; a command that needs play is refused. |
 | `sitting_ended` | 409 | The command names the table's current sitting, and it has ended. |
 | `room_closed` | 409 | The table was closed from outside; nothing but the close again and an acknowledgement is accepted. |
@@ -856,8 +946,9 @@ holds the values in force. `hub.sweep(now?)` (run hourly, unref'd) ends a sittin
 with no change for `autoDeleteDays`, each through the operator's own `sittings.change` and `rooms.delete`, answering `{ ended, deleted }`
 (the rooms). A table's activity (`activeAt`, stored with it) is the last time anything of it was stored: an accepted write, a change of
 settings, a message, a roll, a snapshot, and the last seat leaving an API table (stored then, so that a restart does not lose a sitting
-played with board strokes and no writes); both sweeps count from it. A table with a seat connected is skipped. A table with an ended
-sitting whose record is not acknowledged is never deleted, whoever opened it (design section 4).
+played with board strokes and no writes); both sweeps count from it. A table with a seat connected is skipped. A site's table with an
+ended sitting whose record is not acknowledged is not deleted (design section 4); a table the operator opened has no site to take
+its record and is deleted all the same.
 
 **The built-in screens** (step 5; `src/routes/admin`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
@@ -892,7 +983,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
 - `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
   host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Open a table" either), and the Portal page keeps that seat's credentials to
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
   the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
@@ -909,7 +1000,7 @@ A room opened through the API has a host seat `host` and no sitting; it is kept 
 (the site's alone, on a room a site opened) begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
 opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone`, `sites` or `people`: only signed-in people, where accounts are on, 4.12) says who may open one.
 An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
-the API are not counted in the `sessions` limit and are not swept by the retention: there is no bound on how many a site opens
+the API are not counted in the `sessions` limit and get no default `autoDeleteDays`: there is no bound on how many a site opens
 other than the operator revoking its key and deleting its rooms; each room is bounded (seats, items, participations, sizes).
 
 **Seats and tickets.** A seat has an incarnation; deleting a seat disconnects its sockets at once and ends its tickets; adding it again
@@ -960,7 +1051,7 @@ whose basics name it. The lines are kept in a file of their own beside the room 
 storage's `appendRecord` before the meta that counts them is saved; a line past the meta's `count` is ignored when the room is loaded),
 never in the meta. A Pause or End freezes the record and its seats: `GET /rooms/{room}/sittings/{sitting}/record` is the
 header (`op`, `room`, `sitting`, `generation`, `state`, `at`, `finalSeq`, `count`, `digest`, `export.digest`, `ruleset`, `generations`
-with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`);
+with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/record/operations` the lines as NDJSON (`?after=&limit=`: `after` a whole number of 0 or more, `limit` of 1 or more, else 400 `after is a whole number of 0 or more; limit is a whole number of 1 or more.`; neither, every line);
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
@@ -984,7 +1075,11 @@ that does not hold together); imported seats get new secrets, so tickets of the 
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
 must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
 (409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
-answers Start and import with 501.
+answers Start and import with 501. One export or import runs at a time, on the whole Portal: an export holds it until its
+body has been read to the end or the download is dropped, and for at most ten minutes (`MOVE_HOLD_MS`): a download not
+taken by then fails, and the slot is free. Another, while one runs, answers
+`503 { ok: false, error: "Another room export or import is under way. Try again in a moment.", retryAfterMs: 1000 }` with
+`Retry-After: 1`, before an import's body is read or any table is looked at. A Pause or an End is never held by it.
 
 **A seat taken away leaves its marks.** The hub never rewrites what named a seat when it is taken away: a participation, present or
 left, keeps its seat id, its incarnation and its evidence, and an audience (a participation's or an item's) keeps naming the seat at the
@@ -1107,7 +1202,7 @@ Code: `src/lib/server/accounts/`.
   (default `/portal-hub`), `portalId` (session id to join or rejoin, from the URL in the
   standalone app), `mode` (`'join'` opens the form in join mode, anything else is create mode; a `portalId`
   means join mode whatever `mode` says; `connectPortal` sets the `sessionMode` store from the two), `backgroundImageUrl`, `diceOptions` (`[{ label, value }]`, `value` is a dice
-  expression; default `[{ label: '1d20', value: '1d20' }]`), `assetsBase` (see below), `auth` (an object, or a function
+  expression; default the common dice, `1d4`, `1d6`, `1d8`, `1d10`, `1d12`, `1d20` and `1d100`), `assetsBase` (see below), `auth` (an object, or a function
   returning an object or a promise of one: merged into the handshake `auth` on every connect and
   reconnect; `sessionId`, `playerId` and `secret` are the hub's and a site's values under them are never
   sent; when set the session form does not ask for a name). When `auth` is a function that throws or rejects, no
@@ -1138,14 +1233,16 @@ Code: `src/lib/server/accounts/`.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
   The editor (`editor/Editor.svelte`, which brings js-draw) and `DiceRoller.svelte` (which brings
-  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; neither is imported statically, so
+  the dice box) are loaded with a dynamic import in `onMount`; the dice roller is mounted for the portal's whole life (one dice box, however many sessions) and sizes its box from its container before each roll; away from a table its layer is hidden and its dice cleared, so nothing of them stands over the form; neither is imported statically, so
   importing the package or rendering `Portal` on the server never touches `window`. Until it has
-  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading the portal..."), and a
+  mounted `Portal` renders a placeholder (`.portal-loading`, "Loading..."), and a
   session without the editor loaded yet shows "Loading the canvas...".
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
   with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the editor's toolbar (the portal reads the toolbar's bottom in the window and sets `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue, so host chrome
-  cannot cover it and a host's own toasts never show in it. A message is shown as text.
+  cannot cover it and a host's own toasts never show in it. A message is shown as text. A toast's words let a press
+  through to the board under them (the library's `ToastRegion` does it); only its buttons take presses. An error toast belongs to the
+  screen it was shown on: going from the form to the table, or back, dismisses the error toasts (`clearErrors`).
 - Styles: the library's stylesheet (`styles.css`, `theme.css`, `editor/Editor.css`)
   applies only inside `.portal-container` (custom properties on it, the reset and element rules
   under `:where(.portal-container)`). `.portal-container` paints its own background
@@ -1172,13 +1269,21 @@ Code: `src/lib/server/accounts/`.
 
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
   `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
+- Every element a page adds has a whole-number z-index in that page's own class (z = `zSlot` mod `zSlots`): after each command it
+  reads or makes, the page moves js-draw's counter up to the next number of its class. So two pages that add elements at the same
+  moment never give them one z-index, and every page, a late joiner's and a snapshot's included, stacks them in the same order.
+  Elements a board already holds keep the z-index they were stored with. More than 2048 pages at one table (beyond the hub's
+  default limit of connections) share classes.
+- Known limit: two players who drag overlapping elements at the same instant may give them the same z-index, and then their
+  pages may stack the two differently. js-draw computes a drag's z-index itself, as one above what the selection
+  overlaps, so a page's class does not apply to it.
 - `host` and `players` stores come from the payload and are replaced on `playersUpdated`. The roster is how a client learns *other* players' token ids; its own comes only from the join payload and `postCommand` acks.
 - `rejoinFailed`: clear credentials, return to the form, tell the user the session is gone. A page that opened
   an invitation (`?mode=join&session=ID`) and has no session yet is told "Your saved seat in this portal is no
   longer valid. You can join again." and stays in join mode, because the session exists and only the seat is
   wrong; when the payload says `gone: true` (no such session) it takes the other branch instead: the form in
   create mode with "You are no longer in that session; it may have ended. Create a new portal or join another one."
-  (the invitation would only be answered "Invalid portal ID"). A page that had left or asked for something is not told either.
+  (the invitation would only be answered "No table has that ID."). A page that had left or asked for something is not told either.
 - `sessionEnded`: clear credentials, return to the form; non-hosts are told the Dream Master ended
   it.
 - Socket `disconnect` while in a session: tell the user the connection dropped and that it is
@@ -1197,7 +1302,7 @@ Code: `src/lib/server/accounts/`.
   With the site's `authenticate` hook there is none to keep and the seat has an empty secret. The page
   remembers the payload's `epoch`; a rejoin of the same session with a live editor and another `epoch` means the
   hub restarted (or unloaded the session and loaded it again): the editor is rebuilt from the hub in the user's current view, with
-  the warning "The portal was loaded again on the server and the canvas was reloaded. The last few changes before that may be missing.",
+  the warning "The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.",
   instead of catching up with the old watermark. Credentials are saved from every join and rejoin payload
   that carries a seat (with `authenticate` too). A page that is in the session when its rejoin gets `rejoinUnavailable`
   shows itself offline and rejoins every 2 s (one retry pending at a time) until the hub can load the session,
@@ -1320,7 +1425,7 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.4 Session form
 
-- Fields: "Your Name" (not when `config.auth` is set); in create mode "Portal Name"; in join mode "Portal ID" (pre-filled from
+- Fields: "Your name" (not when `config.auth` is set); in create mode "Table name", on the card "Create a table" with the button Create; in join mode "Table ID" (pre-filled from
   the invite link). No password anywhere.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
 - `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that
@@ -1368,9 +1473,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   releases them. This is the only restriction on rolling: do not add others.
 - A roll is rendered from the fields the hub sends (4.7): its `name`, the `dice` thrown, the
   `kept` value, and when present the `outcome`, its `description`, a `note`, and `next`. One
-  toast per roll, for everyone: who rolled, the name, any note, the outcome and kept value, the
-  dice when more than one was thrown ("kept X of a, b" when `picked` is true, otherwise
-  "from a, b"), the description, then "Next roll is <next>." **only on a roll that has an
+  toast per roll, for everyone, and the same sentence in the list: who rolled, the name, any note,
+  the dice when more than one was thrown ("a, b, kept X" when `picked` is true, otherwise
+  "a + b = X"; the kept value alone for one die), the outcome, the description, then "Next roll is <next>." **only on a roll that has an
   outcome**: a plain roll made while a state is pending must not read as if it caused the state.
   A roll with no outcome shows its dice and total.
 - Toasts appear in the order the hub rolled them. Rolls from different participants overlap, and
@@ -1385,7 +1490,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   join (nothing after a reload) and takes the roll's `next` when the roll is listed. No per-button hints.
 - Rolls are still not sent while offline (the player is told), and the 3D roller still gets the
   hub's result string.
-- When no `diceOptions` are configured the library offers a plain `1d20`. The standalone route
+- When no `diceOptions` are configured and the table has no rule set (or one with no dice of its own), the menu offers
+  the common dice (`PLAIN_DICE`: d4, d6, d8, d10, d12, d20 and d100) with How many dice (1 to 50, the hub's limit):
+  each button names and rolls that many, `3d6`, through `requestDiceRoll`, and a Modifier field (a whole number from -1000
+  to 1000, empty for none) that each button names and rolls with them, `2d6+3`; the roll's sentence adds it
+  (`Dana rolled 2d6+3: 4 + 5 + 3 = 12.`). A value that is not one is told at the field and nothing is rolled. A rule set's
+  menu has no Modifier: its rolls take none. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
 
@@ -1424,16 +1534,33 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End Session" (asks, then `endSession()`). Players have "Leave Session" (asks, then `leaveSession()`).
-- **Questions.** The four yes-or-no questions (clear the fog, remove a leaver's token, end the session, leave) are asked
+- Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
+- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
+  id to its address; the standalone app passes `/tables/<table>`'s), the host's toolbar has Manage table, which opens that address
+  with `#<seat>:<secret>` in a new tab (`hostPageLink`): the
+  host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
+- **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
-  `window.confirm`. It shows the question as text and two buttons: Clear Fog / Cancel, Remove Token / Keep Token,
-  End Session / Cancel, Leave Session / Cancel; the dialog's title is the yes label and the question is its message. Yes is the last button (in the danger colour) only; the first button (Cancel, with the back mark), Escape, a
-  click on the backdrop and the close button are no. Focus is on the dialog when it opens (the library's Dialog) and returns to where it
+  `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
+  End session / Cancel, Leave table / Cancel; on a table opened in the browser the End question is titled End session and has three, Cancel, Save and end, End without saving (the library's second way to say yes). The dialog's title is otherwise the yes label; the question is its message, above the answers. Yes is the last button (in the danger colour) only; the first button (Cancel, the quiet outline with the back mark), Escape, a
+  click on the backdrop and the close button ("Close") are no. Focus is on Cancel when it opens (the library's ConfirmDialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
-  checked again when given: the token is removed only if it is still on the board and the editor is the live one; the fog
-  is cleared and the session ended or left only if the page is still in the session the question was asked in.
+  checked again when given: the fog is cleared and the session ended or left only if the page is still in the session the
+  question was asked in.
+- **A player who left.** The host is told in one toast, "<name> left the table." ("Ari, Bo and Cy left the table." for
+  several), with the action Remove token (Remove tokens for several), and the table goes on: no dialog. The toast names
+  every leaver not yet dealt with: a further leaver replaces it with one that names them too, so the leavers take one
+  place in the toasts and the table's other toasts are still shown. The toast stays until it is answered or dismissed;
+  dismissing it keeps the tokens. Each leaver is offered once, once the host's canvas has caught up with the hub. Remove
+  tokens takes off those still on the board, if the editor is the live one; the toast goes with the editor.
+- **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
+  window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
+  view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is
+  fitted after Load scene has added anything.
+- **Tool menus.** A tool's menu (js-draw's edge menu) takes presses on itself only: a press beside it reaches the
+  toolbar or the board, so one press on another tool chooses that tool (and closes the open menu). Escape, the menu's
+  close button or its tool's button closes it.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1442,7 +1569,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - One token per player. The token image is downscaled so its longest side is at most 256px before
   it is placed. A player can choose their own image file for the token; the choice is remembered
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
-  path, else `/assets/missing-image.png`.
+  path, else `/assets/token.svg`, a neutral token (the core has no game's art; a site gives its own
+  with `player.token.src`).
+- A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
+  picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
+  keeps a band under its picture, twice its width, in its box), so it moves, scales and is selected with it. It is drawn with
+  js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
+  ellipsis to the band's width. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or
@@ -1466,14 +1599,16 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
+- **More (a phone).** The toolbar's secondary entries (the host's End session, Save scene, Load scene, Players, Invite,
+  Manage table and Fit to window; a player's Leave table, Players and Fit to window) are added with `addSecondary`. Where the
+  editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) they are not shown in the toolbar
+  and stand, in the same order, in one menu, More, the library's `Menu` at the end of the action row; the drawing tools,
+  Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to More, then does what the button does. Wider,
+  More is not shown.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
-- **When a player leaves (host).** If a roster update removes a player who had a `tokenComponentId` and that
-  element is on the host's canvas, the host is asked in the question dialog (above): "<name> left the session. Remove their
-  token from the board?" On yes the host's editor erases it through the normal path (shared, undoable); on no it
-  stays as an ordinary element. A disconnect is not a leave and asks nothing. The question is asked only once the host's canvas is up to date with the hub's log, so a leave that arrives during a catch-up, or while the host was away (the rejoin roster is compared with the one the page already had), is asked about after the catch-up, once. A host whose page was reloaded while they were away has no earlier roster to compare with, so a player who left during that time is not asked about.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
   what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
   the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
@@ -1513,7 +1648,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
   refuses is skipped and the host is told how many.
   The file also carries `fog`: the host's list as the store has it. Loading a file that has a `fog` array replaces
-  the session's fog with it (`fogClear`, then one `fogAdd` per operation, sent without waiting for each answer). This is
+  the session's fog with it, whole or not at all, in one `fogLoad`. This is
   done before the canvas elements are posted, so a connected player has the file's fog before the first element of its
   map arrives. The toast says "Loaded n of m fog operations", then why the rest were not loaded, and for answers lost to a
   dropped connection that they may not have reached the hub; a file without `fog` leaves the
@@ -1557,14 +1692,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `createPortalToken`. `createPortalToken` and `verifyPortalToken` keep their own rule (a name over 60 still throws and fails). The package exports it as `dimm-city-portal/token`. `PortalServer.js` does not
   import it. A site passes the token as `config.auth = { token }` or `() => ({ token })`.
 - `DATA_DIR`: when set, `server.js` passes `storage: createFileStorage(DATA_DIR)` and logs at startup where
-  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`
-  and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
+  sessions are kept (or that they are not). Per session a directory (named by the session id) holds `meta.json`, a file for each part of the metadata
+  (configuration.md, "A table's metadata in parts"), and `snapshot.json`, each replaced atomically (temporary file, then rename), and `commands.ndjson`, appended to
   (each command starts a new line, so a line cut off by a crash cannot swallow the next one). A snapshot with
   commands it covers, or a last line that does not parse, is what a crash can leave; loading ignores both.
-  Sessions with nothing changed for `retentionMs` (30 days) are deleted, by a sweep at startup and every six
-  hours on an unreferenced timer, and by a call of `sweep()`; a session the hub holds (in memory, or being loaded)
-  is skipped: the hub gives the store `setHeld(isHeld)` when it is made, and before that nothing is held. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
-  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit). Several hub processes on one
+  The file store deletes nothing by itself: the hub's `sweep` deletes a table, a browser's too, through the hub's own removal. The file store refuses an id that is not 16 characters of `A-Za-z0-9_-`.
+  On shutdown `server.js` waits for `flush()` (within the existing 3 second limit; writes still pending then are logged and
+  the process exits with code 1, `src/lib/server/shutdown.js`). Several hub processes on one
   directory are not supported.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
   handler; `503` once the hub's storage or keys failed to become ready (`ready` rejected: a `DATA_DIR` it cannot write). The image's `HEALTHCHECK` calls it with Node.
@@ -1594,7 +1728,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
-  missing-image.png}`; files only the standalone page uses (the banner images) stay out.
+  token.svg}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
 - `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders
@@ -1627,8 +1761,6 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   Chromium: the `dev` project in three shards and the `production` project alone (`--no-deps`), each
   uploading the Playwright report when it fails.
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
-  Config that exists but is not implemented (`allowHubSwitching`, `diceThemes`) is labelled as not
-  implemented.
 
 **Pictures.** Every picture the Portal shows is a file of the table's files, named by its id: a map or board image, a token or
 portrait, a handout's image, a picture in an item or in a participation's basics or copy. None travels as a data URL inside a board

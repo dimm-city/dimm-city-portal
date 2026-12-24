@@ -27,7 +27,6 @@ export const DiceIcon = iconElement(`<svg
 </svg>`);
 export const PlayerIcon = spriteIcon('person-circle');
 
-export const GearIcon = spriteIcon('gear-wide-connected');
 
 export const PeopleIcon = spriteIcon('people');
 
@@ -44,3 +43,7 @@ export const LoadIcon = spriteIcon('folder2-open');
 export const EndIcon = spriteIcon('power');
 
 export const FogIcon = spriteIcon('cloud-fog');
+
+export const FitIcon = spriteIcon('arrows-fullscreen');
+
+export const ManageIcon = spriteIcon('gear');

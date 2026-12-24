@@ -83,7 +83,7 @@ for (const [mode, transport] of [
 		await signInWith(page, 'ada', 'ok', id);
 		await joinIn(page, null);
 		const seat = (await state(page)).player.id;
-		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null }];
+		const roster = [{ id: seat, name: 'Ada', connected: true, tokenComponentId: null, guest: false }];
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		const baseline = app.hub.io.engine.clientsCount;
 
@@ -108,8 +108,8 @@ for (const [mode, transport] of [
 		await expect.poll(() => warnings.length).toBeGreaterThanOrEqual(3);
 
 		// still in the session, not on the form, offline, and the manager keeps retrying
-		await expect(page.getByRole('button', { name: 'Leave Session' })).toBeVisible();
-		await expect(page.getByLabel('Portal Name')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
+		await expect(page.getByLabel('Table name')).toHaveCount(0);
 		expect(await status(page)).toMatchObject({ connection: 'offline', inSession: true, connected: false, active: true });
 		// nothing is left open between attempts: the hub counts no connection of this page
 		await expect.poll(() => app.hub.io.engine.clientsCount).toBe(baseline - 1);
@@ -124,7 +124,7 @@ for (const [mode, transport] of [
 		expect((await state(page)).player.id).toBe(seat);
 		await expect.poll(async () => (await state(host)).players).toEqual(roster);
 		expect(seen.slice(handshakes).every((auth) => auth.token === 'ada' && auth.sessionId === id)).toBe(true);
-		await expect(page.getByRole('button', { name: 'Leave Session' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Leave table' })).toBeVisible();
 	});
 }
 
@@ -135,7 +135,7 @@ test('a page opened with a function that throws shows the form and the cannot-re
 	const page = await participant('ada');
 	await page.goto(app.url);
 	await signInWith(page, 'ada', 'throw');
-	await expect(page.getByText('Cannot reach the portal hub. Retrying...')).toBeVisible();
+	await expect(page.getByText('Cannot reach the server. Retrying...')).toBeVisible();
 	await expect(page.getByText('refused the connection')).toHaveCount(0);
 	expect(await status(page)).toMatchObject({ connection: 'offline', connected: false, active: true });
 
@@ -145,14 +145,14 @@ test('a page opened with a function that throws shows the form and the cannot-re
 	app.hub.io.on('connection', onConnection);
 	try {
 		const handshakes = seen.length;
-		await page.getByLabel('Portal Name').fill('Friday Game');
+		await page.getByLabel('Table name').fill('Friday Game');
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		const before = await calls(page);
 		await expect.poll(() => calls(page), { timeout: 20_000 }).toBeGreaterThan(before + 1);
 		expect(created).toBe(0);
 		expect(seen.length).toBe(handshakes);
-		await expect(page.getByText('Cannot reach the portal hub. Retrying...')).toBeVisible();
+		await expect(page.getByText('Cannot reach the server. Retrying...')).toBeVisible();
 
 		await setMode(page, 'ok');
 		await expect.poll(async () => (await state(page)).inSession, { timeout: 20_000 }).toBe(true);

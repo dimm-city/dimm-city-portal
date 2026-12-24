@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { world, digest, opId, getRaw, putFile, png, SHEET } from './recordFixtures.js';
 import { startApi } from '../apiFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
-import { received } from '../fixtures.js';
+import { received, caughtUp } from '../fixtures.js';
 import { MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { readFile, readdir } from 'node:fs/promises';
-import path from 'node:path';
+import { readdir } from 'node:fs/promises';
 
 const REF = { abilityId: 'ab-207', revision: 3, actionId: 'act-1' };
 const GIFTS = [{ id: 'radio-2', name: 'Radio', data: { name: 'Radio', note: 'MK_RADIO' } }];
@@ -153,9 +152,10 @@ describe('an operation id is remembered for the whole sitting', () => {
 		await send('DELETE', '/seats/cy');
 		for (let i = 0; i < 510; i++) assert.equal((await t.table.send('PUT', '/seats/bo', { name: `Bo ${i}` })).status, 200);
 		await t.restart();
-		const meta = JSON.parse(await readFile(path.join(dir, (await readdir(dir)).find((d) => d !== 'admin.json'), 'meta.json'), 'utf8'));
-		assert.ok(meta.itemOps.length <= 500, `${meta.itemOps.length} operations remembered`);
-		assert.ok(meta.itemOps.every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
+		const { meta } = await createFileStorage(dir).load((await readdir(dir)).find((d) => d !== 'admin.json'));
+		assert.ok(meta.itemOps.length >= asked.length + 510, `${meta.itemOps.length} operations remembered: every one of the sitting`);
+		const recorded = new Set(asked.map((a) => a.full.op));
+		assert.ok(meta.itemOps.filter(([id]) => recorded.has(id)).every(([, o]) => o.answer === undefined), 'no recorded operation’s answer in the metadata');
 		for (const { method, path: where, full, key, answer } of asked) {
 			assert.deepEqual(await t.api.call(key ?? t.site.key, method, `/rooms/${t.room}${where}`, full), answer, `${method} ${where}`);
 		}
@@ -246,13 +246,16 @@ describe('public dice rolls', () => {
 		await until(() => received(ana, 'sessionJoined').length, 'ana to join');
 		await roll(t, ana, { expression: '2d6' });
 		await roll(t, ana, { expression: '1d20', to: ['bo'] });
+		await roll(t, ana, { expression: '2d6+3' });
 		await t.pause();
 		const { ops, header } = await t.read();
 		const rolls = ops.filter((o) => o.type === 'dice.roll');
-		assert.equal(rolls.length, 1, 'only the public roll');
+		assert.equal(rolls.length, 2, 'only the public rolls');
 		assert.deepEqual([rolls[0].actor, rolls[0].data.expression, /^2d6@\d,\d$/.test(rolls[0].data.result)], [{ seat: 'ana', incarnation: t.ana.incarnation, person: 'p-ana' }, '2d6', true]);
 		assert.ok(!(await t.read()).text.includes('1d20'), 'the private roll is nowhere in it');
 		assert.equal(header.count, ops.length);
+		const withModifier = rolls[1];
+		assert.deepEqual([withModifier.data.expression, withModifier.data.modifier, /^2d6@\d,\d$/.test(withModifier.data.result)], ['2d6+3', 3, true], 'a modifier is in the line');
 		assert.deepEqual(ops.map((o) => o.n), ops.map((_, i) => i + 1));
 		await t.close();
 	});
@@ -260,17 +263,17 @@ describe('public dice rolls', () => {
 	test('a roll that waited behind the End is refused: the ended sitting’s record does not change', async () => {
 		const dir = await tmpDir();
 		const base = createFileStorage(dir);
-		const gate = { open: null };
-		const storage = new Proxy(base, { get: (o, k) => (k === 'saveMeta' ? async (...a) => { await gate.open; return o.saveMeta(...a); } : o[k]?.bind?.(o) ?? o[k]) });
+		const gate = { open: null, waiting: false };
+		const storage = new Proxy(base, { get: (o, k) => (k === 'saveMeta' ? async (...a) => { if (a[1]?.sittingEnded) gate.waiting = true; await gate.open; return o.saveMeta(...a); } : o[k]?.bind?.(o) ?? o[k]) });
 		const t = await world({ storage });
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
 		await until(() => received(ana, 'sessionJoined').length, 'ana to join');
 		let release;
 		gate.open = new Promise((r) => (release = r));
 		const ending = t.end();
-		await new Promise((r) => setTimeout(r, 50));
+		await until(() => gate.waiting, 'the End to be writing');
 		ana.emit('requestDiceRoll', { expression: '1d6' });
-		await new Promise((r) => setTimeout(r, 50));
+		await caughtUp(ana); // the roll has been handled: it waits behind the End
 		release();
 		assert.equal((await ending).status, 200);
 		await t.api.hub.flush();

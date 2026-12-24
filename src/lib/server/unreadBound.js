@@ -20,6 +20,8 @@
  * Only the default Engine.IO server (Node `http` and `ws`) is covered.
  */
 
+import { Socket, transports } from 'engine.io';
+
 /** A packet in a queue: the object and its place, which every recipient has of its own. */
 const PACKET = 64;
 
@@ -58,6 +60,11 @@ function thingsOf(packet, fn) {
 export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 	if (!engine || typeof engine.on !== 'function') return;
 	if (unreadBytes === Infinity && totalUnreadBytes === Infinity) return;
+	// What follows reads Engine.IO's own fields (package.json pins the version it was written for): a version without them
+	// would leave the bound counting nothing, so the hub does not start.
+	if (typeof Socket.prototype.onClose !== 'function' || typeof transports.websocket?.prototype?._canSendPreEncodedFrame !== 'function') {
+		throw new Error('createPortalServer: this Engine.IO is not the one the unread bound reads (see package.json); the hub cannot bound what it holds');
+	}
 	const totalled = totalUnreadBytes !== Infinity;
 
 	/** @type {Map<any, any>} */
@@ -231,6 +238,12 @@ export function boundUnread(engine, { unreadBytes, totalUnreadBytes }) {
 	function track(socket) {
 		try {
 			if (entries.has(socket)) return;
+			// A connection whose queues are not where this reads them could hold without bound: it is not kept.
+			if (!Array.isArray(socket.writeBuffer) || !Array.isArray(socket.packetsFn) || !Array.isArray(socket.sentCallbackFn)) {
+				console.error('Portal: this Engine.IO keeps its queues elsewhere; the connection is closed (see package.json)');
+				socket.close(true);
+				return;
+			}
 			// `queued`: the bytes of the packets in the queue, of the frames they carry and of the packet objects.
 			// `data`: of the packets' data alone, which is what a polling answer is made of. `flight`: what a
 			// WebSocket transport is writing: the frames it shares, by number, and the bytes it encodes itself.

@@ -148,7 +148,7 @@ describe('ending a session', () => {
 		const late = await t.connect();
 		late.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Late' } });
 		await until(() => received(late, 'error').length, 'an answer');
-		assert.equal(received(late, 'error')[0][0].message, 'Invalid portal ID');
+		assert.equal(received(late, 'error')[0][0].message, 'That table has ended.');
 		assert.equal(received(late, 'sessionJoined').length, 0);
 
 		await t.hub.flush();
@@ -156,6 +156,13 @@ describe('ending a session', () => {
 		await t.close();
 		const second = await startHub({ storage: createFileStorage(dir) });
 		assert.equal((await rejoin(second, pat)).failed, true, 'and after a restart');
+		// A join is still told the table has ended; an id no table had is told that.
+		const after = await second.connect();
+		after.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Later' } });
+		await until(() => received(after, 'error').length, 'an answer after the restart');
+		after.emit('joinSession', { sessionId: 'AAAAAAAAAAAAAAAA', player: { name: 'Later' } });
+		await until(() => received(after, 'error').length === 2, 'an answer for an unknown id');
+		assert.deepEqual(received(after, 'error').map((e) => e[0].message), ['That table has ended.', 'No table has that ID.']);
 		await second.close();
 	});
 
@@ -479,7 +486,7 @@ describe('unloading, more', () => {
 	function gated(real) {
 		const gate = { hold: {}, fail: {}, release: [], loads: 0 };
 		const storage = {};
-		for (const name of ['load', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
+		for (const name of ['load', 'loadMeta', 'saveMeta', 'appendCommand', 'saveSnapshot', 'remove']) {
 			storage[name] = async (...args) => {
 				if (name === 'load') gate.loads += 1;
 				if (gate.fail[name]) throw new Error(`${name} fails (test)`);
@@ -497,7 +504,7 @@ describe('unloading, more', () => {
 		const created = await createSession(hostSocket);
 		await t.hub.flush();
 		gate.hold.saveMeta = true;
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await until(() => gate.release.length, 'the held write');
 		hostSocket.disconnect();
 		await settle(300); // the timer comes and goes while the write is held
@@ -534,7 +541,7 @@ describe('unloading, more', () => {
 		const created = await createSession(hostSocket);
 		await t.hub.flush();
 		gate.fail.saveMeta = true;
-		hostSocket.emit('sendChat', { text: 'hello' });
+		hostSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		await settle(100);
 		hostSocket.disconnect();
 		await settle(200); // the timer finds the write failed, writes again (fails), and waits again

@@ -4,8 +4,9 @@
  * environment variable. A saved secret is never read back out to a screen: `view()` says only that one is set.
  */
 
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { replaceFile } from '../diskFiles.js';
 
 /** The providers, and what each is asked for. */
 export const PROVIDERS = /** @type {Record<string, { label: string, secret: boolean }>} */ ({
@@ -38,9 +39,7 @@ function make(file, stored) {
 	/** Write the file: one at a time, mode 0600 (set again after the write, as `mode` applies only to a new file), replaced in one step. */
 	const save = () => {
 		const run = tail.then(async () => {
-			await writeFile(file + '.tmp', JSON.stringify(stored), { mode: 0o600 });
-			await chmod(file + '.tmp', 0o600);
-			await rename(file + '.tmp', file);
+			await replaceFile(file, JSON.stringify(stored), true, 0o600);
 		});
 		tail = run.catch(() => {});
 		return run;

@@ -16,8 +16,8 @@ test('a signed-in page and a guest page share a session; only the guest is asked
 	const host = await participant('ada');
 	await host.goto(app.url);
 	await signIn(host, 'ada');
-	await expect(host.getByLabel('Portal Name')).toBeVisible();
-	await expect(host.getByLabel('Your Name')).toHaveCount(0);
+	await expect(host.getByLabel('Table name')).toBeVisible();
+	await expect(host.getByLabel('Your name')).toHaveCount(0);
 	await createIn(host, null, 'Friday Game');
 	const id = (await state(host)).sessionId;
 	expect((await state(host)).host.name).toBe('Ada');
@@ -25,7 +25,7 @@ test('a signed-in page and a guest page share a session; only the guest is asked
 	// a page with no sign-in is a guest: the form asks for a name and the hub uses it
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect(guest.getByLabel('Your Name')).toBeVisible();
+	await expect(guest.getByLabel('Your name')).toBeVisible();
 	await joinIn(guest, 'Gus');
 	await expect.poll(async () => (await state(guest)).player.name).toBe('Gus');
 

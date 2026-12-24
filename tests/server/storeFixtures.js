@@ -92,3 +92,43 @@ export async function compact(socket, host, uptoId, elements) {
 	const end = await emitAck(socket, 'snapshotEnd');
 	if (!end.ok) throw new Error(end.error);
 }
+
+/**
+ * A table's metadata as the hub writes it (`metaOf`), for a test that stores one by hand: every field, `over` in place of any.
+ * @param {Record<string, any>} [over]
+ */
+export const storedMeta = (over = {}) => ({
+	name: 'n',
+	hostId: 'h',
+	sittingId: 'sitting-1',
+	sittingEnded: false,
+	generation: 'generation-1',
+	paused: false,
+	api: false,
+	owner: null,
+	invites: true,
+	autoEndDays: null,
+	autoDeleteDays: null,
+	privateForGuests: true,
+	activeAt: Date.now(),
+	targets: [],
+	gifts: null,
+	epochs: [],
+	locked: false,
+	removed: [],
+	players: [{ id: 'h', incarnation: 1, name: 'Dana', host: true, secretHash: 'ab', userId: null, diceState: '' }],
+	diceRolls: [],
+	chat: [],
+	chatId: 0,
+	items: [],
+	itemsGone: [],
+	itemOps: [],
+	seq: 0,
+	records: [],
+	ruleset: null,
+	ruleSetName: null,
+	files: [],
+	closed: null,
+	fog: [],
+	...over
+});

@@ -20,7 +20,6 @@
  * @property {string} id - The id of the player. Should be set by socket.io server.
  * @property {string} name - The name of the dice object.
  * @property {string} diceTheme - The theme of the dice.
- * @property {DC.DiceColorSet} diceThemeConfig - The configuration of the dice theme.
  * @property {Array<number>} diceId - An array containing the ID of the dice.
  * @property {DC.PortalToken | null} token - The token associated with the dice object.
  * @property {boolean} host - A boolean indicating whether the user is the host or not.
@@ -33,7 +32,6 @@
  * @property {string} id - The id of the player. Should be set by socket.io server.
  * @property {string} name - The name of the dice object.
  * @property {string} diceTheme - The theme of the dice.
- * @property {DC.DiceColorSet} diceThemeConfig - The configuration of the dice theme.
  * @property {Array<number>} diceId - An array containing the ID of the dice.
  */
 

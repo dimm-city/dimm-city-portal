@@ -8,5 +8,5 @@ test('your tables offers no way to open one', async ({ participant, app }) => {
 	const visitor = await participant('visitor');
 	await visitor.goto(app.url + '/tables');
 	await expect(visitor.getByText('No tables in this browser yet')).toBeVisible();
-	await expect(visitor.getByRole('link', { name: 'Open a table' })).toHaveCount(0);
+	await expect(visitor.getByRole('link', { name: 'Create a table' })).toHaveCount(0);
 });

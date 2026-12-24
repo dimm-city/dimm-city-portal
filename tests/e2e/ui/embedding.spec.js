@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createIn, inApp, joinSession, state } from '../helpers/portal.js';
+import { createIn, inApp, joinSession, state, invited } from '../helpers/portal.js';
 
 // The standalone page imports the Portal only from the package entry (`src/lib/index.js`), as a
 // site that embeds the package does. These tests cover what that page does with `invitedPortalId`
@@ -36,38 +36,40 @@ test('a refusal in the middle of a session keeps the invite link in the address,
 	refuse = true;
 	await inApp(page, ({ m }) => m.socket.io.engine.close());
 	await expect(page.getByText('refused the connection')).toBeVisible();
-	await expect(page.getByLabel('Portal ID')).toHaveValue(id);
+	await expect.poll(() => invited(page)).toBe(id);
 	expect((await state(page)).inSession).toBe(false);
 	await page.waitForTimeout(500);
 	expect(bare(page)).toBe(`/?mode=join&session=${id}`);
 
 	// connected again, then the session is ended: the bare path
 	refuse = false;
-	await page.getByRole('button', { name: 'Connect', exact: true }).click();
-	await expect(page.getByRole('button', { name: 'End Session' })).toBeVisible();
-	await page.getByRole('button', { name: 'End Session' }).click();
+	await page.getByRole('button', { name: 'Join', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'End session' })).toBeVisible();
+	await page.getByRole('button', { name: 'End session' }).click();
 	await expect.poll(() => bare(page)).toBe('/');
 });
 
 test('?mode=join without a session opens the form in join mode', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(`${app.url}/?mode=join`);
-	await expect(page.getByLabel('Portal ID')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
-	await expect(page.getByLabel('Portal Name')).toHaveCount(0);
+	await expect(page.getByLabel('Table ID')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+	await expect(page.getByLabel('Table name')).toHaveCount(0);
 
 	await page.goto(app.url);
-	await expect(page.getByLabel('Portal Name')).toBeVisible();
-	await expect(page.getByLabel('Portal ID')).toHaveCount(0);
+	await expect(page.getByLabel('Table name')).toBeVisible();
+	await expect(page.getByLabel('Table ID')).toHaveCount(0);
 	await page.goto(`${app.url}/?mode=something`);
-	await expect(page.getByLabel('Portal Name')).toBeVisible();
+	await expect(page.getByLabel('Table name')).toBeVisible();
 });
 
 test('a session id opens join mode whatever mode says', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(`${app.url}/?mode=create&session=abcdefghijklmnop`);
-	await expect(page.getByLabel('Portal ID')).toHaveValue('abcdefghijklmnop');
-	await expect(page.getByLabel('Portal Name')).toHaveCount(0);
+	// No table has that id: the form says so at once, at the Table ID field.
+	await expect(page.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
+	await expect.poll(() => invited(page)).toBe('abcdefghijklmnop');
+	await expect(page.getByLabel('Table name')).toHaveCount(0);
 });
 
 test('a player who joins by the invite link has it in the address, and a leave goes back to the bare path', async ({
@@ -81,7 +83,7 @@ test('a player who joins by the invite link has it in the address, and a leave g
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect.poll(() => bare(ari)).toBe(`/?mode=join&session=${id}`);
-	await ari.getByRole('button', { name: 'Leave Session' }).click();
-	await expect(ari.getByLabel('Portal Name')).toBeVisible();
+	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await expect(ari.getByLabel('Table name')).toBeVisible();
 	await expect.poll(() => bare(ari)).toBe('/');
 });

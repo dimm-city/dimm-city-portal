@@ -14,5 +14,5 @@ export function give({ data, gift, entryId }) {
 }
 
 /** The rule set a Portal installs: `createPortalServer(io, { ruleSets: [dimmCity] })`. */
-export const dimmCity = { name: 'dimm-city', version: '1.1.0', dice, actions, give, views };
+export const dimmCity = { name: 'dimm-city', title: 'Dimm City', version: '1.1.0', dice, actions, give, views };
 export default dimmCity;

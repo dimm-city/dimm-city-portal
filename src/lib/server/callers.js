@@ -31,6 +31,9 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'seats.put': ['operator', 'site', 'host'],
 	'seats.delete': ['operator', 'site', 'host'],
 	'seats.invite': ['operator', 'site', 'host'],
+	// A browser's table: its host locks it, and lets back in a person they removed (`decideDoor`).
+	'seats.readmit': ['host'],
+	'rooms.lock': ['host'],
 	'items.put': ['operator', 'site', 'host'],
 	'items.audience': ['operator', 'site', 'host'],
 	'items.update': ['operator', 'site', 'host'],
@@ -63,7 +66,7 @@ export const SITE_STARTS = 'This table\u2019s sittings are started by the site t
 export const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
 
 /** What a refusal says where the browser's screens show it. */
-const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the sitting.' });
+const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the session.' });
 
 /**
  * @param {Caller} caller

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { startApi, newSite, openTable, ticketFor, sitWith, opId, putFile } from '../apiFixtures.js';
+import { startHub } from '../fixtures.js';
 import { received, settle, emitAck } from '../fixtures.js';
 import { removeTmpDirs, tmpDir, until } from '../storeFixtures.js';
 
@@ -171,7 +172,7 @@ describe('a seat taken away and added again inherits nothing', () => {
 		const t = await world();
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
 		await t.sit('bo', t.bo.incarnation, 'p-bo');
-		ana.emit('sendChat', { text: 'MK_WHISPER for bo', to: ['bo'] });
+		ana.emit('sendChat', { op: crypto.randomUUID(), text: 'MK_WHISPER for bo', to: ['bo'] });
 		ana.emit('requestDiceRoll', { expression: '1d6', to: ['bo'] });
 		await until(() => received(ana, 'chatMessage').length && received(ana, 'diceRollResult').length, 'the private talk');
 		assert.equal((await t.table.send('DELETE', '/seats/bo')).status, 200);
@@ -302,6 +303,17 @@ describe('the HTTP layer', () => {
 });
 
 describe('the key file', () => {
+	test('one with no operator key is left as it is and the API stays off', async () => {
+		const dir = await tmpDir();
+		const kept = JSON.stringify({ portalId: 'p1', sites: [{ id: '0123456789abcdef', name: 'Site A' }], rooms: [['c12', { owner: '0123456789abcdef', name: 'T' }]] });
+		await fs.writeFile(path.join(dir, 'admin.json'), kept);
+		const t = await startHub({ storage: createFileStorage(dir) });
+		await assert.rejects(t.hub.ready, /no operator key/);
+		assert.equal(await fs.readFile(path.join(dir, 'admin.json'), 'utf8'), kept);
+		await t.close();
+	});
+
+
 	test('is its owner’s only, also when a leftover temporary file was wider', async () => {
 		const dir = await tmpDir();
 		await fs.writeFile(path.join(dir, 'admin.json.tmp'), 'x', { mode: 0o644 });
@@ -369,5 +381,28 @@ describe('the socket path is the same path', () => {
 		const answer = await emitAck(bo, 'valuesCorrect', { op: opId(), ...t.table.fence, target: 'hero', expect: 1, set: { hp: 1 } });
 		assert.deepEqual(answer, { ok: false, error: 'No such participation.' });
 		await t.close();
+	});
+});
+
+describe('refused credentials from one address', () => {
+	test('past the address’s share, a request that names a table with a credential that does not hold is refused before the table is looked at', async () => {
+		let loads = 0;
+		const real = createFileStorage(await tmpDir());
+		const storage = { ...real, load: (...a) => (loads++, real.load(...a)) };
+		const api = await startApi({ storage, limits: { joinSession: { burst: 2, perSecond: 0.01 } } });
+		const site = await newSite(api);
+		await openTable(api, site, 'c12');
+		await api.hub.flush();
+		const ask = (address, header) => api.hub.handler(new Request('http://portal.test/api/rooms/c12', { headers: { authorization: header } }), { base: '/api', address });
+		const statuses = [];
+		for (let i = 0; i < 4; i++) statuses.push((await ask('203.0.113.9', `Seat c12:host:wrong${i}`)).status);
+		assert.deepEqual(statuses, [401, 401, 429, 429]);
+		const counted = loads;
+		assert.equal((await ask('203.0.113.9', 'Seat c12:host:wrong')).status, 429);
+		assert.equal(loads, counted, 'a refused request loads nothing');
+		assert.equal((await ask('198.51.100.7', 'Seat c12:host:wrong')).status, 401, 'another address has its own share');
+		assert.equal((await ask('203.0.113.9', 'Bearer not-a-ticket')).status, 429, 'any other credential from there waits');
+		assert.equal((await ask('203.0.113.9', `Bearer ${site.key}`)).status, 200, 'a site’s key loads nothing to check and does not wait');
+		await api.close();
 	});
 });

@@ -77,9 +77,9 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 	function bindSeat(session, player, person, then, failed) {
 		inOrder(session, () => {
 			if (player.userId && player.userId !== person) return failed();
-			store(
+			return store(
 				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) })),
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, userId: person } : q)) }), false),
 				() => {
 					player.userId = person;
 					accountsOf()?.people?.addTable(person, session.sessionId);
@@ -102,9 +102,9 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 		inOrder(session, () => {
 			const next = session.players.get(player.id) === player ? remembered(player, person) : null;
 			if (!next) return then(true);
-			store(
+			return store(
 				session,
-				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) })),
+				() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values()].map((q) => (q === player ? { ...q, ...next } : q)) }), false),
 				() => {
 					Object.assign(player, next);
 					then(true);
@@ -126,7 +126,7 @@ export function createTablePeople({ accountsOf, fetchSession, inOrder, store, st
 			if (!isPlainObject(c) || typeof c.room !== 'string' || !ID_PATTERN.test(c.room) || typeof c.seat !== 'string') continue;
 			const session = await fetchSession(c.room).catch(() => null);
 			const player = session?.players.get(c.seat);
-			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || listFull(person)) continue;
+			if (!session || !player || session.owner !== null || session.closed || player.userId || (session.api && !session.invites) || !secretMatches(c.secret, player.secretHash) || seatOf(session, person) || session.removed.some((r) => r.userId === person) || listFull(person)) continue;
 			await new Promise((done) => bindSeat(session, player, person, () => ((claimed += 1), done(undefined)), () => done(undefined)));
 		}
 		return { ok: true, claimed };

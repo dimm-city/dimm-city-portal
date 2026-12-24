@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once, until } from '../fixtures.js';
+import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once, until, emitAck } from '../fixtures.js';
 
 describe('chat', () => {
 	/** @type {Awaited<ReturnType<typeof startHub>>} */
@@ -10,7 +10,7 @@ describe('chat', () => {
 
 	const say = async (from, text, listener = from) => {
 		const p = once(listener, 'chatMessage');
-		from.emit('sendChat', { text });
+		from.emit('sendChat', { op: crypto.randomUUID(), text });
 		return /** @type {Promise<any>} */ (p);
 	};
 
@@ -18,7 +18,7 @@ describe('chat', () => {
 		const { host, player, joined } = await hostAndPlayer(t, 'Pip');
 		const a = once(host, 'chatMessage');
 		const b = once(player, 'chatMessage');
-		player.emit('sendChat', { text: "  don't <b>x</b> & more  ", playerName: 'Mallory', playerId: 'x', id: 99 });
+		player.emit('sendChat', { op: crypto.randomUUID(), text: "  don't <b>x</b> & more  ", playerName: 'Mallory', playerId: 'x', id: 99 });
 		const [ra, rb] = await Promise.all([a, b]);
 		assert.deepEqual(ra, rb);
 		assert.equal(ra.text, "don't <b>x</b> & more", 'trimmed, not escaped');
@@ -48,7 +48,7 @@ describe('chat', () => {
 		}
 		// a missing ack or an ack function changes nothing
 		const ack = once(host, 'chatMessage');
-		player.emit('sendChat', { text: 'ok' }, 'not a function');
+		player.emit('sendChat', { op: crypto.randomUUID(), text: 'ok' }, 'not a function');
 		assert.equal((await ack).text, 'ok');
 		const ok = await say(player, 'x'.repeat(500), host);
 		assert.equal(ok.text.length, 500);
@@ -57,11 +57,37 @@ describe('chat', () => {
 		assert.equal(received(host, 'chatMessage').length, 3, 'only the valid messages were broadcast');
 	});
 
+	test('a message with an ack is answered: ok once stored, the refusal when it is refused, so the page keeps that text', async () => {
+		const { host, player } = await hostAndPlayer(t);
+		assert.deepEqual(await emitAck(player, 'sendChat', { op: crypto.randomUUID(), text: 'kept' }), { ok: true });
+		assert.equal(received(host, 'chatMessage').at(-1)?.[0].text, 'kept', 'stored and shown before the answer');
+		const bad = await emitAck(player, 'sendChat', { op: crypto.randomUUID(), text: '' });
+		assert.equal(bad.ok, false);
+		assert.match(bad.error, /1 to 500/);
+	});
+
+	test('a message sent again with its operation id is one message, and the id is sent to nobody', async () => {
+		const { host, player } = await hostAndPlayer(t);
+		const message = { op: crypto.randomUUID(), text: 'once' };
+		assert.deepEqual(await emitAck(player, 'sendChat', message), { ok: true });
+		assert.deepEqual(await emitAck(player, 'sendChat', message), { ok: true });
+		const shown = received(host, 'chatMessage').map(([m]) => m).filter((m) => m.text === 'once');
+		assert.equal(shown.length, 1, 'one message for the two sends');
+		assert.ok(!('op' in shown[0]), 'the id is not shown');
+		const refused = await emitAck(player, 'sendChat', { text: 'no id' });
+		assert.deepEqual([refused.ok, refused.error], [false, 'Invalid operation id.']);
+		// Another seat's message with the same id is its own.
+		const before = received(player, 'chatMessage').length;
+		assert.deepEqual(await emitAck(host, 'sendChat', message), { ok: true });
+		await until(() => received(player, 'chatMessage').length > before, 'the host’s message');
+		assert.equal(received(player, 'chatMessage').at(-1)?.[0].text, 'once');
+	});
+
 	test('a socket in no session is refused', async () => {
 		const loose = await t.connect();
 		const p = once(loose, 'error');
-		loose.emit('sendChat', { text: 'hello' });
-		assert.match((await p).message, /session/i);
+		loose.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
+		assert.match((await p).message, /not at a table/i);
 		const { host } = await hostAndPlayer(t);
 		await settle();
 		assert.equal(received(host, 'chatMessage').length, 0);
@@ -70,7 +96,7 @@ describe('chat', () => {
 	test('the join payload carries the history, capped at 100; a rejoin gets it too', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
 		assert.deepEqual(created.chat, []);
-		for (let i = 1; i <= 105; i++) player.emit('sendChat', { text: `m${i}` });
+		for (let i = 1; i <= 105; i++) player.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		await expect105(host);
 		const late = await t.connect();
 		const joined = await joinSession(late, created.sessionId, 'Late');

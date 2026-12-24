@@ -21,6 +21,7 @@
  * @property {string|null} [person] - the person the seat's invite secret stands for (`linkPerson`, seats.js): a site's ticket named them while `personSecret` was the seat's secret; null when nobody is, or when tickets under that secret named two people. Never sent to a client, never exported
  * @property {string|null} [personSecret] - the `secretHash` under which `person` was remembered: a new invite makes it stale, so the new link stands for nobody until a ticket names someone
  * @property {string|null} tokenComponentId
+ * @property {number} [tokenScene] - the scene (`SessionRecord.scene`) this seat last placed its token on; none before its first
  * @property {number} connections
  * @property {Map<string, { lastSeq: number, lastAnswer: Record<string, any>, lastCommandId: number, digest: string }>} sequences - per client id: the last `seq` (the operation id) processed, its answer, the id of the last command accepted from that client id (0 when none) and a digest of what it asked, oldest use first. Stored with the change, so a repeat is answered the same after a restart
  * @property {unknown} diceState - the ruleset's state for this seat (opaque; '' when there is none)
@@ -68,6 +69,7 @@
  * @property {string} text
  * @property {number} at
  * @property {string[]} [to] - a private message: the seats that get it, the sender among them
+ * @property {string} op - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
  */
 
 /**
@@ -79,6 +81,7 @@
  * @property {boolean} sittingEnded - set when the sitting ends (`endSession`, the host leaving); a command queued for it is refused
  * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
+ * @property {number} scene - each Load scene of the host's advances it; 0 before the first. A seat with no token for it is asked to place one (M16)
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS
@@ -86,10 +89,13 @@
  * @property {number} chatId - the id of the last public message; public ids are never reused
  * @property {Map<string, Item>} items - what the host has put on the table, by id
  * @property {Set<string>} itemsGone - ids deleted: remembered for good, so a delayed Show or update cannot bring one back
- * @property {Map<string, { digest: string, answer?: Record<string, any> }>} itemOps - the last accepted operations (items, seats, participations, sittings) by operation id, oldest first, stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
+ * @property {Map<string, { digest: string, sitting: string, answer?: Record<string, any> }>} itemOps - the accepted operations (items, seats, participations, sittings) by operation id, oldest first, each with the sitting it came in (every one of the current sitting is kept; past MAX_ITEM_OPS earlier sittings' go), stored with the change: a repeat gets its answer, which for one the sitting's record holds is made from its line (`answerOf`) and not kept here
  * @property {Map<string, Target>} targets - the participations of this sitting by id, the ones that left included: an id is never used again
  * @property {import('./gifts.js').Gift[]|null} gifts - the sitting's prepared gifts, private to the host (`gifts.js`); null until the site puts them
  * @property {Map<string, number>} epochs - the last incarnation each seat id had, for ids taken away
+ * @property {boolean} locked - a browser's table its host has locked: nobody new joins by its link (a seat still comes back)
+ * @property {{ seat: string, name: string, userId: string }[]} removed - a browser's table: the users the host removed, each by the seat
+ *   it held, refused a new seat until the host lets them back in (a guest has no user, so is never here)
  * @property {number} seq - the room-wide number the last accepted write took (a recorded operation's `seq`; it skips the writes the record does not hold)
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
@@ -139,11 +145,11 @@
  * snapshot was installed (`owners`, `ownersUptoId`, `tokens`); `commands` are the accepted commands.
  * @typedef {Object} Storage
  * @property {(sessionId: string) => Promise<{ meta: Record<string, any>, snapshot: Record<string, any>|null, commands: Command[] }|null>} load
- * @property {(sessionId: string, meta: Record<string, any>) => Promise<void>} saveMeta - replaces the whole metadata object
+ * @property {(sessionId: string) => Promise<Record<string, any>|null>} loadMeta - the metadata's small fields, no part (docs/configuration.md)
+ * @property {(sessionId: string, meta: Record<string, any>, durable?: boolean) => Promise<void>} saveMeta - the small fields, and only the parts that changed (all in a whole write); the storage keeps the last value of each part; `durable`: kept through a power loss once it resolves (docs/configuration.md)
  * @property {(sessionId: string, command: Command) => Promise<void>} appendCommand
  * @property {(sessionId: string, snapshot: Record<string, any>) => Promise<void>} saveSnapshot - replaces the snapshot; stored commands with ids up to `snapshot.uptoId` may go
  * @property {(sessionId: string) => Promise<void>} remove
- * @property {(isHeld: (sessionId: string) => boolean) => void} [setHeld] - optional; given once, when the hub is made: a storage that deletes sessions by itself leaves alone every id `isHeld` says is held (in memory or being loaded)
  */
 
 export {};

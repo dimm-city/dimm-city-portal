@@ -12,7 +12,8 @@ import {
 	post,
 	addElement,
 	strokeElem,
-	fenceOf
+	fenceOf,
+	until
 } from '../fixtures.js';
 
 const noSecretsIn = (value, secrets) => {
@@ -35,6 +36,11 @@ describe('identity and payload shapes', () => {
 		assert.match(created.sessionId, /^[A-Za-z0-9_-]{16}$/);
 	});
 
+	test('the session state says whether a site runs the table: a table opened here is not managed (M29)', async () => {
+		const a = await t.connect();
+		assert.equal((await createSession(a)).apiTable, false);
+	});
+
 	test('the join payload carries the hub clock, for the age of its rolls', async () => {
 		const before = Date.now();
 		const created = await createSession(await t.connect(), 'Clock');
@@ -43,6 +49,38 @@ describe('identity and payload shapes', () => {
 			assert.equal(typeof payload.now, 'number');
 			assert.ok(payload.now >= before && payload.now <= Date.now());
 		}
+	});
+
+	test('the name of a table is told before joining it, and nothing else about it', async () => {
+		const host = await t.connect();
+		const created = await createSession(host, 'Friday Game');
+		const asker = await t.connect();
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: true, name: 'Friday Game' });
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: 'AAAAAAAAAAAAAAAA' }), { ok: false, error: 'No table has that ID.' });
+		host.emit('endSession');
+		await once(host, 'sessionEnded');
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: false, error: 'That table has ended.' });
+	});
+
+	test('a name someone at the table has is refused at the name field, case and spaces aside; the seat it belongs to is taken back', async () => {
+		const host = await t.connect();
+		const created = await createSession(host, 'Names', 'Morgan');
+		for (const name of ['Morgan', ' morgan ', 'MORGAN']) {
+			const twin = await t.connect();
+			const refused = once(twin, 'error');
+			twin.emit('joinSession', { sessionId: created.sessionId, player: { name } });
+			assert.deepEqual(await refused, { message: 'Someone at this table already has that name. Choose another.', field: 'name' });
+		}
+		const pat = await joinSession(await t.connect(), created.sessionId, 'Pat');
+		assert.equal(pat.player.name, 'Pat');
+		const twin = await t.connect();
+		const refused = once(twin, 'error');
+		twin.emit('joinSession', { sessionId: created.sessionId, player: { name: 'pat' } });
+		assert.equal((await refused).field, 'name');
+		// Pat's own page takes the seat back by its handshake.
+		const back = await t.connect({ sessionId: created.sessionId, playerId: pat.player.id, secret: pat.secret });
+		await until(() => received(back, 'sessionJoined').length, 'the seat taken back');
+		assert.equal(received(back, 'sessionJoined')[0][0].player.id, pat.player.id);
 	});
 
 	test('createSession can never overwrite an existing session', async () => {
@@ -70,12 +108,12 @@ describe('identity and payload shapes', () => {
 	test('createSession falls back to a default session name', async () => {
 		const a = await t.connect();
 		const created = await createSession(a, null, 'A');
-		assert.equal(created.name, 'Unnamed Session');
+		assert.equal(created.name, 'Unnamed table');
 		const b = await t.connect();
 		const p = once(b, 'sessionCreated');
 		b.emit('createSession', { name: 42, player: { name: '  Bo  ' } });
 		const c = await p;
-		assert.equal(c.name, 'Unnamed Session');
+		assert.equal(c.name, 'Unnamed table');
 		assert.equal(c.player.name, 'Bo');
 	});
 
@@ -100,9 +138,11 @@ describe('identity and payload shapes', () => {
 				assert.ok(!(key in payload), `${key} must not be in the payload`);
 			}
 		}
+		// Only the host is told which seats are guests' (the Remove question needs it): a player learns nobody's.
 		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null });
 		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }]);
 		assert.deepEqual(created.players, []);
+		assert.equal(created.host.guest, true);
 	});
 
 	test('limits.maxCommandBytes follows maxHttpBufferSize minus 16384', async () => {
@@ -139,10 +179,10 @@ describe('identity and payload shapes', () => {
 			for (const e of received(sock, 'playersUpdated')) noSecretsIn(e, [...others, own]);
 		}
 		assert.ok(received(host, 'playersUpdated').length >= 2);
-		// The stored fields are exactly the public ones.
+		// The stored fields are exactly the public ones, and the host's roster also says which seats are guests'.
 		for (const e of received(host, 'playersUpdated')) {
 			for (const p of [e[0].host, ...e[0].players]) {
-				assert.deepEqual(Object.keys(p).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
+				assert.deepEqual(Object.keys(p).sort(), ['connected', 'guest', 'id', 'name', 'tokenComponentId']);
 			}
 		}
 	});
@@ -281,6 +321,20 @@ describe('presence, rejoin and cleanup', () => {
 		secret: payload.secret
 	});
 
+	test('the host removes a player: the player is told why and is let go, and only the host may', async () => {
+		const { host, player, joined } = await hostAndPlayer(t);
+		const other = await t.connect();
+		await joinSession(other, joined.sessionId, 'Quinn');
+		const seat = joined.player.id;
+		const refused = await emitAck(other, 'seatDelete', { op: 'r-1', ...fenceOf(other), seat });
+		assert.equal(refused.ok, false, 'a player removes nobody');
+		const done = await emitAck(host, 'seatDelete', { op: 'r-2', ...fenceOf(host), seat });
+		assert.equal(done.ok, true, JSON.stringify(done));
+		await until(() => !player.connected, 'the player let go');
+		assert.deepEqual(received(player, 'seatRemoved').map(([d]) => d.reason), ['The host removed you from the table.']);
+		await until(() => received(host, 'playersUpdated').some(([d]) => !d.players.some((/** @type {any} */ p) => p.id === seat)), 'the seat gone from the list');
+	});
+
 	test('disconnect marks the player connected:false and the record survives', async () => {
 		const { host, player, created, joined } = await hostAndPlayer(t, 'Ghost');
 		await settle();
@@ -289,7 +343,7 @@ describe('presence, rejoin and cleanup', () => {
 		const update = await once(host, 'playersUpdated');
 		assert.equal(received(host, 'playersUpdated').length, before + 1);
 		assert.equal(update.sessionId, created.sessionId);
-		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null }]);
+		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null, guest: true }]);
 		assert.equal(update.host.connected, true);
 
 		// Someone joining later still sees the record, marked disconnected.
@@ -532,7 +586,7 @@ describe('presence, rejoin and cleanup', () => {
 		const c = await t.connect();
 		const pc = once(c, 'sessionCreated');
 		c.emit('createSession', { name: tooLong, player: { name: 'C' } });
-		assert.equal((await pc).name, 'Unnamed Session');
+		assert.equal((await pc).name, 'Unnamed table');
 
 		const d = await t.connect();
 		const errJoin = once(d, 'error');
@@ -540,8 +594,9 @@ describe('presence, rejoin and cleanup', () => {
 		await errJoin;
 		const e = await t.connect();
 		const pj = once(e, 'sessionJoined');
-		e.emit('joinSession', { sessionId: created.sessionId, player: { name: ok } });
-		assert.equal((await pj).player.name, ok);
+		const other = 'm'.repeat(60); // the host has `ok`
+		e.emit('joinSession', { sessionId: created.sessionId, player: { name: `  ${other}  ` } });
+		assert.equal((await pj).player.name, other);
 	});
 
 	test('a session holds at most 64 players; leaving frees a seat', async () => {

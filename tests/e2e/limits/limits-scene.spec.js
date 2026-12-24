@@ -1,6 +1,9 @@
 import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elements, inApp, joinSession, toasts } from '../helpers/portal.js';
+import { createSession, elementsOfKind, inApp, joinSession, toasts } from '../helpers/portal.js';
+
+// The scene's strokes: each player's own token is placed on the scene too (M16).
+const strokesOf = async (page) => (await elementsOfKind(page, 'Stroke')).length;
 
 // The default limits, as the real servers have them: normal use never meets one.
 test('a scene of 500 elements and 1,000 fog operations loads in full, for the host and a player', async ({
@@ -32,18 +35,18 @@ test('a scene of 500 elements and 1,000 fog operations loads in full, for the ho
 	const loaded = async (page, text) => (await toasts(page)).filter((t) => t === text).length;
 	const done = 'Loaded 500 items. Loaded 1000 of 1000 fog operations.';
 	await load();
-	await expect.poll(async () => (await elements(ari)).length, { timeout: 60_000 }).toBe(500);
+	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(500);
 	await expect.poll(async () => (await fogList(ari)).length).toBe(1000);
 	expect(await fogList(ari)).toEqual(fog);
 	await expect.poll(() => loaded(host, done)).toBe(1);
 	// The host picked the wrong scene, or loads it again at once: two loads in a row are normal use.
 	await load();
 	await expect.poll(() => loaded(host, done), { timeout: 60_000 }).toBe(2);
-	await expect.poll(async () => (await elements(ari)).length, { timeout: 60_000 }).toBe(1000);
+	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(1000);
 	expect(await fogList(ari)).toEqual(fog);
 	expect((await toasts(host)).filter((t) => /too many/i.test(t))).toEqual([]);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
-	await expect.poll(async () => (await elements(late)).length, { timeout: 30_000 }).toBe(1000);
+	await expect.poll(async () => await strokesOf(late), { timeout: 30_000 }).toBe(1000);
 	expect(await toasts(late)).toEqual([]);
 });

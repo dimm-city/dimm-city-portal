@@ -42,10 +42,36 @@ test('it imports nothing: it can be read alone', () => {
 	}
 });
 
+test('its refusals are in plain words: a value by its label, never a field name or a shape (M21)', () => {
+	const said = (name, args) => act(name, { before: BEFORE, ...args }).error;
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1'), before: { ...BEFORE, ap: 1 } }), 'Not enough AP: Step through costs 2 and the character has 1.');
+	assert.equal(said('dimm-city/spend', { input: { dreamCredits: 5 } }), 'Not enough Dream Credits: this spends 5 and the character has 3.');
+	assert.equal(said('dimm-city/damage', { input: { amount: 9 } }), 'Not enough HP: the damage is 9 and the character has 6.');
+	assert.equal(said('dimm-city/spend', { input: { ap: 1.5 } }), 'AP is spent in whole numbers, 0 or more.');
+	assert.equal(said('dimm-city/spend', { input: {} }), 'Say how much is spent.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-3'), input: { ap: 9 } }), 'Choose AP from 1 to 3.');
+	assert.equal(said('dimm-city/award', { input: { xp: 1 } }), 'This character has no xp.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1', 2) }), 'That card has changed since this page showed it. Reload the page to see it as it is now.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET }), 'Choose the card and its action.');
+	const words = [];
+	for (const [name, args] of [['dimm-city/adjust', { input: { debit: { ap: 1 } } }], ['dimm-city/add', { sheet: SHEET, input: { kind: 'spell', ref: 'x' }, gifts: [] }], ['dimm-city/remove', { sheet: SHEET, input: { kind: 'aug', ref: 'none' } }]]) words.push(said(name, args));
+	assert.deepEqual(words, ['Say why in the note.', 'Choose an ability, an aug, gear or an effect.', 'That is not on the sheet.']);
+	for (const w of words) assert.doesNotMatch(w, /[{}]|abilityId|participation|dreamCredits/);
+});
+
+test('a refusal about one input names it by the path it is sent at, so the page says it at that input', () => {
+	const field = (name, input) => act(name, { before: BEFORE, input }).field;
+	assert.equal(field('dimm-city/adjust', { debit: { ap: 1 } }), 'note');
+	assert.equal(field('dimm-city/award', { dreamCredits: 0 }), 'dreamCredits');
+	assert.equal(field('dimm-city/award', {}), 'hp');
+	assert.equal(field('dimm-city/award', { note: 'why' }), 'hp');
+	assert.equal(field('dimm-city/spend', {}), undefined, 'a refusal about no one input names none');
+});
+
 describe('use', () => {
 	test('pays the card\u2019s cost from an empty input; an input that names anything is refused', () => {
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1') }), { result: { hp: 6, ap: 2, dreamCredits: 3 } });
-		assert.match(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1'), input: { ap: 1 } }).error, /does not take ap/);
+		assert.match(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-1'), input: { ap: 1 } }).error, /does not take AP/);
 	});
 	test('a cost of null is use by hand: recorded, no debit', () => {
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: SHEET, ref: ref('act-2') }), { result: BEFORE });
@@ -87,18 +113,18 @@ describe('adjust-spend, spend, award and adjust', () => {
 	});
 	test('the host awards by name, with a note', () => {
 		const input = { dreamCredits: 2, note: 'a clever plan' };
-		assert.deepEqual(act('dimm-city/award', { before: BEFORE, input }), { result: { hp: 6, ap: 4, dreamCredits: 5 } });
+		assert.deepEqual(act('dimm-city/award', { before: BEFORE, input }), { result: { hp: 6, ap: 4, dreamCredits: 5 }, notice: 'Awarded 2 Dream Credits. Note: a clever plan' });
 		for (const bad of [{}, { note: 'x' }, { dreamCredits: 0 }, { dreamCredits: -1 }, { xp: 1 }, { dreamCredits: 1, note: 5 }]) assert.ok(act('dimm-city/award', { before: BEFORE, input: bad }).error, JSON.stringify(bad));
 	});
 	test('the host adjusts with a note, no overdraft', () => {
 		const input = { debit: { hp: 2 }, note: 'house rule' };
-		assert.deepEqual(act('dimm-city/adjust', { before: BEFORE, input }), { result: { hp: 4, ap: 4, dreamCredits: 3 } });
+		assert.deepEqual(act('dimm-city/adjust', { before: BEFORE, input }), { result: { hp: 4, ap: 4, dreamCredits: 3 }, notice: '2 HP taken away. Note: house rule' });
 		assert.ok(act('dimm-city/adjust', { before: BEFORE, input: { debit: { hp: 2 } } }).error);
 		assert.ok(act('dimm-city/adjust', { before: BEFORE, input: { ...input, reason: 'x' } }).error, 'an unasked key');
 		assert.equal(act('dimm-city/adjust', { before: BEFORE, input: { debit: { hp: 7 }, note: 'x' } }).status, 409);
 	});
 	test('damage takes HP: { amount }, a whole amount from 1, never below zero', () => {
-		assert.deepEqual(act('dimm-city/damage', { before: { hp: 7, ap: 2, dreamCredits: 1 }, input: { amount: 3 } }), { result: { hp: 4, ap: 2, dreamCredits: 1 } });
+		assert.deepEqual(act('dimm-city/damage', { before: { hp: 7, ap: 2, dreamCredits: 1 }, input: { amount: 3 } }), { result: { hp: 4, ap: 2, dreamCredits: 1 }, notice: 'Took 3 HP of damage.' });
 		assert.equal(act('dimm-city/damage', { before: BEFORE, input: { amount: 7 } }).status, 409);
 		for (const input of [{}, { amount: 0 }, { amount: 1.5 }, { amount: 1, note: 'x' }]) assert.ok(act('dimm-city/damage', { before: BEFORE, input }).error, JSON.stringify(input));
 	});
@@ -119,14 +145,23 @@ describe('views', () => {
 	test('are data: they survive a JSON round trip and hold no function', () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(dimmCity.views)), dimmCity.views);
 	});
-	test('every action a view names is one of the rule set\u2019s', () => {
-		const named = [...view.actions.map((a) => a.action), ...view.lists.flatMap((l) => (l.actions ? [l.actions.use, l.actions.adjust.action] : []))];
+	test('every action a form or a list names is one of the rule set\u2019s', () => {
+		const named = [...view.forms.flatMap((f) => f.actions.map((a) => a.action)), ...view.lists.flatMap((l) => [l.actions?.use, l.remove?.action].filter(Boolean))];
 		for (const name of named) assert.ok(Object.hasOwn(dimmCity.actions, name), name);
+		assert.deepEqual(new Set(named), new Set(Object.keys(dimmCity.actions)), 'and every action has a way to be taken');
 	});
-	test('every field of an action is a tracked value of the view, or a note or reason', () => {
+	test('the host\u2019s forms are few and each says what it does; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
+		const host = view.forms.filter((f) => f.actions.some((a) => dimmCity.actions[a.action].who.includes('host')));
+		assert.deepEqual(host.map((f) => f.label), ['Damage', 'Change values', 'Add a card', 'Add an effect']);
+		for (const f of view.forms) assert.match(f.about, /^[A-Z].*\.$/, f.label);
+		const add = view.forms.find((f) => f.label === 'Add a card');
+		assert.deepEqual(add.inputs.map((i) => [i.name, i.kind]), [['kind', 'choice'], ['ref', 'choice']]);
+		assert.equal(add.inputs[1].from, 'gifts');
+		for (const l of view.lists) assert.equal(l.remove.action, 'dimm-city/remove', l.title);
+	});
+	test('every input of a form is a tracked value of the view, a note, a reason, an amount, a kind, a reference or the card\u2019s action', () => {
 		const tracked = new Set(view.values.map((v) => v.field));
-		const fields = [...view.actions.flatMap((a) => a.fields), ...view.lists.flatMap((l) => l.actions?.adjust.fields ?? [])];
-		for (const f of fields) assert.ok(['note', 'reason', 'amount', 'kind', 'ref'].includes(f.name) || tracked.has(f.name.replace(/^debit\./, '')), f.name);
+		for (const f of view.forms) for (const i of f.inputs ?? []) assert.ok(['note', 'reason', 'amount', 'kind', 'ref', 'action'].includes(i.name) || tracked.has(i.name), i.name);
 	});
 });
 
@@ -144,7 +179,8 @@ describe('add and remove', () => {
 	const GIFTS = [
 		{ id: 'ab-9', name: 'Ping', data: { abilityId: 'ab-9', revision: 1, name: 'Ping', actions: [] } },
 		{ id: 'ab-207', name: 'Ghost Step', data: { abilityId: 'ab-207', revision: 3, name: 'Ghost Step', actions: [] } },
-		{ id: 'aug-1', name: 'Eye', data: { name: 'Eye' } }
+		{ id: 'aug-1', name: 'Eye', data: { cyberneticId: 4, name: 'Eye' } },
+		{ id: 'rope', name: 'Rope', data: { id: 7, kind: 'gear', name: 'Rope' } }
 	];
 	const run = (name, input, sheet = SHEET) => act(name, { before: BEFORE, sheet, input, op: 'op-1', gifts: GIFTS });
 
@@ -157,9 +193,15 @@ describe('add and remove', () => {
 		assert.deepEqual(ability.result, BEFORE);
 		assert.deepEqual(ability.data.cards.at(-1), { ...GIFTS[0].data, entryId: 'op-1', gift: 'ab-9' });
 		assert.equal(ability.data.cards.length, 2);
-		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ cyberneticId: 4, name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
+		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'rope' }), { error: 'That card is not an aug.', status: 409, field: 'ref' }, 'a gear card is no aug');
 		assert.equal(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).status, 409, 'gear is handed out with Give');
 		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
+	});
+	test('the owner is told what was added or taken off, by the entry\u2019s name (M18)', () => {
+		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-9' }).notice, 'Ability added: Ping.');
+		assert.equal(run('dimm-city/add', { kind: 'effect', ref: 'Bleeding' }).notice, 'Effect added: Bleeding.');
+		assert.equal(run('dimm-city/remove', { kind: 'ability', ref: 'ab-207' }).notice, 'Ability removed: Ghost Step.');
 	});
 	test('an effect is plain text', () => {
 		assert.deepEqual(run('dimm-city/add', { kind: 'effect', ref: 'Bleeding' }).data.effects, [{ text: 'Bleeding', entryId: 'op-1' }]);
