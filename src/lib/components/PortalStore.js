@@ -50,6 +50,12 @@ export let sessionMode = writable('create');
 /** The session id from the invite link, used to prefill the form. Emptied once it is useless. */
 export const invitedPortalId = writable('');
 
+/** The origin invite links carry where it is not this page's own (a host at home plays on localhost, their friends do not); '' for this page's. Set by the page. */
+export const inviteOrigin = writable('');
+
+/** What to do in place of copying an invite link while no link would reach anyone; null when links work. Set by the page. @type {import('svelte/store').Writable<(() => void)|null>} */
+export const inviteBlocked = writable(/** @type {(() => void)|null} */ (null));
+
 /** The name of the table an invite link names, as the hub told it before joining (`tableName`): the id it is for, and the name. */
 export const invitedTable = writable({ id: '', name: '' });
 
@@ -1233,10 +1239,12 @@ async function sendEnd() {
 /** @param {string | null} [id] */
 export function getInviteUrl(id = get(sessionId)) {
 	if (typeof window === 'undefined' || !id) return '';
-	return `${window.location.origin}${window.location.pathname}?mode=join&session=${id}`;
+	return `${get(inviteOrigin) || window.location.origin}${window.location.pathname}?mode=join&session=${id}`;
 }
 
 export function copySessionUrl() {
+	const blocked = get(inviteBlocked);
+	if (blocked) return blocked();
 	const sessionUrl = getInviteUrl();
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
 	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(

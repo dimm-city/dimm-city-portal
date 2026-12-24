@@ -1,7 +1,10 @@
 <script>
-	import { Field } from '@dimm-city/ui';
+	import { Card, Field } from '@dimm-city/ui';
+	import { Dialog } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
-	import { acceptInvite, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import { acceptInvite, inviteBlocked, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import Sharing from './settings/Sharing.svelte';
+	import { sharing } from './sharing.js';
 	import { providersOn, whoAmI } from './manage/account.js';
 	import { call } from './manage/api.js';
 	import { page } from '$app/state';
@@ -22,6 +25,11 @@
 		}
 	});
 	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
+	// Shared from home (docs/home.md). A visitor opens no tables: without an invite link there is nothing here for them.
+	const turnedAway = $derived(!!$sharing?.visitor && !inSession && !$invitedPortalId && !$rejoining);
+	// The host's invite link reaches nobody until their friends can: pressing it shows how to let them in.
+	let lettingIn = $state(false);
+	$effect(() => inviteBlocked.set($sharing?.state && $sharing.state !== 'on' ? () => (lettingIn = true) : null));
 	// The rule sets the hub has installed (GET /portal), by name: a table opened here plays by the one picked, or by none.
 	/** @type {string[]} */
 	let ruleSetNames = $state([]);
@@ -73,8 +81,13 @@
 		<h1 class="table-name">{$sessionName}</h1>
 	{:else}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
-		<p class="tables"><a href="/tables">Your tables</a></p>
-		{#if ruleSetNames.length && $sessionMode !== 'join'}
+		<p class="tables"><a href="/tables">Your tables</a>{#if $sharing?.state}&ensp;·&ensp;<a href="/settings">Settings</a>{/if}</p>
+		{#if turnedAway}
+			<div class="turned-away">
+				<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
+			</div>
+		{/if}
+		{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway}
 			<div class="rule-set">
 				<Field
 					control="select"
@@ -89,10 +102,13 @@
 		{/if}
 	{/if}
 	<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
-	{#key ruleSet}
-		<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
-	{/key}
+	<div hidden={turnedAway}>
+		{#key ruleSet}
+			<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
+		{/key}
+	</div>
 </main>
+{#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends"><Sharing /></Dialog>{/if}
 
 <style>
 	h1 {
@@ -109,6 +125,11 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
+	}
+
+	.turned-away {
+		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
+		margin: var(--dc-space-md) auto;
 	}
 
 	/* As wide as the card under it, edge to edge (the card is min(100%, 34rem) inside the form's side room) */

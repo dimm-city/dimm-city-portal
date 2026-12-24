@@ -5,6 +5,7 @@ import { createFileStorage, createPortalServer } from './src/lib/server/PortalSe
 import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
+import { createSharing } from './sharing.js';
 import { shutdownWith } from './src/lib/server/shutdown.js';
 
 const port = Number(process.env.PORT) || 3000;
@@ -24,6 +25,7 @@ const server = http.createServer(async (req, res) => {
 		res.writeHead(healthy ? 200 : 503, { 'content-type': 'text/plain' });
 		return res.end(healthy ? 'ok' : 'storage failed');
 	}
+	if (sharing && req.url?.split('?')[0] === `${API_BASE}/sharing`) return sharing.answer(req, res);
 	if (serveApi && (await serveApi(req, res))) return;
 	handler(req, res);
 });
@@ -62,6 +64,8 @@ console.log(dataDir ? `Sessions are kept in ${dataDir}` : 'Sessions are not kept
 // header absent: the connection's own address. Only set it when a proxy you control always sets the header.
 const addressHeader = process.env.ADDRESS_HEADER?.trim().toLowerCase();
 const address = (handshake) => {
+	const visitor = sharing?.visitor(handshake.headers);
+	if (visitor) return visitor;
 	const value = addressHeader ? [handshake.headers[addressHeader]].flat().join(',') : '';
 	return value.split(',').at(-1).trim() || handshake.address;
 };
@@ -77,6 +81,19 @@ const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefine
 // signed-in people open them on the front page; accounts, docs/accounts.md).
 const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
 
+// HOME_SHARING: 'on' for a Portal on someone's own computer: the front page there offers to share it over the internet (sharing.js,
+// docs/home.md). Only for a port published on that computer alone (127.0.0.1): whoever reaches it as localhost is the host.
+const sharing = process.env.HOME_SHARING?.trim() === 'on' && dataDir ? await createSharing({ server, dir: dataDir }) : undefined;
+if (sharing) {
+	io.use((socket, next) => {
+		// A stranger who finds the address must not fill this computer with tables of their own.
+		if (!sharing.isHost(socket.handshake.headers)) {
+			socket.use(([event], pass) => (event === 'createSession' ? socket.emit('error', { message: 'Only the host can create a table here. Ask them for an invite link.' }) : pass()));
+		}
+		next();
+	});
+}
+
 const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
 serveApi = mountApi(portalServer.handler, API_BASE);
 portalServer.ready.catch(() => (healthy = false));
@@ -85,6 +102,7 @@ portalServer.ready.catch(() => (healthy = false));
 // io.close also closes the HTTP server; what is still being written to DATA_DIR goes first.
 const shutdown = shutdownWith({
 	close: (done) => {
+		sharing?.stop();
 		io.close(done);
 		server.closeAllConnections?.();
 	},

@@ -54,6 +54,10 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 
 ## Run Your own Portal
 
+### Host a game from home
+
+With Docker installed, one line starts a Portal on your own computer, and its **Copy invite link** button walks you through letting your friends in: no router to set up, and nothing for them to install. See [Host a game from home](docs/home.md).
+
 ### Development
 
 1. Clone this repository to your local machine using `git clone https://github.com/dimm-city/dimm-city-portal.git`.
@@ -80,6 +84,7 @@ npm start
 - `WHO_MAY_OPEN`: `anyone` (the default), `sites` (only sites and the operator open tables) or `people` (only signed-in people, see [docs/accounts.md](docs/accounts.md), open tables on the front page).
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Unset, nothing is kept. Sessions nobody has changed for 30 days are deleted. See [docs/server-example.md](docs/server-example.md).
 - `PORTAL_AUTH_SECRET`: a secret shared with your site's server, for signed-in users. When set, a connection whose handshake carries `auth.token`, a token made with `createPortalToken` from `dimm-city-portal/token` and the same secret, is that user (the hub uses the name in the token and keeps the seat for the user); a connection with no token is a guest who types a name; a connection with a token that fails (expired, damaged, made with another secret) is refused with "Authentication failed", so a signed-in person is not turned into a guest. Unset, empty or only white space, nobody is signed in. `dimm-city-portal/token` also exports `portalTokenAuth(secret)`, the hook `server.js` uses, for a site with its own hub, and `portalName(name)`, the name the hub accepts made from any string. `createPortalServer(io, { guestsCanCreate: false })` keeps guests from creating sessions. See [docs/server-example.md](docs/server-example.md). Keep the secret on servers only.
+- `HOME_SHARING`: `on` for a Portal on your own computer, shared with friends from its Settings page (see [docs/home.md](docs/home.md)). Do not set it on a server.
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
 
 `npm ci` comes first because the build needs the dev dependencies; `npm ci --omit=dev` is for a runtime image that only runs `server.js` (see Docker below).

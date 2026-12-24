@@ -2,6 +2,8 @@
 // the browser keeps (HttpOnly: this code never sees the credential it stands for), or, for "Your tables", the seat this
 // browser already keeps for a table (`Authorization: Seat table:seat:secret`, as a site would send it).
 
+import { get } from 'svelte/store';
+import { inviteOrigin } from '../../lib/components/PortalStore.js';
 import { randomId } from '../../lib/id.js';
 
 export const BASE = '/portal-api';
@@ -43,7 +45,7 @@ export const write = (method, path, room, body = {}) => call(method, path, { op:
 
 /** Where a person goes to play: an invite link, as the Portal's join page reads it. @param {string} room @param {string} seat @param {string} secret */
 export const playLink = (room, seat, secret) =>
-	`${location.origin}/?mode=join&session=${encodeURIComponent(room)}#seat=${encodeURIComponent(seat)}&secret=${encodeURIComponent(secret)}`;
+	`${get(inviteOrigin) || location.origin}/?mode=join&session=${encodeURIComponent(room)}#seat=${encodeURIComponent(seat)}&secret=${encodeURIComponent(secret)}`;
 
 /** The address of the host's page for a table: the one builder of it, which the Portal's config is given as `hostPage`. @param {string} room */
 export const hostPage = (room) => `/tables/${encodeURIComponent(room)}`;

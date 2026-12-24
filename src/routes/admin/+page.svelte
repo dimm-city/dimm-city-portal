@@ -5,7 +5,6 @@
 	import { Button, Card, Field } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from '../manage/Ask.svelte';
-	import ProvidersCard from './ProvidersCard.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import SignIn from '../manage/SignIn.svelte';
 	import { call } from '../manage/api.js';
@@ -181,7 +180,7 @@
 			</form>
 		</Card>
 
-		<ProvidersCard onerror={(message) => (error = message)} />
+		<p><a href="/settings">Settings</a>: the ways to sign in.</p>
 	{/if}
 </Shell>
 
