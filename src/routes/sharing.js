@@ -13,10 +13,11 @@ export const sharing = writable(null);
 
 async function read() {
 	const answer = await call('GET', '/sharing');
-	if (!answer.ok) return;
-	sharing.set(answer);
-	// The host plays on this computer's own address, which leads friends nowhere: links carry the public one.
-	inviteOrigin.set(answer.state === 'on' ? (answer.url ?? '') : '');
+	if (answer.ok) {
+		sharing.set(answer);
+		// The host plays on this computer's own address, which leads friends nowhere: links carry the public one.
+		inviteOrigin.set(answer.state === 'on' ? (answer.url ?? '') : '');
+	}
 	return answer;
 }
 
@@ -27,7 +28,8 @@ export function followSharing() {
 	let timer;
 	const again = async () => {
 		const answer = await read();
-		if (!answer?.visitor) timer = setTimeout(again, 2000);
+		// What a visitor is told does not change, and a 404 is a Portal that cannot share (no DATA_DIR). No answer may be a restart.
+		if (!answer.visitor && answer.status !== 404) timer = setTimeout(again, 2000);
 	};
 	again();
 	return () => clearTimeout(timer);

@@ -9,6 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import http from 'node:http';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -46,8 +47,8 @@ const answers = (url) => fetch(url, { signal: AbortSignal.timeout(20_000) }).the
 
 /**
  * @typedef {{ state: 'starting'|'sign-in'|'approve'|'on', url?: string, link?: string }} Progress
- * @typedef {{ port: number, dir: string, start: (command: string, args: string[], heard?: (text: string) => void) => Promise<void>, tell: (progress: Progress) => void, signal: AbortSignal }} Run
- *   `port`: the door's; `dir`: where the service keeps what it must remember; `start`: `run`, stopped with this run
+ * @typedef {{ port: number, portal: number, dir: string, start: (command: string, args: string[], heard?: (text: string) => void) => Promise<void>, tell: (progress: Progress) => void, signal: AbortSignal }} Run
+ *   `port`: the door's; `portal`: the Portal's own; `dir`: where the service keeps what it must remember; `start`: `run`, stopped with this run
  */
 
 /** A Cloudflare quick tunnel: no account, and another address each time the program starts. @param {Run} deps */
@@ -69,7 +70,7 @@ async function cloudflare({ port, start, tell, signal }) {
 }
 
 /** Tailscale Funnel: a free account, asked for once, and the same address from then on. @param {Run} deps */
-async function tailscale({ port, dir, start, tell, signal }) {
+async function tailscale({ port, portal, dir, start, tell, signal }) {
 	// Not in the data folder: a folder of the computer mounted there may not hold a socket.
 	const socket = path.join(await mkdtemp(path.join(os.tmpdir(), 'portal-')), 'tailscaled.sock');
 	const daemon = start('tailscaled', ['--tun=userspace-networking', `--statedir=${path.join(dir, 'tailscale')}`, `--socket=${socket}`]);
@@ -87,6 +88,9 @@ async function tailscale({ port, dir, start, tell, signal }) {
 		const silence = sleep(30_000, undefined, { signal }).then(() => (link ? up : Promise.reject(new Error('No answer from Tailscale'))));
 		await Promise.race([up, silence]);
 		tell({ state: 'starting' });
+		// Tailscale hands what the person's other devices send to a port of this computer on as if this computer had sent it, which
+		// would make them the host. What they send to the Portal's port goes to the door in its place. Tailscale keeps this over a restart.
+		await start('tailscale', [`--socket=${socket}`, 'serve', '--bg', `--http=${portal}`, `http://127.0.0.1:${port}`]);
 		/** @type {PromiseWithResolvers<string>} */
 		const address = Promise.withResolvers();
 		// Runs as long as the address is public. The first time it prints a link where the person allows that, and waits for it.
@@ -155,7 +159,10 @@ export async function createSharing({ server, dir }) {
 				return program;
 			};
 			try {
-				await share({ port, dir, start, signal, tell: (progress) => !signal.aborted && (status = { service, ...progress }) });
+				// The choice kept from before is taken up before the Portal listens.
+				if (!server.listening) await once(server, 'listening', { signal });
+				const portal = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+				await share({ port, portal, dir, start, signal, tell: (progress) => !signal.aborted && (status = { service, ...progress }) });
 				throw new Error(`${name} ended`);
 			} catch (e) {
 				if (!stop.aborted) {

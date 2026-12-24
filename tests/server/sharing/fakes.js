@@ -36,6 +36,8 @@ const until = (file, then) => fs.existsSync(state + '/' + file) ? then() : setTi
 if (command === 'up') {
 	if (!fs.existsSync(state + '/signed-in')) console.log(JSON.stringify({ AuthURL: 'https://login.tailscale.com/a/0123456789abcdef', BackendState: 'NeedsLogin' }, null, '\\t'));
 	until('signed-in', () => console.log(JSON.stringify({ BackendState: 'Running' })));
+} else if (command === 'serve') {
+	fs.writeFileSync(state + '/serve', process.argv.slice(4).join(' '));
 } else {
 	fs.writeFileSync(state + '/door', 'http://127.0.0.1:' + target);
 	if (!fs.existsSync(state + '/allowed')) console.log('\\nFunnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=nFAKE\\n');

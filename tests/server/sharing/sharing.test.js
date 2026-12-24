@@ -53,7 +53,7 @@ async function start() {
 		}
 		throw new Error(`still ${JSON.stringify(await send('GET', '/sharing'))}`);
 	};
-	return { send, until, stop };
+	return { send, until, stop, port };
 }
 
 beforeEach(async () => {
@@ -91,6 +91,14 @@ describe('sharing from home', () => {
 		// Not on yet: the address does not answer (there is no such address).
 		const s = await until((s) => !!s.url);
 		assert.deepEqual([s.state, s.url, s.link], ['starting', 'https://dimm-city-portal.tail1234.ts.net', undefined]);
+	});
+
+	test('Tailscale: the host’s other devices are brought to the door, not to the Portal’s own port', async () => {
+		await flag('signed-in');
+		const { send, until, port } = await start();
+		await send('PUT', '/sharing?service=tailscale');
+		await until((s) => s.state === 'approve');
+		assert.equal(await readFile(path.join(fakes.state, 'serve'), 'utf8'), `--bg --http=${port} ${await door()}`);
 	});
 
 	test('the choice outlives a restart', async () => {

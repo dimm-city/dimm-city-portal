@@ -1706,7 +1706,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (`sharing.js`; not in the package). The host picks `cloudflare` (a quick tunnel: `cloudflared tunnel --url`) or `tailscale` (`tailscaled` with userspace networking, `tailscale up --json`,
   `tailscale funnel`); the program runs as a child process, is started again 10 seconds after it ends, and ends with the server. The choice is kept in `DATA_DIR/sharing.json`, so it is on again after a restart.
   The tunnel leads to a second listener on a random port of `127.0.0.1`, which sets `x-portal-visitor` (always, over whatever the request carried) to the address the service names (`cf-connecting-ip`, or the
-  `x-forwarded-for` Tailscale sets) and hands the request to the main server. A request is the **host's** when it has no `x-portal-visitor` and its `Host` is `localhost`, `127.0.0.1` or `[::1]` (another name that leads to
+  `x-forwarded-for` Tailscale sets) and hands the request to the main server. `tailscale serve --http=<PORT>` brings what the host's other Tailscale devices send to the Portal's own port to that listener too: Tailscale would
+  otherwise hand it on from `127.0.0.1`. A request is the **host's** when it has no `x-portal-visitor` and its `Host` is `localhost`, `127.0.0.1` or `[::1]` (another name that leads to
   this computer is not), so the port is to be published on `127.0.0.1` only. A visitor's address is what `limits.address` answers, and a visitor's `createSession` is refused.
   `/portal-api/sharing`: `GET` answers the host `{ ok, service, state, url?, link?, error? }` with `state` one of `off`, `starting`, `sign-in`, `approve` (`link` is where the person does that), `on` (`url` is the address), and a visitor
   `{ ok, visitor: true }`; `PUT ?service=` and `DELETE` turn it on and off, for the host only and with the page's own `Origin` (403 otherwise). Unset, none of this is there.

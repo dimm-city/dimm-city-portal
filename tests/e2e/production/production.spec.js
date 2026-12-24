@@ -301,6 +301,18 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 	}
 });
 
+test('HOME_SHARING with no DATA_DIR: there is nothing to share with, and the page asks once', async ({ extraServers, participant }) => {
+	const url = await extraServers(await freePort(), { HOME_SHARING: 'on', DATA_DIR: '' });
+	const page = await participant('dana');
+	let asked = 0;
+	page.on('request', (r) => (asked += r.url().endsWith('/portal-api/sharing') ? 1 : 0));
+	await page.goto(url);
+	await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await page.waitForTimeout(3000);
+	expect(asked).toBe(1);
+	await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
+});
+
 test('ADDRESS_HEADER: the client address is the last value of that header, and the header means nothing when it is not set', async ({
 	extraServers
 }) => {

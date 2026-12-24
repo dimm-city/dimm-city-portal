@@ -41,7 +41,6 @@ old seat with a link of their own (**Your tables**, **Manage**, **Seats**).
   address alone sees "You need an invite link".
 - Everyone who has a table's invite link can join it, so send it only to the people you play with.
 - **Stop sharing** in Settings closes the address at once.
-- With Tailscale, your other devices signed in to the same Tailscale account can open the Portal too.
 
 ## If something does not work
 
