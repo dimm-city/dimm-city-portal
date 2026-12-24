@@ -1722,8 +1722,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `portal-data` on `/data` and lists the variables `server.js` reads. The CI job `docker` builds the image, runs it with a
   named volume, checks `/healthz` and the front page, creates a session and a player seat
   (`.github/scripts/session-survives-restart.mjs`), restarts the container and rejoins both with the kept credentials
-  (4.5), comparing the seats and `commandsSince(0)`. On `main`, once every other job has passed, the job `publish` pushes the image to
-  `ghcr.io/dimm-city/dimm-city-portal` for amd64 and arm64.
+  (4.5), comparing the seats and `commandsSince(0)`. For a version's tag (`v0.2.0`; not `v0.2.0-beta.1`), once every other job
+  has passed, the job `publish` starts the arm64 image and pushes both to `ghcr.io/dimm-city/dimm-city-portal`, amd64 and arm64, as `latest` and under the tag.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
   the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
   server.
