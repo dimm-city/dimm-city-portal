@@ -985,7 +985,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   Portal at home (`HOME_SHARING`, below; the front page links here only for them), and the sign-in providers (4.12), for the operator, who is asked for the key on a press.
 - `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
   host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either), and the Portal page keeps that seat's credentials to
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either, and the front page has in the form's place who creates tables here, for a guest the sign-in links, and "join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
   the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
@@ -1188,8 +1188,8 @@ Code: `src/lib/server/accounts/`.
   connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin of their bound seat work as they do with a hook); a
   connection whose `Origin` is not the `Host` it came to is a guest, and at a site's table a person is a guest. Sign-out ends the session and the
   person's connections.
-- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest is told to sign
-  in); sites and the operator still open tables through the API.
+- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest finds the
+  sign-in links there in the form's place); sites and the operator still open tables through the API.
 - **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
   `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/settings`. The front page does not ask a signed-in person for a name.
 

@@ -57,7 +57,7 @@ Nobody is matched by email or name: signing in with Google and with itch.io make
 
 ## Who may open a table
 
-`WHO_MAY_OPEN` is `anyone` (the default), `sites`, or `people`: only signed-in people open tables on the front page; a guest is told to sign in. Sites and
+`WHO_MAY_OPEN` is `anyone` (the default), `sites`, or `people`: only signed-in people open tables on the front page; a guest finds the sign-in links in the form's place. Sites and
 the operator open tables through the API as before. Guests can still join a table by its link.
 
 ## What a signed-in person gets

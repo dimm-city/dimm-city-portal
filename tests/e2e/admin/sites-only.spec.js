@@ -10,3 +10,12 @@ test('your tables offers no way to open one', async ({ participant, app }) => {
 	await expect(visitor.getByText('No tables in this browser yet')).toBeVisible();
 	await expect(visitor.getByRole('link', { name: 'Create a table' })).toHaveCount(0);
 });
+
+test('the front page says who creates tables, and lets a visitor join one', async ({ participant, app }) => {
+	const visitor = await participant('visitor');
+	await visitor.goto(app.url);
+	await expect(visitor.getByText('Tables here are created by sites and the operator.')).toBeVisible();
+	await expect(visitor.getByLabel('Table name')).toBeHidden();
+	await visitor.getByRole('button', { name: 'join a table' }).click();
+	await expect(visitor.getByLabel('Table ID')).toBeVisible();
+});

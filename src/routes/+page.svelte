@@ -2,10 +2,11 @@
 	import { Card, Field } from '@dimm-city/ui';
 	import { Dialog } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
-	import { acceptInvite, inviteBlocked, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import { acceptInvite, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import SignInLinks from './manage/SignInLinks.svelte';
 	import Sharing from './settings/Sharing.svelte';
 	import { sharing } from './sharing.js';
-	import { providersOn, whoAmI } from './manage/account.js';
+	import { whoAmI } from './manage/account.js';
 	import { call } from './manage/api.js';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
@@ -36,18 +37,26 @@
 	/** The name people are shown for each, by name (`title`). @type {Record<string, string>} */
 	let ruleSetTitles = $state({});
 	let ruleSet = $state('');
+	/** Who may create a table here, and the ways to sign in that are on (GET /portal). */
+	let whoMayOpen = $state('anyone');
+	/** @type {string[]} */
+	let providers = $state([]);
+	// A visitor who may not create a table is told what to do in the form's place: the hub would refuse what they send.
+	const mayNotCreate = $derived(
+		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && !$signedIn))
+	);
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
 		// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
-		call('GET', '/portal').then((portal) => {
+		call('GET', '/portal').then(async (portal) => {
 			const sets = /** @type {{ name: string, title: string }[]} */ (portal.ruleSets ?? []);
 			ruleSetNames = [...new Set(sets.map((r) => r.name))];
 			ruleSetTitles = Object.fromEntries(sets.map((r) => [r.name, r.title]));
-		});
-		providersOn().then(async (on) => {
-			if (on.length > 0 && (await whoAmI())) signedIn.set(true);
+			providers = portal.accounts ?? [];
+			if (providers.length > 0 && (await whoAmI())) signedIn.set(true);
+			whoMayOpen = portal.whoMayOpen ?? 'anyone';
 		});
 		const timer = setTimeout(() => (ready = true), 0);
 		return () => clearTimeout(timer);
@@ -87,7 +96,21 @@
 				<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
 			</div>
 		{/if}
-		{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway}
+		{#if mayNotCreate}
+			<div class="turned-away">
+				<Card title="Create a table" headingLevel={2}>
+					{#if $notice}<p role="status">{$notice}</p>{/if}
+					{#if whoMayOpen === 'sites'}
+						<p>Tables here are created by sites and the operator.</p>
+					{:else}
+						<p>Sign in to create a table here.</p>
+						<SignInLinks {providers} next="/" />
+					{/if}
+					<p class="or-join"><small>Or <button data-dc-focus type="button" onclick={() => ($sessionMode = 'join')}>join a table</button></small></p>
+				</Card>
+			</div>
+		{/if}
+		{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway && !mayNotCreate}
 			<div class="rule-set">
 				<Field
 					control="select"
@@ -102,7 +125,7 @@
 		{/if}
 	{/if}
 	<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
-	<div hidden={turnedAway}>
+	<div hidden={turnedAway || mayNotCreate}>
 		{#key ruleSet}
 			<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
 		{/key}
@@ -130,6 +153,15 @@
 	.turned-away {
 		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
 		margin: var(--dc-space-md) auto;
+	}
+
+	/* As the form's own switch between creating and joining */
+	.or-join {
+		text-align: center;
+	}
+	.or-join button {
+		min-height: 44px;
+		color: var(--dc-accent);
 	}
 
 	/* As wide as the card under it, edge to edge (the card is min(100%, 34rem) inside the form's side room) */

@@ -24,14 +24,15 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await expect(guest.getByText('Tables here are created by people who are signed in.')).toBeVisible();
 	await expect(guest.getByRole('link', { name: 'Create a table' })).toHaveCount(0);
 	await guest.goto(app.url);
-	await guest.getByLabel('Your name').fill('Guest');
-	await guest.getByLabel('Table name').fill('Nope');
-	await guest.getByRole('button', { name: 'Create', exact: true }).click();
+	// The front page offers no form that the hub would refuse: signing in stands in its place, and joining stays open
 	await expect(guest.getByText('Sign in to create a table here.')).toBeVisible();
-	await guest.goto(app.url + '/tables');
+	await expect(guest.getByLabel('Table name')).toBeHidden();
+	await expect(guest.getByLabel('Rule set for a new table')).toBeHidden();
+	await guest.getByRole('button', { name: 'join a table' }).click();
+	await expect(guest.getByLabel('Table ID')).toBeVisible();
+	await guest.getByRole('button', { name: 'create a table' }).click();
 	await guest.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(guest.getByRole('link', { name: 'Create a table' })).toBeVisible();
-	await guest.getByRole('link', { name: 'Create a table' }).click();
+	await expect(guest).toHaveURL(app.url + '/');
 	// a person is not asked for a name: the table is theirs, under their own
 	await expect(guest.getByLabel('Table name')).toBeVisible();
 	await expect(guest.getByLabel('Your name')).toHaveCount(0);
