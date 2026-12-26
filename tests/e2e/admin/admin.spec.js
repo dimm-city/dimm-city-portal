@@ -224,6 +224,30 @@ test.describe('a table, from open to delete', () => {
 		await expect(page.locator('[data-seat="ana"]').getByLabel('Play link for Ana')).toBeInViewport();
 	});
 
+	test('a page that is still scrolling when a new link arrives stops at the link', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 } });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'scrolling', 'Scrolling');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		await page.getByLabel('Seat name').fill('Ana');
+		// As the link appears, in view, a scroll to the end of the page has just begun
+		await page.evaluate(() =>
+			new MutationObserver((_, seen) => {
+				const link = document.querySelector('[data-links]');
+				if (!link) return;
+				seen.disconnect();
+				link.scrollIntoView({ block: 'center', behavior: 'instant' });
+				scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+			}).observe(document.body, { childList: true, subtree: true })
+		);
+		await page.getByRole('button', { name: 'Add seat' }).click();
+		const link = page.getByLabel('Play link for Ana');
+		await expect(link).toBeVisible();
+		// Longer than a scroll takes
+		await page.waitForTimeout(1500);
+		await expect(link).toBeInViewport();
+	});
+
 	test('a seat is one row, its actions at the card’s right edge; on a phone they stand under its name', async ({ participant, app }) => {
 		const page = await participant('operator', { viewport: { width: 1280, height: 720 } });
 		await operatorSignsIn(page, app);

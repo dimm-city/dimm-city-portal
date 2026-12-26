@@ -238,6 +238,8 @@
 		if (!answer?.ok) return;
 		links = { seat: seat.id, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
 		await tick();
+		// A scroll still under way would carry on past a link that is in view right now, so it is stopped first
+		scrollTo({ top: scrollY, behavior: 'instant' });
 		document.querySelector('[data-links]')?.scrollIntoView({ block: 'nearest' });
 	}
 
