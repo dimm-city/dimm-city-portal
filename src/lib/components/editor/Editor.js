@@ -167,7 +167,6 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			autoresize: true
 		})
 	);
-	_editor.getRootElement().style.minHeight = editorElement.parentElement?.clientHeight + 'px';
 	const grid = addGridOverlay(_editor);
 	const fogLayer = addFogOverlay(_editor, { translucent: isHost });
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));

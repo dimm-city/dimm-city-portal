@@ -16,6 +16,8 @@
     --primary-action-foreground-color: var(--dc-accent);
 
     --shadow-color: var(--dc-link);
+    /* As tall as the room it has, at any time: a window resized, a phone turned */
+    height: 100%;
 }
 
 

@@ -482,3 +482,19 @@ test('on a 1440 px window a tool’s menu opens under the toolbar, at the end wh
 	await page.locator('.toolbar-edgemenu > button.drag-elem').click();
 	await expect(page.locator('.dice-menu')).toBeHidden();
 });
+
+test('the board fills the window after it was made larger, smaller, or turned', async ({ participant, app }) => {
+	const page = await participant('sizes', { viewport: { width: 1100, height: 720 } });
+	await createSession(page, app.url, 'Dana', 'Friday Game');
+	for (const [width, height] of [
+		[1100, 1000],
+		[1100, 560],
+		[390, 844],
+		[844, 390]
+	]) {
+		await page.setViewportSize({ width, height });
+		await expect
+			.poll(() => page.evaluate((s) => [document.documentElement.scrollHeight, Math.round(document.querySelector(s).getBoundingClientRect().bottom)], '.imageEditorContainer canvas.dryInkCanvas'))
+			.toEqual([height, height]);
+	}
+});
