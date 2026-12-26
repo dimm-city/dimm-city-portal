@@ -1,7 +1,7 @@
 <script>
 	// One table, as its operator or its host manages it. Every button is one API command (api.js): the screen decides nothing
 	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { Button, ButtonRow, Card, Field, Switch } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
@@ -43,6 +43,10 @@
 	let renameErrors = $state({});
 	/** The links just made, shown once at their seat: what it is sent. @type {{ seat: string, said: string, play: string, manage?: string }|null} */
 	let links = $state(null);
+	/** The seat whose Rename is open, by id. */
+	let renaming = $state('');
+	/** Whether the raw record of the session is open. */
+	let recordOpen = $state(false);
 
 	/** What was said and rolled at the table, as this caller may see it (`GET …/events`). @type {any[]} */
 	let events = $state([]);
@@ -233,6 +237,8 @@
 		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
 		if (!answer?.ok) return;
 		links = { seat: seat.id, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
+		await tick();
+		document.querySelector('[data-links]')?.scrollIntoView({ block: 'nearest' });
 	}
 
 	/** @param {string} line */
@@ -331,17 +337,27 @@
 				<ul class="seats">
 					{#each view.seats as seat (seat.id)}
 						<li data-seat={seat.id}>
-							<span class="seat-name">{seat.name}</span>
-							<small>{operator ? `${seat.id} · ` : ''}{seat.host ? 'host · ' : ''}{seat.connected ? 'here' : 'away'}</small>
-							<ButtonRow>
+							<div class="seat">
+								<span class="seat-name">{seat.name}</span>
+								<small>{operator ? `${seat.id} · ` : ''}{seat.host ? 'host · ' : ''}{seat.connected ? 'here' : 'away'}</small>
+							</div>
+							<div class="seat-actions">
 								{#if canLink && !(seat.host && !operator)}
 									<!-- The seat's name is in the button's accessible name; on screen it stands at the row's head -->
 									<Button variant="outline" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
 								{/if}
+								{#if canSeat}
+									<Button
+										variant="outline"
+										aria-label="Rename {seat.name}"
+										aria-expanded={renaming === seat.id}
+										{...click(() => (renaming = renaming === seat.id ? '' : seat.id))}>Rename</Button
+									>
+								{/if}
 								{#if canSeat && !seat.host}
 									<Button variant="outline" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
 								{/if}
-							</ButtonRow>
+							</div>
 							{#if links?.seat === seat.id}
 								<div class="links" data-links={links.seat}>
 									<p role="status">{links.said}</p>
@@ -349,31 +365,28 @@
 									{#if links.manage}<CopyField label="Host panel link" value={links.manage} action="Copy host link" />{/if}
 								</div>
 							{/if}
-							{#if canSeat}
-								<details>
-									<summary aria-label="Rename {seat.name}">Rename</summary>
-									<form
-										novalidate
-										onsubmit={(event) => {
-											event.preventDefault();
-											rename(seat);
+							{#if canSeat && renaming === seat.id}
+								<form
+									novalidate
+									onsubmit={(event) => {
+										event.preventDefault();
+										rename(seat);
+									}}
+								>
+									<Field
+										label="New name for {seat.name}"
+										hint="Up to 60 characters."
+										maxlength={60}
+										value={renames[seat.id] ?? ''}
+										error={renameErrors[seat.id] ?? ''}
+										oninput={(typed) => {
+											renames[seat.id] = typed;
+											renameErrors[seat.id] = '';
 										}}
-									>
-										<Field
-											label="New name for {seat.name}"
-											hint="Up to 60 characters."
-											maxlength={60}
-											value={renames[seat.id] ?? ''}
-											error={renameErrors[seat.id] ?? ''}
-											oninput={(typed) => {
-												renames[seat.id] = typed;
-												renameErrors[seat.id] = '';
-											}}
-											required
-										/>
-										<Button type="submit">Rename</Button>
-									</form>
-								</details>
+										required
+									/>
+									<Button type="submit">Rename</Button>
+								</form>
 							{/if}
 						</li>
 					{/each}
@@ -425,7 +438,7 @@
 
 		{#if operator && sitting !== 'closed'}
 			<Card title="Settings" headingLevel={3}>
-				<form onsubmit={saveSettings}>
+				<form class="settings" onsubmit={saveSettings}>
 					<Field label="Table name" maxlength={60} bind:value={name} required />
 					<Field label="Rule set" control="select" hint="The next session plays by it; a running one keeps its own." bind:value={ruleset}>
 						<option value="">No rule set (plain dice)</option>
@@ -446,28 +459,31 @@
 
 			{#if record}
 				<Card title="Record of the session" headingLevel={3}>
-					<dl class="facts" data-record={record.state}>
-						<div><dt>State</dt><dd>{record.state}</dd></div>
-						<div><dt>At</dt><dd>{when(record.at)}</dd></div>
-						<div><dt>Operations</dt><dd>{record.count}</dd></div>
-						<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
-					</dl>
-					<ButtonRow>
-						<Button variant="outline" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
-						<Button variant="outline" {...click(download)}>Download the export</Button>
-						{#if record.state === 'ended'}<Button variant="outline" {...click(acknowledge)}>Acknowledge the record</Button>{/if}
-					</ButtonRow>
-					{#if operations.length}
-						<ol class="operations" aria-label="Operations">
-							{#each operations as line (line.n)}
-								<li value={line.n}>
-									<strong>{line.type}</strong>
-									<small>{who(line.actor)}{line.target ? ` · ${line.target}` : ''} · {when(line.at)}</small>
-									<code>{JSON.stringify(line.data)}</code>
-								</li>
-							{/each}
-						</ol>
-						{#if moreOperations}<p><small>{operations.length} of {record.count} shown.</small></p>{/if}
+					<ButtonRow><Button variant="outline" {...click(() => (recordOpen = !recordOpen))}>{recordOpen ? 'Hide' : 'Show'} the record</Button></ButtonRow>
+					{#if recordOpen}
+						<dl class="facts" data-record={record.state}>
+							<div><dt>State</dt><dd>{record.state}</dd></div>
+							<div><dt>At</dt><dd>{when(record.at)}</dd></div>
+							<div><dt>Operations</dt><dd>{record.count}</dd></div>
+							<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
+						</dl>
+						<ButtonRow>
+							<Button variant="outline" {...click(readOperations)}>{operations.length ? 'Read more operations' : 'Read the operations'}</Button>
+							<Button variant="outline" {...click(download)}>Download the export</Button>
+							{#if record.state === 'ended'}<Button variant="outline" {...click(acknowledge)}>Acknowledge the record</Button>{/if}
+						</ButtonRow>
+						{#if operations.length}
+							<ol class="operations" aria-label="Operations">
+								{#each operations as line (line.n)}
+									<li value={line.n}>
+										<strong>{line.type}</strong>
+										<small>{who(line.actor)}{line.target ? ` · ${line.target}` : ''} · {when(line.at)}</small>
+										<code>{JSON.stringify(line.data)}</code>
+									</li>
+								{/each}
+							</ol>
+							{#if moreOperations}<p><small>{operations.length} of {record.count} shown.</small></p>{/if}
+						{/if}
 					{/if}
 				</Card>
 			{/if}
@@ -490,6 +506,8 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
+		/* Rows and forms run the card's width: they are not held at the measure of running text */
+		--dc-measure: none;
 	}
 	h2 {
 		overflow-wrap: anywhere;
@@ -506,10 +524,31 @@
 		display: grid;
 		gap: var(--dc-space-md);
 	}
+	/* One row for each seat: who it is, then what can be done; what a button opens takes the row under it */
 	.seats li {
-		display: grid;
-		gap: var(--dc-space-xs);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--dc-space-xs) var(--dc-space-md);
 		overflow-wrap: anywhere;
+	}
+	.seat {
+		display: grid;
+		flex: 1 1 10rem;
+	}
+	.seats li + li {
+		padding-block-start: var(--dc-space-md);
+		border-block-start: 1px solid var(--dc-border);
+	}
+	.seat-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--dc-space-xs) var(--dc-space-sm);
+	}
+	.seats form,
+	.links {
+		flex-basis: 100%;
 	}
 	.seat-name {
 		font-weight: bold;
@@ -526,6 +565,18 @@
 		gap: var(--dc-space-md);
 		margin-top: var(--dc-space-md);
 	}
+	form > :global(button) {
+		justify-self: start;
+	}
+	/* Two fields to a line where there is room */
+	.settings {
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+		align-items: start;
+		column-gap: var(--dc-space-xl);
+	}
+	.settings > :global(button) {
+		grid-column: 1 / -1;
+	}
 	.links {
 		margin-block: var(--dc-space-xs);
 	}
@@ -537,11 +588,5 @@
 	.facts div {
 		display: grid;
 		gap: 0;
-	}
-	summary {
-		min-height: 44px;
-		display: flex;
-		align-items: center;
-		cursor: pointer;
 	}
 </style>

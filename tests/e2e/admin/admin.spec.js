@@ -147,6 +147,9 @@ test.describe('a table, from open to delete', () => {
 		await answer(page, 'End the session at Friday Night');
 		await expect(stateOf(page)).toHaveText('Ended');
 
+		// The raw record is closed until asked for
+		await expect(page.locator('[data-record="ended"]')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Show the record' }).click();
 		await expect(page.locator('[data-record="ended"]')).toBeVisible();
 		await page.getByRole('button', { name: 'Read the operations' }).click();
 		await expect(page.getByRole('list', { name: 'Operations' }).getByRole('listitem').first()).toBeVisible();
@@ -219,6 +222,38 @@ test.describe('a table, from open to delete', () => {
 		// The first seat's new link stands at the first seat
 		await page.getByRole('button', { name: 'New link for Ana' }).click();
 		await expect(page.locator('[data-seat="ana"]').getByLabel('Play link for Ana')).toBeInViewport();
+	});
+
+	test('a seat is one row, its actions at the card’s right edge; on a phone they stand under its name', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 } });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'rows', 'Rows');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		await page.getByLabel('Seat name').fill('Ana');
+		await page.getByRole('button', { name: 'Add seat' }).click();
+		await page.reload();
+		const row = page.locator('[data-seat="ana"]');
+		const actions = ['New link for Ana', 'Rename Ana', 'Remove Ana'].map((name) => row.getByRole('button', { name, exact: true }));
+		const tops = async () => new Set(await Promise.all(actions.map(async (a) => Math.round((await a.boundingBox()).y))));
+		expect((await tops()).size).toBe(1);
+		expect((await row.boundingBox()).height).toBeLessThan(70);
+		const [name, first, last, seats, add] = await Promise.all([row.getByText('Ana', { exact: true }), actions[0], actions[2], page.locator('.seats'), page.getByLabel('Seat name')].map((l) => l.boundingBox()));
+		expect(name.x + name.width).toBeLessThan(first.x);
+		expect(Math.abs(last.x + last.width - (seats.x + seats.width))).toBeLessThan(8);
+		expect(seats.width).toBeGreaterThan(800);
+		expect(add.width).toBeLessThanOrEqual(seats.width);
+
+		// Rename opens under the row, and its button says so
+		await expect(actions[1]).toHaveAttribute('aria-expanded', 'false');
+		await actions[1].click();
+		await expect(actions[1]).toHaveAttribute('aria-expanded', 'true');
+		expect((await row.getByLabel('New name for Ana').boundingBox()).y).toBeGreaterThan(last.y + last.height);
+		await actions[1].click();
+		await expect(row.getByLabel('New name for Ana')).toHaveCount(0);
+
+		await page.setViewportSize({ width: 375, height: 700 });
+		expect((await actions[0].boundingBox()).y).toBeGreaterThan((await row.getByText('Ana', { exact: true }).boundingBox()).y);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 	});
 
 	test('an id that is not an id opens no table', async ({ participant, app }) => {
@@ -406,7 +441,7 @@ test.describe('your tables, for a visitor with no key', () => {
 			await expect(visitor.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
 		}
 		// Rename says its limit, and an empty new name is told at its field too
-		await visitor.locator('summary[aria-label="Rename Ana Lucia"]').click();
+		await visitor.getByRole('button', { name: 'Rename Ana Lucia', exact: true }).click();
 		const renamed = visitor.getByLabel('New name for Ana Lucia');
 		await expect(renamed).toHaveAccessibleDescription(/Up to 60 characters\./);
 		await visitor.locator('[data-seat="ana-lucia-2"]').getByRole('button', { name: 'Rename', exact: true }).click();
