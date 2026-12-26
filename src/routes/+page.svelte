@@ -41,9 +41,9 @@
 	/** Who may create a table here (GET /portal). */
 	let whoMayOpen = $state('anyone');
 	// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
-	// Set again when the Portal below mounts again, which clears it.
+	// Set again when the Portal below mounts again, which clears it. Never cleared here: a site's own sign-in (`config.auth`) sets it too.
 	$effect(() => {
-		if ($signedIn !== !!$me) signedIn.set(!!$me);
+		if ($me && !$signedIn) signedIn.set(true);
 	});
 	// A visitor who may not create a table is told what to do in the form's place: the hub would refuse what they send.
 	const mayNotCreate = $derived(
