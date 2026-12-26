@@ -219,8 +219,7 @@ Override them on `.portal-container` (as above) or on an element inside it; sett
 A Svelte or SvelteKit site installs the package, renders `<Portal>` and gets the whole client: the canvas, the 3D dice, the toasts, the styles and the icons. Run a hub as described in [server-example.md](server-example.md).
 
 ```sh
-npm install /path/to/dimm-city-portal-<version>.tgz   # the package is not published yet: build the tarball as described in server-example.md
-# or, built on install: npm install git+https://github.com/dimm-city/dimm-city-portal.git
+npm install https://github.com/dimm-city/dimm-city-portal/releases/download/v<version>/dimm-city-portal-<version>.tgz
 ```
 
 The package entry exports `Portal` (the component), the `player` store, the read-only `sessionId` and `invitedPortalId` stores and `requestDiceRoll`. `createPortalServer` is exported from `dimm-city-portal/server`.

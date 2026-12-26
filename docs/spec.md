@@ -1723,7 +1723,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   named volume, checks `/healthz` and the front page, creates a session and a player seat
   (`.github/scripts/session-survives-restart.mjs`), restarts the container and rejoins both with the kept credentials
   (4.5), comparing the seats and `commandsSince(0)`. For a version's tag (`v0.2.0`; not `v0.2.0-beta.1`), once every other job
-  has passed, the job `publish` starts the arm64 image and pushes both to `ghcr.io/dimm-city/dimm-city-portal`, amd64 and arm64, as `latest` and under the tag.
+  has passed, the job `publish` starts the arm64 image and pushes both to `ghcr.io/dimm-city/dimm-city-portal`, amd64 and arm64, as `latest` and under the tag, then creates the
+  GitHub Release with the `npm pack` tarball attached. It stops first when the tag's commit is not on `main` or the tag is not `v` and the version in `package.json`.
 - In development the hub is attached to the Vite dev server by a plugin in `vite.config.js`, with
   the same options. Because `vite.config.js` imports the hub, saving a hub file restarts the dev
   server.
@@ -1739,12 +1740,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
   only `package.json` and the lock file). It adds no dependency.
 - The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
-  `PortalServer.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
+  `limits.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/{bootstrap-icons.svg,
   token.svg}`; files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
-  `docs/configuration.md`). Publishing to npm is the owner's step (README, "Releasing the package").
+  `docs/configuration.md`). The tarball is attached to each GitHub Release (README, "Releasing"); the package is not on npm.
 - `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders
   `Portal` with `svelte/server`: it must not throw and must contain the placeholder.
 - Both suites are split into areas, a folder each (`tests/server/<area>/`, `tests/e2e/<area>/`); `docs/testing.md`

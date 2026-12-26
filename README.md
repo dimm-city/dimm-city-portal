@@ -109,23 +109,26 @@ docker run -d -p 3000:3000 -v portal-data:/data dimm-city-portal
 - Behind a reverse proxy, pass WebSocket upgrades on `/portal-hub` through (for nginx: `proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade` and `proxy_set_header Connection "upgrade"`), and set `ADDRESS_HEADER` to the header your proxy sets to the client's address (for example `X-Forwarded-For`); otherwise every client shares the proxy's address and one set of per-address limits. Terminating TLS is the proxy's job.
 - `docker stop` sends `SIGTERM`; the server finishes writing sessions and exits within seconds.
 
-### Install the package from a git URL
+### Install the package
 
-The package is not published to npm yet, but a site can install it straight from git, for example `npm install git+https://github.com/dimm-city/dimm-city-portal.git`. npm builds `dist` on install (the `prepare` script runs `svelte-kit sync && svelte-package`); it does nothing when the development dependencies or the sources are not there, so `npm ci --omit=dev` and the Docker build are not affected.
+Each [release](https://github.com/dimm-city/dimm-city-portal/releases) has the npm package attached. Install it by its address, with the release's version in both places:
+
+```sh
+npm install https://github.com/dimm-city/dimm-city-portal/releases/download/v<version>/dimm-city-portal-<version>.tgz
+```
+
+No GitHub account or token is needed. `git` is: npm fetches the peer dependency `@dimm-city/ui` from its repository. To upgrade, install the new version's address.
 
 ### Use the client in your own site
 
 Another Svelte or SvelteKit site can render `<Portal>` from this package and gets the canvas, dice, toasts, styles and icons with it. See [Embedding the client in another site](docs/configuration.md#embedding-the-client-in-another-site) for the asset copy step, the `assetsBase` setting and what the portal does to your page.
 
-### Releasing the package
+### Releasing
 
-The package is published by the project owner; nothing here publishes it automatically.
+1. Set the version with `npm version <version> --no-git-tag-version`, and the same version in `src/lib/server/limits.js` (`VERSION`; a test compares them). Merge that to `main`.
+2. Tag that commit on `main` and push the tag: `git tag v<version> && git push origin v<version>`.
 
-1. Set the version in `package.json`.
-2. `npm run package` builds `dist/` with `svelte-package` and checks it with `publint`. It must finish with "All good!".
-3. `npm pack --dry-run` lists what the tarball will contain: `dist/`, the licence and readme, and the files the client loads at run time (`static/dice` and three files in `static/assets`, see `files` in `package.json`).
-4. `npm pack` makes the tarball. Install it in a scratch SvelteKit app, copy the assets as the docs describe, and check that `<Portal>` renders and works.
-5. `npm publish`. It runs `npm run package` first (the `prepublishOnly` script).
+Once every CI job has passed for the tag, the `publish` job in [ci.yml](.github/workflows/ci.yml) pushes the Docker image to `ghcr.io/dimm-city/dimm-city-portal` (as `latest` and `v<version>`) and creates the GitHub Release with the npm package. It publishes nothing when the tag is not on `main` or does not match `package.json`.
 
 ### Things to know
 
