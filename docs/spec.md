@@ -444,12 +444,13 @@ The one who did it is sent nothing; a value correction is the owner's alone, so 
 
 The characters panel draws each participation from the rule set's view: its values, its lists (Remove on an entry, behind the
 confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
-("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
+("Action"), one form at a time, each with its sentence. Only the name, the values and the link to the site's sheet stand open: each list, the
+actions, the owner's Correct a value and Share my sheet are each closed until opened. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
 said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
 with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
 there is none; changing that other input clears the card chosen. The keyboard goes to the first field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
-"Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
+"Forms"); the owner's Correct a value (`valuesCorrect`) is a form of the Portal's own, in a part of its own. After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.

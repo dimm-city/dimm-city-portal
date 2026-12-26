@@ -57,6 +57,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 
 	// Ana shows her sheet; Bo sees it. A second gift, a second Show: Bo sees the changed sheet.
 	await anaPage.getByText('Characters', { exact: true }).click();
+	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	const show = anaPage.getByRole('button', { name: 'Show my sheet to the table' });
 	await show.click();
 	await expect.poll(() => gear(bo)).toEqual(['Lantern']);
@@ -83,6 +84,9 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
 	await anaPage.getByText('Characters', { exact: true }).click();
+	// Said on the closed part too
+	await expect(anaPage.locator('summary').filter({ hasText: 'Share my sheet' })).toContainText('Shown to the table');
+	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	await expect(anaPage.getByRole('status').filter({ hasText: 'Shown to the table:' })).toBeVisible();
 	await anaPage.getByRole('button', { name: 'Hide my sheet' }).click();
 	await expect.poll(() => gear(bo)).toBeNull();
@@ -90,6 +94,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
 	await anaPage.getByText('Characters', { exact: true }).click();
+	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	await expect(anaPage.getByRole('button', { name: 'Show my sheet to the table' })).toBeVisible();
 
 	// Bo's page embeds the Portal with onSitting (the same module the page uses, connected again with the callback).

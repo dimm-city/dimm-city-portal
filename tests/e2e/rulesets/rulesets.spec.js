@@ -75,6 +75,8 @@ async function enter(participant, name, url) {
 }
 
 const value = (page, field) => page.locator(`[data-target="rook"] [data-value="${field}"]`);
+/** Open a closed part of the character: Actions, Correct a value, Share my sheet. */
+const openPart = (page, name) => page.locator('[data-target="rook"] summary').filter({ hasText: name }).click();
 
 test('a player spends and uses a card, a refusal says why, and the host awards: each result arrives at the seats that may see it', async ({ participant, app }) => {
 	const links = await setUp(app, 't1');
@@ -97,7 +99,8 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 
 	// One list of the forms the owner may use; the keyboard alone: choose, type, Enter.
 	const actions = (page) => page.locator('[data-target="rook"]').getByLabel('Action', { exact: true });
-	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Pay another amount', 'Correct a value']);
+	await openPart(ana, 'Actions (3)');
+	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Pay another amount']);
 	await actions(ana).selectOption('Spend');
 	await expect(ana.getByText('Takes from your values for something no card\u2019s action covers.')).toBeVisible();
 	await ana.getByLabel('AP', { exact: true }).first().fill('1');
@@ -125,6 +128,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'ap')).toHaveText('1');
 
 	// The host adds to a value; the owner's page shows it at once. Each seat is offered the forms it may use, no other.
+	await openPart(host, 'Actions (4)');
 	await expect(actions(host).locator('option')).toHaveText(['Damage', 'Change values', 'Add a card', 'Add an effect']);
 	await actions(host).selectOption('Change values');
 	await host.getByLabel('Dream Credits', { exact: true }).fill('2');
@@ -158,7 +162,7 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
 	await ana.getByText('Abilities (1)').click();
-	await ana.locator('[data-target="rook"]').getByLabel('Action', { exact: true }).selectOption('Correct a value');
+	await openPart(ana, 'Correct a value');
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 	const small = await ana.evaluate(() =>
 		[...document.querySelectorAll('[data-panel] button, [data-panel] summary, [data-panel] input:not([type="radio"]), [data-panel] select, [data-panel] a')]
@@ -177,6 +181,20 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await expect(ana.locator('[data-target="rook"] [data-value="hp"]')).toHaveText('6');
 });
 
+test('a character opens on its values alone: lists, actions, a correction and sharing are each closed until opened', async ({ participant, app }) => {
+	const links = await setUp(app, 't9');
+	const ana = await enter(participant, 'ana', links.ana);
+	const rook = ana.locator('[data-target="rook"]');
+	for (const field of ['hp', 'ap', 'dreamCredits']) await expect(value(ana, field)).toBeVisible();
+	const parts = rook.locator('details');
+	await expect(parts.locator('summary')).toHaveText([/Abilities \(1\)/, /Gear \(1\)/, /Actions \(3\)/, /Correct a value/, /Share my sheet/]);
+	for (const part of await parts.all()) await expect(part).not.toHaveAttribute('open');
+	await expect(rook.getByRole('button')).toHaveCount(0);
+	// The values and the way to the actions are in the panel without scrolling
+	const [actions, panels] = [await parts.filter({ hasText: 'Actions' }).boundingBox(), await ana.locator('.table-panels').boundingBox()];
+	expect(actions.y + actions.height).toBeLessThanOrEqual(panels.y + panels.height);
+});
+
 test('on a phone an open sheet takes the height under the toolbar, and its name and values stay in view as it scrolls', async ({ participant, app }) => {
 	const links = await setUp(app, 't3');
 	const ana = await participant('ana', { viewport: { width: 375, height: 812 } });
@@ -184,7 +202,7 @@ test('on a phone an open sheet takes the height under the toolbar, and its name 
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await ana.getByText('Characters', { exact: true }).click();
 	await ana.getByText('Abilities (1)').click();
-	await ana.locator('[data-target="rook"]').getByLabel('Action', { exact: true }).selectOption('Correct a value');
+	await openPart(ana, 'Correct a value');
 	const panels = ana.locator('.table-panels');
 	expect((await panels.boundingBox()).height).toBeGreaterThan(812 * 0.5);
 	await panels.evaluate((p) => (p.scrollTop = p.scrollHeight));
@@ -217,6 +235,7 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	const ana = await enter(participant, 'ana', links.ana);
 	await keepSent(host);
 	const rook = host.locator('[data-target="rook"]');
+	await openPart(host, 'Actions');
 
 	// Damage: what the Portal can check is said at the field and nothing is sent; then the HP is taken.
 	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.')).toBeVisible();
@@ -308,6 +327,7 @@ test('with no prepared card of the kind chosen, the card list says so in the rul
 	const links = await setUp(app, 't8', GIFTS.slice(2));
 	const host = await enter(participant, 'host', links.host);
 	const rook = host.locator('[data-target="rook"]');
+	await openPart(host, 'Actions');
 	await actionsOf(host).selectOption('Add a card');
 	await expect(rook.getByLabel('Card').locator('option')).toHaveCount(0);
 	await expect(rook.getByLabel('Card')).toHaveAccessibleDescription('No prepared ability cards.');
@@ -323,6 +343,7 @@ test('the owner pays another amount for a card\u2019s action by choosing it, and
 	const ana = await enter(participant, 'ana', links.ana);
 	await keepSent(ana);
 	const rook = ana.locator('[data-target="rook"]');
+	await openPart(ana, 'Actions');
 	await actionsOf(ana).selectOption('Pay another amount');
 	await expect(rook.getByLabel('Card action').locator('option')).toHaveText(['Ghost Step: Step through', 'Ghost Step: Carry another', 'Ghost Step: Push through']);
 	await rook.getByLabel('Card action').selectOption({ label: 'Ghost Step: Carry another' });
@@ -344,6 +365,7 @@ test('the host\u2019s open sheet fits a short window: one list of actions, one f
 	await expect.poll(async () => (await state(host)).inSession).toBe(true);
 	await host.getByText('Characters', { exact: true }).click();
 	const rook = host.locator('[data-target="rook"]');
+	await openPart(host, 'Actions');
 	for (const form of ['Damage', 'Change values', 'Add a card', 'Add an effect']) {
 		await actionsOf(host).selectOption(form);
 		await expect(rook.locator('form')).toHaveCount(1);
@@ -356,7 +378,7 @@ test('the host\u2019s open sheet fits a short window: one list of actions, one f
 		);
 		expect(small, form).toEqual([]);
 	}
-	// Closed folds are the sheet's lists alone: no action is a fold
-	await expect(rook.locator('summary')).toHaveText([/Abilities/, /Gear/]);
+	// The actions are one fold, not one each
+	await expect(rook.locator('summary')).toHaveText([/Abilities/, /Gear/, /Actions \(4\)/]);
 	expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
