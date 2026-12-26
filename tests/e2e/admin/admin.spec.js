@@ -240,7 +240,8 @@ test.describe('a table, from open to delete', () => {
 		const [name, first, last, seats, add] = await Promise.all([row.getByText('Ana', { exact: true }), actions[0], actions[2], page.locator('.seats'), page.getByLabel('Seat name')].map((l) => l.boundingBox()));
 		expect(name.x + name.width).toBeLessThan(first.x);
 		expect(Math.abs(last.x + last.width - (seats.x + seats.width))).toBeLessThan(8);
-		expect(seats.width).toBeGreaterThan(800);
+		// The list fills its card, but for the card's padding and edge
+		expect((await page.locator('.manager').boundingBox()).width - seats.width).toBeLessThan(60);
 		expect(add.width).toBeLessThanOrEqual(seats.width);
 
 		// Rename opens under the row, and its button says so
