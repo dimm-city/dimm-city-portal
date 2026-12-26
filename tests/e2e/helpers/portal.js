@@ -180,6 +180,15 @@ export async function drawStroke(page, points) {
 	await expect.poll(async () => (await elementsOfKind(page, 'Stroke')).length).toBe(before + 1);
 }
 
+/** An entry of the toolbar's Session menu, open or not: a host's and a player's differ. @param {import('@playwright/test').Page} page @param {string} name */
+export const sessionEntry = (page, name) => page.locator('.portal-session').getByRole('menuitem', { name, exact: true, includeHidden: true });
+
+/** Choose an entry of the Session menu (More, on a phone). @param {import('@playwright/test').Page} page @param {string} name */
+export async function chooseEntry(page, name) {
+	await page.getByRole('button', { name: /^(Session|More)$/ }).click();
+	await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
 /**
  * Every page shows the same elements (ids and positions), and there are `count` of them.
  * @param {import('@playwright/test').Page[]} pages

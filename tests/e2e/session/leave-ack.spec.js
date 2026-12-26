@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, inApp, joinIn, signIn, state } from '../helpers/portal.js';
+import { createIn, inApp, joinIn, signIn, state, chooseEntry } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -56,7 +56,7 @@ test('signed in, connected but not back in: Leave pressed after the hub bound th
 	await app.restartHub();
 	app.hub.io.of('/').use(slowDown(1500));
 	await expect.poll(() => boSockets(app).some((s) => s.data.sessionId), { timeout: 20_000, intervals: [20] }).toBe(true);
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await bo.waitForTimeout(4000);
 	expect((await status(bo)).inSession).toBe(false);
 	expect((await state(host)).players.map((p) => p.connected)).not.toContain(true);
@@ -81,7 +81,7 @@ test('a Leave pressed offline whose acknowledgement is lost with the connection:
 	app.hub.io.of('/').use(noAck);
 	for (const s of boSockets(app)) s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { intervals: [50] }).toBe(false);
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await expect.poll(async () => (await status(bo)).inSession).toBe(false);
 	await expect.poll(() => acked, { timeout: 10_000 }).toBe(1);
 	// The connection drops before the acknowledgement could arrive; it comes back by itself.

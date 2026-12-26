@@ -28,22 +28,8 @@ export const DiceIcon = iconElement(`<svg
 export const PlayerIcon = spriteIcon('person-circle');
 
 
-export const PeopleIcon = spriteIcon('people');
-
 export const ChatIcon = spriteIcon('chat-dots');
-
-export const ShareIcon = spriteIcon('send-plus');
-
-export const SaveIcon = spriteIcon('floppy');
-
-export const LeaveIcon = spriteIcon('escape');
-
-export const LoadIcon = spriteIcon('folder2-open');
-
-export const EndIcon = spriteIcon('power');
 
 export const FogIcon = spriteIcon('cloud-fog');
 
 export const FitIcon = spriteIcon('arrows-fullscreen');
-
-export const ManageIcon = spriteIcon('gear');

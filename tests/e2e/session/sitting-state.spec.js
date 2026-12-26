@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { drag, elements, inApp, layoutProblems, state, toasts } from '../helpers/portal.js';
+import { drag, elements, inApp, layoutProblems, sessionEntry, state, toasts } from '../helpers/portal.js';
 
 // Where a managed table's sitting stands is shown on every seat's table: a Pause while it lasts, and a Resume when it comes.
 // The site's part is done through the hub's functions, as a site would.
@@ -63,8 +63,8 @@ test('while the session is paused what the hub would refuse is switched off, and
 	await host.getByRole('button', { name: 'Add item' }).click();
 	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeEnabled();
 	const tool = (page, name) => page.locator('.toolbar-edge-toolbar').getByRole('button', { name, exact: true });
-	const drawing = ['Pen 2', 'Eraser', 'Text', 'Image', 'Fog of war', 'Undo', 'Load scene', 'Roll dice'];
-	const allowed = ['Save scene', 'Players', 'Invite', 'Fit to window', 'Chat', 'End session'];
+	const drawing = ['Pen 2', 'Eraser', 'Text', 'Image', 'Fog of war', 'Undo', 'Roll dice'];
+	const allowed = ['Session', 'Fit to window', 'Chat'];
 	for (const name of [...drawing, ...allowed]) await expect(tool(host, name), name).toBeEnabled();
 
 	const paused = await api.sittings.pause(as, { ...fence, op: 'p3-pause' });
@@ -72,6 +72,8 @@ test('while the session is paused what the hub would refuse is switched off, and
 	await expect(pausedLine(host)).toBeInViewport();
 	for (const name of drawing) await expect(tool(host, name), name).toBeDisabled();
 	for (const name of allowed) await expect(tool(host, name), name).toBeEnabled();
+	await expect(sessionEntry(host, 'Load scene')).toBeDisabled();
+	for (const name of ['Players', 'Invite', 'Manage table', 'Save scene', 'End session']) await expect(sessionEntry(host, name), name).toBeEnabled();
 	for (const name of ['Player token', 'Roll dice']) await expect(tool(ana, name), name).toBeDisabled();
 	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeDisabled();
 	// A press on the board draws nothing and is told off by nobody

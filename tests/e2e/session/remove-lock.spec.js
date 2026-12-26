@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts } from '../helpers/portal.js';
+import { createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts, chooseEntry } from '../helpers/portal.js';
 
 // A guest the host removes can come back by the link unless the table is locked: the Remove question offers the lock, and the
 // lock keeps out everyone new until the host unlocks it. A signed-in person's account stays out until let back in, but the same
@@ -17,7 +17,7 @@ test('Remove and lock keeps the guest out by the link; unlocking lets a new gues
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
-	await host.getByRole('button', { name: 'Players' }).click();
+	await chooseEntry(host, 'Players');
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	const lock = roster.getByRole('switch', { name: 'Lock the table' });
 	await expect(lock).not.toBeChecked();
@@ -53,7 +53,7 @@ test('Remove and lock locks the table only once the Remove is done: a refused Re
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
-	await host.getByRole('button', { name: 'Players' }).click();
+	await chooseEntry(host, 'Players');
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
 	const question = host.getByRole('dialog', { name: 'Remove Ari' });
@@ -104,7 +104,7 @@ test.describe('a signed-in person', () => {
 		await joinIn(bo, null);
 		await joinSession(await participant('gus'), app.url, id, 'Gus');
 
-		await host.getByRole('button', { name: 'Players' }).click();
+		await chooseEntry(host, 'Players');
 		const roster = host.getByRole('dialog', { name: 'Players' });
 		await roster.getByRole('button', { name: 'Remove Bo' }).click();
 		const question = host.getByRole('dialog', { name: 'Remove Bo' });

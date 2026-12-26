@@ -172,14 +172,75 @@
 
 }
 
-/* On a phone the secondary entries stand in one menu, More (Editor.js); elsewhere More is not shown. In em, so text
-   made larger takes the menu too. */
+/* The session's entries stand in one menu, Session, which shows its name; on a phone the menu is More, with the
+   secondary buttons in it too (Editor.js). In em, so text made larger takes More too. */
 :where(.portal-container) .toolbar-edge-toolbar .portal-more {
     display: none;
 }
 
+:where(.portal-container) .toolbar-edge-toolbar .portal-session {
+    display: flex;
+    align-items: center;
+}
+
+.portal-container .toolbar-edge-toolbar .portal-session [data-dc='icon-button'] {
+    inline-size: auto;
+    padding-inline: var(--dc-space-sm);
+}
+
+/* js-draw's shadow round every button in the toolbar would box each entry of an open menu */
+.portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) [role='menuitem'] {
+    box-shadow: none;
+}
+
+/* What ends the session, or leaves it, is set apart from the rest */
+.portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) [role='menuitem']:last-child {
+    margin-block-start: var(--dc-space-xs);
+    border-block-start: 1px solid var(--dc-border-strong);
+}
+
+/* Where there is room for them the buttons' names stand under their icons, at all times */
+@container (min-width: 72em) {
+    .portal-container .editor-container .toolbar-edge-toolbar {
+        --toolbar-button-height: 60px;
+    }
+
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button {
+        width: auto;
+        min-width: 56px;
+        padding-inline: 6px;
+        /* The icons, and so the names, on one line, with a menu's arrow under them or not */
+        justify-content: flex-start;
+        padding-block-start: 5px;
+    }
+
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer .toolbar-button>.toolbar-icon {
+        width: 28px;
+        height: 28px;
+        flex: none;
+    }
+
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-button>div.toolbar-icon>svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
+        display: block;
+        position: static;
+        opacity: 1;
+        padding: 0;
+        background: none;
+        color: inherit;
+        font: var(--dc-type-small);
+        animation: none;
+        transition: none;
+    }
+}
+
 @container (max-width: 37.5em) {
-    :where(.portal-container) .toolbar-edge-toolbar .portal-secondary {
+    :where(.portal-container) .toolbar-edge-toolbar :is(.portal-secondary, .portal-session) {
         display: none;
     }
 

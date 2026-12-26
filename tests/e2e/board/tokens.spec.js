@@ -15,7 +15,8 @@ import {
 	rawPost,
 	state,
 	tokenInfo,
-	toasts
+	toasts,
+	chooseEntry
 } from '../helpers/portal.js';
 
 // A real, decodable one-pixel image.
@@ -59,7 +60,7 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 
 	const [download] = await Promise.all([
 		tab.waitForEvent('download'),
-		tab.getByRole('button', { name: 'Save scene' }).click()
+		chooseEntry(tab, 'Save scene')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
@@ -81,7 +82,7 @@ test('a player leaves and the host presses Remove token in the toast: the token 
 		.poll(async () => (await state(bo)).players.find((p) => p.name === 'Ari')?.tokenComponentId)
 		.toBe(tokenComponentId);
 
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	// A toast with its action, not a dialog: the table goes on
 	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expect(offer(host, 'Ari')).toHaveCount(0);
@@ -106,7 +107,7 @@ test('a player leaves and the host dismisses the toast: the token stays on every
 	await expectSameCanvas([host, ari, bo], 2);
 	const { tokenComponentId } = await tokenInfo(ari);
 
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
 	await expect(offer(host, 'Ari')).toHaveCount(0);
 	await expect
@@ -127,11 +128,11 @@ test('every leaver is named in one toast, offered once, and the table\'s other t
 	await expectSameCanvas([host, ari, bo, cy], 3);
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
 
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
 	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(1);
-	await bo.getByRole('button', { name: 'Leave table' }).click();
-	await cy.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
+	await chooseEntry(cy, 'Leave table');
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
 
 	// A further leaver replaces the toast with one that names them too: one toast, one action, for all three.
@@ -153,9 +154,9 @@ test('a leaver after the toast was dismissed gets a toast of their own', async (
 	await placeToken(ari);
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Bo left the table.']);
 	await offer(host, 'Bo').getByRole('button', { name: 'Remove token', exact: true }).click();
 	await expectSameCanvas([host], 1);
@@ -168,7 +169,7 @@ test('a host who was offline while the player left is offered it once they are b
 
 	await host.context().setOffline(true);
 	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
 	expect(await offers(host)).toEqual([]);
 
@@ -200,7 +201,7 @@ test('a departure that arrives while the host canvas is catching up is offered o
 	await host.context().setOffline(false);
 	await expect.poll(() => host.evaluate(() => window.__held.length), { timeout: 30_000 }).toBe(1);
 
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect.poll(async () => (await state(host)).players.map((p) => p.name)).toEqual(['Bo']);
 	expect(await offers(host), 'nothing is offered while the canvas is catching up').toEqual([]);
 
@@ -223,7 +224,7 @@ test('the token is already gone when Remove token is pressed: nothing happens an
 	const has = (page) => inApp(page, ({ ed }, tid) => !!ed?.image.lookupElement(tid), tokenComponentId);
 	await expect.poll(() => has(tab)).toBe(true);
 
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	// The second tab removes the token, then the first presses Remove token.
 	await offer(tab, 'Ari').getByRole('button', { name: 'Remove token' }).click();
 	await expect.poll(() => has(host)).toBe(false);
@@ -243,10 +244,10 @@ test('a leaver\'s name with markup is shown as text in the toast, and the toast 
 	const name = '<b>Ari</b>';
 	await joinSession(ari, app.url, id, name);
 	await placeToken(ari);
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect(offer(host, name)).toBeVisible();
 	await expect(offer(host, name).locator('b')).toHaveCount(0);
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
 });
@@ -269,7 +270,7 @@ async function loadAScene(host, testInfo) {
 	const file = testInfo.outputPath('scene.json');
 	const stroke = { name: 'stroke', zIndex: 1, id: 'scene-1', loadSaveData: {}, data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l200,100' }] };
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [stroke] }));
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded 1 item/.test(t))).toBe(true);
 }

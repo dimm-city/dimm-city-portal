@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elements, inApp, joinSession, state } from '../helpers/portal.js';
+import { createSession, elements, inApp, joinSession, state, chooseEntry } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -57,7 +57,7 @@ test('a scene load cut by a hub restart stops posting from the editor that is go
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [big(1), big(2), big(3)], fog: [] }));
 	const before = await hubCommands(host);
 	const delay = delayPosts(app, (await state(host)).player.id, 1500);
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
 	await chooser.setFiles(file);
 
 	// The restart comes after the first group has reached the hub and before the load is over.

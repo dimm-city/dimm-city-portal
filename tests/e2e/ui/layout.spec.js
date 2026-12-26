@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems } from '../helpers/portal.js';
+import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems, chooseEntry } from '../helpers/portal.js';
 
 test('at 375 px wide a player still has a visible Roll dice button', async ({ participant, app }) => {
 	const host = await participant('host');
@@ -128,7 +128,7 @@ test('the dialog opens with the library\'s own entrance, and the page asks for n
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
-	await host.getByRole('button', { name: 'Players', exact: true }).click();
+	await chooseEntry(host, 'Players');
 	await expect(host.locator('dialog[open]')).toBeVisible();
 	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
@@ -377,8 +377,8 @@ for (const width of [375, 1440]) {
 		// js-draw thinks a row that runs past its box scrolls, and then moves the names and the buttons
 		await expect(page.locator('.toolbar-tool-row')).not.toHaveClass(/has-scroll/);
 		const toolbarBottom = (await page.locator('.toolbar-root').boundingBox()).y + (await page.locator('.toolbar-root').boundingBox()).height;
-		// On a phone End session stands in More
-		for (const name of [width > 600 ? 'End session' : 'Undo', 'Eraser']) {
+		// On a phone Fit to window stands in More
+		for (const name of [width > 600 ? 'Fit to window' : 'Undo', 'Eraser']) {
 			const button = page.getByRole('button', { name, exact: true });
 			await button.hover();
 			const label = button.locator('label');

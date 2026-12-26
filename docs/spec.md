@@ -1536,11 +1536,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
+- **Session (the toolbar's first menu).** The host's has Players, Invite, Manage table, Save scene, Load scene and, last and set apart, "End session"
+  (asks, then `endSession()`). A player's has Players and "Leave table" (asks, then `leaveSession()`). It is the library's `Menu`, its name shown.
 - **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
-  id to its address; the standalone app passes `/tables/<table>`'s), the host's toolbar has Manage table, which opens that address
+  id to its address; the standalone app passes `/tables/<table>`'s), the host's Session menu has Manage table, which opens that address
   with `#<seat>:<secret>` in a new tab (`hostPageLink`): the
-  host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
+  host's own seat signs that page in. A player's menu has none, and neither has a host's on a site that does not set it.
 - **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
@@ -1593,7 +1594,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
 - **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
-  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, Load scene, the token and the dice are
+  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, Load scene in the menu, the token and the dice are
   off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
   the Items, Gifts and Characters panels are disabled. One notice under the toolbar says why, with a link to the table's page for
   the host. A message the hub refuses because the Pause was on its way comes back to the box.
@@ -1611,12 +1612,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **More (a phone).** The toolbar's secondary entries (the host's End session, Save scene, Load scene, Players, Invite,
-  Manage table and Fit to window; a player's Leave table, Players and Fit to window) are added with `addSecondary`. Where the
-  editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) they are not shown in the toolbar
-  and stand, in the same order, in one menu, More, the library's `Menu` at the end of the action row; the drawing tools,
-  Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to More, then does what the button does. Wider,
-  More is not shown.
+- **More (a phone).** Where the editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) the
+  Session menu and Fit to window are not shown; one menu, More, stands in their place with Fit to window and the session's
+  entries in the same order. The drawing tools, Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to the menu's
+  button first. Wider, More is not shown.
+- **Names.** Where the editor is 72em wide or more the toolbar's buttons show their names under their icons. Narrower, a name
+  opens under the toolbar on hover and on keyboard focus.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
   (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the

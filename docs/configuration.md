@@ -18,7 +18,7 @@ The portal configuration defines various settings that control its behavior and 
 
 - **onSitting**: A function the Portal calls with `{ sitting, generation, paused, ended }`, where the table's sitting stands as the hub says it: when the page joins or rejoins, at a Start and at each Pause, Resume and End. A lost connection does not call it, so a page that embeds the Portal can show a Pause as a Pause and a dropped connection as one. It is the same for any game; the Portal keeps no state for it.
 
-- **hostPage**: A function from a table's id to the address of the host's page for that table, where your site serves the Portal's own host page. The host's toolbar then has Manage table, which opens that address, signed in by the host's seat (`<address>#<seat>:<secret>`), in a new tab. Missing: no Manage table. The standalone app passes `(table) => '/tables/' + encodeURIComponent(table)`.
+- **hostPage**: A function from a table's id to the address of the host's page for that table, where your site serves the Portal's own host page. The Session menu in the host's toolbar then has Manage table, which opens that address, signed in by the host's seat (`<address>#<seat>:<secret>`), in a new tab. Missing: no Manage table. The standalone app passes `(table) => '/tables/' + encodeURIComponent(table)`.
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 

@@ -1,6 +1,6 @@
 // A page that left a portal while offline, joined it again and then dropped is back in on its own seat.
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state, chooseEntry } from '../helpers/portal.js';
 
 const status = (page) => inApp(page, ({ m, g }) => ({ inSession: g(m.inSession), connection: g(m.connectionStatus), connected: m.socket?.connected, sessionId: g(m.sessionId) }));
 const dropAll = (app, playerId) => { for (const s of app.hub.io.of('/').sockets.values()) if (s.data.playerId === playerId) s.disconnect(true); };
@@ -16,7 +16,7 @@ test('left offline, joined the same portal again, then the connection drops: bac
 	app.hub.io.of('/').use(slow);
 	dropAll(app, ariId);
 	await expect.poll(async () => (await status(ari)).connected).toBe(false);
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect.poll(async () => (await status(ari)).inSession).toBe(false);
 	await expect.poll(async () => (await status(ari)).connected, { timeout: 10_000 }).toBe(true);
 	await expect.poll(async () => (await state(host)).players.length, { timeout: 10_000 }).toBe(0);

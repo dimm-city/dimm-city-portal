@@ -51,15 +51,8 @@ import { toast, toasts } from '../toast.js';
 import {
 	ChatIcon,
 	DiceIcon,
-	EndIcon,
 	FitIcon,
-	LeaveIcon,
-	LoadIcon,
-	ManageIcon,
-	PeopleIcon,
-	PlayerIcon,
-	SaveIcon,
-	ShareIcon
+	PlayerIcon
 } from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
 import { keepInkReadable } from './ink.js';
@@ -74,7 +67,7 @@ import { ask, cancelQuestions } from '../confirm.js';
 import { canvasComponents, loadScene, saveScene } from './scene.js';
 import TokenSelector from './TokenSelector.svelte';
 import DiceMenu from './DiceMenu.svelte';
-import { Menu } from '@dimm-city/ui/game';
+import ToolbarMenu from './ToolbarMenu.svelte';
 import { mount, unmount } from 'svelte';
 
 /** A picture written into a command or an element, as js-draw's Insert image and paste make one. */
@@ -558,69 +551,67 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	toolbar = makeEdgeToolbar(_editor);
-	/** The toolbar's secondary entries: on a phone they stand in one menu, More, and not in the toolbar (Editor.css). */
-	const secondary = /** @type {{ label: string, onselect: () => void }[]} */ ([]);
-	/** @param {string} label @param {Element} icon @param {() => void} onselect @param {string[]} [tags] */
-	const addSecondary = (label, icon, onselect, tags) => {
-		// Load scene changes the board; the rest can be used while play stands still
-		const options = { autoDisableInReadOnlyEditors: label === 'Load scene' };
-		const widget = tags
-			? toolbar.addTaggedActionButton(tags, { label, icon }, onselect, options)
-			: toolbar.addActionButton({ label, icon }, onselect, options);
-		widget.addCSSClassToContainer('portal-secondary');
-		secondary.push({ label, onselect });
-	};
-	// What ending loses, said before it is lost: Save scene keeps the board
+	/**
+	 * The session's own entries, in one menu (Editor.css shows it on a wide window): what ends the session or leaves it is last.
+	 * `board`: off while play stands still. @type {{ label: string, onselect: () => void, board?: boolean }[]}
+	 */
+	const session = [{ label: 'Players', onselect: () => showPlayerList.set(true) }];
 	if (isHost) {
-		addSecondary('End session', EndIcon, async () => {
-			// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A table a site or
-			// the operator made is kept by them.
-			if (get(apiTable)) {
-				if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.', 'End session', 'Cancel')) endSession();
-				return;
-			}
-			const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', { also: 'Save and end', title: 'End session' });
-			if (said === 'also') {
-				try {
-					await saveScene(_editor, chrome);
-				} catch (e) {
-					console.error('The scene could not be saved', e);
-					return void showWarning('The board could not be saved, so the session goes on. Try Save scene.');
-				}
-			}
-			if (said) endSession();
-		});
-		addSecondary('Save scene', SaveIcon, () => saveScene(_editor, chrome));
+		session.push({ label: 'Invite', onselect: copySessionUrl });
+		// The host's page for this table, in a tab of its own, where the site serves it
+		const manage = hostPageLink();
+		if (manage) session.push({ label: 'Manage table', onselect: () => window.open(manage, '_blank', 'noopener') });
+		session.push({ label: 'Save scene', onselect: () => saveScene(_editor, chrome) });
 		// A loaded scene is shown whole
-		addSecondary('Load scene', LoadIcon, () =>
-			loadScene(_editor, chrome, {
-				fit: () => fitBoard(),
-				isDestroyed: () => destroyed,
-				hold: () => {
-					loading++;
-					return () => {
-						loading--;
-					};
-				},
-				applyPosted: (command) => {
-					suppress++;
+		session.push({
+			label: 'Load scene',
+			board: true,
+			onselect: () =>
+				loadScene(_editor, chrome, {
+					fit: () => fitBoard(),
+					isDestroyed: () => destroyed,
+					hold: () => {
+						loading++;
+						return () => {
+							loading--;
+						};
+					},
+					applyPosted: (command) => {
+						suppress++;
+						try {
+							_editor.dispatch(command);
+						} finally {
+							suppress--;
+						}
+					}
+				})
+		});
+		// What ending loses, said before it is lost: Save scene keeps the board
+		session.push({
+			label: 'End session',
+			onselect: async () => {
+				// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A table a site or
+				// the operator made is kept by them.
+				if (get(apiTable)) {
+					if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.', 'End session', 'Cancel')) endSession();
+					return;
+				}
+				const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', { also: 'Save and end', title: 'End session' });
+				if (said === 'also') {
 					try {
-						_editor.dispatch(command);
-					} finally {
-						suppress--;
+						await saveScene(_editor, chrome);
+					} catch (e) {
+						console.error('The scene could not be saved', e);
+						return void showWarning('The board could not be saved, so the session goes on. Try Save scene.');
 					}
 				}
-			})
-		);
+				if (said) endSession();
+			}
+		});
 		toolbar.addWidget(new PageWidget(_editor, _editor.localization));
 		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
 		toolbar.addWidgetsForPrimaryTools();
 		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
-		addSecondary('Players', PeopleIcon, () => showPlayerList.set(true), ['players']);
-		addSecondary('Invite', ShareIcon, copySessionUrl, ['invite']);
-		// The host's page for this table, in a tab of its own, where the site serves it
-		const manage = hostPageLink();
-		if (manage) addSecondary('Manage table', ManageIcon, () => window.open(manage, '_blank', 'noopener'));
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
@@ -629,10 +620,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			}
 		);
 	} else {
-		addSecondary('Leave table', LeaveIcon, () => {
-			ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
+		session.push({
+			label: 'Leave table',
+			onselect: () => {
+				ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
+			}
 		});
-		addSecondary('Players', PeopleIcon, () => showPlayerList.set(true), ['players']);
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
@@ -653,7 +646,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		if (!shown.length || destroyed) return;
 		_editor.dispatchNoAnnounce(_editor.viewport.zoomTo(Rect2.union(...shown.map((comp) => comp.getBBox()))));
 	}
-	addSecondary('Fit to window', FitIcon, fitBoard);
+	const fit = { label: 'Fit to window', onselect: fitBoard };
+	toolbar.addActionButton({ label: fit.label, icon: FitIcon }, fit.onselect, { autoDisableInReadOnlyEditors: false }).addCSSClassToContainer('portal-secondary');
 	// A seat's view opens fitted to the board once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
 		let fitted = false;
@@ -694,13 +688,17 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		}
 	);
 	toolbar.addWidget(new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
-	// More: the secondary entries in one menu, at the end of the action row, shown on a phone only (Editor.css)
-	const more = document.createElement('div');
-	more.className = 'portal-more';
-	_editor.getRootElement().querySelector('.toolbar-action-row')?.append(more);
-	const moreMenu = mount(Menu, { target: more, props: { label: 'More', items: secondary } });
-	listeners.push({ remove: () => unmount(moreMenu) });
-
+	// The menu stands first in the action row: Session on a wide window, More, with the view's entry too, on a phone (Editor.css)
+	for (const [className, props] of /** @type {const} */ ([
+		['portal-more', { label: 'More', items: [fit, ...session] }],
+		['portal-session', { label: 'Session', items: session, named: true }]
+	])) {
+		const target = document.createElement('div');
+		target.className = className;
+		_editor.getRootElement().querySelector('.toolbar-action-row')?.prepend(target);
+		const menu = mount(ToolbarMenu, { target, props });
+		listeners.push({ remove: () => unmount(menu) });
+	}
 	// While play stands still the hub takes no change: js-draw's read-only mode switches off the tools that make one, and
 	// leaves the view free to move
 	listeners.push({ remove: playStopped.subscribe((stopped) => void _editor.setReadOnly(stopped)) });

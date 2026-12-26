@@ -7,7 +7,8 @@ import {
 	joinSession,
 	recordDiceButtons,
 	state,
-	toasts
+	toasts,
+	chooseEntry
 } from '../helpers/portal.js';
 import { renderAreaSelector } from '../helpers/selectors.js';
 
@@ -205,7 +206,7 @@ test('after the session ends, a new one in the same page has an empty chat that 
 	await say(host, 'one');
 	await expect(log(ari).locator('p')).toHaveText(['one']);
 
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect(await inApp(host, ({ m, g }) => g(m.chatMessages))).toEqual([]);
@@ -257,10 +258,7 @@ for (const role of ['host', 'player']) {
 
 			if (role === 'host') {
 				// A dialog is over the panel.
-				if (width < 600) {
-					await more.click();
-					await page.getByRole('menuitem', { name: 'Players', exact: true }).click();
-				} else await page.getByRole('button', { name: 'Players', exact: true }).click();
+				await chooseEntry(page, 'Players');
 				await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).first().click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}

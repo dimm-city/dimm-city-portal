@@ -10,7 +10,11 @@ import {
 	inApp,
 	joinSession,
 	state,
-	toasts, invited } from '../helpers/portal.js';
+	toasts,
+	invited,
+	chooseEntry,
+	sessionEntry
+} from '../helpers/portal.js';
 
 test('create and join: names, no password, address bar', { tag: '@smoke' }, async ({ participant, app }) => {
 	const host = await participant('host');
@@ -69,7 +73,7 @@ test('the host reloads and keeps the seat and the canvas', { tag: '@smoke' }, as
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
 	await expect.poll(async () => await elements(host)).toEqual(before);
-	await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
+	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
 });
 
 test('save a scene, end the session, load it into a new one', async ({ participant, app }, testInfo) => {
@@ -90,12 +94,12 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		host.getByRole('button', { name: 'Save scene' }).click()
+		chooseEntry(host, 'Save scene')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
 
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect((await state(ari)).credentials).toEqual([]);
@@ -108,7 +112,7 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		host.getByRole('button', { name: 'Load scene' }).click()
+		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(scenePath);
 	await expect.poll(async () => (await elements(host)).filter((e) => e.kind.includes('Stroke')).length).toBe(2);
@@ -134,7 +138,7 @@ test('a loaded scene is shown whole on the host\'s window, wherever the view was
 		ed.viewport.resetTransform(new Mat33(1, 0, -5000, 0, 1, -5000, 0, 0, 1));
 		ed.queueRerender();
 	});
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
 	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
 	await expect.poll(async () => (await elements(host)).length).toBe(3);
 	await expect
@@ -159,7 +163,7 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 	await createSession(host, app.url, 'Dana', 'Old scene');
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		host.getByRole('button', { name: 'Load scene' }).click()
+		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
 	await expect.poll(async () => (await elements(host)).length).toBe(3);

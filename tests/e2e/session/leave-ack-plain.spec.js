@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, joinSession, state } from '../helpers/portal.js';
+import { createSession, joinSession, state, chooseEntry } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -41,7 +41,7 @@ test('connected but not back in: Leave pressed after the hub bound the rejoin, b
 		next();
 	});
 	await expect.poll(() => ariSockets().some((s) => s.data.sessionId), { timeout: 20_000, intervals: [20] }).toBe(true);
-	await ari.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await ari.waitForTimeout(4000);
 	expect((await state(ari)).inSession).toBe(false);
 	expect((await state(host)).players).toEqual([]);

@@ -59,8 +59,9 @@ test('at 375 px the table panels give way while the dice tray is open and come b
 	await expect(panels).toBeVisible();
 });
 
-const HOST_MORE = ['End session', 'Save scene', 'Load scene', 'Players', 'Invite', 'Manage table', 'Fit to window'];
-const PLAYER_MORE = ['Leave table', 'Players', 'Fit to window'];
+const HOST_SESSION = ['Players', 'Invite', 'Manage table', 'Save scene', 'Load scene', 'End session'];
+const HOST_MORE = ['Fit to window', ...HOST_SESSION];
+const PLAYER_MORE = ['Fit to window', 'Players', 'Leave table'];
 
 /** The secondary entries stand in More, each reachable, the page holds, and the focus comes back to More. */
 async function expectMore(page, entries) {
@@ -130,9 +131,39 @@ for (const doubled of [false, true]) {
 	});
 }
 
-test('on a wide window the entries stand in the toolbar and there is no More', async ({ participant, app }) => {
+test('on a wide window the session’s entries stand in one named menu, the last set apart, and the tools show their names', async ({ participant, app }) => {
 	const host = await participant('host', { viewport: { width: 1280, height: 800 } });
-	await createSession(host, app.url, 'Dana', 'Friday Game');
-	for (const name of HOST_MORE) await expect(host.getByRole('button', { name, exact: true })).toBeVisible();
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	await expect(host.getByRole('button', { name: 'More', exact: true })).toBeHidden();
+	const menu = host.getByRole('button', { name: 'Session', exact: true });
+	await expect(menu).toHaveText('Session');
+	await menu.click();
+	const entries = host.getByRole('menu', { name: 'Session' }).getByRole('menuitem');
+	await expect(entries).toHaveText(HOST_SESSION);
+	const [before, last] = [await entries.nth(4).boundingBox(), await entries.nth(5).boundingBox()];
+	expect(last.y - (before.y + before.height)).toBeGreaterThanOrEqual(4);
+	await host.keyboard.press('Escape');
+
+	// Every name under its icon, inside its button, all on one line
+	const lines = new Set();
+	for (const name of ['Undo', 'Fit to window', 'Page', 'Image', 'Pen 2', 'Eraser', 'Select', 'Text', 'Pan', 'Fog of war', 'Chat', 'Roll dice']) {
+		const button = host.getByRole('button', { name, exact: true });
+		const label = button.locator('label');
+		await expect(label, name).toHaveCSS('opacity', '1');
+		const [b, l, icon] = [await button.boundingBox(), await label.boundingBox(), await button.locator('.toolbar-icon').first().boundingBox()];
+		expect(icon.y + icon.height, name).toBeLessThanOrEqual(l.y + 1);
+		lines.add(Math.round(l.y));
+		expect(l.x, name).toBeGreaterThanOrEqual(b.x);
+		expect(l.x + l.width, name).toBeLessThanOrEqual(b.x + b.width + 0.5);
+		expect(l.y + l.height, name).toBeLessThanOrEqual(b.y + b.height + 0.5);
+	}
+	expect(lines.size).toBe(1);
+	expect((await layoutProblems(host)).problems).toEqual([]);
+	const rows = await host.locator('.toolbar-root').evaluate((t) => new Set([...t.querySelectorAll('.toolbar-button')].filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().bottom))).size);
+	expect(rows).toBe(1);
+
+	const ari = await participant('ari', { viewport: { width: 1280, height: 800 } });
+	await joinSession(ari, app.url, id, 'Ari');
+	await ari.getByRole('button', { name: 'Session', exact: true }).click();
+	await expect(ari.getByRole('menuitem')).toHaveText(['Players', 'Leave table']);
 });

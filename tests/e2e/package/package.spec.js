@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, createSession, joinSession, toasts } from '../helpers/portal.js';
+import { createIn, createSession, joinSession, toasts, chooseEntry } from '../helpers/portal.js';
 
 // The standalone layout loads the icon font from a CDN for its own footer, so an icon font element left
 // in the library would still work here. These look at what the library itself puts on the page.
@@ -11,7 +11,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const id = await createSession(host, app.url, 'Dana', 'Icons');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'Players', exact: true }).click();
+	await chooseEntry(host, 'Players');
 	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
@@ -73,7 +73,7 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 test('the invite link of a table that has ended says so, not that no table has its ID', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Last week');
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join&session=${id}`);
@@ -297,7 +297,7 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 			.toBeGreaterThanOrEqual(count);
 	};
 	await roll(1);
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);

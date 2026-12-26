@@ -11,7 +11,8 @@ import {
 	placeToken,
 	state,
 	toasts,
-	tokenInfo
+	tokenInfo,
+	chooseEntry
 } from '../helpers/portal.js';
 import { fogSelector, selectionBodySelector } from '../helpers/selectors.js';
 
@@ -375,13 +376,13 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		host.getByRole('button', { name: 'Save scene' }).click()
+		chooseEntry(host, 'Save scene')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
 	expect(JSON.parse(await fs.readFile(scenePath, 'utf8')).fog).toEqual(list);
 
-	await host.getByRole('button', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);
@@ -394,7 +395,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	const load = async (file) => {
 		const [chooser] = await Promise.all([
 			host.waitForEvent('filechooser'),
-			host.getByRole('button', { name: 'Load scene' }).click()
+			chooseEntry(host, 'Load scene')
 		]);
 		await chooser.setFiles(file);
 	};
@@ -493,7 +494,7 @@ test('a scene load gives a connected player the fog of the file before the first
 	});
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		host.getByRole('button', { name: 'Load scene' }).click()
+		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(file);
 	// The scene's strokes (Ari's own token is placed on the scene too, M16)
@@ -528,7 +529,7 @@ test('a fog change whose answer is lost to a dropped connection is reported as l
 	const before = (await toasts(host)).length;
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		host.getByRole('button', { name: 'Load scene' }).click()
+		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await toasts(host)).slice(before).some((t) => /fog operation/.test(t)), { timeout: 30_000 }).toBe(true);

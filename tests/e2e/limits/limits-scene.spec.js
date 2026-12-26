@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elementsOfKind, inApp, joinSession, toasts } from '../helpers/portal.js';
+import { createSession, elementsOfKind, inApp, joinSession, toasts, chooseEntry } from '../helpers/portal.js';
 
 // The scene's strokes: each player's own token is placed on the scene too (M16).
 const strokesOf = async (page) => (await elementsOfKind(page, 'Stroke')).length;
@@ -27,7 +27,7 @@ test('a scene of 500 elements and 1,000 fog operations loads in full, for the ho
 	const load = async () => {
 		const [chooser] = await Promise.all([
 			host.waitForEvent('filechooser'),
-			host.getByRole('button', { name: 'Load scene' }).click()
+			chooseEntry(host, 'Load scene')
 		]);
 		await chooser.setFiles(file);
 	};

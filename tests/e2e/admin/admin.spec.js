@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state, toasts, chooseEntry, sessionEntry } from '../helpers/portal.js';
 
 // The built-in screens: the operator's page, a table's page, the host's page. Each is a user of the API (docs/contract-design.md,
 // section 10, step 5): nothing here is seeded through the hub's own functions but the credentials a person would be handed.
@@ -359,12 +359,12 @@ test.describe('your tables, for a visitor with no key', () => {
 		const id = await createSession(host, app.url, 'Vi', 'Thursday Table');
 		const ari = await participant('ari');
 		await joinSession(ari, app.url, id, 'Ari');
-		const [tab] = await Promise.all([host.context().waitForEvent('page'), host.getByRole('button', { name: 'Manage table' }).click()]);
+		const [tab] = await Promise.all([host.context().waitForEvent('page'), chooseEntry(host, 'Manage table')]);
 		await expect(tab).toHaveURL(new RegExp(`/tables/${id}$`));
 		await expect(tab.getByRole('heading', { name: 'Seats' })).toBeVisible();
-		await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
-		await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
-		await expect(ari.getByRole('button', { name: 'Manage table' })).toHaveCount(0);
+		await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+		await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+		await expect(sessionEntry(ari, 'Manage table')).toHaveCount(0);
 	});
 
 	test('removing a player says that the table’s invite link still lets them join', async ({ participant, app }) => {

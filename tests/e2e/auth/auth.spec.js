@@ -10,7 +10,11 @@ import {
 	signIn,
 	state,
 	toasts,
-	tokenInfo, invited } from '../helpers/portal.js';
+	tokenInfo,
+	invited,
+	chooseEntry,
+	sessionEntry
+} from '../helpers/portal.js';
 
 const STROKE = [
 	[450, 250],
@@ -109,10 +113,10 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	const before = { id: (await state(bo)).player.id, token: (await tokenInfo(bo)).tokenComponentId };
 	expect(before.token).toBeTruthy();
 
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await expect(bo.getByLabel('Table name')).toBeVisible();
 	// the other browser of the same user goes back to the form too
-	await expect(phone.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
+	await expect(sessionEntry(phone, 'Leave table')).toHaveCount(0);
 	await expect(phone.getByLabel('Table name')).toBeVisible();
 	// the seat is still on the roster, not connected
 	await expect
