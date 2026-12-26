@@ -1,6 +1,7 @@
 import { AbstractComponent, Color4, ImageComponent, Mat33, Rect2, TextComponent, Vec2 } from 'js-draw';
 import { get } from 'svelte/store';
 import { host, pictureAccess, pictureUrl, players } from '../PortalStore.js';
+import { drawAsGiven } from './ink.js';
 
 /** An empty picture, what a `file:` picture is until the hub has sent the file (and what keeps the browser from asking for `file:`). */
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -133,9 +134,11 @@ export class SafeImageComponent extends ImageComponent {
 		const plate = new Rect2(band.x + (band.w - dimens.w) / 2 - band.h * 0.1, band.y, dimens.w + band.h * 0.2, band.h);
 		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
 		const placed = plate.transformedBoundingBox(this.image.transform);
-		canvas.startObject(placed);
-		canvas.fillRect(placed, Color4.fromString(look.backgroundColor));
-		canvas.endObject();
+		drawAsGiven(() => {
+			canvas.startObject(placed);
+			canvas.fillRect(placed, Color4.fromString(look.backgroundColor));
+			canvas.endObject();
+		});
 		const baseline = band.y + (band.h - dimens.h) / 2 - dimens.y;
 		canvas.drawText(text, this.image.transform.rightMul(Mat33.translation(Vec2.of(band.x + (band.w - dimens.w) / 2, baseline))), style);
 	}

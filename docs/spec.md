@@ -1592,6 +1592,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   others.
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
+- **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
+  the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
+  included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The
+  drawing itself is never changed: what is posted, stored, exported and saved is the ink as it was made. Pictures and the
+  names under tokens are drawn as they are. js-draw has no option for this: the editor's own renderers are wrapped.
 - **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
   on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
   of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,

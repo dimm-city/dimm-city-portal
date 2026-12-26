@@ -61,6 +61,7 @@ import {
 	ShareIcon
 } from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
+import { keepInkReadable } from './ink.js';
 import { drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
 import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
@@ -142,6 +143,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	labelLook.hidden = true;
 	editorElement.appendChild(labelLook);
 	const stopLabels = drawTokenLabelsAs(labelLook);
+	const stopInk = keepInkReadable(_editor);
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
@@ -701,6 +703,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			destroyed = true;
 			stopPictures();
 			stopLabels();
+			stopInk();
 			labelLook.remove();
 			cancelQuestions();
 			if (rebuildTimer) clearTimeout(rebuildTimer);
