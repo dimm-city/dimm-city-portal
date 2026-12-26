@@ -43,7 +43,8 @@ import {
 	tokenWanted,
 	sendSnapshot,
 	setRebuildHandler,
-	ownZ
+	ownZ,
+	playStopped
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { toast, toasts } from '../toast.js';
@@ -561,9 +562,11 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const secondary = /** @type {{ label: string, onselect: () => void }[]} */ ([]);
 	/** @param {string} label @param {Element} icon @param {() => void} onselect @param {string[]} [tags] */
 	const addSecondary = (label, icon, onselect, tags) => {
+		// Load scene changes the board; the rest can be used while play stands still
+		const options = { autoDisableInReadOnlyEditors: label === 'Load scene' };
 		const widget = tags
-			? toolbar.addTaggedActionButton(tags, { label, icon }, onselect)
-			: toolbar.addActionButton({ label, icon }, onselect);
+			? toolbar.addTaggedActionButton(tags, { label, icon }, onselect, options)
+			: toolbar.addActionButton({ label, icon }, onselect, options);
 		widget.addCSSClassToContainer('portal-secondary');
 		secondary.push({ label, onselect });
 	};
@@ -664,7 +667,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
 	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
-	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), false);
+	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), {
+		mustBeToplevel: false,
+		autoDisableInReadOnlyEditors: false
+	});
 	let chatWasOpen = false;
 	listeners.push(
 		{
@@ -694,6 +700,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	_editor.getRootElement().querySelector('.toolbar-action-row')?.append(more);
 	const moreMenu = mount(Menu, { target: more, props: { label: 'More', items: secondary } });
 	listeners.push({ remove: () => unmount(moreMenu) });
+
+	// While play stands still the hub takes no change: js-draw's read-only mode switches off the tools that make one, and
+	// leaves the view free to move
+	listeners.push({ remove: playStopped.subscribe((stopped) => void _editor.setReadOnly(stopped)) });
 
 	editor.set(_editor);
 

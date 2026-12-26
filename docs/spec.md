@@ -1592,6 +1592,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   others.
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
+- **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
+  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, Load scene, the token and the dice are
+  off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
+  the Items, Gifts and Characters panels are disabled. One notice under the toolbar says why, with a link to the table's page for
+  the host. A message the hub refuses because the Pause was on its way comes back to the box.
 - **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
   the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
   included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The

@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { state, toasts } from '../helpers/portal.js';
+import { drag, elements, inApp, layoutProblems, state, toasts } from '../helpers/portal.js';
 
 // Where a managed table's sitting stands is shown on every seat's table: a Pause while it lasts, and a Resume when it comes.
 // The site's part is done through the hub's functions, as a site would.
@@ -35,16 +35,16 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	const { api, as, fence, host, ana } = await managedTable(participant, app, 'p1');
 	for (const page of [host, ana]) await expect(pausedLine(page)).toHaveCount(0);
 
-	const paused = await api.sittings.pause(as, { ...fence, op: 'p1-pause' });
-	expect(paused.state, JSON.stringify(paused)).toBe('paused');
-	for (const page of [host, ana]) await expect(pausedLine(page)).toBeVisible();
-
 	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
 	await box.fill('are we stopping?');
-	await box.press('Enter');
-	await expect.poll(async () => (await toasts(ana)).some((t) => t.includes('The session is paused.'))).toBe(true);
+
+	const paused = await api.sittings.pause(as, { ...fence, op: 'p1-pause' });
+	expect(paused.state, JSON.stringify(paused)).toBe('paused');
+	for (const page of [host, ana]) await expect(pausedLine(page)).toBeVisible();
+	await expect(box).toBeDisabled();
 	await expect(box).toHaveValue('are we stopping?');
+	await expect(ana.getByText('Messages cannot be sent until the session is resumed.')).toBeVisible();
 
 	const resumed = await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p1-resume' });
 	expect(resumed.ok, JSON.stringify(resumed)).toBe(true);
@@ -52,6 +52,56 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 		await expect(pausedLine(page)).toHaveCount(0);
 		await expect.poll(async () => (await toasts(page)).includes('The session has resumed.')).toBe(true);
 	}
+	await box.press('Enter');
+	await expect(host.getByRole('button', { name: 'Chat, 1 unread' })).toBeVisible();
+});
+
+test('while the session is paused what the hub would refuse is switched off, and what it allows is not', async ({ participant, app }) => {
+	const { api, as, fence, host, ana } = await managedTable(participant, app, 'p3');
+	await host.getByText('Items (0)').click();
+	await host.getByLabel('Item title').fill('Clue');
+	await host.getByRole('button', { name: 'Add item' }).click();
+	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeEnabled();
+	const tool = (page, name) => page.locator('.toolbar-edge-toolbar').getByRole('button', { name, exact: true });
+	const drawing = ['Pen 2', 'Eraser', 'Text', 'Image', 'Fog of war', 'Undo', 'Load scene', 'Roll dice'];
+	const allowed = ['Save scene', 'Players', 'Invite', 'Fit to window', 'Chat', 'End session'];
+	for (const name of [...drawing, ...allowed]) await expect(tool(host, name), name).toBeEnabled();
+
+	const paused = await api.sittings.pause(as, { ...fence, op: 'p3-pause' });
+	expect(paused.state, JSON.stringify(paused)).toBe('paused');
+	await expect(pausedLine(host)).toBeInViewport();
+	for (const name of drawing) await expect(tool(host, name), name).toBeDisabled();
+	for (const name of allowed) await expect(tool(host, name), name).toBeEnabled();
+	for (const name of ['Player token', 'Roll dice']) await expect(tool(ana, name), name).toBeDisabled();
+	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeDisabled();
+	// A press on the board draws nothing and is told off by nobody
+	await drag(host, [
+		[450, 300],
+		[550, 340]
+	]);
+	expect(await elements(host)).toEqual([]);
+	expect(await toasts(host)).toEqual([]);
+
+	// The host, and only the host, has the way to the page that resumes it
+	const link = host.getByRole('link', { name: 'Resume it on the table’s page' });
+	await expect(link).toHaveAttribute('href', /\/tables\/p3#host:/);
+	await expect(ana.getByRole('link', { name: 'Resume it on the table’s page' })).toHaveCount(0);
+
+	expect((await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p3-resume' })).ok).toBe(true);
+	for (const name of drawing) await expect(tool(host, name), name).toBeEnabled();
+	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeEnabled();
+});
+
+test('on a phone the paused notice stands under the toolbar, inside the window', async ({ participant, app }) => {
+	const { api, as, fence, ana } = await managedTable(participant, app, 'p4');
+	await ana.setViewportSize({ width: 375, height: 700 });
+	expect((await api.sittings.pause(as, { ...fence, op: 'p4-pause' })).state).toBe('paused');
+	await expect(pausedLine(ana)).toBeInViewport({ ratio: 1 });
+	const toolbar = await ana.locator('.toolbar-root').boundingBox();
+	const notice = await pausedLine(ana).boundingBox();
+	expect(notice.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+	expect(notice.y).toBeLessThan(toolbar.y + toolbar.height + 24);
+	expect((await layoutProblems(ana)).problems).toEqual([]);
 });
 
 test('an End shows on every seat’s table until a new sitting starts', async ({ participant, app }) => {
@@ -88,6 +138,9 @@ test('two messages sent at once and both refused are both kept in the box', asyn
 	await expect(pausedLine(ana)).toBeVisible();
 	await ana.getByRole('button', { name: /^Chat(, \d+ unread)?$/ }).click();
 	const box = ana.getByRole('textbox', { name: 'Message', exact: true });
+	// The Pause is on its way to this page while they are sent: the box is still open here
+	await inApp(ana, ({ m }) => m.sittingPaused.set(false));
+	await expect(box).toBeEnabled();
 	// Both are sent before the hub answers the first.
 	await box.evaluate((el) => {
 		const input = /** @type {HTMLInputElement} */ (el);

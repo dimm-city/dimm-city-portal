@@ -3,7 +3,7 @@
 	import { Field } from '@dimm-city/ui';
 	import { attach } from './attach.js';
 	import { assetUrl } from './assets.js';
-	import { chatAnnouncement, chatMessages, chatOpen, chatUnread, connectionStatus, player, sendChat } from './PortalStore.js';
+	import { chatAnnouncement, chatMessages, chatOpen, chatUnread, connectionStatus, playStopped, player, sendChat, sittingEnded } from './PortalStore.js';
 
 	const MAX_LENGTH = 500;
 
@@ -13,6 +13,14 @@
 	/** @type {HTMLElement | undefined} */
 	let log = $state();
 	const offline = $derived($connectionStatus !== 'connected');
+	/** Why nothing can be sent now, '' when it can. */
+	const closed = $derived(
+		offline
+			? 'You are offline. Messages cannot be sent until the connection is back.'
+			: $playStopped
+				? `Messages cannot be sent until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.`
+				: ''
+	);
 
 	// Opening the panel reads what came in while it was closed.
 	onMount(() => {
@@ -32,7 +40,7 @@
 	/** @param {SubmitEvent} event */
 	async function submit(event) {
 		event.preventDefault();
-		if (offline || !text.trim()) return;
+		if (closed || !text.trim()) return;
 		const sent = text;
 		text = '';
 		input?.focus();
@@ -82,21 +90,21 @@
 			autocomplete="off"
 			maxlength={MAX_LENGTH}
 			bind:value={text}
-			disabled={offline}
+			disabled={!!closed}
 			placeholder={offline ? 'Offline: reconnecting' : ''}
 			{...attach((/** @type {HTMLInputElement} */ el) => {
 				input = el;
 			})}
 		>
 			{#snippet beside()}
-				<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={offline}>
+				<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={!!closed}>
 					<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
 						><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg
 					>
 				</button>
 			{/snippet}
 		</Field>
-		{#if offline}<small role="status">You are offline. Messages cannot be sent until the connection is back.</small>{/if}
+		{#if closed}<small role="status">{closed}</small>{/if}
 	</form>
 </section>
 
