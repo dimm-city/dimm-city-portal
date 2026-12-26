@@ -189,6 +189,10 @@ export async function chooseEntry(page, name) {
 	await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
+/** Open the Characters panel: its tab on a phone, its fold on a wider window. @param {import('@playwright/test').Page} page */
+export const openCharacters = (page) =>
+	page.locator('[data-tab="characters"], .table-panels [data-panel] > summary').filter({ hasText: /^\s*Characters\s*$/, visible: true }).click();
+
 /**
  * Every page shows the same elements (ids and positions), and there are `count` of them.
  * @param {import('@playwright/test').Page[]} pages
@@ -356,7 +360,7 @@ export const layoutProblems = (page) =>
 		if (document.documentElement.scrollWidth !== width) {
 			problems.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} in ${width}`);
 		}
-		const buttons = [...document.querySelectorAll('.toolbar-edge-toolbar [role="button"], .toolbar-edge-toolbar [role="switch"]')].filter(
+		const buttons = [...document.querySelectorAll('.toolbar-edge-toolbar [role="button"], .toolbar-edge-toolbar [role="switch"], [data-tab]')].filter(
 			(e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'
 		);
 		for (const b of buttons) {

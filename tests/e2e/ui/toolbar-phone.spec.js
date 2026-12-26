@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	chooseEntry,
 	createSession,
 	drawStroke,
 	drag,
@@ -9,6 +10,9 @@ import {
 	layoutProblems
 } from '../helpers/portal.js';
 import { canvasSelector } from '../helpers/selectors.js';
+
+/** A tab of the phone's bar. */
+const tab = (page, name) => page.getByRole('group', { name: 'Panels' }).getByRole('button', { name, exact: true });
 
 test('at 375 px the host picks Eraser and erases a stroke, picks Text and adds text, and a player sees both', async ({
 	participant,
@@ -34,7 +38,12 @@ test('at 375 px the host picks Eraser and erases a stroke, picks Text and adds t
 	await expect.poll(async () => (await elementsOfKind(host, 'Stroke')).length).toBe(0);
 	await expectSameCanvas([host, ari], 0);
 
-	await host.getByRole('button', { name: 'Text', exact: true }).click();
+	// Text stands in More, and in the row while it is the chosen tool
+	const text = host.getByRole('button', { name: 'Text', exact: true });
+	await expect(text).toBeHidden();
+	await chooseEntry(host, 'Text');
+	await expect(host.locator('.toolbar-internalWidgetId--text-tool-widget')).toBeVisible();
+	expect((await layoutProblems(host)).problems).toEqual([]);
 	const box = await host.locator(canvasSelector).boundingBox();
 	await host.mouse.click(box.x + 100, box.y + 300);
 	const input = host.getByPlaceholder('Text to insert');
@@ -45,22 +54,23 @@ test('at 375 px the host picks Eraser and erases a stroke, picks Text and adds t
 	expect(await elementsOfKind(ari, 'Text')).toHaveLength(1);
 });
 
-test('at 375 px the table panels give way while the dice tray is open and come back when it is closed', async ({ participant, app }) => {
+test('at 375 px an open panel gives way while a tool’s menu is open, and a tab closes the menu', async ({ participant, app }) => {
 	const host = await participant('host', { viewport: { width: 375, height: 812 } });
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const panels = host.locator('.table-panels');
-	await expect(panels).toBeVisible();
-	const roll = host.getByRole('button', { name: 'Roll dice', exact: true });
-	await roll.click();
-	await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
+	await tab(host, 'Items').click();
+	await expect(panels.getByLabel('Item title')).toBeVisible();
+	await host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Pen 1' }).click();
+	const menu = host.locator('.toolbar-edgemenu');
+	await expect(menu).toBeVisible();
 	await expect(panels).toBeHidden();
-	await host.keyboard.press('Escape');
-	await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeHidden();
-	await expect(panels).toBeVisible();
+	await tab(host, 'Dice').click();
+	await expect(menu).toBeHidden();
+	await expect(panels.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
 });
 
 const HOST_SESSION = ['Players', 'Invite', 'Manage table', 'Save scene', 'Load scene', 'End session'];
-const HOST_MORE = ['Fit to window', ...HOST_SESSION];
+const HOST_MORE = ['Page', 'Text', 'Fog of war', 'Fit to window', ...HOST_SESSION];
 const PLAYER_MORE = ['Fit to window', 'Players', 'Leave table'];
 
 /** The secondary entries stand in More, each reachable, the page holds, and the focus comes back to More. */
@@ -125,7 +135,6 @@ for (const doubled of [false, true]) {
 		await joinSession(ari, app.url, id, 'Ari');
 		if (doubled) for (const page of [host, ari]) await page.addStyleTag({ content: 'html { font-size: 200%; }' });
 		await expect(host.getByRole('button', { name: 'Eraser', exact: true })).toBeVisible();
-		await expect(host.getByRole('button', { name: 'Roll dice', exact: true })).toBeVisible();
 		await expectMore(host, HOST_MORE);
 		await expectMore(ari, PLAYER_MORE);
 	});
@@ -166,4 +175,68 @@ test('on a wide window the session’s entries stand in one named menu, the last
 	await joinSession(ari, app.url, id, 'Ari');
 	await ari.getByRole('button', { name: 'Session', exact: true }).click();
 	await expect(ari.getByRole('menuitem')).toHaveText(['Players', 'Leave table']);
+});
+
+test('on a phone the panels are tabs under the board: one open at a time, over its lower half, with one row of tools above', async ({ participant, app }) => {
+	const host = await participant('host', { viewport: { width: 375, height: 812 } });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari', { viewport: { width: 375, height: 812 } });
+	await joinSession(ari, app.url, id, 'Ari');
+	await expect(host.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Items', 'Chat', 'Dice']);
+	// A player with nothing shown to them has no Items
+	await expect(ari.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Chat', 'Dice']);
+	for (const page of [host, ari]) {
+		expect((await layoutProblems(page)).problems).toEqual([]);
+		expect((await page.locator('.toolbar-root').boundingBox()).height).toBeLessThanOrEqual(64);
+		expect((await page.locator('.tab-bar').boundingBox()).height).toBeLessThanOrEqual(64);
+	}
+
+	const shown = {
+		Items: host.getByLabel('Item title'),
+		Chat: host.getByRole('textbox', { name: 'Message', exact: true }),
+		Dice: host.getByRole('button', { name: '1d20', exact: true })
+	};
+	const board = await host.locator('.imageEditorContainer').boundingBox();
+	for (const name of ['Items', 'Chat', 'Dice', 'Items']) {
+		await tab(host, name).click();
+		for (const [other, content] of Object.entries(shown)) {
+			await expect(tab(host, other)).toHaveAttribute('aria-expanded', String(other === name));
+			if (other === name) await expect(content).toBeVisible();
+			else await expect(content).toBeHidden();
+		}
+		const panel = await host.locator(name === 'Chat' ? '.chat-panel' : '.table-panels').boundingBox();
+		expect(panel.y, name).toBeGreaterThanOrEqual(board.y + board.height / 2 - 1);
+		expect(panel.y + panel.height, name).toBeLessThanOrEqual((await host.locator('.tab-bar').boundingBox()).y + 1);
+	}
+	// The same tab closes it
+	await tab(host, 'Items').click();
+	await expect(shown.Items).toBeHidden();
+
+	// Closing the chat, and a roll, which makes way for the dice, give the keyboard back to the tab
+	await tab(host, 'Chat').click();
+	await expect(shown.Chat).toBeFocused();
+	await host.keyboard.press('Escape');
+	await expect(tab(host, 'Chat')).toBeFocused();
+	await tab(host, 'Dice').click();
+	await shown.Dice.click();
+	await expect(shown.Dice).toBeHidden();
+	await expect(tab(host, 'Dice')).toBeFocused();
+
+	// What the host shows a player opens for them, and a message that came in is marked on the tab
+	await tab(host, 'Items').click();
+	await shown.Items.fill('A letter');
+	await host.getByRole('button', { name: 'Add item' }).click();
+	await host.getByRole('button', { name: 'Show to everyone' }).click();
+	await expect(ari.locator('.table-panels').getByText('A letter', { exact: true })).toBeVisible();
+	await expect(tab(ari, 'Items')).toHaveAttribute('aria-expanded', 'true');
+	await tab(host, 'Chat').click();
+	await shown.Chat.fill('hello');
+	await shown.Chat.press('Enter');
+	await expect(ari.getByRole('button', { name: 'Chat, 1 unread' })).toBeVisible();
+
+	// Wider, there is no bar: the folds stand over the board, as they were left
+	await ari.setViewportSize({ width: 1024, height: 768 });
+	await expect(ari.getByRole('group', { name: 'Panels' })).toHaveCount(0);
+	await expect(ari.locator('.table-panels').getByText('A letter', { exact: true })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Roll dice', exact: true })).toBeVisible();
 });

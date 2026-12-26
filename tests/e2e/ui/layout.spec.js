@@ -1,12 +1,12 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems, chooseEntry } from '../helpers/portal.js';
 
-test('at 375 px wide a player still has a visible Roll dice button', async ({ participant, app }) => {
+test('at 375 px wide a player still has the dice, as a tab', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await expect(ari.getByRole('button', { name: 'Roll dice', exact: true })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Dice', exact: true })).toBeVisible();
 	// Leave table stands in More on a phone (toolbar-phone.spec.js)
 	await expect(ari.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 	await expect(ari.getByRole('button', { name: 'Player token' })).toBeVisible();
@@ -70,7 +70,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await ari.keyboard.press('Escape');
 
 	// A roll: the message is inside the window and carries the whole name, and so does the list of rolls.
-	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Dice', exact: true }).click();
 	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
 	const toastFit = () =>
 		ari.evaluate((n) => {
@@ -97,7 +97,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 		)
 		.toBe('fits');
 
-	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Dice', exact: true }).click();
 	const rolls = ari.getByRole('list', { name: 'Recent rolls' });
 	const row = rolls.locator('li', { hasText: name });
 	await expect(row).toBeVisible();
@@ -233,7 +233,7 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 
 	await createSession(page, app.url, 'Dana', 'Friday Game');
 	expect(await pageWidth(page)).toBe(375);
-	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await page.getByRole('button', { name: 'Dice', exact: true }).click();
 	await expect(page.locator('.dice-menu')).toBeVisible();
 	expect(await pageWidth(page)).toBe(375);
 	const menu = await page.locator('.dice-menu').boundingBox();
@@ -493,8 +493,11 @@ test('the board fills the window after it was made larger, smaller, or turned', 
 		[844, 390]
 	]) {
 		await page.setViewportSize({ width, height });
+		// On a phone it ends at the bar of tabs
+		const tabs = await page.locator('.tab-bar').boundingBox();
 		await expect
 			.poll(() => page.evaluate((s) => [document.documentElement.scrollHeight, Math.round(document.querySelector(s).getBoundingClientRect().bottom)], '.imageEditorContainer canvas.dryInkCanvas'))
-			.toEqual([height, height]);
+			.toEqual([height, Math.round(height - (tabs?.height ?? 0))]);
+		expect(!!tabs).toBe(width < 600);
 	}
 });

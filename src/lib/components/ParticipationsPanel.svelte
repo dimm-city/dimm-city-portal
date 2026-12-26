@@ -12,6 +12,9 @@
 	import SheetForm from './SheetForm.svelte';
 	import { click } from './attach.js';
 
+	/** The panel's fold. @type {{ open?: boolean }} */
+	let { open = $bindable(false) } = $props();
+
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
 
@@ -142,7 +145,7 @@
 </script>
 
 {#if view && $targets.length}
-	<Fold title="Characters" data-panel="">
+	<Fold title="Characters" bind:open data-panel="">
 		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
@@ -266,15 +269,20 @@
 		overflow-wrap: anywhere;
 	}
 	.sheet-head {
-		position: sticky;
-		top: 0;
-		z-index: 1;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 		padding-block: var(--dc-space-xs);
 		/* The panel's own surface, so what scrolls under it does not show through */
 		background: var(--dcg-surface-panel);
+	}
+	/* In view as the sheet scrolls, where the panel is high enough to show more than this. In em: large text needs more. */
+	@media (min-height: 34em) {
+		.sheet-head {
+			position: sticky;
+			top: 0;
+			z-index: 1;
+		}
 	}
 	@media (forced-colors: active) {
 		.sheet-head {

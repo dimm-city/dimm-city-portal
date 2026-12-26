@@ -8,7 +8,8 @@ import {
 	recordDiceButtons,
 	state,
 	toasts,
-	chooseEntry
+	chooseEntry,
+	openCharacters
 } from '../helpers/portal.js';
 import { renderAreaSelector } from '../helpers/selectors.js';
 
@@ -241,7 +242,7 @@ for (const role of ['host', 'player']) {
 			await expect(log(page).locator('p')).toHaveText(['hello']);
 
 			// A trial click stops before pressing, after checking that nothing else is on top of the button.
-			const buttons = page.locator('.toolbar-edge-toolbar [role="button"]');
+			const buttons = page.locator('.toolbar-edge-toolbar [role="button"], [data-tab]');
 			const visible = [];
 			for (let i = 0; i < (await buttons.count()); i++) if (await buttons.nth(i).isVisible()) visible.push(i);
 			expect(visible.length).toBeGreaterThanOrEqual(4);
@@ -250,11 +251,16 @@ for (const role of ['host', 'player']) {
 			const more = page.getByRole('button', { name: 'More', exact: true });
 			if (width < 600) await more.click({ trial: true });
 
-			// The dice menu opens above the panel and its choices can be pressed.
+			// The dice menu opens above the panel (on a phone in its place) and its choices can be pressed.
 			await recordDiceButtons(page);
-			await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
+			await page.getByRole('button', { name: width < 600 ? 'Dice' : 'Roll dice', exact: true }).click();
 			await page.getByRole('button', { name: '1d20', exact: true }).click();
-			await expect.poll(async () => (await diceButtonChanges(page)).some((c) => c.disabled)).toBe(true);
+			if (width < 600) {
+				// The panel makes way for the dice: opened again it lists the roll
+				await expect(page.locator('.dice-menu')).toHaveCount(0);
+				await page.getByRole('button', { name: 'Dice', exact: true }).click();
+				await expect(page.getByRole('list', { name: 'Recent rolls' }).locator('.empty')).toHaveCount(0, { timeout: 45_000 });
+			} else await expect.poll(async () => (await diceButtonChanges(page)).some((c) => c.disabled)).toBe(true);
 
 			if (role === 'host') {
 				// A dialog is over the panel.
@@ -420,7 +426,7 @@ test('on a phone the chat opened over an open Characters panel can be typed in a
 	await page.goto(`${app.url}/?mode=join&session=${room}#seat=ana&secret=${encodeURIComponent(invite.secret)}`);
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
 
-	await page.getByText('Characters', { exact: true }).click();
+	await openCharacters(page);
 	await openChat(page);
 	// Nothing stands over the chat: the box takes a click and the text, and Close chat closes it.
 	await textbox(page).click({ timeout: 5000 });
@@ -428,5 +434,5 @@ test('on a phone the chat opened over an open Characters panel can be typed in a
 	await expect(log(page).locator('p')).toHaveText(['hello from a phone']);
 	await page.getByRole('button', { name: 'Close chat' }).click({ timeout: 5000 });
 	await expect(textbox(page)).toHaveCount(0);
-	await expect(page.getByText('Characters', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Characters' })).toBeVisible();
 });

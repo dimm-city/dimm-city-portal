@@ -9,8 +9,11 @@
 	import ItemsPanel from './ItemsPanel.svelte';
 	import GiftsPanel from './GiftsPanel.svelte';
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
+	import PanelTabs from './PanelTabs.svelte';
+	import DiceMenu from './editor/DiceMenu.svelte';
 
 	import {
+		chatOpen,
 		connectionStatus,
 		connectPortal,
 		copySessionUrl,
@@ -20,10 +23,12 @@
 		hostPageLink,
 		inSession,
 		isHost,
+		items,
 		apiTable,
 		player as playerStore,
 		players,
 		rejoining,
+		ruleSet,
 		removeSeat,
 		letBackIn,
 		lockTable,
@@ -33,7 +38,8 @@
 		sessionId,
 		sessionName,
 		playStopped,
-		sittingEnded
+		sittingEnded,
+		targets
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
 	import { answer, ask, cancelQuestions, question } from './confirm.js';
@@ -178,11 +184,54 @@
 	});
 	onDestroy(() => disconnectPortal());
 
-	// A question belongs to the session it was asked in.
+	// On a phone one panel is open at a time, from the bar at the bottom (PanelTabs). Wider, Items and Characters are folds that
+	// open by themselves, chat and dice open from the toolbar, and only the folds' own state is read.
+	/** @type {'' | 'items' | 'characters' | 'dice'} */
+	let tab = $state('');
+	let itemsOpen = $state(false);
+	let charactersOpen = $state(false);
+	const current = $derived($chatOpen ? 'chat' : tab === 'characters' && !charactersOpen ? '' : tab);
+	const tabs = $derived(
+		/** @type {('items' | 'characters' | 'chat' | 'dice')[]} */ ([
+			...($isHost || $items.length ? ['items'] : []),
+			...($ruleSet?.views?.participation && $targets.length ? ['characters'] : []),
+			'chat',
+			'dice'
+		])
+	);
+	/** @type {HTMLElement | undefined} */
+	let root = $state();
+	/** @param {'items' | 'characters' | 'chat' | 'dice'} name */
+	function pressTab(name) {
+		const opens = current !== name;
+		// A tool's menu stands where the panels do: it closes
+		/** @type {HTMLElement | null | undefined} */ (root?.querySelector(".toolbar-edgemenu-container:not([style*='display: none']) .toolbar-edgemenu > button.drag-elem"))?.click();
+		tab = opens && name !== 'chat' ? name : '';
+		chatOpen.set(opens && name === 'chat');
+		if (tab === 'items') itemsOpen = true;
+		if (tab === 'characters') charactersOpen = true;
+	}
+	/** The keyboard goes back to a tab whose panel closed under it. @param {string} name */
+	const focusTab = (name) => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(`[data-tab='${name}']`))?.focus();
+	/** The dice are thrown on the board: the panel makes way for them. */
+	async function closeDice() {
+		tab = '';
+		await tick();
+		focusTab('dice');
+	}
+	let chatWasOpen = false;
+	$effect(() => {
+		if (chatWasOpen && !$chatOpen && document.activeElement === document.body) focusTab('chat');
+		chatWasOpen = $chatOpen;
+	});
+
+	// A question belongs to the session it was asked in, and so do the panels left open.
 	$effect(() => {
 		$inSession;
 		$sessionId;
 		cancelQuestions();
+		tab = '';
+		itemsOpen = charactersOpen = false;
 	});
 	// Going between the form and the table leaves the error toasts of the screen left behind
 	/** @type {boolean | undefined} */
@@ -202,7 +251,7 @@
 	});
 </script>
 
-<div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
+<div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost} bind:this={root}>
 	<ToastRegion {toasts} placement="top" max={2} />
 	<ConfirmDialog
 		bind:open={asking}
@@ -266,6 +315,8 @@
 					</Notice>
 				{/if}
 			</Editor>
+			<!-- Before the panels, which stand above it: the next Tab stop after a tab is its panel -->
+			<div class="tab-bar"><PanelTabs names={tabs} {current} onpress={pressTab} /></div>
 			<div class="table-panels">
 				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
 				{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting...</Notice>{/if}
@@ -280,9 +331,12 @@
 				{/if}
 				<!-- Read, not used, while play stands still: every control in the panels is off -->
 				<fieldset disabled={$playStopped}>
-					<ItemsPanel />
-					<GiftsPanel />
-					<ParticipationsPanel />
+					<div class="tab" class:current={current === 'items'}>
+						<ItemsPanel bind:open={itemsOpen} onshown={() => (tab ||= 'items')} />
+						<GiftsPanel />
+					</div>
+					<div class="tab" class:current={current === 'characters'}><ParticipationsPanel bind:open={charactersOpen} /></div>
+					{#if current === 'dice'}<div class="tab dice current" data-panel=""><DiceMenu hideDropdown={closeDice} /></div>{/if}
 				</fieldset>
 			</div>
 		{:else}
@@ -310,6 +364,8 @@
 		display: grid;
 		gap: var(--dc-space-xs);
 		justify-items: start;
+		/* The button's focus marks inside the panels' edge, which clips */
+		padding: 0 var(--dc-focus-room) var(--dc-focus-room);
 	}
 	.rejoining,
 	.portal-loading {
@@ -330,8 +386,10 @@
 		font-style: italic;
 	}
 	/* The panels over the lower left of the canvas, one above the other: the chat has the lower right. They scroll inside
-	   the window, with their scrollbar showing; on a phone they take less of it, so the board stays usable. */
+	   the window, with their scrollbar showing. */
 	.table-panels {
+		/* To the lines of the board's row: without its end, an absolute box runs on over the bar */
+		grid-area: 1 / 1 / 2 / 2;
 		position: absolute;
 		left: 0;
 		bottom: 0;
@@ -347,22 +405,43 @@
 		scrollbar-width: thin;
 		scrollbar-color: var(--dc-accent) transparent;
 	}
-	@media (max-width: 40em) {
+	.tab {
+		display: contents;
+	}
+	.tab-bar,
+	.dice {
+		display: none;
+	}
+	/* A phone: the bar of tabs under the board, and one panel at a time over the board's lower half, so the rest of the board
+	   stays in view (more of it with large text or in a short window). In em, as the toolbar's More (Editor.css). */
+	@container portal (max-width: 37.5em) {
+		.tab-bar {
+			display: block;
+			grid-area: 2 / 1;
+		}
 		.table-panels {
-			max-height: 40%;
+			max-height: max(50%, min(18rem, 100% - var(--portal-toolbar-window-bottom, 0px)));
 		}
-		/* An open character sheet takes the height under the toolbar: it is read and used, not glanced at */
-		.table-panels:has(:global(details[open] [data-target])) {
-			max-height: calc(100% - var(--portal-toolbar-window-bottom, 0px));
+		.tab:not(.current) {
+			display: none;
 		}
-		/* A tool's menu (the dice tray) and the chat stand where the panels do: they give way while either is open */
+		.dice {
+			display: block;
+			padding: var(--dc-space-md);
+			/* The panels scroll as one */
+			--portal-dice-height: none;
+		}
+		/* A tool's menu and the chat stand where the panels do: they give way while either is open */
 		.portal-container:has(:global(.toolbar-edgemenu-container:not([style*='display: none']))) .table-panels,
 		.portal-container:has(:global(.chat-panel)) .table-panels {
 			visibility: hidden;
 		}
 	}
 	.portal-container.in-session {
+		display: grid;
+		grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 		width: 100%;
 		height: 100dvh;
+		container: portal / inline-size;
 	}
 </style>

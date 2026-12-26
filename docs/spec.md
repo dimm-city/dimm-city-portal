@@ -1513,8 +1513,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - Both roles have a "chat" button in the toolbar's tool row. It opens and closes the panel
   (`ChatPanel.svelte`, drawn inside the editor's box): a column at the right of the canvas, at
   most 22rem wide and at most 28rem high, and never higher than the canvas less 4rem, so the toolbar above it stays clear; when
-  the editor is 600px wide or less, the full width over the lower part (at most 45% of the
-  height). The dice menu and dialogs are drawn over it.
+  the editor is 37.5em wide or less, the full width over the lower part (at most 45% of the
+  height), opened by the Chat tab in place of the toolbar's button. The dice menu and dialogs are drawn over it.
 - While the panel is closed, a message that arrives, or one that came in while the connection was
   down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
   clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
@@ -1528,7 +1528,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
 - The text box has the visible label "Message", allows 500 characters, and Enter or the Send
   button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
-  box; Escape or the close button closes it and the focus goes back to the toolbar button.
+  box; Escape or the close button closes it and the focus goes back to the toolbar button (on a phone, the tab).
   The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
 - While the connection is down (`connectionStatus` is not `connected`) the box and the Send
   button are disabled and the panel says "You are offline". Nothing is queued.
@@ -1613,14 +1613,21 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **More (a phone).** Where the editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) the
-  Session menu and Fit to window are not shown; one menu, More, stands in their place with Fit to window and the session's
-  entries in the same order. The drawing tools, Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to the menu's
-  button first. Wider, More is not shown.
+- **A phone.** Where the portal is 37.5em wide or less (600 px at the usual text size, wider with larger text):
+  - The toolbar is one row from 360 px up: More, Undo, Image, Pen, Eraser, Select and Pan (a player's: More, Player token, Select and
+    Pan). More, one menu in place of Session and Fit to window, has the host's Page, Text and Fog of war, then Fit to window and
+    the session's entries in the same order. Text and Fog of war show in the row while they are the chosen tool. Choosing an
+    entry gives the focus back to the menu's button first. Wider, More is not shown.
+  - A bar of tabs stands under the board (`PanelTabs.svelte`): Items (the Gifts under it; for a player only while something is shown
+    to them), Characters (while there are any), Chat and Dice. One panel is open at a time, over at most the lower half of the
+    board (more of it with large text or in a short window), so the board stays in view above it; pressing its tab again closes it, and pressing a tab closes an open tool's menu,
+    in whose place the panels stand. A roll closes the dice panel, which makes way for the dice. An item the host shows a
+    player opens Items when no other panel is open. The notices of the panels (offline, a covered map, the first step) stand above
+    the bar at all times. Wider, there is no bar: Items, Gifts and Characters are folds over the board's lower left.
 - **Names.** Where the editor is 72em wide or more the toolbar's buttons show their names under their icons. Narrower, a name
   opens under the toolbar on hover and on keyboard focus.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
-  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
+  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser is never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing

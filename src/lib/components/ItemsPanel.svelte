@@ -10,6 +10,9 @@
 	import { ask } from './confirm.js';
 	import { tick } from 'svelte';
 
+	/** `open`: the panel's fold. `onshown`: the host has just shown this player something. @type {{ open?: boolean, onshown?: () => void }} */
+	let { open = $bindable(false), onshown } = $props();
+
 	let title = $state('');
 	let text = $state('');
 	// An item needs a title: an empty one is told at the field
@@ -43,7 +46,6 @@
 	const partsOf = (item) => itemParts($ruleSet?.views?.items?.[item.type], item);
 	// A player is told when the host shows them an item or takes one back, and the fold opens on a new one. What is there when
 	// the panel is drawn (a reload, a rejoin) is not news.
-	let opened = $state(false);
 	/** @type {Map<string, string> | null} */
 	let seen = null;
 	$effect(() => {
@@ -54,7 +56,9 @@
 		const added = [...now].filter(([id]) => !before.has(id));
 		for (const [, title] of added) toast.push(`${title} was shown to you: it is under Shown to you.`, {});
 		for (const [id, title] of before) if (!now.has(id)) toast.push(`${title} is no longer shown to you.`, {});
-		if (added.length) opened = true;
+		if (!added.length) return;
+		open = true;
+		onshown?.();
 	});
 	/** Deleting cannot be undone: ask first. @param {any} item @param {string} itemTitle */
 	const remove = (item, itemTitle) =>
@@ -71,7 +75,7 @@
 </script>
 
 {#if $isHost || $items.length}
-	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" bind:open={opened} data-panel="">
+	<Fold title="{$isHost ? 'Items' : 'Shown to you'} ({$items.length})" bind:open data-panel="">
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}

@@ -425,9 +425,11 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 
 test('at 375 px wide the host reaches every fog control', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app, { width: 375, height: 700 });
+	// Fog of war stands in More, and in the toolbar while it is the chosen tool
 	const button = fogButton(host);
+	await expect(button).toBeHidden();
+	await chooseEntry(host, 'Fog of war');
 	await expect(button).toBeVisible();
-	await button.click();
 	const inView = async (locator) => {
 		await expect(locator).toBeVisible();
 		// The menu scrolls where its controls are taller than the room under the toolbar: reach the control

@@ -33,38 +33,6 @@
     background-color: transparent;
 }
 
-/* The action row wraps like the tool row, so no button (Undo, its last) leaves a narrow window: its
-   seven buttons need 336px, more than a 320-360px phone has inside the padding. js-draw caps the row
-   at 50% (270-339px at 540-679px), under what it needs: without that cap it wraps only on a phone. */
-.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
-    flex-wrap: wrap;
-    max-width: none;
-}
-
-/* Below 23em (368px at the default text size) the action row and 1rem of padding no longer fit on
-   one line: less side padding, so a 360px phone keeps one line */
-@media (max-width: 23em) {
-    .portal-container .editor-container .toolbar-edge-toolbar {
-        padding-inline: var(--dc-space-xs);
-    }
-}
-
-/* Below 352px (seven 48px buttons and the padding, at any text size: the buttons do not grow) the
-   action row wraps. Its box is six buttons wide and centred, like the tool row's lines, and its
-   buttons keep to the right of it: Undo sits under the row's end, on the tool row's axis */
-@media (max-width: 351px) {
-    .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row {
-        max-width: 288px;
-        margin-inline: auto;
-        justify-content: flex-end;
-    }
-
-    /* Seven buttons would leave Undo alone on a second line (six and one): five and two instead */
-    .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-action-row:has(> :nth-child(7):last-child) {
-        max-width: 240px;
-    }
-}
-
 /* The tool row wraps (below), so it never needs to scroll: nothing in it clips the focus marks.
    Not under :where(): js-draw's own overflow is injected after this file in a build. */
 .portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
@@ -173,7 +141,7 @@
 }
 
 /* The session's entries stand in one menu, Session, which shows its name; on a phone the menu is More, with the
-   secondary buttons in it too (Editor.js). In em, so text made larger takes More too. */
+   secondary buttons in it too (Editor.js), but for Chat and Roll dice, which are tabs under the board (PanelTabs.svelte). In em, so text made larger takes More too. */
 :where(.portal-container) .toolbar-edge-toolbar .portal-more {
     display: none;
 }
@@ -240,8 +208,14 @@
 }
 
 @container (max-width: 37.5em) {
-    :where(.portal-container) .toolbar-edge-toolbar :is(.portal-secondary, .portal-session) {
+    :where(.portal-container) .toolbar-edge-toolbar :is(.portal-secondary:not(.selected), .portal-session) {
         display: none;
+    }
+
+    /* One row: More, Undo and five tools, and a sixth while Text or Fog is the chosen one */
+    .portal-container .editor-container .toolbar-edge-toolbar {
+        --toolbar-button-height: 44px;
+        padding-inline: var(--dc-space-xs);
     }
 
     :where(.portal-container) .toolbar-edge-toolbar .portal-more {

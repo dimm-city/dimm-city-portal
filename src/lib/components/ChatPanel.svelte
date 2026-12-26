@@ -126,7 +126,7 @@
 		border-radius: var(--dc-card-radius);
 		color: var(--dc-text-body);
 	}
-	@container (max-width: 600px) {
+	@container (max-width: 37.5em) {
 		.chat-panel {
 			width: 100%;
 			/* With large text the header and the form grow: the panel grows too (up to 70% of the screen,

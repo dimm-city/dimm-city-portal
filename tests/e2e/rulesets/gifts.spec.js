@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { inApp, state, toasts } from '../helpers/portal.js';
+import { inApp, state, toasts, openCharacters } from '../helpers/portal.js';
 
 // The managed sitting in a browser (docs/contract-design.md, "Gifts" and "Show"): the host gives a prepared gift from the Gifts
 // panel, the player shows the changed sheet a second time and a peer sees it, and the embedding page's `config.onSitting` is called
@@ -56,7 +56,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	expect(await inApp(bo, ({ m, g }) => g(m.gifts))).toEqual([]);
 
 	// Ana shows her sheet; Bo sees it. A second gift, a second Show: Bo sees the changed sheet.
-	await anaPage.getByText('Characters', { exact: true }).click();
+	await openCharacters(anaPage);
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	const show = anaPage.getByRole('button', { name: 'Show my sheet to the table' });
 	await show.click();
@@ -65,7 +65,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	// The owner is told once, on the sheet, for how long and to whom; the receiver what it means
 	await expect(anaPage.getByRole('status').filter({ hasText: 'Shown to the table:' })).toBeVisible();
 	expect((await toasts(anaPage)).some((t) => /sheet was shown|Shown to the table/.test(t))).toBe(false);
-	await bo.getByText('Characters', { exact: true }).click();
+	await openCharacters(bo);
 	await expect(bo.getByText('Shown to you by its player, as it was then. It stays here until you reload or leave.')).toBeVisible();
 	await give('Rope');
 	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
@@ -83,7 +83,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	// The mark stands after the owner's reload; Hide takes the sheet from Bo at once, and stays hidden after a reload (M23)
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
-	await anaPage.getByText('Characters', { exact: true }).click();
+	await openCharacters(anaPage);
 	// Said on the closed part too
 	await expect(anaPage.locator('summary').filter({ hasText: 'Share my sheet' })).toContainText('Shown to the table');
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
@@ -93,7 +93,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await expect(bo.getByText('Shown to you by its player')).toHaveCount(0);
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
-	await anaPage.getByText('Characters', { exact: true }).click();
+	await openCharacters(anaPage);
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	await expect(anaPage.getByRole('button', { name: 'Show my sheet to the table' })).toBeVisible();
 

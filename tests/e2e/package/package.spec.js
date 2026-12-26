@@ -120,7 +120,7 @@ for (const width of [1100, 375]) {
 	test(`the 3D dice cover the whole portal in a session, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
-		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await host.getByRole('button', { name: width < 600 ? 'Dice' : 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		const size = (page) =>
 			page.evaluate(() => {

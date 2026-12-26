@@ -608,10 +608,17 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				if (said) endSession();
 			}
 		});
-		toolbar.addWidget(new PageWidget(_editor, _editor.localization));
+		const page = new PageWidget(_editor, _editor.localization);
+		page.addCSSClassToContainer('portal-secondary');
+		toolbar.addWidget(page);
 		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
 		toolbar.addWidgetsForPrimaryTools();
-		if (fogTool) toolbar.addWidget(new FogWidget(_editor, fogTool, fogLayer));
+		_editor.getRootElement().querySelector('.toolbar-internalWidgetId--text-tool-widget')?.classList.add('portal-secondary');
+		if (fogTool) {
+			const fogWidget = new FogWidget(_editor, fogTool, fogLayer);
+			fogWidget.addCSSClassToContainer('portal-secondary');
+			toolbar.addWidget(fogWidget);
+		}
 		toolbar.addSpacer();
 		toolbar.addActionButton(
 			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
@@ -659,12 +666,13 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			})
 		});
 	}
-	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed.
-	// It sits in the tool row, which scrolls when it is full; the action row of the host's toolbar is not wide enough at 375 px.
+	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed. On a phone it and
+	// Roll dice are tabs under the board (PanelTabs.svelte).
 	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), {
 		mustBeToplevel: false,
 		autoDisableInReadOnlyEditors: false
 	});
+	chatButton.addCSSClassToContainer('portal-secondary');
 	let chatWasOpen = false;
 	listeners.push(
 		{
@@ -687,10 +695,22 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			})
 		}
 	);
-	toolbar.addWidget(new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {}));
-	// The menu stands first in the action row: Session on a wide window, More, with the view's entry too, on a phone (Editor.css)
+	const dice = new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {});
+	dice.addCSSClassToContainer('portal-secondary');
+	toolbar.addWidget(dice);
+	// The host's tools a phone's row has no room for, by the name on their button: More presses it. A chosen one shows in the row.
+	const tools = ['Page', 'Text', 'Fog of war']
+		.map((label) => ({
+			label,
+			board: true,
+			button: [..._editor.getRootElement().querySelectorAll('.portal-secondary > .toolbar-button')].find((b) => b.querySelector('label')?.textContent === label)
+		}))
+		.filter((tool) => tool.button)
+		.map(({ button, ...tool }) => ({ ...tool, onselect: () => /** @type {HTMLElement} */ (button).click() }));
+	// The menu stands first in the action row: Session on a wide window, More, with those tools and the view's entry too, on a
+	// phone (Editor.css)
 	for (const [className, props] of /** @type {const} */ ([
-		['portal-more', { label: 'More', items: [fit, ...session] }],
+		['portal-more', { label: 'More', items: [...tools, fit, ...session] }],
 		['portal-session', { label: 'Session', items: session, named: true }]
 	])) {
 		const target = document.createElement('div');
