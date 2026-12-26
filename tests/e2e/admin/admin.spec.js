@@ -355,21 +355,21 @@ test.describe('your tables, for a visitor with no key', () => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await visitor.goto(app.url + '/');
-		await visitor.getByRole('link', { name: 'Your tables' }).click();
 		const row = visitor.locator(`[data-table="${id}"]`);
 		await expect(row).toContainText('Thursday Table');
 		await expect(row).toContainText('running');
 		await expect(row.getByRole('link', { name: 'Open Thursday Table' })).toHaveText('Open');
 		await expect(row.getByRole('button', { name: 'End Thursday Table' })).toHaveText('End');
-		await expect(visitor.getByRole('link', { name: 'Create a table' })).toBeVisible();
-		// Another browser holds no seat here: its list is empty.
+		await expect(visitor.getByRole('heading', { name: 'Create a table' })).toBeVisible();
+		// Another browser holds no seat here: it has no list.
 		const stranger = await participant('stranger');
-		await stranger.goto(app.url + '/tables');
-		await expect(stranger.getByText('No tables in this browser yet. A table you create here is listed until it ends.')).toBeVisible();
+		await stranger.goto(app.url);
+		await expect(stranger.getByRole('heading', { name: 'Create a table' })).toBeVisible();
+		await expect(stranger.getByRole('heading', { name: 'Your tables' })).toHaveCount(0);
 
 		await row.getByRole('link', { name: 'Open Thursday Table' }).click();
 		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('button', { name: 'End Thursday Table' }).click();
 		await expect(dialog(visitor)).toContainText('Thursday Table');
 		await answer(visitor, 'Keep it');
@@ -380,10 +380,30 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(row).toHaveCount(0);
 	});
 
+	test('the list stands beside the form, above it in a narrow window, and the form alone is centred; the old address leads here', async ({ participant, app }) => {
+		const visitor = await participant('visitor', { viewport: { width: 1280, height: 800 } });
+		const box = (name) => visitor.locator(name).boundingBox();
+		const centre = (b) => b.x + b.width / 2;
+		await visitor.goto(app.url);
+		await expect(visitor.getByLabel('Table name')).toBeVisible();
+		expect(Math.abs(centre(await box('.session-form-container')) - 640)).toBeLessThanOrEqual(1);
+		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await expect(visitor).toHaveURL(app.url + '/');
+		await expect(visitor.getByRole('heading', { name: 'Your tables' })).toBeVisible();
+		let [list, right] = [await box('.your-tables'), await box('.rule-set')];
+		expect(list.x + list.width).toBeLessThan(right.x);
+		expect(Math.abs(list.y - right.y)).toBeLessThanOrEqual(1);
+		await visitor.setViewportSize({ width: 700, height: 800 });
+		[list, right] = [await box('.your-tables'), await box('.rule-set')];
+		expect(list.y + list.height).toBeLessThan(right.y);
+		expect([list.x, list.width]).toEqual([right.x, right.width]);
+	});
+
 	test('each table the browser hosts has a way to its host panel', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.locator(`[data-table="${id}"]`).getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(visitor).toHaveURL(new RegExp(`/tables/${id}`));
 		await expect(visitor.getByRole('heading', { name: 'Seats' })).toBeVisible();
@@ -406,7 +426,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await joinSession(await participant('ari'), app.url, id, 'Ari');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByRole('button', { name: 'Remove Ari' }).click();
 		await expect(dialog(visitor)).toContainText('The table’s invite link still lets anyone join, them included.');
@@ -417,7 +437,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the link shown for a seat goes when the seat is removed', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByLabel('Seat name').fill('Bo');
 		await visitor.getByRole('button', { name: 'Add seat' }).click();
@@ -430,7 +450,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the host panel tells an empty seat name at its field, and asks for no seat id: it is made from the name', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(visitor.getByLabel('Seat id')).toHaveCount(0);
 		await visitor.getByRole('button', { name: 'Add seat' }).click();
@@ -461,7 +481,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await ari.getByRole('button', { name: '2d20', exact: true }).click();
 		await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBe(1);
 		const told = (await toasts(ari)).find((t) => /rolled/.test(t));
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(stateOf(visitor)).toHaveText('Running');
 		const panel = visitor.locator('.manager');
@@ -490,7 +510,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the host panel says that ending a table opened in the browser deletes it, and says so after', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByRole('button', { name: 'End the session' }).click();
 		await expect(dialog(visitor)).toContainText('a table created in the browser is deleted with its board, chat and rolls');
@@ -502,12 +522,13 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await expect(visitor.getByRole('button', { name: /^End A table whose/ })).toBeVisible();
 		await visitor.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 		await visitor.getByRole('link', { name: /^Open A table whose/ }).focus();
 		await visitor.keyboard.press('Enter');
+		await expect(visitor.locator('.toolbar-root')).toBeVisible();
 		await expect.poll(async () => (await state(visitor)).inSession).toBe(true);
 	});
 });

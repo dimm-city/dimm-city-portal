@@ -221,7 +221,7 @@ test('the chat log is a list in a log the keyboard can reach, and its Close and 
 test('the front page’s links are 44 px targets', async ({ participant, app }) => {
 	const page = await participant('visitor');
 	await page.goto(app.url);
-	for (const link of [page.getByRole('link', { name: 'Your tables' }), ...(await page.locator('footer a').all())]) {
+	for (const link of await page.locator('footer a').all()) {
 		const box = await link.boundingBox();
 		expect(box.width).toBeGreaterThanOrEqual(44);
 		expect(box.height).toBeGreaterThanOrEqual(44);
@@ -244,7 +244,7 @@ test('a toolbar button’s name shows at once on hover and on keyboard focus, in
 	expect(await label.evaluate((l) => getComputedStyle(l).opacity)).toBe('1');
 });
 
-test('the rule set field is as wide as the card under it, with room under Your tables', async ({ participant, app }) => {
+test('the rule set field is as wide as the card under it', async ({ participant, app }) => {
 	const page = await participant('visitor');
 	await page.goto(app.url);
 	const select = page.getByLabel('Rule set for a new table');
@@ -253,9 +253,6 @@ test('the rule set field is as wide as the card under it, with room under Your t
 	const card = await page.locator('.session-form-container').boundingBox();
 	expect(Math.abs(field.x - card.x)).toBeLessThanOrEqual(1);
 	expect(Math.abs(field.x + field.width - (card.x + card.width))).toBeLessThanOrEqual(1);
-	const link = await page.getByRole('link', { name: 'Your tables' }).boundingBox();
-	const label = await page.locator('.rule-set label').first().boundingBox();
-	expect(label.y - (link.y + link.height)).toBeGreaterThanOrEqual(8);
 });
 
 test('the image menu’s button says it places the picture on the board', async ({ participant, app }) => {
@@ -368,6 +365,32 @@ test('the about page says what the Portal is, in a main landmark and a title of 
 	await expect(page.getByLabel('Your name')).toBeVisible();
 });
 
+test('every page but the front page has its title in the middle, one width of column, and a way home', async ({ participant, app }) => {
+	const page = await participant('visitor', { viewport: { width: 1440, height: 900 } });
+	const widths = [];
+	for (const path of ['/about', '/account', '/settings', '/admin', '/tables/none']) {
+		await page.goto(app.url + path);
+		const title = page.getByRole('main').getByRole('heading', { level: 1 });
+		await expect(title).toBeVisible();
+		const text = await title.evaluate((h) => {
+			const range = document.createRange();
+			range.selectNodeContents(h);
+			const r = range.getBoundingClientRect();
+			return r.x + r.width / 2;
+		});
+		expect(Math.abs(text - 720), path).toBeLessThanOrEqual(2);
+		widths.push((await page.getByRole('main').boundingBox()).width);
+		const home = await page.getByRole('link', { name: 'Portal', exact: true }).boundingBox();
+		expect(home.width, path).toBeGreaterThanOrEqual(44);
+		expect(home.height, path).toBeGreaterThanOrEqual(44);
+	}
+	expect(new Set(widths).size, String(widths)).toBe(1);
+	await page.getByRole('link', { name: 'Portal', exact: true }).click();
+	await expect(page).toHaveURL(app.url + '/');
+	await expect(page.getByLabel('Your name')).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Portal' })).toHaveCount(0);
+});
+
 test('a link in running text has the library\'s link look, underlined, on every page that has one', async ({ participant, app }) => {
 	const page = await participant('visitor');
 	const look = (link) => link.evaluate((a) => [getComputedStyle(a).textDecorationLine, getComputedStyle(a).color]);
@@ -379,9 +402,8 @@ test('a link in running text has the library\'s link look, underlined, on every 
 		probe.remove();
 		return colour;
 	});
-	await page.goto(app.url);
-	expect(await look(page.getByRole('link', { name: 'Your tables' }))).toEqual(['underline', await linkColour()]);
 	await page.goto(`${app.url}/about`);
+	expect(await look(page.getByRole('link', { name: 'Portal', exact: true }))).toEqual(['underline', await linkColour()]);
 	expect(await look(page.getByRole('main').getByRole('link', { name: 'GitHub', exact: true }))).toEqual(['underline', await linkColour()]);
 	await page.goto(`${app.url}/no-such-page`);
 	expect(await look(page.getByRole('link', { name: 'Go to the front page' }))).toEqual(['underline', await linkColour()]);

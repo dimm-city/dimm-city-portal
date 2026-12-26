@@ -137,7 +137,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   acknowledges it on the table's page, a site with `POST …/ack`). There are no environment
   variables for these. Tables opened through the API are otherwise kept, and a sitting's End does not delete them. See `docs/spec.md` 4.11.
 - **The built-in screens.** `/admin` (the operator: every table, sites, open and import a table), `/admin/tables/<table>` (one table),
-  `/tables/<table>` (the host's page for their own table) and `/tables` ("Your tables": the tables this browser hosts) call the API above,
+  `/tables/<table>` (the host's page for their own table) and the front page's "Your tables" (the tables this browser hosts) call the API above,
   the same commands a site sends. They need the API reachable
   at `/portal-api` on the page's own address (`server.js` and `npm run dev` do so; behind a proxy forward `/portal-api` with the `Host` header
   and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`). The operator signs in with the operator key (above); a

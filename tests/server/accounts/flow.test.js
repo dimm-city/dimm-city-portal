@@ -158,14 +158,14 @@ describe('the sign-in flow', () => {
 		await t.turnOn();
 		const wanted = [
 			['/tables/c12?x=1#y', '/tables/c12?x=1#y'],
-			['//evil.test/x', '/tables'],
-			['https://evil.test', '/tables'],
-			['/\\evil.test', '/tables'],
+			['//evil.test/x', '/'],
+			['https://evil.test', '/'],
+			['/\\evil.test', '/'],
 			['/%0d%0aSet-Cookie: x=y', '/%0d%0aSet-Cookie:%20x=y'],
-			['javascript:alert(1)', '/tables'],
-			['evil', '/tables'],
-			['/a\tb', '/tables'],
-			['/' + 'a'.repeat(600), '/tables']
+			['javascript:alert(1)', '/'],
+			['evil', '/'],
+			['/a\tb', '/'],
+			['/' + 'a'.repeat(600), '/']
 		];
 		for (const [next, goes] of wanted) {
 			const { back } = await t.signIn('google', { next, code: `c-${next.length}` });

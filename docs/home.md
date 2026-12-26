@@ -32,7 +32,7 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
 Keep playing at `http://localhost:3000` yourself. To change or stop how friends reach you, open **Settings** on the front page.
 
 With a quick link, a restart gives a new address, where your friends' browsers do not know their seats: send the new invite link, or give a player their
-old seat with a link of their own (**Your tables**, **Manage**, **Seats**).
+old seat with a link of their own (**Your tables** on the front page, **Manage**, **Seats**).
 
 ## Is it safe?
 

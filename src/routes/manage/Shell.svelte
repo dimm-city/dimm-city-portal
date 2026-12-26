@@ -1,16 +1,16 @@
 <script>
-	// The frame of a built-in screen: a title, who is signed in, and Sign out.
+	// The frame of a built-in screen: a title, and Sign out for the operator and for a host by their link (a person signs out on their account page).
 	import { Button } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 
-	/** @type {{ title: string, signedIn: boolean, onsignout: () => void, children: import('svelte').Snippet }} */
-	let { title, signedIn, onsignout, children } = $props();
+	/** @type {{ title: string, signedIn?: boolean, onsignout?: () => void, children: import('svelte').Snippet }} */
+	let { title, signedIn = false, onsignout = () => {}, children } = $props();
 </script>
 
-<main>
+<main class="page-column">
 	<header>
 		<h1>{title}</h1>
-		{#if signedIn}<Button variant="outline" {...click(onsignout)}>Sign out</Button>{/if}
+		{#if signedIn}<div><Button variant="outline" {...click(onsignout)}>Sign out</Button></div>{/if}
 	</header>
 	{@render children()}
 </main>
@@ -20,18 +20,28 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
-		width: min(100%, 60rem);
-		margin: 0 auto;
-		padding: var(--dc-space-md);
+		padding-block-end: var(--dc-space-md);
 	}
+	/* The title in the middle, Sign out at the end; under the title in a narrow window */
 	header {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		justify-items: center;
 		align-items: center;
-		justify-content: space-between;
 		gap: var(--dc-space-md);
+		margin-block-start: var(--dc-space-lg);
 	}
 	h1 {
 		overflow-wrap: anywhere;
+	}
+	@container (min-width: 37.5em) {
+		header {
+			grid-template-columns: 1fr auto 1fr;
+		}
+		h1 {
+			grid-column: 2;
+		}
+		header div {
+			justify-self: end;
+		}
 	}
 </style>

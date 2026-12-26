@@ -35,7 +35,7 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 ## 3. Turn a provider on
 
 Open `/settings`, press **Set up sign-in** and sign in with the operator key. Under **Sign-in providers** enter the client id (and for Google the client secret) and press **Turn on**.
-The page shows the redirect address to register with each provider. From then on `/tables` and `/account` offer "Sign in with Google" or "Sign in with
+The page shows the redirect address to register with each provider. From then on the front page has **Sign in**, which leads to `/account` and its "Sign in with Google" or "Sign in with
 itch.io". To change what you entered press **Replace**: for Google, leave the secret empty to keep the one saved. **Turn off** forgets what the provider
 issued; sign-ins already under way at that provider are refused, and people already signed in stay signed in until they sign out or 12 hours pass.
 
@@ -62,10 +62,10 @@ the operator open tables through the API as before. Guests can still join a tabl
 
 ## What a signed-in person gets
 
-- A table they open is theirs: listed under **Your tables** wherever they sign in, and hosted from `/tables/<table>` without the host link.
+- A table they open is theirs: listed under **Your tables** on the front page wherever they sign in, and hosted from `/tables/<table>` without the host link.
 - A table they join from its link while signed in gives them a seat that is theirs: they return to it from any device.
 - A seat they already sat in as a guest (one an invite link gave them, a table they opened before signing in) stays a guest's seat until they keep
-  it: **Your account** shows how many tables and seats the browser holds and a button **Keep as <their name>**. Only that press binds them, never a
+  it: **Your account** (their name in the corner of the page) shows how many tables and seats the browser holds and a button **Keep as <their name>**. Only that press binds them, never a
   sign-in or a return to the table, so a browser signed in to someone else's account by a trick gives that account nothing unasked. Once kept, a seat
   is theirs alone: a guest or another person holding the same link is refused.
 - A seat bound to a person acts as that person wherever it is reached from: the signed-in cookie, a socket, or the Portal's own checks on a request made as the person. Nothing else gives anyone that seat: its link is refused to everyone else.

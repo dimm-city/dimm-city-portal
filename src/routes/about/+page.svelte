@@ -1,7 +1,7 @@
 <svelte:head>
 	<title>About · Dimm City Portal</title>
 </svelte:head>
-<main>
+<main class="page-column">
 <h1><small>About the</small>Dimm City Portal</h1>
 <section>
 	<p>
@@ -86,13 +86,11 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	section {
-		margin-inline: var(--dc-space-md);
 		margin-block-end: var(--dc-space-md);
 		position: relative;
 	}
 
 	h1 {
-		text-align: center;
 		margin-block: var(--dc-space-lg);
 	}
 	h2 {
@@ -101,7 +99,6 @@
 
 	section {
 		min-height: 50svh;
-		place-self: center;
 		margin-top: var(--dc-space-md);
 		padding: var(--dc-card-padding);
 		display: grid;
@@ -133,7 +130,6 @@
 	   it): the frame and the list indents give their room to the text */
 	@media (max-width: 19.5em) {
 		section {
-			margin-inline: var(--dc-space-xs);
 			padding: var(--dc-space-sm);
 		}
 		ul {

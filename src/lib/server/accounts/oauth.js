@@ -8,7 +8,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 export const FLOW_COOKIE = 'portal_oauth';
 export const FLOW_MS = 10 * 60 * 1000;
 /** Where a sign-in ends when it names nowhere. */
-export const DEFAULT_NEXT = '/tables';
+export const DEFAULT_NEXT = '/';
 
 /** A new sign-in's state and PKCE verifier: 256 random bits each. */
 export const newFlow = () => ({ state: randomBytes(32).toString('base64url'), verifier: randomBytes(32).toString('base64url') });

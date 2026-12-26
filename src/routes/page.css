@@ -13,3 +13,18 @@ body {
 	display: grid;
 	margin: 0;
 }
+
+/* The one column of every page but the front page, under a centred title */
+.page-column {
+	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
+	margin-inline: auto;
+}
+.page-column h1 {
+	text-align: center;
+}
+/* A narrow window with large text (up to 312 px at the browser's default text size): the side room goes to the text */
+@media (max-width: 19.5em) {
+	.page-column {
+		inline-size: min(100% - 2 * var(--dc-space-xs), 46rem);
+	}
+}

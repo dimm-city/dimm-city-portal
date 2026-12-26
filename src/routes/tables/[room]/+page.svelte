@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { call } from '../../manage/api.js';
-	import { providersOn, signOut as signOutPerson, whoAmI } from '../../manage/account.js';
+	import { providersOn, whoAmI } from '../../manage/account.js';
 	import SignInLinks from '../../manage/SignInLinks.svelte';
 	import Shell from '../../manage/Shell.svelte';
 	import SignIn from '../../manage/SignIn.svelte';
@@ -45,10 +45,7 @@
 	});
 
 	async function signOut() {
-		if (person) {
-			await signOutPerson();
-			person = false;
-		} else await call('DELETE', '/session');
+		await call('DELETE', '/session');
 		signedIn = false;
 		expired = false;
 	}
@@ -58,14 +55,14 @@
 	<title>Your table · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Your table" signedIn={signedIn === true} onsignout={signOut}>
+<Shell title="Your table" signedIn={signedIn === true && !person} onsignout={signOut}>
 	{#if signedIn === null}
 		<p role="status">Loading…</p>
 	{:else if signedIn}
 		<TableManager {room} role="host" onexpired={() => ((signedIn = false), (expired = true))} onleft={() => ((signedIn = false), (gone = true))} />
 	{:else if gone}
 		<p role="status">The session has ended and the table is deleted.</p>
-		<p><a href="/tables">Your tables</a></p>
+		<p><a href="/">Your tables</a></p>
 	{:else}
 		{#if refused}<p role="alert">That host link is not accepted for this table. Check it, or ask for a new one.</p>{/if}
 		{#if expired}<p role="status">You were signed out. Sign in again with your host link.</p>{/if}

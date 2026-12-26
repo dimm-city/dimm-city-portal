@@ -1,18 +1,35 @@
 // What the screens know of accounts: which providers are on, who is signed in, and keeping what the browser holds.
 
+import { writable } from 'svelte/store';
 import { heldSeats } from '../../lib/components/PortalStore.js';
 import { call } from './api.js';
+
+/** The ways to sign in that are on, as last read. @type {import('svelte/store').Writable<string[]>} */
+export const providers = writable([]);
+
+/** Who is signed in, as last read: null for a guest, undefined while it is not known. @type {import('svelte/store').Writable<{ name: string, provider: string }|null|undefined>} */
+export const me = writable(undefined);
+
+/** Read both, once for every page (the layout does). A Portal with no provider on is asked nothing about a person. */
+export async function readAccount() {
+	if ((await providersOn()).length > 0) await whoAmI();
+	else me.update((who) => who ?? null);
+}
 
 /** The names of the providers the operator has turned on. @returns {Promise<string[]>} */
 export async function providersOn() {
 	const about = await call('GET', '/portal');
-	return Array.isArray(about.accounts) ? about.accounts : [];
+	const on = Array.isArray(about.accounts) ? about.accounts : [];
+	providers.set(on);
+	return on;
 }
 
 /** Who is signed in, or null. @returns {Promise<{ name: string, provider: string }|null>} */
 export async function whoAmI() {
-	const me = await call('GET', '/accounts/me');
-	return me.ok ? { name: me.name, provider: me.provider } : null;
+	const answer = await call('GET', '/accounts/me');
+	const who = answer.ok ? { name: answer.name, provider: answer.provider } : null;
+	me.set(who);
+	return who;
 }
 
 /** How many tables and seats this browser holds, which `claimHeld` would offer. */
@@ -32,4 +49,5 @@ export async function claimHeld() {
 
 export async function signOut() {
 	await call('DELETE', '/accounts/me');
+	me.set(null);
 }

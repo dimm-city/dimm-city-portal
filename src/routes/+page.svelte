@@ -4,9 +4,10 @@
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import { acceptInvite, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
 	import SignInLinks from './manage/SignInLinks.svelte';
+	import YourTables from './YourTables.svelte';
 	import Sharing from './settings/Sharing.svelte';
 	import { sharing } from './sharing.js';
-	import { whoAmI } from './manage/account.js';
+	import { me, providers } from './manage/account.js';
 	import { call } from './manage/api.js';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
@@ -37,25 +38,25 @@
 	/** The name people are shown for each, by name (`title`). @type {Record<string, string>} */
 	let ruleSetTitles = $state({});
 	let ruleSet = $state('');
-	/** Who may create a table here, and the ways to sign in that are on (GET /portal). */
+	/** Who may create a table here (GET /portal). */
 	let whoMayOpen = $state('anyone');
-	/** @type {string[]} */
-	let providers = $state([]);
+	// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
+	// Set again when the Portal below mounts again, which clears it.
+	$effect(() => {
+		if ($signedIn !== !!$me) signedIn.set(!!$me);
+	});
 	// A visitor who may not create a table is told what to do in the form's place: the hub would refuse what they send.
 	const mayNotCreate = $derived(
-		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && !$signedIn))
+		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && $me === null))
 	);
 	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
-		// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
-		call('GET', '/portal').then(async (portal) => {
+		call('GET', '/portal').then((portal) => {
 			const sets = /** @type {{ name: string, title: string }[]} */ (portal.ruleSets ?? []);
 			ruleSetNames = [...new Set(sets.map((r) => r.name))];
 			ruleSetTitles = Object.fromEntries(sets.map((r) => [r.name, r.title]));
-			providers = portal.accounts ?? [];
-			if (providers.length > 0 && (await whoAmI())) signedIn.set(true);
 			whoMayOpen = portal.whoMayOpen ?? 'anyone';
 		});
 		const timer = setTimeout(() => (ready = true), 0);
@@ -90,45 +91,51 @@
 		<h1 class="table-name">{$sessionName}</h1>
 	{:else}
 		<h1><small>Welcome to the</small>Dimm City Portal</h1>
-		<p class="tables"><a href="/tables">Your tables</a>{#if $sharing?.state}&ensp;·&ensp;<a href="/settings">Settings</a>{/if}</p>
-		{#if turnedAway}
-			<div class="turned-away">
-				<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
-			</div>
-		{/if}
-		{#if mayNotCreate}
-			<div class="turned-away">
-				<Card title="Create a table" headingLevel={2}>
-					{#if $notice}<p role="status">{$notice}</p>{/if}
-					{#if whoMayOpen === 'sites'}
-						<p>Tables here are created by sites and the operator.</p>
-					{:else}
-						<p>Sign in to create a table here.</p>
-						<SignInLinks {providers} next="/" />
-					{/if}
-					<p class="or-join"><small>Or <button data-dc-focus type="button" onclick={() => ($sessionMode = 'join')}>join a table</button></small></p>
-				</Card>
-			</div>
-		{/if}
-		{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway && !mayNotCreate}
-			<div class="rule-set">
-				<Field
-					control="select"
-					label="Rule set for a new table"
-					hint="A rule set gives the table its dice. Character sheets and gifts are put on a table by a site that runs it or by the operator, not here."
-					bind:value={ruleSet}
-				>
-					<option value="">No rule set (plain dice)</option>
-					{#each ruleSetNames as name (name)}<option value={name}>{ruleSetTitles[name]}</option>{/each}
-				</Field>
-			</div>
-		{/if}
 	{/if}
-	<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
-	<div hidden={turnedAway || mayNotCreate}>
-		{#key ruleSet}
-			<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
-		{/key}
+	<div class:home={!inSession}>
+		{#if ready && !inSession && !$rejoining}<YourTables />{/if}
+		<div>
+			{#if !inSession}
+				{#if turnedAway}
+					<div class="turned-away">
+						<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
+					</div>
+				{/if}
+				{#if mayNotCreate}
+					<div class="turned-away">
+						<Card title="Create a table" headingLevel={2}>
+							{#if $notice}<p role="status">{$notice}</p>{/if}
+							{#if whoMayOpen === 'sites'}
+								<p>Tables here are created by sites and the operator.</p>
+							{:else}
+								<p>Sign in to create a table here.</p>
+								<SignInLinks providers={$providers} next="/" />
+							{/if}
+							<p class="or-join"><small>Or <button data-dc-focus type="button" onclick={() => ($sessionMode = 'join')}>join a table</button></small></p>
+						</Card>
+					</div>
+				{/if}
+				{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway && !mayNotCreate}
+					<div class="rule-set">
+						<Field
+							control="select"
+							label="Rule set for a new table"
+							hint="A rule set gives the table its dice. Character sheets and gifts are put on a table by a site that runs it or by the operator, not here."
+							bind:value={ruleSet}
+						>
+							<option value="">No rule set (plain dice)</option>
+							{#each ruleSetNames as name (name)}<option value={name}>{ruleSetTitles[name]}</option>{/each}
+						</Field>
+					</div>
+				{/if}
+			{/if}
+			<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
+			<div hidden={turnedAway || mayNotCreate}>
+				{#key ruleSet}
+					<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
+				{/key}
+			</div>
+		</div>
 	</div>
 </main>
 {#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends"><Sharing /></Dialog>{/if}
@@ -139,20 +146,19 @@
 		margin-block: var(--dc-space-lg);
 	}
 
-	.tables {
-		text-align: center;
-		margin-block-end: var(--dc-space-sm);
-	}
-	/* A 44 px target */
-	.tables a {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
+	/* Your tables beside the form, where there are any and there is room; above it in a narrower window. The form alone is centred. */
+	.home {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
+		align-items: start;
+		gap: var(--dc-space-md) 0;
+		inline-size: min(100%, 64rem);
+		margin-inline: auto;
 	}
 
 	.turned-away {
 		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
-		margin: var(--dc-space-md) auto;
+		margin: 0 auto var(--dc-space-md);
 	}
 
 	/* As the form's own switch between creating and joining */

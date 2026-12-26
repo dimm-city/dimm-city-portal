@@ -20,9 +20,6 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await app.hub.ready;
 	await fetch(`${app.url}/portal-api/accounts/providers/google`, { method: 'PUT', headers: { authorization: `Bearer ${app.hub.operatorKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ clientId: 'id', clientSecret: 's' }) });
 	const guest = await participant('guest');
-	await guest.goto(app.url + '/tables');
-	await expect(guest.getByText('Tables here are created by people who are signed in.')).toBeVisible();
-	await expect(guest.getByRole('link', { name: 'Create a table' })).toHaveCount(0);
 	await guest.goto(app.url);
 	// The front page offers no form that the hub would refuse: signing in stands in its place, and joining stays open
 	await expect(guest.getByText('Sign in to create a table here.')).toBeVisible();
