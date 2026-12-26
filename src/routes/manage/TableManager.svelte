@@ -5,6 +5,7 @@
 	import { Button, ButtonRow, Card, Field, Switch } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
+	import CopyField from './CopyField.svelte';
 	import { call, hostLink, opId, playLink, readText, write } from './api.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
@@ -40,7 +41,7 @@
 	let renames = $state({});
 	/** A refused new name, at its seat's field, by id. @type {Record<string, string>} */
 	let renameErrors = $state({});
-	/** The links just made, shown once: what a seat is sent. @type {{ seat: string, name: string, play: string, manage?: string }|null} */
+	/** The links just made, shown once at their seat: what it is sent. @type {{ seat: string, said: string, play: string, manage?: string }|null} */
 	let links = $state(null);
 
 	/** What was said and rolled at the table, as this caller may see it (`GET …/events`). @type {any[]} */
@@ -189,7 +190,7 @@
 		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
 		if (seatNameError) return;
 		const seat = { id: seatIdFor(seatName.trim()), name: seatName.trim(), host: false };
-		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }), 'The seat is added.');
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }));
 		if (!answer?.ok) return;
 		seatName = '';
 		// A new seat is sent its link: it is shown at once
@@ -231,8 +232,7 @@
 	async function makeLink(seat, said) {
 		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
 		if (!answer?.ok) return;
-		links = { seat: seat.id, name: seat.name, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
-		notice = said;
+		links = { seat: seat.id, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
 	}
 
 	/** @param {string} line */
@@ -342,6 +342,13 @@
 									<Button variant="outline" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
 								{/if}
 							</ButtonRow>
+							{#if links?.seat === seat.id}
+								<div class="links" data-links={links.seat}>
+									<p role="status">{links.said}</p>
+									<CopyField label="Play link for {seat.name}" value={links.play} action="Copy play link" />
+									{#if links.manage}<CopyField label="Host panel link" value={links.manage} action="Copy host link" />{/if}
+								</div>
+							{/if}
 							{#if canSeat}
 								<details>
 									<summary aria-label="Rename {seat.name}">Rename</summary>
@@ -371,12 +378,6 @@
 						</li>
 					{/each}
 				</ul>
-				{#if links}
-					<div class="links" data-links={links.seat}>
-						<Field label="Play link for {links.name}" value={links.play} readonly autocomplete="off" />
-						{#if links.manage}<Field label="Host panel link" value={links.manage} readonly autocomplete="off" />{/if}
-					</div>
-				{/if}
 				{#if canSeat}
 					<form class="add-seat" novalidate onsubmit={addSeat}>
 						<Field label="Seat name" hint="Up to 60 characters." maxlength={60} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required />
@@ -524,6 +525,9 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 		margin-top: var(--dc-space-md);
+	}
+	.links {
+		margin-block: var(--dc-space-xs);
 	}
 	.facts {
 		display: grid;

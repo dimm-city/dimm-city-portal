@@ -970,14 +970,14 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   revoked seat or a changed operator key ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
-- `/admin` (operator): the tables (name, id, state, owner site), open a table (`PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
-  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once). `/admin/tables/<table>` and `/tables/<table>`
+- `/admin` (operator): the tables (name, id, state, owner site), open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
+  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, in the sites' card, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
   (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
   (`sittings.*`); the log (`GET …/events`, read again by "Read newer"); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
-  the host seat's also gives the host link); and, for the operator only, the settings, the sitting's record (header, operations, `Download the
+  the host seat's also gives the host link; both are shown once, at their seat, each with a button that copies it); and, for the operator only, the settings, the sitting's record (header, operations, `Download the
   export`, `Acknowledge`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End and Revoke open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.

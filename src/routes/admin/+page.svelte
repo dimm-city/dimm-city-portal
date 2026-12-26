@@ -5,6 +5,7 @@
 	import { Button, Card, Field } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from '../manage/Ask.svelte';
+	import CopyField from '../manage/CopyField.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import SignIn from '../manage/SignIn.svelte';
 	import { call } from '../manage/api.js';
@@ -23,6 +24,7 @@
 	let ask;
 
 	let tableId = $state('');
+	let tableIdError = $state('');
 	let tableName = $state('');
 	let importId = $state('');
 	/** @type {FileList|null} */
@@ -30,6 +32,8 @@
 	let siteName = $state('');
 	/** The key just issued: shown once. @type {{ name: string, key: string }|null} */
 	let issued = $state(null);
+	/** The form being sent, '' for none: a second press does not send it again. */
+	let sending = $state('');
 
 	async function load() {
 		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
@@ -74,10 +78,20 @@
 	/** @param {SubmitEvent} event */
 	async function openTable(event) {
 		event.preventDefault();
+		if (sending) return;
+		sending = 'table';
 		const id = tableId.trim();
-		const answer = await call('PUT', `/rooms/${encodeURIComponent(id)}`, { name: tableName.trim() });
-		if (answer.ok) return goto(`/admin/tables/${encodeURIComponent(id)}`);
-		await finish(answer, '');
+		const path = `/rooms/${encodeURIComponent(id)}`;
+		// The same command changes a table that is there: an id in use is refused first, as an import refuses it
+		const there = await call('GET', path);
+		if (there.ok) tableIdError = `“${there.name}” already has this id. Choose another.`;
+		else if (there.status !== 404) await finish(there, '');
+		else {
+			const answer = await call('PUT', path, { name: tableName.trim() });
+			if (answer.ok) return goto(`/admin/tables/${encodeURIComponent(id)}`);
+			await finish(answer, '');
+		}
+		sending = '';
 	}
 
 	/** @param {SubmitEvent} event */
@@ -94,11 +108,15 @@
 	/** @param {SubmitEvent} event */
 	async function issueSite(event) {
 		event.preventDefault();
-		const answer = await call('POST', '/sites', { name: siteName.trim() });
-		if (await finish(answer, `The key for ${siteName.trim()} is shown once.`)) {
-			issued = { name: siteName.trim(), key: answer.key };
+		if (sending) return;
+		sending = 'site';
+		const name = siteName.trim();
+		const answer = await call('POST', '/sites', { name });
+		if (await finish(answer, '')) {
+			issued = { name, key: answer.key };
 			siteName = '';
 		}
+		sending = '';
 	}
 
 	/** @param {{ site: string, name: string }} site */
@@ -139,9 +157,9 @@
 				{/each}
 			</ul>
 			<form onsubmit={openTable}>
-				<Field label="Table id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={tableId} required />
+				<Field label="Table id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={tableId} error={tableIdError} oninput={() => (tableIdError = '')} required />
 				<Field label="Table name" maxlength={60} autocomplete="off" bind:value={tableName} required />
-				<Button type="submit">Create a table</Button>
+				<Button type="submit" busy={sending === 'table'}>Create a table</Button>
 			</form>
 		</Card>
 
@@ -170,13 +188,14 @@
 			</ul>
 			{#if issued}
 				<div class="issued" data-issued>
-					<Field label="Key for {issued.name}" hint="Copy it now: the Portal keeps only a hash and shows it once." value={issued.key} readonly autocomplete="off" />
-					<Button variant="secondary" {...click(() => (issued = null))}>I have copied it</Button>
+					<p role="status">The key for {issued.name} is shown once. Copy it now.</p>
+					<CopyField label="Key for {issued.name}" value={issued.key} action="Copy key" />
+					<Button variant="outline" {...click(() => (issued = null))}>I have copied it</Button>
 				</div>
 			{/if}
 			<form onsubmit={issueSite}>
 				<Field label="Site name" maxlength={60} autocomplete="off" bind:value={siteName} required />
-				<Button type="submit">Issue a site key</Button>
+				<Button type="submit" busy={sending === 'site'}>Issue a site key</Button>
 			</form>
 		</Card>
 

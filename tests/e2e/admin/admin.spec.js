@@ -186,6 +186,41 @@ test.describe('a table, from open to delete', () => {
 		expect((await page.request.get(`${app.url}/portal-api/rooms/friday-again`)).status()).toBe(410);
 	});
 
+	test('an id in use is refused at its field and its table keeps its name', async ({ participant, app }) => {
+		const page = await participant('operator');
+		await operatorSignsIn(page, app);
+		await openTable(page, 'in-use', 'First come');
+		await page.getByRole('link', { name: 'All tables' }).click();
+		await page.getByLabel('Table id', { exact: true }).fill('in-use');
+		await page.getByLabel('Table name', { exact: true }).fill('Second');
+		await page.getByRole('button', { name: 'Create a table' }).click();
+		await expect(page.getByLabel('Table id', { exact: true })).toHaveAccessibleDescription(/“First come” already has this id/);
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Tables' })).toContainText('First come');
+		await expect(page.getByRole('list', { name: 'Tables' })).not.toContainText('Second');
+	});
+
+	test('a new seat’s link stands at its seat, in view, with what it is and a button that copies it', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'many-seats', 'Many seats');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		for (const name of ['Ana', 'Bo', 'Cy', 'Di']) {
+			await page.getByLabel('Seat name').fill(name);
+			await page.getByRole('button', { name: 'Add seat' }).click();
+			const seat = page.locator('[data-seat]').filter({ has: page.getByText(name, { exact: true }) });
+			await expect(seat.getByRole('status').filter({ hasText: `${name} is added. Send them this link; it is shown once.` })).toBeInViewport();
+			await expect(seat.getByLabel(`Play link for ${name}`)).toBeInViewport();
+			await seat.getByRole('button', { name: 'Copy play link' }).click();
+			await expect(seat.getByText('Copied.')).toBeVisible();
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await seat.getByLabel(`Play link for ${name}`).inputValue());
+		}
+		// The first seat's new link stands at the first seat
+		await page.getByRole('button', { name: 'New link for Ana' }).click();
+		await expect(page.locator('[data-seat="ana"]').getByLabel('Play link for Ana')).toBeInViewport();
+	});
+
 	test('an id that is not an id opens no table', async ({ participant, app }) => {
 		const page = await participant('operator');
 		await operatorSignsIn(page, app);
@@ -220,6 +255,26 @@ test.describe('sites', () => {
 		await expect(page.getByRole('list', { name: 'Sites' })).toContainText('revoked');
 		const after = await page.request.get(`${app.url}/portal-api/rooms`, { headers: { authorization: `Bearer ${key}` } });
 		expect(after.status()).toBe(401);
+	});
+});
+
+test.describe('issuing a site key', () => {
+	test('a second press while the first is on its way issues no second key; the key stands by its button and is copied', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] });
+		await operatorSignsIn(page, app);
+		await page.route('**/portal-api/sites', async (route) => {
+			if (route.request().method() === 'POST') await new Promise((resolve) => setTimeout(resolve, 400));
+			await route.continue();
+		});
+		await page.getByLabel('Site name').fill('Pressed twice');
+		await page.getByRole('button', { name: 'Issue a site key' }).dblclick();
+		await expect(page.getByText('The key for Pressed twice is shown once. Copy it now.')).toBeInViewport();
+		await expect(page.getByLabel('Key for Pressed twice')).toBeInViewport();
+		await page.getByRole('button', { name: 'Copy key' }).click();
+		await expect(page.getByText('Copied.')).toBeVisible();
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await page.getByLabel('Key for Pressed twice').inputValue());
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Sites' }).getByText('Pressed twice', { exact: true })).toHaveCount(1);
 	});
 });
 
