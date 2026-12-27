@@ -18,9 +18,9 @@ async function tableDir(dir) {
 	return path.join(dir, name);
 }
 
-/** Each file of a table folder (not the subfolders) and when it was last written. */
+/** Each file of a table folder (not the subfolders) and when it was last written. A file still being written (`.tmp`) is left out: it is renamed at any moment. */
 async function filesOf(room) {
-	const names = (await fs.readdir(room, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+	const names = (await fs.readdir(room, { withFileTypes: true })).filter((e) => e.isFile() && !e.name.endsWith('.tmp')).map((e) => e.name);
 	return Object.fromEntries(await Promise.all(names.map(async (n) => [n, (await fs.stat(path.join(room, n))).mtimeMs])));
 }
 

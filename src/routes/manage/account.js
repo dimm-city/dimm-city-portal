@@ -10,6 +10,15 @@ export const providers = writable([]);
 /** Who is signed in, as last read: null for a guest, undefined while it is not known. @type {import('svelte/store').Writable<{ name: string, provider: string }|null|undefined>} */
 export const me = writable(undefined);
 
+/** Goes up when the person here changes their name or signs out: an answer asked for before that is out of date. */
+let changes = 0;
+
+/** What the person here just made of it. @param {{ name: string, provider: string }|null} who */
+export function setMe(who) {
+	changes++;
+	me.set(who);
+}
+
 /** Read both, once for every page (the layout does). A Portal with no provider on is asked nothing about a person. */
 export async function readAccount() {
 	if ((await providersOn()).length > 0) await whoAmI();
@@ -26,9 +35,10 @@ export async function providersOn() {
 
 /** Who is signed in, or null. @returns {Promise<{ name: string, provider: string }|null>} */
 export async function whoAmI() {
+	const before = changes;
 	const answer = await call('GET', '/accounts/me');
 	const who = answer.ok ? { name: answer.name, provider: answer.provider } : null;
-	me.set(who);
+	if (changes === before) me.set(who);
 	return who;
 }
 
@@ -49,5 +59,5 @@ export async function claimHeld() {
 
 export async function signOut() {
 	await call('DELETE', '/accounts/me');
-	me.set(null);
+	setMe(null);
 }
