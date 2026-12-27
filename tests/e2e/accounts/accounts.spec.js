@@ -105,7 +105,8 @@ test('signing in, changing the name and signing out', { tag: '@smoke' }, async (
 	await expect(page.getByLabel('Table name')).toBeVisible();
 	await expect(page.getByLabel('Your name')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Ana, your account' }).click();
-	await page.getByLabel('Name').fill('Ana B');
+	// Exact, or it is the front page's "Table name" until the account page is there
+	await page.getByLabel('Name', { exact: true }).fill('Ana B');
 	await page.getByRole('button', { name: 'Save name' }).click();
 	await expect(page.getByText('Your name is saved.')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
