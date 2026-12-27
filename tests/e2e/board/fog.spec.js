@@ -314,7 +314,7 @@ test('a player can select and move their token under fog and beside it, and the 
 	}
 	await drag(ari, [from, [from[0] + 120, from[1] + 60]]);
 	await expect.poll(async () => (await place()).x).toBeGreaterThan(before.x + 60);
-	expect((await toasts(ari)).filter((t) => /not accepted/.test(t))).toEqual([]);
+	expect((await toasts(ari)).filter((t) => / undone\.$/.test(t))).toEqual([]);
 
 	// Beside the fog: reveal around the token, then move it again.
 	const at = await inApp(ari, ({ ed, g, m }) => {
@@ -387,7 +387,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);
 	await host.getByLabel('Table name').fill('Second');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await host.getByRole('button', { name: 'Create table' }).click();
 	await expect.poll(async () => (await state(host)).sessionId).not.toBe(first);
 	await expect.poll(() => inApp(host, ({ ed }) => !!ed)).toBe(true);
 	expect(await fogList(host)).toEqual([]);
@@ -401,7 +401,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	};
 	await load(scenePath);
 	await expect.poll(() => fogList(host)).toEqual(list);
-	expect((await toasts(host)).some((t) => /Loaded 2 of 2 fog operations/.test(t))).toBe(true);
+	expect(await toasts(host)).toContain('Scene loaded.');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, (await state(host)).sessionId, 'Ari');
 	await expectAlpha(ari, FAR, 255);
@@ -419,7 +419,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	const oldPath = testInfo.outputPath('old.json');
 	await fs.writeFile(oldPath, JSON.stringify(old));
 	await load(oldPath);
-	await expect.poll(async () => (await toasts(host)).filter((t) => /^Loaded 0 items\.$/.test(t)).length).toBe(1);
+	await expect.poll(async () => (await toasts(host)).filter((t) => t === 'Scene loaded.').length).toBe(3);
 	expect(await fogList(ari)).toEqual(list);
 });
 
@@ -534,9 +534,9 @@ test('a fog change whose answer is lost to a dropped connection is reported as l
 		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await toasts(host)).slice(before).some((t) => /fog operation/.test(t)), { timeout: 30_000 }).toBe(true);
-	const toast = (await toasts(host)).slice(before).find((t) => /fog operation/.test(t));
-	expect(toast).toMatch(/may not have reached the hub/);
+	await expect.poll(async () => (await toasts(host)).slice(before).some((t) => /fog/.test(t)), { timeout: 30_000 }).toBe(true);
+	const toast = (await toasts(host)).slice(before).find((t) => /fog/.test(t));
+	expect(toast).toBe('Some of the fog may be missing.');
 	expect(toast).not.toMatch(/hub said|refused|socket has been disconnected/i);
 });
 

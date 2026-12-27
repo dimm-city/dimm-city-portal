@@ -33,18 +33,18 @@ test.use({
 	hubOptions: { ruleSets: [dimmCity], authenticate: (h) => USERS[h.auth?.token] }
 });
 
-test('a page with no sign-in is told the hub refused it; an unreachable hub is still "cannot reach"', async ({
+test('a page with no sign-in is told the hub refused it; an unreachable hub is still "can’t reach"', async ({
 	participant,
 	app
 }) => {
 	const page = await participant('visitor');
 	await page.goto(app.url);
-	await expect(page.getByText('The server refused the connection: Authentication failed.')).toBeVisible();
-	await expect(page.getByText('Cannot reach the server')).toHaveCount(0);
+	await expect(page.getByText('The Portal refused the connection: Authentication failed.')).toBeVisible();
+	await expect(page.getByText('Can’t reach the Portal.')).toHaveCount(0);
 
 	// A hub that does not answer is retried, and the form says so.
 	await inApp(page, ({ m }) => m.connectPortal({ hubUrl: 'http://127.0.0.1:1' }));
-	await expect(page.getByText('Cannot reach the server. Retrying...')).toBeVisible();
+	await expect(page.getByText('Can’t reach the Portal. Trying again…')).toBeVisible();
 	await expect(page.getByText('refused the connection')).toHaveCount(0);
 });
 
@@ -148,7 +148,7 @@ test('a user who may not create sessions is refused and told, and can still join
 	await visitor.goto(app.url);
 	await signIn(visitor, 'nocreate');
 	await visitor.getByLabel('Table name').fill('My Own');
-	await visitor.getByRole('button', { name: 'Create', exact: true }).click();
+	await visitor.getByRole('button', { name: 'Create table' }).click();
 	await expect
 		.poll(async () => (await toasts(visitor)).some((t) => /not allowed to create a table/.test(t)))
 		.toBe(true);

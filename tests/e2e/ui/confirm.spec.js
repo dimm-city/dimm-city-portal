@@ -6,9 +6,10 @@ const open = (page) => page.locator('dialog[open]');
 const buttons = (page) => open(page).locator('.dcg-dialog__footer button');
 const message = (page) => open(page).locator('.dcg-confirm__message');
 const yes = (page) => buttons(page).last();
-// Ending a table opened in the browser deletes it (M29)
-const END_QUESTION =
-	'End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.';
+/** Each question as its dialog shows it: the title asks, the message says what follows from a yes. Ending a table opened in the browser deletes it (M29). */
+const FOG = { title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' };
+const END = { title: 'End session?', message: 'Play stops for everyone, and the table is deleted. You can save the board first.', yes: 'End session', also: 'Save and end' };
+const LEAVE = { title: 'Leave table?', message: 'Your invite link brings you back.', yes: 'Leave table' };
 const no = (page) => buttons(page).first();
 
 /** The four ways to say no besides the No button itself. Each takes the page that is asked. */
@@ -20,17 +21,16 @@ const WAYS_TO_SAY_NO = {
 };
 
 /**
- * The dialog is the library's ConfirmDialog: open, modal, with the question and its answers, no first and yes last,
- * `also` between them. It is named by its title, the yes label unless `title` says otherwise.
+ * The dialog is the library's ConfirmDialog: open, modal, named by the question, with its answers, Cancel first and yes last,
+ * `also` between them.
  */
-async function expectAsking(page, text, yes, no, { also, title = yes } = {}) {
+async function expectAsking(page, { title, message: text, yes, also }) {
 	await expect(open(page)).toBeVisible();
 	expect(await open(page).evaluate((d) => d.matches(':modal'))).toBe(true);
 	await expect(message(page)).toHaveText(text);
-	await expect(page.getByRole('dialog', { name: title })).toBeVisible();
-	await expect(buttons(page)).toHaveText(also ? [no, also, yes] : [no, yes]);
+	await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
+	await expect(buttons(page)).toHaveText(also ? ['Cancel', also, yes] : ['Cancel', yes]);
 }
-const END_ANSWERS = { also: 'Save and end', title: 'End session' };
 
 /** A host and players in one session; `manual` pages leave the Portal's questions to the test. */
 async function table(participant, app, names = ['Ari'], manual = []) {
@@ -66,7 +66,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await openFog(host);
 		await host.getByRole('button', { name: 'Clear fog' }).click();
-		await expectAsking(host, 'Clear all the fog for everyone?', 'Clear fog', 'Cancel');
+		await expectAsking(host, FOG);
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await fogList(host)).length, way).toBe(1);
@@ -74,7 +74,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 
 	await openFog(host);
 	await host.getByRole('button', { name: 'Clear fog' }).click();
-	await expectAsking(host, 'Clear all the fog for everyone?', 'Clear fog', 'Cancel');
+	await expectAsking(host, FOG);
 	await yes(host).click();
 	await expect(open(host)).toHaveCount(0);
 	await expect.poll(() => fogList(host)).toEqual([]);
@@ -89,7 +89,7 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await chooseEntry(host, 'End session');
-		await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
+		await expectAsking(host, END);
 		await say(host);
 		await expect(open(host), way).toHaveCount(0);
 		expect((await state(host)).inSession, way).toBe(true);
@@ -97,13 +97,13 @@ test('End session asks in the Portal dialog: yes ends it for everyone, every way
 	}
 
 	await chooseEntry(host, 'End session');
-	await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
+	await expectAsking(host, END);
 	await yes(host).click();
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 });
 
-test('on a table a site or the operator runs, End session says only that whoever runs it keeps the record', async ({
+test('on a table a site or the operator runs, End session says that the table is kept', async ({
 	participant,
 	app
 }) => {
@@ -117,12 +117,7 @@ test('on a table a site or the operator runs, End session says only that whoever
 	await host.goto(`${app.url}/?mode=join&session=run#seat=host&secret=${encodeURIComponent(invite.secret)}`);
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	await chooseEntry(host, 'End session');
-	await expectAsking(
-		host,
-		'End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.',
-		'End session',
-		'Cancel'
-	);
+	await expectAsking(host, { title: 'End session?', message: 'Play stops for everyone. The table is kept.', yes: 'End session' });
 	await no(host).click();
 });
 
@@ -132,7 +127,7 @@ test('Leave table asks in the Portal dialog: yes leaves, every way of saying no 
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
 		await chooseEntry(ari, 'Leave table');
-		await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
+		await expectAsking(ari, LEAVE);
 		await say(ari);
 		await expect(open(ari), way).toHaveCount(0);
 		expect((await state(ari)).inSession, way).toBe(true);
@@ -140,7 +135,7 @@ test('Leave table asks in the Portal dialog: yes leaves, every way of saying no 
 	}
 
 	await chooseEntry(ari, 'Leave table');
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
+	await expectAsking(ari, LEAVE);
 	await yes(ari).click();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await expect.poll(async () => (await state(host)).players).toEqual([]);
@@ -161,13 +156,10 @@ test('window.confirm is never called by any of the three questions', async ({ pa
 	await host.getByRole('button', { name: 'Clear fog' }).click();
 	await expect.poll(() => fogList(host)).toEqual([]);
 	await chooseEntry(ari, 'Leave table');
-	await expect.poll(() => ari.evaluate(() => window.__confirms)).toEqual(['Are you sure you want to leave?']);
+	await expect.poll(() => ari.evaluate(() => window.__confirms)).toEqual([LEAVE.message]);
 	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table name')).toBeVisible();
-	expect(await host.evaluate(() => window.__confirms)).toEqual([
-		'Clear all the fog for everyone?',
-		END_QUESTION
-	]);
+	expect(await host.evaluate(() => window.__confirms)).toEqual([FOG.message, END.message]);
 	expect(await host.evaluate(() => window.__nativeConfirms)).toEqual([]);
 	expect(await ari.evaluate(() => window.__nativeConfirms)).toEqual([]);
 	expect(id).toBeTruthy();
@@ -180,7 +172,7 @@ test('a question open on a player\'s page closes when the host ends the session,
 	const { host, players, id } = await table(participant, app, ['Ari'], ['Ari']);
 	const [ari] = players;
 	await chooseEntry(ari, 'Leave table');
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
+	await expectAsking(ari, LEAVE);
 
 	await chooseEntry(host, 'End session'); // answered yes by the fixture
 	await expect(ari.getByLabel('Your name')).toBeVisible();
@@ -204,7 +196,7 @@ test('Cancel is focused when the question opens; focus returns to the Session me
 	await ari.keyboard.press('ArrowUp');
 	await expect(ari.getByRole('menuitem', { name: 'Leave table' })).toBeFocused();
 	await ari.keyboard.press('Enter');
-	await expectAsking(ari, 'Are you sure you want to leave?', 'Leave table', 'Cancel');
+	await expectAsking(ari, LEAVE);
 	await expect(no(ari)).toBeFocused();
 	await expect(no(ari)).toHaveText('Cancel');
 	await ari.keyboard.press('Escape');
@@ -232,14 +224,14 @@ test('at 320 px the dialog and every answer are inside the window, the three of 
 	// At 320 px Leave table and End session stand in More
 	await ari.getByRole('button', { name: 'More', exact: true }).click();
 	await ari.getByRole('menuitem', { name: 'Leave table' }).click();
-	await expect(message(ari)).toHaveText('Are you sure you want to leave?');
+	await expect(message(ari)).toHaveText(LEAVE.message);
 	await inside(ari);
 	await no(ari).click();
 
 	await host.getByRole('button', { name: 'More', exact: true }).click();
 	await host.getByRole('menuitem', { name: 'End session' }).click();
-	// The question first, then Cancel, Save and end, End without saving
-	await expectAsking(host, END_QUESTION, 'End without saving', 'Cancel', END_ANSWERS);
+	// The question first, then Cancel, Save and end, End session
+	await expectAsking(host, END);
 	expect(await open(host).evaluate((d) => d.querySelector('.dcg-confirm__message').compareDocumentPosition(d.querySelector('.dcg-dialog__footer')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
 	await inside(host);
 	await no(host).click();

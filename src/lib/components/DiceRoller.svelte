@@ -8,7 +8,14 @@
 	const containerId = 'dice-container-' + Math.random().toString(36).slice(2);
 	/** @type {HTMLElement} */
 	let container;
-	let rolling = $state(false);
+	/** How long the dice stay on the board once they have stopped: long enough to read them beside the result. */
+	const RESTING_MS = 4000;
+	/** The dice are on the board: rolling, or at rest until they are read. */
+	let onBoard = $state(false);
+	/** Ends the wait for the dice that are rolling now. @type {(() => void) | null} */
+	let land = null;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let resting;
 	/**
 	 * @typedef {Object} Props
 	 * @property {string} [diceSize]
@@ -43,10 +50,7 @@
 		theme_colorset: 'pink',
 		baseScale: 110,
 		strength: 1,
-		onRollComplete: (/** @type {any} */ result) => {
-			//rolling = false;
-			dispatcher('rollCompleted', result);
-		}
+		onRollComplete: (/** @type {any} */ result) => dispatcher('rollCompleted', result)
 	};
 
 	function initDiceBox() {
@@ -67,7 +71,6 @@
 	 * @param {any} diceId
 	 */
 	export async function roll(result, diceTheme, diceId) {
-		rolling = true;
 		initDiceBox();
 
 		if (!diceTheme) diceTheme = defaultDiceConfig.theme_customColorset;
@@ -89,13 +92,33 @@
 		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
 		await diceBox.loadTheme(diceTheme);
 		await diceBox.resizeWorld();
-		// Roll the dice
-		const output = await diceBox.roll(result);
-		rolling = false;
-		return output;
+		// The box takes the dice of a roll still going off the board for these: its result waits no longer
+		land?.();
+		clearTimeout(resting);
+		onBoard = true;
+		/** @type {() => void} */
+		let mine = () => {};
+		const landed = new Promise((/** @type {(v?: any) => void} */ resolve) => (land = mine = resolve));
+		try {
+			await Promise.race([diceBox.roll(result), landed]);
+		} finally {
+			if (land === mine) {
+				land = null;
+				resting = setTimeout(() => (onBoard = false), RESTING_MS);
+			}
+		}
+	}
+
+	/** Take the dice off the board: a roll still going is over, and its result can be told. */
+	function skip() {
+		if (!onBoard) return;
+		clearTimeout(resting);
+		onBoard = false;
+		land?.();
 	}
 
 	export function clear() {
+		skip();
 		if (diceBox) diceBox.clearDice();
 	}
 	onMount(() => {
@@ -106,41 +129,29 @@
 	});
 </script>
 
-<div id={containerId} class="dice-container" class:rolling class:away={!shown} bind:this={container}></div>
+<!-- A press anywhere, or Escape, skips the dice. The press does its own work too: the dice take none -->
+<svelte:window onpointerdowncapture={skip} onkeydowncapture={(event) => event.key === 'Escape' && skip()} />
+
+<div id={containerId} class="dice-container" class:on-board={onBoard && shown} bind:this={container}></div>
 
 <style>
+	/* Over the board while there are dice on it, clear of the toolbar and of the roll's toast under it. Hidden otherwise, not
+	   removed: the box measures it when a roll starts. */
 	.dice-container {
-		inset: 0;
+		inset: 9rem 0 0;
 		position: absolute;
-		z-index: -10;
-		opacity: 0.2;
-		filter: blur(3px);
-		transform: scale(0.8) translate3d(12px, -50px, 3em);
-		transition: all 750ms cubic-bezier(0.455, 0.03, 0.515, 0.955);
-		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
-		transition-delay: 400ms;
 		overflow: hidden;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity var(--dc-dur-enter) ease-out,
+			visibility 0s var(--dc-dur-enter);
 		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
 		pointer-events: none;
 	}
-	.dice-container.rolling {
-		z-index: unset;
+	.dice-container.on-board {
 		opacity: 1;
-		filter: blur(0px);
-		transform: scale(1);
-		transition-delay: 0ms;
-		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
-		transition-timing-function: linear;
-	}
-	/* Away from a table the layer is not left over the form; hidden, not removed, as below */
-	.dice-container.away {
-		visibility: hidden;
-	}
-	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the faded dice between rolls are ambient; a roll still shows. Hidden, not removed:
-	   the box measures its container when a roll starts. */
-	@media (forced-colors: active) {
-		.dice-container:not(.rolling) {
-			visibility: hidden;
-		}
+		visibility: visible;
+		transition-delay: 0s;
 	}
 </style>

@@ -1,7 +1,8 @@
 <script>
 	// One form of a character's sheet, drawn from the rule set's declaration (docs/rulesets.md, "Forms"): its sentence, its inputs
 	// with the library's controls, a choice of its actions when it has more than one, and the button that sends. What it sends is
-	// `commandOf`'s, so the record line is the action's as it always was. It knows no game word.
+	// `commandOf`'s, so the record line is the action's as it always was. It knows no game word. The panel's `main` form has the filled
+	// button; the others are outlined.
 	import { Button, Field, PickOne } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
@@ -13,10 +14,10 @@
 	 *   options?: Record<string, { value: string, label: string }[]>,
 	 *   gifts?: { id: string, data: unknown }[],
 	 *   send: (command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string, field?: string }>,
-	 *   ondone?: (what: string) => void
+	 *   main?: boolean
 	 * }}
 	 */
-	let { form, options = {}, gifts = [], send, ondone } = $props();
+	let { form, options = {}, gifts = [], send, main = false } = $props();
 
 	const uid = $props.id();
 	/** What was typed or chosen, by input name. @type {Record<string, string>} */
@@ -70,7 +71,6 @@
 			return void (refusal = result.error ?? '');
 		}
 		typed = {};
-		ondone?.(action.label);
 	}
 </script>
 
@@ -93,7 +93,7 @@
 				id="{uid}-{input.name}"
 				label={input.label}
 				control="select"
-				hint={shown.options.length ? undefined : shown.none || 'There is none to choose.'}
+				hint={shown.options.length ? input.hint : shown.none || 'There is none to choose.'}
 				error={errors[input.name] ?? ''}
 				value={valueOf(input)}
 				onchange={(v) => choose(input.name, v)}
@@ -101,27 +101,44 @@
 				{#each shown.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 			</Field>
 		{:else}
-			<Field
-				id="{uid}-{input.name}"
-				label={labelOf(input)}
-				inputmode={input.kind === 'whole' ? 'numeric' : undefined}
-				autocomplete="off"
-				error={errors[input.name] ?? ''}
-				value={valueOf(input)}
-				oninput={(v) => (typed[input.name] = v)}
-			/>
+			<div class={{ number: input.kind === 'whole' }}>
+				<Field
+					id="{uid}-{input.name}"
+					label={labelOf(input)}
+					hint={input.hint}
+					inputmode={input.kind === 'whole' ? 'numeric' : undefined}
+					autocomplete="off"
+					error={errors[input.name] ?? ''}
+					value={valueOf(input)}
+					oninput={(v) => (typed[input.name] = v)}
+				/>
+			</div>
 		{/if}
 	{/each}
-	<Button type="submit" variant="secondary" {busy}>{chosenAction.label}</Button>
+	<Button type="submit" variant={main ? 'secondary' : 'outline'} {busy}>{chosenAction.label}</Button>
 	{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}
 </form>
 
 <style>
+	/* Numbers stand two to a row, everything else has a row of its own */
 	form {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-sm);
-		margin-top: var(--dc-space-xs);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: start;
+		gap: var(--dc-space-md);
+	}
+	form > :global(*) {
+		grid-column: 1 / -1;
+	}
+	form > .number {
+		grid-column: auto;
+	}
+	/* The library takes nearly all of a narrow field's inner space away, for large text on a phone */
+	.number :global(.dc-field__host) {
+		--dc-field-padding-inline: var(--dc-space-sm);
+	}
+	form > :global(button) {
+		justify-self: start;
 	}
 	p {
 		margin: 0;

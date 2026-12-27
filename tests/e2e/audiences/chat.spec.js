@@ -77,9 +77,11 @@ test('a message the hub refuses stays in the box to send again', async ({ partic
 		await expect.poll(async () => (await log(host).locator('p').count()) === n + 1 || (await textbox(host).inputValue()) !== '').toBe(true);
 		if ((await textbox(host).inputValue()) !== '') break;
 	}
-	expect((await toasts(host)).some((t) => /Too many requests/.test(t))).toBe(true);
 	expect(n).toBeLessThan(20);
 	await expect(textbox(host)).toHaveValue(`line ${n}`);
+	// Why is said under the box, until the message is changed, and nowhere else
+	await expect(textbox(host)).toHaveAccessibleDescription(/Too many requests/);
+	expect(await toasts(host)).toEqual([]);
 	await expect(log(host).locator('p')).not.toContainText([`line ${n}`]);
 	await expect(log(host).getByRole('listitem')).toHaveCount(n);
 });
@@ -311,7 +313,9 @@ test('offline the box is disabled and says so; back online it works', async ({ p
 	// Playwright's offline mode does not close an open websocket; drop the transport as a network would.
 	await inApp(host, ({ m }) => m.socket.io.engine.close());
 	await expect(textbox(host)).toBeDisabled();
-	await expect(host.getByText('You are offline. Messages cannot be sent until the connection is back.')).toBeVisible();
+	// Said once, by the table's own notice
+	await expect(host.getByText('You are offline. Reconnecting…')).toBeVisible();
+	await expect(host.getByText(/offline/i)).toHaveCount(1);
 	await host.context().setOffline(false);
 	await expect(textbox(host)).toBeEnabled();
 	await say(host, 'back');

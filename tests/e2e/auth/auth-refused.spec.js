@@ -27,7 +27,7 @@ test.beforeEach(() => {
 	seen.length = 0;
 });
 
-const REFUSED = 'The server refused the connection: Authentication failed.';
+const REFUSED = 'The Portal refused the connection: Authentication failed.';
 
 /** The network drops: the transport closes and socket.io-client reconnects by itself. */
 const dropConnection = (page) => inApp(page, ({ m }) => m.socket.io.engine.close());
@@ -66,10 +66,10 @@ test('a reconnect the hub refuses in a session ends on the form, and Connect tak
 	// still refused: the form says so again and stays usable, however often it is pressed
 	const attempts = seen.length;
 	for (let i = 0; i < 3; i++) {
-		await bo.getByRole('button', { name: 'Join', exact: true }).click();
+		await bo.getByRole('button', { name: 'Join table' }).click();
 		await expect.poll(() => seen.length).toBeGreaterThan(attempts + i);
 		await expect(bo.getByText(REFUSED)).toBeVisible();
-		await expect(bo.getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
+		await expect(bo.getByRole('button', { name: 'Join table' })).toBeEnabled();
 	}
 
 	// the site's token is good again: Connect returns to the same seat
@@ -98,10 +98,10 @@ test('a Create pressed while refused is released: several presses make one porta
 	app.hub.io.on('connection', onConnection);
 	const attempts = seen.length;
 	for (let i = 0; i < 3; i++) {
-		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await page.getByRole('button', { name: 'Create table' }).click();
 		await expect.poll(() => seen.length).toBeGreaterThan(attempts + i);
 		await expect(page.getByText(REFUSED)).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeEnabled();
+		await expect(page.getByRole('button', { name: 'Create table' })).toBeEnabled();
 	}
 	expect(created).toBe(0);
 
@@ -116,11 +116,11 @@ test('a Create pressed while refused is released: several presses make one porta
 test('the refusal is shown together with a notice already on the form', async ({ participant, app }) => {
 	const { host, bo } = await hostAndBo(participant, app);
 	await inApp(host, ({ m }) => m.endSession());
-	await expect(bo.locator('p.notice', { hasText: 'The host ended the session.' })).toBeVisible();
+	await expect(bo.getByRole('status').filter({ hasText: 'The host ended the session.' })).toBeVisible();
 	revoked.add('bo');
 	await dropConnection(bo);
 	await expect(bo.getByText(REFUSED)).toBeVisible();
-	await expect(bo.locator('p.notice', { hasText: 'The host ended the session.' })).toBeVisible();
+	await expect(bo.getByRole('status').filter({ hasText: 'The host ended the session.' })).toBeVisible();
 });
 
 test('config.auth as an async function: fresh on each connect, and the hub names are not the site\'s', async ({
@@ -187,7 +187,7 @@ test('a Create asked for while a kept seat is taken back: the seat wins, the use
 	try {
 		await bo.getByRole('button', { name: 'create a table' }).click();
 		await bo.getByLabel('Table name').fill('Another Table');
-		await bo.getByRole('button', { name: 'Create', exact: true }).click();
+		await bo.getByRole('button', { name: 'Create table' }).click();
 		await expect.poll(async () => (await state(bo)).inSession).toBe(true);
 		expect((await state(bo)).sessionId).toBe(id);
 		expect((await state(bo)).player.id).toBe(seat);
@@ -256,7 +256,7 @@ test('a Create pressed while refused does not fire later, when the kept seat tur
 		await bo.getByRole('button', { name: 'create a table' }).click();
 		await bo.getByLabel('Table name').fill('Stale Create');
 		const attempts = seen.length;
-		await bo.getByRole('button', { name: 'Create', exact: true }).click();
+		await bo.getByRole('button', { name: 'Create table' }).click();
 		await expect.poll(() => seen.length).toBeGreaterThan(attempts); // refused again
 		await expect.poll(() => inApp(bo, ({ m, g }) => g(m.connectionStatus))).toBe('refused');
 
@@ -266,7 +266,7 @@ test('a Create pressed while refused does not fire later, when the kept seat tur
 		revoked.clear();
 		await bo.getByRole('button', { name: 'join a table' }).click();
 		await bo.getByLabel('Table ID').fill(id);
-		await bo.getByRole('button', { name: 'Join', exact: true }).click();
+		await bo.getByRole('button', { name: 'Join table' }).click();
 		await expect(bo.getByText('You are no longer at that table; it may have ended. Create a new table or join another one.')).toBeVisible();
 		await bo.waitForTimeout(500); // only to show that no Create follows
 		expect((await state(bo)).inSession).toBe(false);

@@ -1,5 +1,7 @@
 <script>
 	import { Button, Card, Field } from '@dimm-city/ui';
+	import { Notice } from '@dimm-city/ui/game';
+	import ModeTabs from './ModeTabs.svelte';
 	import {
 		player,
 		sessionMode,
@@ -9,21 +11,27 @@
 		invitedTable,
 		notice,
 		connectionStatus,
+		entering,
 		refusal,
 		joinRefusal,
 		nameRefusal,
 		signedIn
 	} from './PortalStore.js';
+	import { NAME_MAX, nameHint } from './names.js';
 	import { tick } from 'svelte';
 
+	/** `ruleSets`: the rule sets a person creating a table picks from (`config.ruleSets`); none, and nothing is asked. @type {{ ruleSets?: { name: string, title: string }[] }} */
+	let { ruleSets = [] } = $props();
+
 	let portalId = $state('');
-	// The invite link is only known once the connection is set up.
+	// The invite link is only known once the connection is set up, and is forgotten when it leads nowhere.
 	$effect(() => {
-		if ($invitedPortalId) portalId = $invitedPortalId;
+		portalId = $invitedPortalId;
 	});
 	let portalName = $state('');
-	// An invite link names the table: while nothing has gone wrong, the person is asked only for a name
-	const invitedView = $derived(!!$invitedPortalId && !$joinRefusal && $connectionStatus !== 'refused');
+	let ruleSet = $state('');
+	// An invite link names the table: the person is asked only for a name
+	const invitedView = $derived(!!$invitedPortalId && $sessionMode === 'join' && $connectionStatus !== 'refused');
 	// The table's name, once the hub has told it
 	const invitedName = $derived(invitedView && $invitedTable.id === $invitedPortalId ? $invitedTable.name : '');
 
@@ -31,6 +39,10 @@
 	let nameError = $state('');
 	let tableError = $state('');
 	let idError = $state('');
+	$effect(() => {
+		$sessionMode;
+		nameError = tableError = idError = '';
+	});
 	/** @type {HTMLFormElement | undefined} */
 	let form = $state();
 
@@ -53,51 +65,63 @@
 	/** @param {SubmitEvent} event */
 	function submit(event) {
 		event.preventDefault();
-		if (!check()) return;
+		if ($entering || !check()) return;
 		const who = { name: ($player?.name ?? '').trim() };
 		if ($sessionMode === 'join') handleJoinSession({ sessionId: portalId.trim(), player: who });
-		else handleCreateSession({ name: portalName.trim(), player: who });
+		else handleCreateSession({ name: portalName.trim(), player: who, ...(ruleSet ? { ruleset: ruleSet } : {}) });
 	}
 </script>
 
 <div class="session-manager-container">
 	<div class="session-form-container">
-		<Card title={invitedName ? `Join ${invitedName}` : $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={3}>
-			{#if $notice}
-				<p class="notice" role="status">{$notice}</p>
-			{/if}
+		<Card title={invitedView || $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={2}>
+			{#if invitedName}<p class="invited">{invitedName}</p>
+			{:else if !invitedView}<ModeTabs />{/if}
+			{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
 			{#if $connectionStatus === 'refused'}
-				<p class="notice" role="status">
-					The server refused the connection{$refusal ? `: ${$refusal}` : ''}.
-				</p>
+				<Notice tone="danger" role="status">The Portal refused the connection{$refusal ? `: ${$refusal}` : ''}.</Notice>
 			{:else if !$notice && $connectionStatus === 'offline'}
-				<p class="notice" role="status">Cannot reach the server. Retrying...</p>
+				<Notice tone="warning" role="status">Can’t reach the Portal. Trying again…</Notice>
 			{/if}
+			{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}
 			<form novalidate onsubmit={submit} bind:this={form}>
 				{#if !$signedIn}
 					<Field
 						label="Your name"
 						name="player-name"
 						bind:value={$player.name}
-						placeholder="Enter your name"
-						hint="Up to 60 characters."
+						hint={nameHint($player?.name)}
 						error={nameError || $nameRefusal}
 						oninput={() => {
 							nameError = '';
 							$nameRefusal = '';
 						}}
-						maxlength={60}
+						maxlength={NAME_MAX}
 						required
 					/>
 				{/if}
-				{#if $sessionMode === 'join' && invitedView}
-					<p class="invited">You are invited to this table.</p>
-				{:else if $sessionMode === 'join'}
+				{#if $sessionMode !== 'join'}
+					<Field
+						label="Table name"
+						name="portal-name"
+						bind:value={portalName}
+						hint={nameHint(portalName)}
+						error={tableError}
+						oninput={() => (tableError = '')}
+						maxlength={NAME_MAX}
+						required
+					/>
+					{#if ruleSets.length}
+						<Field control="select" label="Rule set" hint="Sets the dice and rolls of the new table." bind:value={ruleSet}>
+							<option value="">No rule set (plain dice)</option>
+							{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
+						</Field>
+					{/if}
+				{:else if !invitedView}
 					<Field
 						label="Table ID"
 						name="portal-id"
 						bind:value={portalId}
-						placeholder="Enter the table ID"
 						error={idError || $joinRefusal}
 						oninput={() => {
 							idError = '';
@@ -105,39 +129,8 @@
 						}}
 						required
 					/>
-				{:else}
-					<Field
-						label="Table name"
-						name="portal-name"
-						bind:value={portalName}
-						placeholder="Enter a table name"
-						hint="Up to 60 characters."
-						error={tableError}
-						oninput={() => (tableError = '')}
-						maxlength={60}
-						required
-					/>
 				{/if}
-
-				<footer>
-					<Button type="submit" --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Join' : 'Create'}</Button>
-					{#if !invitedView}<small>
-						Or
-						<button
-							data-dc-focus
-							class="switch-mode"
-							type="button"
-							onclick={() => {
-								$joinRefusal = '';
-								$nameRefusal = '';
-								nameError = tableError = idError = '';
-								$sessionMode = $sessionMode === 'join' ? 'create' : 'join';
-							}}
-						>
-							{$sessionMode === 'join' ? 'create a table' : 'join a table'}
-						</button>
-					</small>{/if}
-				</footer>
+				<Button type="submit" busy={$entering} --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>
 			</form>
 		</Card>
 	</div>
@@ -145,28 +138,16 @@
 
 <style>
 	.session-manager-container {
-		justify-items: center;
 		padding-inline: var(--dc-space-md);
-		position: relative;
 	}
-	.session-manager-container::before {
-		position: absolute;
-		inset: var(--dc-space-xs);
-		background-size: contain;
-		/* place-self: center; */
-		opacity: 0.04;
-		/* background-image: url('/assets/the-dark.jpg'); */
-		background-position: center;
-		background-repeat: no-repeat;
-
-		content: '';
-	}
-	/* One width in both modes, as wide as the join form's heading needs, and no wider than the screen */
+	/* One width in both modes, and no wider than the screen */
 	.session-form-container {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		width: min(100%, 34rem);
 		margin-inline: auto;
+		/* The fields run the card's width: they are not held at the measure of running text */
+		--dc-measure: none;
 	}
 	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
 	   it): the page's side room goes to the card */
@@ -176,41 +157,13 @@
 		}
 	}
 	form {
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
-		margin-top: var(--dc-space-md);
 	}
-	form footer {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: var(--dc-space-sm);
-	}
-	/* A tap target 44 px high */
-	.switch-mode {
-		appearance: none;
-		min-height: 44px;
-		color: var(--dc-accent);
-		transition: color var(--dc-dur-state) ease-in-out;
-		&:hover {
-			color: var(--dc-link-hover);
-		}
-	}
-	.notice {
-		text-align: center;
-		color: var(--dc-accent);
-	}
+	/* The table's name, as its host typed it */
 	.invited {
-		text-align: center;
-	}
-	footer small {
-		padding-inline: var(--dc-space-xs);
-	}
-	/* In forced colours decorative layers behind text go */
-	@media (forced-colors: active) {
-		.session-manager-container::before {
-			display: none;
-		}
+		font-weight: bold;
+		overflow-wrap: anywhere;
 	}
 </style>

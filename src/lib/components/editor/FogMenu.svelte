@@ -22,7 +22,7 @@
 	}
 
 	function clear() {
-		ask('Clear all the fog for everyone?', 'Clear fog', 'Cancel').then((yes) => yes && act('fogClear'));
+		ask({ title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' }).then((yes) => yes && act('fogClear'));
 	}
 </script>
 
@@ -43,7 +43,7 @@
 	</div>
 	<Switch label="Hide fog on my screen" bind:checked={hidden} />
 	<p class="help">
-		Fog hides things on screen. Every player's browser still receives the whole canvas, so a player who opens
+		Fog hides things on screen. Every player’s browser still receives the whole board, so a player who opens
 		developer tools can see under the fog.
 	</p>
 </div>
@@ -52,7 +52,7 @@
 	.fog-menu {
 		display: flex;
 		flex-direction: column;
-		gap: var(--dc-space-sm);
+		gap: var(--dc-space-md);
 		/* No wider than js-draw's menu panel, at any text size */
 		min-width: min(14rem, 100%);
 		max-width: 100%;
@@ -74,7 +74,6 @@
 	}
 	.help {
 		margin: 0;
-		font-size: var(--dc-size-1);
 		color: var(--dc-text-muted);
 	}
 </style>

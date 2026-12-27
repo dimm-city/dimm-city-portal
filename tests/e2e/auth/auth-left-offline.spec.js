@@ -46,7 +46,7 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	// Bo joins the same portal again.
 	await bo.getByRole('button', { name: 'join a table' }).click();
 	await bo.getByLabel('Table ID').fill(id);
-	await bo.getByRole('button', { name: 'Join', exact: true }).click();
+	await bo.getByRole('button', { name: 'Join table' }).click();
 	await bo.waitForTimeout(4000);
 	expect(await status(bo)).toMatchObject({ inSession: true, connection: 'connected' });
 });

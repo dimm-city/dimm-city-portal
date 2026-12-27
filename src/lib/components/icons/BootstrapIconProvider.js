@@ -46,7 +46,8 @@ export class BootstrapIconProvider extends IconProvider {
 	 * @param {any} penStyle
 	 */
 	makePenIcon(penStyle) {
-		const pen = makeIcon('pen', '100%');
+		// Each pen type has its own drawing
+		const pen = makeIcon(this.isPolylinePen(penStyle) ? 'vector-pen' : this.isRoundedTipPen(penStyle) ? 'pen' : 'highlighter');
 
 		let color = penStyle?.color.hexString;
 		if (!color && penStyle.color) {
@@ -67,7 +68,7 @@ export class BootstrapIconProvider extends IconProvider {
 	}
 
 	makeRotateIcon() {
-		const icon = makeIcon('rotate-left');
+		const icon = makeIcon('arrow-counterclockwise');
 		return icon;
 	}
 
@@ -89,7 +90,7 @@ export class BootstrapIconProvider extends IconProvider {
 		return icon;
 	}
 	makeUploadFileIcon() {
-		const icon = makeIcon('file-up');
+		const icon = makeIcon('file-earmark-arrow-up');
 		return icon;
 	}
 
@@ -132,8 +133,12 @@ export class BootstrapIconProvider extends IconProvider {
 		return makeIcon('file-earmark-arrow-down');
 	}
 
+	makeResizeImageToSelectionIcon() {
+		return makeIcon('crop');
+	}
+
 	makeDeleteSelectionIcon() {
-		return makeIcon('trash-fill');
+		return makeIcon('trash');
 	}
 
 	makeCloseIcon() {
@@ -142,7 +147,7 @@ export class BootstrapIconProvider extends IconProvider {
 	}
 
 	makeSaveIcon() {
-		return makeIcon('save-fill');
+		return makeIcon('save');
 	}
 
 	makeConfigureDocumentIcon() {
@@ -156,7 +161,7 @@ export class BootstrapIconProvider extends IconProvider {
 	}
 
 	makeHelpIcon() {
-		const icon = makeIcon('question-circle-fill');
+		const icon = makeIcon('question-circle');
 		return icon;
 	}
 	
@@ -186,14 +191,6 @@ export class BootstrapIconProvider extends IconProvider {
 		</pattern>`;
 		const patternRef = 'url(#checkerboard)';
 		return { patternDef, patternRef };
-	}
-
-	isRoundedTipPen() {
-		return false;
-	}
-
-	isPolylinePen() {
-		return false;
 	}
 
 	licenseInfo() {

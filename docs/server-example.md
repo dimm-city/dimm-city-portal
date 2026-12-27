@@ -286,7 +286,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 
 | Field | Default | What it limits |
 |---|---|---|
-| `connections` | 2000 | every open connection to this `io`, whether or not it has joined anything yet (a page that upgrades from polling to WebSocket is one). One address may hold `connections * addressShare` (500). A connection over either bound is refused at once and holds nothing; the page shows "Cannot reach the portal hub. Retrying..." and gets in by its own retry once there is room. Connections already open are not touched. TCP connections that never send a request are not counted: they are the HTTP server's or the proxy's to bound |
+| `connections` | 2000 | every open connection to this `io`, whether or not it has joined anything yet (a page that upgrades from polling to WebSocket is one). One address may hold `connections * addressShare` (500). A connection over either bound is refused at once and holds nothing; the page shows "Can’t reach the Portal. Trying again…" and gets in by its own retry once there is room. Connections already open are not touched. TCP connections that never send a request are not counted: they are the HTTP server's or the proxy's to bound |
 | `sessions` | 200 | live sessions in the process; `createSession` over it is refused |
 | `createSession` | burst 10, 10 an hour | sessions created per client address |
 | `joinSession` | burst 30, 30 a minute | joins per client address. A table that shares one network shares this: keep it at 30 a minute or more |
@@ -385,7 +385,7 @@ The client passes the site's credential through `config.auth`, an object or a fu
 (or a promise of one), merged into the handshake `auth` on every connect and reconnect. When it is set
 the form does not ask for a name, so leave `config.auth` unset for a guest: the form then asks for one. The
 fields `sessionId`, `playerId` and `secret` belong to the hub and are never sent from `config.auth`. A hub that
-cannot be reached is shown as "Cannot reach the portal hub. Retrying..." and retried. A function that throws or
+cannot be reached is shown as "Can’t reach the Portal. Trying again…" and retried. A function that throws or
 rejects is treated like a hub that cannot be reached (the fourth case below). For a signed-in person
 there are three other outcomes when the connection drops in the middle of a session.
 
@@ -393,7 +393,7 @@ there are three other outcomes when the connection drops in the middle of a sess
 - **A credential that fails, with a hook that refuses it.** The credential that fails is an object, a function that
   returns an old token, or the empty token that the `portalAuth` function above returns for an answer that means
   "not signed in". The hub
-  refuses the connection. The page goes back to the form, which says "The portal hub refused the connection:
+  refuses the connection. The page goes back to the form, which says "The Portal refused the connection:
   <the hub's message>." next to any other notice, and does not try again by itself. The seat's stored details are
   kept; the next Create or Connect tries again and is refused again until the token is valid (with `portalAuth`,
   once its request works again, one Connect returns the person to the seat). With an object, after a reload with
@@ -407,7 +407,7 @@ there are three other outcomes when the connection drops in the middle of a sess
   pressing Connect.
 - **A function that throws or rejects.** No connection is made for that attempt, so the hub's hook is never called and
   the person is not turned into a guest. The console warns "config.auth failed", the page behaves as for a hub it
-  cannot reach (the form says "Cannot reach the portal hub. Retrying..."; a person in a session stays in it, with the
+  cannot reach (the form says "Can’t reach the Portal. Trying again…"; a person in a session stays in it, with the
   connection shown as offline) and the attempt is repeated on socket.io-client's own retry schedule, calling the function
   again each time. When the function works again the connection is made without anyone pressing anything, and a
   person who was in a session is back in the same seat. A Create or Connect pressed meanwhile is sent once connected

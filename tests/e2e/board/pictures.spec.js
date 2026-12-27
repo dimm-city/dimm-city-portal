@@ -135,5 +135,5 @@ test('a saved scene says how many pictures it could not write into the file', as
 	expect(JSON.parse(await readFile(path, 'utf8')).elements).toEqual([]);
 	await expect
 		.poll(async () => (await toasts(host)).map((t) => t.text ?? t).join('\n'))
-		.toMatch(/^Saved the board, 0 pieces\. 1 picture could not be read from the hub and is not in the file/m);
+		.toMatch(/^Board saved, but 1 picture is missing from the file\.$/m);
 });

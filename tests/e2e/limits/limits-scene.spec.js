@@ -33,7 +33,7 @@ test('a scene of 500 elements and 1,000 fog operations loads in full, for the ho
 	};
 	const fogList = (page) => inApp(page, ({ m, g }) => g(m.fog));
 	const loaded = async (page, text) => (await toasts(page)).filter((t) => t === text).length;
-	const done = 'Loaded 500 items. Loaded 1000 of 1000 fog operations.';
+	const done = 'Scene loaded.';
 	await load();
 	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(500);
 	await expect.poll(async () => (await fogList(ari)).length).toBe(1000);

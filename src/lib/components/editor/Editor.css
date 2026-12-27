@@ -23,7 +23,33 @@
 
 :where(.portal-container) .editor-container .toolbar-edge-toolbar {
     padding-inline: var(--dc-space-md);
-    border-bottom: 1px solid var(--primary-action-foreground-color);
+    border-bottom: var(--dc-hairline-width) solid var(--primary-action-foreground-color);
+}
+
+/* On one line the session's entries stand at the start and the tools at the end; where the tools take a second line, both
+   start at the edge. Not under :where(): js-draw's own is injected after this file in a build. */
+.portal-container .editor-container .toolbar-edge-toolbar {
+    justify-content: space-between;
+}
+.portal-container .editor-container .toolbar-edge-toolbar>div.toolbar-element:is(.toolbar-action-row, .toolbar-tool-row) {
+    flex-grow: 0;
+}
+
+/* One size of icon, with a menu's arrow under it or not, and none larger with the text while it stands alone: the button has
+   js-draw's fixed height */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer .toolbar-button {
+    justify-content: flex-start;
+    padding-block-start: 5px;
+}
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer .toolbar-button>.toolbar-icon {
+    width: 24px;
+    height: 24px;
+    flex: none;
+}
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-button>div.toolbar-icon>svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 /* The toolbar's room for the focus marks is the library's (data-dc-focus-bar, set in Editor.svelte), and so are
@@ -46,12 +72,19 @@
 
 /* A toolbar button's name opens under the whole toolbar, not over the next row's icons (which it
    covered, the more so at a large text size). Fixed: the editor (a size container) is its frame;
-   it keeps its place across the row, under its button. Editor.svelte sets the line. */
+   it keeps its place across the row, under its button. Editor.svelte sets the line. A small panel, as the
+   library's menus are, so that it does not read as words on the board. */
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
     position: fixed;
-    top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
-    margin-top: 0;
-    margin-left: 0;
+    top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-xs));
+    margin: 0;
+    padding: var(--dc-space-xs) var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    border-radius: 0;
+    background: var(--dc-surface-raised);
+    color: var(--dc-text-strong);
+    font: var(--dc-type-small);
+    transition: none;
 }
 
 /* Centred under its button, a row's first and last names ran past the window's edge: they line up
@@ -107,10 +140,20 @@
 
 }
 
-/* Not under :where(): js-draw gives the row justify-content: start (and moves its button names) when it
-   thinks the row scrolls (.has-scroll), which a wrapping row never does */
-.portal-container .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
-    justify-content: flex-end;
+/* The tool in hand is a tile in the library's tint of a chosen thing; an open menu or panel has a line under its button,
+   as on the phone's tabs. The line's room is always there, so nothing moves. */
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button {
+    border-block-end: var(--dc-pick-edge) solid transparent;
+}
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button {
+    background-color: color-mix(in srgb, var(--dc-accent-alt) var(--dc-pick-tint), var(--dc-surface-raised));
+    color: var(--dc-text-strong);
+    --icon-color: var(--dc-text-strong);
+}
+.portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:is(.dropdownVisible, :has(>[aria-expanded='true']))>.toolbar-button {
+    border-block-end-color: var(--dc-accent);
+    color: var(--dc-accent);
+    --icon-color: var(--dc-accent);
 }
 
 /* The toolbar takes a second line when its buttons do not fit, instead of running past the window. */
@@ -133,11 +176,6 @@
     :where(.portal-container).host .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
         justify-content: center;
     }
-
-    :where(.portal-container) .toolbar-edge-toolbar>div.toolbar-element.toolbar-tool-row {
-        justify-content: flex-end;
-    }
-
 }
 
 /* The session's entries stand in one menu, Session, which shows its name; on a phone the menu is More, with the
@@ -155,53 +193,50 @@
     inline-size: auto;
     padding-inline: var(--dc-space-sm);
 }
+/* As tall as the tools beside them, at any text size */
+.portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) [data-dc='icon-button'] {
+    --dc-target-min: var(--toolbar-button-height);
+}
 
-/* js-draw's shadow round every button in the toolbar would box each entry of an open menu */
-.portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) [role='menuitem'] {
+/* js-draw's shadow round every button in the toolbar would box these menus' buttons and each entry, and its corners are round */
+.portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) button {
+    border-radius: 0;
     box-shadow: none;
 }
 
 /* What ends the session, or leaves it, is set apart from the rest */
 .portal-container .toolbar-edge-toolbar :is(.portal-session, .portal-more) [role='menuitem']:last-child {
     margin-block-start: var(--dc-space-xs);
-    border-block-start: 1px solid var(--dc-border-strong);
+    border-block-start: var(--dc-hairline-width) solid var(--dc-border-strong);
 }
 
 /* Where there is room for them the buttons' names stand under their icons, at all times */
-@container (min-width: 72em) {
+@container (min-width: 48em) {
     .portal-container .editor-container .toolbar-edge-toolbar {
-        --toolbar-button-height: 60px;
+        --toolbar-button-height: 3.75rem;
     }
 
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button {
         width: auto;
-        min-width: 56px;
-        padding-inline: 6px;
-        /* The icons, and so the names, on one line, with a menu's arrow under them or not */
-        justify-content: flex-start;
-        padding-block-start: 5px;
+        min-width: 3.5rem;
+        max-width: none;
+        padding-inline: 0.375rem;
     }
 
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer .toolbar-button>.toolbar-icon {
-        width: 28px;
-        height: 28px;
-        flex: none;
-    }
-
-    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-button>div.toolbar-icon>svg {
-        display: block;
-        width: 100%;
-        height: 100%;
+        width: 1.75rem;
+        height: 1.75rem;
     }
 
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:not(.no-icon):not(.label-inline) .toolbar-button>label {
         display: block;
         position: static;
+        align-self: center;
         opacity: 1;
         padding: 0;
+        border: 0;
         background: none;
         color: inherit;
-        font: var(--dc-type-small);
         animation: none;
         transition: none;
     }
@@ -212,10 +247,11 @@
         display: none;
     }
 
-    /* One row: More, Undo and five tools, and a sixth while Text or Fog is the chosen one */
+    /* One row: More, Undo and five tools, and a sixth while Text or Fog is the chosen one. Icons alone, so no larger with the
+       text; beside them room for the focus marks, less of it where eight buttons just fit (360px). */
     .portal-container .editor-container .toolbar-edge-toolbar {
         --toolbar-button-height: 44px;
-        padding-inline: var(--dc-space-xs);
+        padding-inline: clamp(var(--dc-space-xs), (100% - 8 * var(--toolbar-button-height)) / 2, var(--dc-focus-room));
     }
 
     :where(.portal-container) .toolbar-edge-toolbar .portal-more {
@@ -224,13 +260,9 @@
     }
 }
 
-/*Dialog */
-:where(.portal-container) .toolbar-edgemenu-container div.toolbar-help-overlay-button>button {
-    width: min-content;
-}
-
-:where(.portal-container) div.toolbar-edgemenu-container div.action-button-row button {
-    font-family: var(--dc-font-body);
+/* The tools' menus. js-draw's help covers the menu with a layer of its own; the names in the menus say what it said. */
+.portal-container .toolbar-edgemenu-container .toolbar-help-overlay-button {
+    display: none;
 }
 
 :where(.portal-container) div.toolbar-edgemenu-container button:not([data-dc='button']) {
@@ -257,7 +289,6 @@
     }
 
     button.drag-elem:not(:disabled):hover,
-    button.about-button:not(:disabled):hover,
     button.pipetteButton:not(:disabled):hover {
         --icon-color: var(--dc-link);
         box-shadow: none;
@@ -290,6 +321,10 @@
 .portal-container div.toolbar-edgemenu-container {
     pointer-events: none;
 }
+/* No wash over the toolbar and the board, which stay in use */
+.portal-container :is(.toolbar-edgemenu-container, .toolbar-closeColorPickerOverlay) {
+    background-color: transparent;
+}
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
     pointer-events: auto;
 }
@@ -301,6 +336,8 @@
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
     max-height: calc(100% - var(--portal-toolbar-bottom, 150px) - 4rem);
     overflow-y: auto;
+    /* js-draw gives its menus the system's font */
+    font: var(--dc-type-body);
     /* A solid surface, as the chat's: a menu's labels are read over a map or fog */
     background-color: var(--dc-surface-raised);
     touch-action: pan-y;
@@ -311,7 +348,7 @@
     padding-inline: calc(var(--dc-space-sm) - 1px);
 }
 
-/* The dice tray's name is its heading, so the button's loose name is not shown while it is open. */
+/* An open menu stands where its button's name would */
 .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.dropdownVisible>.toolbar-button>label {
     display: none;
 }
@@ -320,7 +357,20 @@
    specificity: js-draw sets the menu's own padding-bottom inline (its drag), which wins at the end. This
    puts the library's room back there, on the content, as the end of the scrolled list. */
 .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu[data-dc-focus-room]>:last-child {
-    padding-block-end: calc(var(--dc-focus-room) + 3px);
+    padding-block-end: calc(var(--dc-focus-room) + var(--dc-space-sm));
+}
+
+/* A finger drags the menu away by its handle, or presses it; a mouse has the tool's button for that. js-draw puts the focus on
+   it as the menu opens, so it stays there for the keyboard, which sees it. */
+@media (hover: hover) and (pointer: fine) {
+    .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu>button.drag-elem:not(:focus-visible) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        min-height: 0;
+        padding: 0;
+        clip-path: inset(50%);
+    }
 }
 
 /* Inside the scrolling menu the drag handle sits at its top (js-draw pulls it 15px up, out of view);
@@ -348,6 +398,206 @@
     border-radius: var(--dc-card-radius);
 }
 
+/* Pens and shapes, three to a row, with their names: js-draw showed a name on hover only */
+.portal-container .toolbar-edgemenu .toolbar-grid-selector>div {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: none;
+}
+/* From the top (js-draw turns the column round): icons beside a name of two lines stay in line */
+.portal-container .toolbar-edgemenu .toolbar-grid-selector .choice-button {
+    justify-content: flex-end;
+}
+.portal-container .toolbar-edgemenu .toolbar-grid-selector .choice-button label {
+    width: auto;
+    height: auto;
+    cursor: pointer;
+}
+.portal-container .toolbar-edgemenu .toolbar-grid-selector .icon {
+    flex: none;
+    height: 1.75rem;
+}
+.portal-container .toolbar-edgemenu .toolbar-grid-selector .choice-button label>.button-label-text {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: var(--dc-type-small);
+    text-align: center;
+    white-space: normal;
+    opacity: 1;
+    animation: none;
+}
+
+/* The pen's three helpers, which js-draw set at the start, the middle and the end of their buttons */
+.portal-container .toolbar-edgemenu .toolbar--pen-tool-toggle-buttons>button {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    direction: ltr;
+    border-radius: 0;
+    color: var(--dc-text-strong);
+    text-align: center;
+}
+.portal-container .toolbar-edgemenu .toolbar--pen-tool-toggle-buttons>button>.icon {
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: 0;
+}
+
+/* A colour: a swatch of it, which opens the picker, and the eyedropper. The swatch is Coloris's button, under the field that
+   takes the press. */
+.portal-container .toolbar-edgemenu .color-input-container {
+    align-items: center;
+    gap: var(--dc-space-xs);
+}
+.portal-container .toolbar-edgemenu .clr-field {
+    inline-size: calc(2 * var(--dc-target-min));
+    block-size: var(--dc-target-min);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+}
+.portal-container .toolbar-edgemenu .clr-field>:is(button, input) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    transform: none;
+    color: inherit;
+}
+.portal-container .toolbar-edgemenu .color-input-container>button.pipetteButton {
+    position: relative;
+    justify-content: center;
+    width: var(--dc-target-min);
+    height: var(--dc-target-min);
+}
+.portal-container .toolbar-edgemenu .pipetteButton>svg {
+    width: 1.5rem;
+}
+.portal-container .toolbar-edgemenu .pickColorInstructions {
+    inset-inline-start: calc(100% + var(--dc-space-xs));
+    margin: 0;
+    border-radius: 0;
+    white-space: normal;
+}
+
+/* A setting of the Pan and Select menus (menus.js): the library's Switch, on the line of js-draw's own rows */
+.portal-container .toolbar-edgemenu .toolbar-toolContainer>.toolbar-button[role='switch'] {
+    min-height: var(--dc-target-min);
+    padding: 0 10px;
+    background: none;
+    color: var(--dc-text-strong);
+}
+.portal-container .toolbar-edgemenu .toolbar-button[role='switch']>.toolbar-icon {
+    display: none;
+}
+.portal-container .toolbar-edgemenu .toolbar-button[role='switch']>label {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-switch-gap);
+}
+.portal-container .toolbar-edgemenu .toolbar-button[role='switch']>label::before {
+    --thumb: calc(var(--dc-switch-track-height) - 2 * (var(--dc-switch-border-width) + var(--dc-switch-thumb-inset)));
+    box-sizing: border-box;
+    width: var(--dc-switch-track-width);
+    height: var(--dc-switch-track-height);
+    padding: var(--dc-switch-thumb-inset);
+    border: var(--dc-switch-border-width) solid var(--dc-border-strong);
+    background: linear-gradient(var(--dc-text-muted) 0 0) 0 / var(--thumb) no-repeat content-box, var(--dc-surface-sunken);
+    transition: background-position var(--dc-dur-state) ease-out;
+    content: '';
+}
+.portal-container .toolbar-edgemenu .toolbar-button[role='switch'][aria-checked='true']>label::before {
+    border-color: var(--dc-link);
+    background: linear-gradient(var(--dc-text-on-accent) 0 0) 100% / var(--thumb) no-repeat content-box, var(--dc-link);
+}
+
+.portal-container .toolbar-zoomLevelEditor {
+    gap: var(--dc-space-xs);
+}
+.portal-container .toolbar-zoomLevelEditor button:not([data-dc='button']) {
+    min-width: var(--dc-target-min);
+    min-height: var(--dc-target-min);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    border-radius: 0;
+}
+.portal-container .toolbar-zoomLevelEditor svg {
+    display: block;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: auto;
+}
+
+/* What the picture shows, under its name at every width: a sentence needs the menu's width */
+.portal-container .toolbar-edgemenu .insert-image-widget-dropdown-content>div>input[type='text'] {
+    flex-basis: 100%;
+}
+
+/* What the image menu is for: its one filled button, in the library's look. The class twice: js-draw's own rule has it three times */
+.portal-container .toolbar-edgemenu-container .toolbar-edgemenu .insert-image-widget-dropdown-content.insert-image-widget-dropdown-content .action-button-row>button {
+    max-width: none;
+    min-height: var(--dc-button-face-height);
+    padding-block: var(--dc-button-padding-block);
+    padding-inline: var(--dc-button-padding-inline);
+    border-block-end: var(--dc-button-stencil);
+    border-radius: 0;
+    background: var(--dc-button-fill);
+    clip-path: polygon(0 0, calc(100% - var(--dc-button-corner-cut)) 0, 100% var(--dc-button-corner-cut), 100% 100%, var(--dc-button-corner-cut) 100%, 0 calc(100% - var(--dc-button-corner-cut)));
+    color: var(--dc-text-on-accent);
+    font: var(--dc-type-button);
+    letter-spacing: var(--dc-button-tracking);
+    text-align: center;
+    text-transform: var(--dc-button-text-case);
+}
+
+.portal-container .toolbar-edgemenu .toolbar-nonbutton-controls-main-list :is(select, input:is([type='text'], [type='number'])) {
+    min-height: var(--dc-target-min);
+    padding-inline: var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    border-radius: 0;
+    background: var(--dc-surface-sunken);
+    color: var(--dc-text-strong);
+    font: inherit;
+}
+
+/* js-draw's colour picker, which stands outside the portal and is given its theme (menus.js): the menus' surface, edge and type */
+#clr-picker[data-portal] {
+    width: 15rem;
+    border: var(--dc-hairline-width) solid var(--dc-rule-accent);
+    border-radius: 0;
+    background: var(--dc-surface-raised);
+    box-shadow: none;
+}
+#clr-picker[data-portal] :is(.clr-gradient, .clr-color, .clr-preview, .clr-preview button, .clr-swatches button),
+#clr-picker[data-portal] .clr-preview::before,
+#clr-picker[data-portal] .clr-preview::after {
+    border-radius: 0;
+}
+#clr-picker[data-portal] .clr-color {
+    height: 2rem;
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    background: var(--dc-surface-sunken);
+    color: var(--dc-text-strong);
+    font: var(--dc-type-small);
+}
+#clr-picker[data-portal] .clr-color:focus {
+    border-color: var(--dc-focus);
+}
+#clr-picker[data-portal] .clr-swatches button {
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-inline: 3px;
+}
+#clr-picker[data-portal].clr-keyboard-nav :is(.clr-marker:focus, .clr-hue input:focus + div, .clr-alpha input:focus + div, .clr-swatches button:focus) {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--dc-surface-raised), 0 0 0 4px var(--dc-focus);
+}
+
 /*Context Menu*/
 :where(.portal-container) div.editor-container .editor-popup-menu-option:hover,
 :where(.portal-container) .editor-popup-menu-option:focus-visible {
@@ -372,25 +622,42 @@
 }
 
 /* The visitor's own colours (Windows high contrast) drop the selected tool's tile: it takes the
-   system's selection colours instead. Its name (a child) keeps the system's own colours. */
+   system's selection colours instead. They show a see-through line too, so only an open menu's button keeps one. */
 @media (forced-colors: active) {
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer>.toolbar-button {
+        border-block-end-color: Canvas;
+    }
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button {
         forced-color-adjust: none;
         background-color: Highlight;
         color: HighlightText;
         --icon-color: HighlightText;
+        border-block-end-color: Highlight;
     }
-    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>label {
-        forced-color-adjust: auto;
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer:is(.dropdownVisible, :has(>[aria-expanded='true']))>.toolbar-button {
+        border-block-end-color: CanvasText;
+    }
+    /* A name that hangs under the toolbar is not on the tile */
+    @container (max-width: 47.99em) {
+        .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>label {
+            forced-color-adjust: auto;
+        }
+    }
+    /* The library's Switch in these colours */
+    .portal-container .toolbar-edgemenu .toolbar-button[role='switch']>label::before {
+        forced-color-adjust: none;
+        border-color: var(--dc-control-forced-line);
+        background: linear-gradient(var(--dc-control-forced-line) 0 0) 0 / var(--thumb) no-repeat content-box, var(--dc-control-forced-off);
+    }
+    .portal-container .toolbar-edgemenu .toolbar-button[role='switch'][aria-checked='true']>label::before {
+        border-color: var(--dc-control-forced-on);
+        background: linear-gradient(var(--dc-control-forced-on-text) 0 0) 100% / var(--thumb) no-repeat content-box, var(--dc-control-forced-on);
     }
     /* js-draw paints a pen's icon in the pen's colour (an inline style) */
     .portal-container .editor-container .toolbar-edge-toolbar .toolbar-toolContainer.selected>.toolbar-button>svg.toolbar-icon {
         color: HighlightText !important;
     }
-    /* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: a tool menu's see-through panel, and js-draw's shade round it */
-    .portal-container div.toolbar-edgemenu-container {
-        background-color: transparent;
-    }
+    /* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates */
     .portal-container div.toolbar-edgemenu-container .toolbar-edgemenu {
         background-color: Canvas;
     }
@@ -398,8 +665,9 @@
 
 /* js-draw paints a pen's icon, and the text tool's, in its colour (an inline style): a light pen (yellow) all but
    disappears on the light board, the dark purple text on the dark one, so each gets a thin outline in the toolbar's own
-   text colour */
-.portal-container .editor-container .toolbar-edge-toolbar :is(.toolbar-internalWidgetId--pen, .toolbar-internalWidgetId--text-tool-widget)>.toolbar-button>svg.toolbar-icon {
+   text colour; and so do the pens and shapes in the Pen menu */
+.portal-container .editor-container .toolbar-edge-toolbar :is(.toolbar-internalWidgetId--pen, .toolbar-internalWidgetId--text-tool-widget)>.toolbar-button>svg.toolbar-icon,
+.portal-container .toolbar-edgemenu .toolbar-grid-selector .icon {
     filter: drop-shadow(0 0 0.5px var(--dc-text-strong)) drop-shadow(0 0 0.5px var(--dc-text-strong));
 }
 
@@ -411,8 +679,34 @@
     opacity: 1;
 }
 
+/* Where the names are not under the icons, a name goes once its button is pressed (Editor.svelte), and on a touch screen,
+   where hover stays after a tap, a moment after */
+@container (max-width: 47.99em) {
+    .portal-container .editor-container .toolbar-edge-toolbar .toolbar-element .toolbar-toolContainer .toolbar-button[data-pressed]>label {
+        opacity: 0;
+    }
+}
+@media (hover: none) {
+    @container (max-width: 47.99em) {
+        .portal-container .editor-container .toolbar-edge-toolbar .toolbar-element .toolbar-toolContainer .toolbar-button:hover:not([data-pressed])>label {
+            animation: portal-name-goes 0s 1.5s forwards;
+        }
+    }
+}
+@keyframes portal-name-goes {
+    to {
+        opacity: 0;
+    }
+}
+
 /* The Select menu's actions say what they do under their icons: js-draw showed the words only on hover, and hid them on
    keyboard focus */
+.portal-container div.toolbar-edgemenu-container .toolbar-button-grid button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: auto;
+}
 .portal-container div.toolbar-edgemenu-container .toolbar-button-grid button>label {
     position: static;
     opacity: 1;
@@ -421,7 +715,7 @@
     margin: 0;
     padding: 0;
     background: none;
-    color: inherit;
+    color: var(--dc-text-strong);
     font: var(--dc-type-small);
 }
 .portal-container div.toolbar-edgemenu-container .toolbar-button-grid button:is(:focus-visible, .focus-visible, :has(:focus-visible))>label {

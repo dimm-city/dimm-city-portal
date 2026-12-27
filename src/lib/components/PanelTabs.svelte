@@ -2,13 +2,12 @@
 	// The phone's bar of panels, at the bottom of the screen (Portal.svelte shows it there alone): one is open at a time, over
 	// the board and above the bar, and pressing its tab again closes it.
 	import { assetUrl } from './assets.js';
-	import { DICE_BOX, DICE_PATH } from './icons/dice.js';
 	import { chatUnread, playStopped } from './PortalStore.js';
 
 	/** @type {{ names: ('items' | 'characters' | 'chat' | 'dice')[], current: string, onpress: (name: any) => void }} */
 	let { names, current, onpress } = $props();
 	const LABELS = { items: 'Items', characters: 'Characters', chat: 'Chat', dice: 'Dice' };
-	const ICONS = { items: 'box', characters: 'person', chat: 'chat-dots' };
+	const ICONS = { items: 'box', characters: 'person', chat: 'chat-dots', dice: 'dice-5' };
 </script>
 
 <div class="tabs" role="group" aria-label="Panels" data-dc-focus-bar>
@@ -24,9 +23,7 @@
 			onclick={() => onpress(name)}
 		>
 			<span class="icon" aria-hidden="true">
-				<svg width="100%" height="100%" fill="currentColor" viewBox={name === 'dice' ? DICE_BOX : undefined}>
-					{#if name === 'dice'}<path d={DICE_PATH} />{:else}<use href="{assetUrl('/assets/bootstrap-icons.svg')}#{ICONS[name]}" />{/if}
-				</svg>
+				<svg width="100%" height="100%" fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#{ICONS[name]}" /></svg>
 			</span>
 			{LABELS[name]}
 		</button>
@@ -38,7 +35,7 @@
 		display: flex;
 		/* Room for the first and the last tab's focus marks inside the window */
 		padding-inline: var(--dc-focus-room);
-		border-block-start: 1px solid var(--dc-accent);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-accent);
 		background: var(--dc-surface-page);
 	}
 	/* As wide as its word needs, so that large text still fits four */
@@ -50,7 +47,7 @@
 		gap: 2px;
 		min-width: 44px;
 		min-height: 3rem;
-		border-block-start: 3px solid transparent;
+		border-block-start: var(--dc-pick-edge) solid transparent;
 		font: var(--dc-type-small);
 		color: var(--dc-text-strong);
 	}
@@ -80,6 +77,10 @@
 		background-color: var(--dc-link);
 	}
 	@media (forced-colors: active) {
+		/* These colours show a see-through line too */
+		button {
+			border-block-start-color: Canvas;
+		}
 		button[aria-expanded='true'] {
 			border-block-start-color: Highlight;
 		}

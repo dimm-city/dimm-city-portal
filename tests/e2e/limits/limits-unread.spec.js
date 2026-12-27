@@ -41,7 +41,7 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 
 	// It is back by itself: no click, no reload.
 	await cdp.send('Debugger.resume');
-	await expect(ari.getByRole('status').filter({ hasText: 'You are offline. Reconnecting...' })).toBeVisible();
+	await expect(ari.getByRole('status').filter({ hasText: 'You are offline. Reconnecting…' })).toBeVisible();
 	await expect
 		.poll(() => inApp(ari, ({ m }) => m.socket.connected && m.socket.id), { timeout: 60_000 })
 		.not.toBe(socketId);

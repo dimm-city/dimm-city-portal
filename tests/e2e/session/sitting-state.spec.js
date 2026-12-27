@@ -44,7 +44,7 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 	for (const page of [host, ana]) await expect(pausedLine(page)).toBeVisible();
 	await expect(box).toBeDisabled();
 	await expect(box).toHaveValue('are we stopping?');
-	await expect(ana.getByText('Messages cannot be sent until the session is resumed.')).toBeVisible();
+	await expect(ana.getByText('Messages wait until the session is resumed.')).toBeVisible();
 
 	const resumed = await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p1-resume' });
 	expect(resumed.ok, JSON.stringify(resumed)).toBe(true);
@@ -59,9 +59,10 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 test('while the session is paused what the hub would refuse is switched off, and what it allows is not', async ({ participant, app }) => {
 	const { api, as, fence, host, ana } = await managedTable(participant, app, 'p3');
 	await host.getByText('Items (0)').click();
-	await host.getByLabel('Item title').fill('Clue');
 	await host.getByRole('button', { name: 'Add item' }).click();
-	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeEnabled();
+	await host.getByLabel('Title', { exact: true }).fill('Clue');
+	await host.getByRole('button', { name: 'Add item' }).click();
+	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeEnabled();
 	const tool = (page, name) => page.locator('.toolbar-edge-toolbar').getByRole('button', { name, exact: true });
 	const drawing = ['Pen 2', 'Eraser', 'Text', 'Image', 'Fog of war', 'Undo', 'Roll dice'];
 	const allowed = ['Session', 'Fit to window', 'Chat'];
@@ -73,9 +74,9 @@ test('while the session is paused what the hub would refuse is switched off, and
 	for (const name of drawing) await expect(tool(host, name), name).toBeDisabled();
 	for (const name of allowed) await expect(tool(host, name), name).toBeEnabled();
 	await expect(sessionEntry(host, 'Load scene')).toBeDisabled();
-	for (const name of ['Players', 'Invite', 'Manage table', 'Save scene', 'End session']) await expect(sessionEntry(host, name), name).toBeEnabled();
+	for (const name of ['Players', 'Invite', 'Manage table (new tab)', 'Save scene', 'End session']) await expect(sessionEntry(host, name), name).toBeEnabled();
 	for (const name of ['Player token', 'Roll dice']) await expect(tool(ana, name), name).toBeDisabled();
-	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeDisabled();
+	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeDisabled();
 	// A press on the board draws nothing and is told off by nobody
 	await drag(host, [
 		[450, 300],
@@ -91,7 +92,7 @@ test('while the session is paused what the hub would refuse is switched off, and
 
 	expect((await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p3-resume' })).ok).toBe(true);
 	for (const name of drawing) await expect(tool(host, name), name).toBeEnabled();
-	await expect(host.getByRole('button', { name: 'Show to everyone' })).toBeEnabled();
+	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeEnabled();
 });
 
 test('on a phone the paused notice stands under the toolbar, inside the window', async ({ participant, app }) => {
@@ -103,6 +104,10 @@ test('on a phone the paused notice stands under the toolbar, inside the window',
 	const notice = await pausedLine(ana).boundingBox();
 	expect(notice.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
 	expect(notice.y).toBeLessThan(toolbar.y + toolbar.height + 24);
+	// A toast stands under the notice, not over it
+	await ana.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toast.push('A toast', {}));
+	const toast = await ana.locator('.dcg-toast', { hasText: 'A toast' }).boundingBox();
+	expect(toast.y).toBeGreaterThanOrEqual(notice.y + notice.height);
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 });
 

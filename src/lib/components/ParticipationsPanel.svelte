@@ -3,13 +3,14 @@
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try. Each form is a
 	// SheetForm, which sends exactly what the declaration says (docs/rulesets.md, "Forms").
 	import { Button, ButtonRow, Field } from '@dimm-city/ui';
-	import { Fold, Notice } from '@dimm-city/ui/game';
+	import { Fold, Notice, QuietLink } from '@dimm-city/ui/game';
 	import { correctValues, gifts, hideSheet, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { ask } from './confirm.js';
-	import { entriesAt, fileIdOf, optionsOf, refOf, removalOf, sheetHref, valueAt } from './participationView.js';
+	import { changeInWords, entriesAt, fileIdOf, optionsOf, refOf, removalOf, sheetHref, valueAt } from './participationView.js';
 	import Picture from './Picture.svelte';
 	import SheetForm from './SheetForm.svelte';
+	import { timeOf } from './time.js';
 	import { click } from './attach.js';
 
 	/** The panel's fold. @type {{ open?: boolean }} */
@@ -19,7 +20,8 @@
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
 
 	let busy = $state('');
-	let notice = $state('');
+	/** What the last command changed, said under the name of its character. */
+	let notice = $state({ target: '', text: '' });
 	/** Which form each character shows, by its label. @type {Record<string, string>} */
 	let picked = $state({});
 	/** An entry's removal that was refused, said in its list: `<target>|<path>` and the words. */
@@ -29,7 +31,7 @@
 	// The status line is about the last command: when the hub's `targetChanged` arrives (it replaces the target in `targets`), it is no longer current.
 	$effect(() => {
 		void $targets;
-		notice = '';
+		notice = { target: '', text: '' };
 	});
 	// A removed entry's button is gone: the keyboard goes to the entry that took its place, else the one before, else the character.
 	$effect(() => {
@@ -79,13 +81,14 @@
 	};
 	/**
 	 * A card's action as a form: Use, with a whole number for each value its cost leaves to the seat (a `{ min, max }` range).
-	 * @param {any} list @param {any} a
+	 * @param {any} list @param {any} entry @param {any} a
 	 */
-	const useForm = (list, a) => {
+	const useForm = (list, entry, a) => {
 		const cost = a[list.actions.cost];
 		const ranged = cost && typeof cost === 'object' && !Array.isArray(cost) ? Object.entries(cost).filter(([, c]) => c && typeof c === 'object') : [];
 		return {
 			label: textAt(a, list.actions.label),
+			ref: refOf(list, entry, a),
 			inputs: ranged.map(([name, c]) => ({ name, label: valueLabels[name] ?? name, kind: 'whole', min: /** @type {any} */ (c).min, max: /** @type {any} */ (c).max })),
 			actions: [{ action: list.actions.use, label: `Use ${textAt(a, list.actions.label)}` }]
 		};
@@ -98,7 +101,6 @@
 	/** The owner's Correct a value (the Portal's own `values.correct`). @param {any} target */
 	const correction = (target) => ({
 		label: 'Correct a value',
-		about: 'Sets a value to the number you type, to put a mistake right.',
 		inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole' })),
 		actions: [{ action: 'correct', label: 'Correct' }],
 		correct: true
@@ -107,18 +109,19 @@
 	const optionsFor = (form, target) => Object.fromEntries((form.inputs ?? []).map((/** @type {any} */ i) => [i.name, optionsOf(i, { sheet: target.sheet, gifts: $gifts, lists: view.lists })]));
 
 	/**
-	 * Send a form's command for a character: the rule set's action, or a correction of the owner's values.
-	 * @param {any} target @param {any} form
-	 * @returns {(command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string }>}
+	 * Send a form's command for a character, the rule set's action or a correction of the owner's values, and say what it changed.
+	 * @param {any} target @param {{ correct?: boolean, ref?: Record<string, unknown> }} form
+	 * @returns {(command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>}
 	 */
 	const sender = (target, form) => async (command) => {
-		notice = '';
-		if (!form.correct) return takeAction(target.id, command.action, { ...(command.ref ? { ref: command.ref } : {}), input: command.input });
-		if (!Object.keys(command.input).length) return { ok: false, error: 'Enter the value to set.' };
-		return correctValues(target.id, /** @type {number} */ (target.rev), command.input);
+		notice = { target: '', text: '' };
+		const { id, rev, values } = target; // as it is now: by the answer the store has the change
+		if (form.correct && !Object.keys(command.input).length) return { ok: false, error: 'Enter the value to set.' };
+		const ref = command.ref ?? form.ref;
+		const result = form.correct ? await correctValues(id, rev, command.input) : await takeAction(id, command.action, { ...(ref ? { ref } : {}), input: command.input });
+		if (result.ok) notice = { target: id, text: changeInWords(nameOf(target), view.values, values, result.values ?? values) };
+		return result;
 	};
-	/** @param {string} what */
-	const done = (what) => (notice = `${what}: done.`);
 
 	/**
 	 * Remove an entry from a character's sheet, after the confirm: the list's `remove` says what is sent.
@@ -126,9 +129,9 @@
 	 */
 	async function remove(target, list, entry, index) {
 		const sent = removalOf(list.remove, entry);
-		if (!sent) return;
+		if (!sent || busy) return;
 		const name = textAt(entry, list.label);
-		if (!(await ask(`Remove ${name} from ${nameOf(target)}\u2019s sheet?`, 'Remove', 'Cancel'))) return;
+		if (!(await ask({ title: `Remove ${name}?`, message: `It is taken off ${nameOf(target)}\u2019s sheet.`, yes: 'Remove' }))) return;
 		// The question's dialog fades out and then gives the focus back to the Remove pressed: the keyboard is moved after that
 		const question = document.querySelector('dialog[open]');
 		const closed = question ? new Promise((done) => question.addEventListener('close', done, { once: true })) : null;
@@ -146,7 +149,6 @@
 
 {#if view && $targets.length}
 	<Fold title="Characters" bind:open data-panel="">
-		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
 				{@const reads = !!target.values}
@@ -166,8 +168,10 @@
 								{/each}
 							</dl>
 						{/if}
+						{#if notice.target === target.id}<Notice tone="success" role="status">{notice.text}</Notice>{/if}
 					</div>
 					{#if reads}
+						{#if target.shown}<small>Shown by {target.shown.by} at {timeOf(target.shown.at)}.</small>{/if}
 						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
 						{#each view.lists ?? [] as list (list.path)}
@@ -180,28 +184,23 @@
 											{#each entries as entry, i (i)}
 												<li>
 													{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
-													<span>{textAt(entry, list.label)}</span>
+													<div class="entry-head">
+														<strong>{textAt(entry, list.label)}</strong>
+														{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
+															<QuietLink type="button" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</QuietLink>
+														{/if}
+													</div>
 													{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
 														{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
 														<div class="action" data-action={textAt(a, list.actions.key)}>
 															<span>{textAt(a, list.actions.label)}</span>
 															{#if cost}<small>{cost}</small>{/if}
 															{#if may(list.actions.use, target)}
-																{@const ref = refOf(list, entry, a)}
-																<SheetForm form={useForm(list, a)} send={(command) => takeAction(target.id, command.action, { ref, input: command.input })} ondone={() => done(textAt(a, list.actions.label))} />
+																{@const form = useForm(list, entry, a)}
+																<SheetForm {form} send={sender(target, form)} />
 															{/if}
 														</div>
 													{/each}
-													{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
-														<Button
-															type="button"
-															variant="outline"
-															data-remove=""
-															aria-label="Remove {textAt(entry, list.label)}"
-															busy={busy === `${target.id}|${list.path}|${i}`}
-															{...click(() => remove(target, list, entry, i))}>Remove</Button
-														>
-													{/if}
 												</li>
 											{/each}
 										</ul>
@@ -221,7 +220,7 @@
 										</Field>
 									{/if}
 									{#key `${target.id}|${form.label}`}
-										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
+										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} main />
 									{/key}
 								</div>
 							</Fold>
@@ -229,21 +228,20 @@
 						{#if target.mine}
 							{@const form = correction(target)}
 							<Fold title={form.label}>
-								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
+								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} />
 							</Fold>
 						{/if}
 
-						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
 							<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
 								{#if target.shownToTable}
-									<small role="status">Shown to the table: the seats here then see it as it was. A seat that joins later does not; show it again for them or after a change.</small>
+									<small role="status">Shown as it was at {timeOf(target.shownToTable)}. Show again after changes.</small>
 									<ButtonRow>
-										<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
+										<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
 										<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
 									</ButtonRow>
 								{:else}
-									<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+									<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
 								{/if}
 							</Fold>
 						{/if}
@@ -304,19 +302,29 @@
 		font-weight: bold;
 		margin: 0;
 	}
+	/* An entry's name and its Remove on one line, its actions set in under them */
+	.entry-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0 var(--dc-space-md);
+	}
 	.action {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
+		gap: var(--dc-space-sm);
+		padding-inline-start: var(--dc-space-md);
+		border-inline-start: var(--dc-hairline-width) solid var(--dc-border-strong);
 	}
 	.forms {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
+		gap: var(--dc-space-md);
 	}
 	a {
 		display: inline-flex;
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--dc-target-min);
 	}
 </style>

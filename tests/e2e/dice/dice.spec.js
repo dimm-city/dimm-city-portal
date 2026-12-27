@@ -40,11 +40,11 @@ test('the front page opens a table with no rule set and plain dice; picking an i
 
 	const dc = await participant('dc');
 	await dc.goto(app.url);
-	await expect(dc.getByLabel('Rule set for a new table')).toHaveValue('');
-	await expect(dc.getByLabel('Rule set for a new table').locator('option')).toHaveText(['No rule set (plain dice)', 'Dimm City']);
-	await expect(dc.getByLabel('Rule set for a new table').locator('option').last()).toHaveAttribute('value', 'dimm-city'); // shown by its title, picked by its name (Minor 3)
-	// What the pick does, and where sheets and gifts come from: a table opened here has none (B1).
-	await expect(dc.getByLabel('Rule set for a new table')).toHaveAccessibleDescription(/gives the table its dice.*sheets and gifts are put on a table by a site that runs it or by the operator, not here/);
+	await expect(dc.getByLabel('Rule set')).toHaveValue('');
+	await expect(dc.getByLabel('Rule set').locator('option')).toHaveText(['No rule set (plain dice)', 'Dimm City']);
+	await expect(dc.getByLabel('Rule set').locator('option').last()).toHaveAttribute('value', 'dimm-city'); // shown by its title, picked by its name (Minor 3)
+	// What the pick does
+	await expect(dc.getByLabel('Rule set')).toHaveAccessibleDescription('Sets the dice and rolls of the new table.');
 	const dcId = await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
 	expect(await inApp(dc, ({ m, g }) => g(m.diceOptions).map((o) => o.label))).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
 	expect((await app.hub.api.rooms.get(app.hub.callers.operator, { room: dcId })).ruleset.name).toBe('dimm-city');
@@ -58,7 +58,13 @@ test('with no rule set the dice menu offers d4 to d100 and how many, and rolls t
 	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	const menu = host.locator('.dice-menu');
 	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
-	await menu.getByLabel('How many dice').selectOption('3');
+	const count = menu.getByLabel('How many dice');
+	// Out of the hub's limits: told at the field, and nothing is rolled
+	await count.fill('51');
+	await menu.getByRole('button', { name: '51d6', exact: true }).or(menu.getByRole('button', { name: '1d6', exact: true })).click();
+	await expect(count).toHaveAccessibleDescription(/Enter 1 to 50\./);
+	await count.fill('3');
+	await expect(count).not.toHaveAccessibleDescription(/Enter/);
 	await expect(menu.getByRole('button')).toHaveText(['3d4', '3d6', '3d8', '3d10', '3d12', '3d20', '3d100']);
 	await menu.getByRole('button', { name: '3d6', exact: true }).click();
 	// The hub rolled three six-sided dice, and the other seat is told
@@ -72,13 +78,13 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 	await joinSession(ari, app.url, id, 'Ari');
 	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	const menu = host.locator('.dice-menu');
-	await menu.getByLabel('How many dice').selectOption('2');
+	await menu.getByLabel('How many dice').fill('2');
 	const field = menu.getByLabel('Modifier');
-	await expect(field).toHaveAccessibleDescription('A whole number added to the total, such as 3 or -1.');
+	await expect(field).toHaveAccessibleDescription('Added to the total');
 	// Not a whole number: told at the field, and nothing is rolled
 	await field.fill('2.5');
 	await menu.getByRole('button', { name: '2d6', exact: true }).click();
-	await expect(field).toHaveAccessibleDescription(/Enter a whole number from -1000 to 1000, or leave it empty\./);
+	await expect(field).toHaveAccessibleDescription(/Enter -1000 to 1000, or leave it empty\./);
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await field.fill('-1');
 	await expect(menu.getByRole('button', { name: '2d6-1', exact: true })).toBeVisible();
@@ -147,7 +153,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 		window.__layer = [];
 		const watch = (container) => {
 			new MutationObserver(() => {
-				if (container.classList.contains('rolling')) {
+				if (container.classList.contains('on-board')) {
 					const canvas = container.querySelector('canvas');
 					window.__layer.push({
 						container: getComputedStyle(container).pointerEvents,
@@ -166,15 +172,15 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
 	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
-	await expect(host.locator('.dice-container.rolling')).toHaveCount(0, { timeout: 15_000 });
+	await expect(host.locator('.dice-container.on-board')).toHaveCount(0, { timeout: 15_000 });
 	const layer = await host.evaluate(() => window.__layer);
 	expect(layer.length, 'the layer was rolling').toBeGreaterThan(0);
 	await host.keyboard.press('Escape');
 	for (const l of layer) expect(l).toEqual({ container: 'none', canvas: 'none' });
 
-	// How long the dice stay on screen depends on the machine, so hold the layer in its rolling state
-	// (as the roll sets it) while the stroke is drawn, and draw it where the layer lies over the canvas.
-	await host.evaluate(() => document.querySelector('.dice-container').classList.add('rolling'));
+	// How long the dice stay on screen depends on the machine, so hold the layer on the board
+	// (as a roll sets it) while the stroke is drawn, and draw it where the layer lies over the canvas.
+	await host.evaluate(() => document.querySelector('.dice-container').classList.add('on-board'));
 	const top = await host.evaluate(() => {
 		const at = document.elementFromPoint(450, 300);
 		return at?.closest('.dice-container') ? 'dice' : at?.className;
@@ -182,7 +188,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 	expect(top, 'the dice layer does not take the pointer').not.toBe('dice');
 	await drawStroke(host, [[450, 300], [550, 350]]);
 	await expectSameCanvas([host, ari], 1);
-	await host.evaluate(() => document.querySelector('.dice-container').classList.remove('rolling'));
+	await host.evaluate(() => document.querySelector('.dice-container').classList.remove('on-board'));
 });
 
 test('a roll shows the roller\'s name as text: a name with markup runs nothing', async ({ participant, app }) => {
@@ -469,7 +475,6 @@ for (const [label, anim] of [
 		// The dice of this page settle after `anim` ms (the 3D roller is replaced for this page only).
 		await ari.evaluate(async (anim) => {
 			const dice = await import(/* @vite-ignore */ '/src/lib/components/DiceStore.js');
-			dice.clearDiceDelay.set(0);
 			dice.roller.set({ roll: () => new Promise((resolve) => setTimeout(() => resolve('ok'), anim)) });
 		}, anim);
 		await inApp(ari, ({ m, g }) => {
@@ -614,7 +619,6 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 	const { ari, other } = await seatOfAri(participant, app);
 	await ari.evaluate(async () => {
 		const dice = await import(/* @vite-ignore */ '/src/lib/components/DiceStore.js');
-		dice.clearDiceDelay.set(0);
 		dice.roller.set({ roll: () => new Promise((resolve) => setTimeout(() => resolve('ok'), 5500)) });
 	});
 	await inApp(ari, ({ m }) => {
@@ -642,14 +646,38 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 	other.disconnect();
 });
 
-test('the open dice tray has a heading, a solid surface and no loose button name', async ({ participant, app }) => {
-	const page = await participant('tray');
+test('the open dice tray names its list of rolls once, with a solid surface and no loose button name', async ({ participant, app }) => {
+	// Narrower than the toolbar needs to show its names under the icons
+	const page = await participant('tray', { viewport: { width: 700, height: 800 } });
 	await createSession(page, app.url, 'Dana', 'Tray');
 	await page.getByRole('button', { name: 'Roll dice' }).click();
 	const tray = page.locator('.toolbar-edgemenu', { has: page.locator('.dice-menu') });
-	await expect(tray.getByRole('heading', { name: 'Roll dice' })).toBeVisible();
+	await expect(tray.getByRole('heading')).toHaveText(['Recent rolls']);
 	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
+});
+
+test('the dice stay on the board to be read beside the result, then go; a press takes them off and tells the result at once', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	const dice = host.locator('.dice-container.on-board');
+	const rolled = async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length;
+	const roll = async () => {
+		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await host.getByRole('button', { name: '1d20', exact: true }).click();
+	};
+	await roll();
+	await expect(dice).toHaveCount(1, { timeout: 15_000 });
+	await expect.poll(rolled, { timeout: 45_000 }).toBe(1);
+	await expect(dice).toHaveCount(1);
+	await expect(dice).toHaveCount(0, { timeout: 8_000 });
+
+	// Escape while they roll: the dice go and the result is there long before they would have settled
+	await roll();
+	await expect(dice).toHaveCount(1, { timeout: 15_000 });
+	await host.keyboard.press('Escape');
+	await expect(dice).toHaveCount(0);
+	await expect.poll(rolled, { timeout: 1_000 }).toBe(2);
 });
 
 test('under reduced motion no dice tumble: the result is shown without them', async ({ participant, app }) => {
@@ -659,7 +687,7 @@ test('under reduced motion no dice tumble: the result is shown without them', as
 	await host.evaluate(() => {
 		window.__tumbled = false;
 		const container = document.querySelector('.dice-container');
-		new MutationObserver(() => container.classList.contains('rolling') && (window.__tumbled = true)).observe(container, { attributes: true });
+		new MutationObserver(() => container.classList.contains('on-board') && (window.__tumbled = true)).observe(container, { attributes: true });
 	});
 	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await host.getByRole('button', { name: '1d20', exact: true }).click();

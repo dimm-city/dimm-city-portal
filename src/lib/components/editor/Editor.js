@@ -1,5 +1,4 @@
 import Editor, {
-	getLocalizationTable,
 	HandToolWidget,
 	ImageComponent,
 	makeEdgeToolbar,
@@ -30,6 +29,7 @@ import {
 	endSession,
 	apiTable,
 	leaveSession,
+	tableLocked,
 	showPlayerList,
 	postSerializedCommand,
 	putPicture,
@@ -47,6 +47,7 @@ import {
 	playStopped
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
+import { inWords } from '../refusals.js';
 import { toast, toasts } from '../toast.js';
 import {
 	ChatIcon,
@@ -61,6 +62,7 @@ import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
 import { FogTool, FogWidget } from './FogTool.js';
+import { MENU_WORDS, tendColourPicker } from './menus.js';
 import { SvelteWidget } from './SvelteWidget.js';
 import { TokenController } from './tokens.js';
 import { ask, cancelQuestions } from '../confirm.js';
@@ -117,16 +119,17 @@ class PageWidget extends DocumentPropertiesWidget {
  *   backgroundImageUrl?: string,
  *   isHost: boolean,
  *   viewport?: import('js-draw').Mat33,
- *   rebuild: (viewport: import('js-draw').Mat33) => void
+ *   rebuild: (viewport: import('js-draw').Mat33) => void,
+ *   onempty: (empty: boolean) => void
  * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
- * destroys this instance and creates a fresh one, which it is given this one's view to restore.
+ * destroys this instance and creates a fresh one, which it is given this one's view to restore. `onempty` is told whether the
+ * board holds nothing, once the canvas has caught up with the hub and after each change to it.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild, onempty }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
 		iconProvider: new BootstrapIconProvider(),
-		// The image menu's button says what it does
-		localization: { submit: 'Place on the board' }
+		localization: MENU_WORDS
 	});
 
 	let destroyed = false;
@@ -317,8 +320,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	// --- Putting the canvas back when the hub does not take a change
 
-	/** @type {string[]} */
-	let refusals = [];
+	/** Why, for each change that a rebuild puts right. @type {Set<string>} */
+	const refusals = new Set();
 	/** @type {ReturnType<typeof setTimeout> | null} */
 	let rebuildTimer = null;
 
@@ -331,7 +334,6 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @param {boolean} resync - The hub no longer knows this editor instance: only a rebuild (a new instance) helps.
 	 */
 	function onRefused(reason, command, undone, operation, everyPostRefused, resync) {
-		const why = reason || 'The hub did not accept it.';
 		// Cheap and exact: nothing has happened since, so take back just that one step.
 		if (!resync && !rebuildTimer && everyPostRefused && operation === operations) {
 			suppress++;
@@ -339,7 +341,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				for (const tool of _editor.toolController.getMatchingTools(SelectionTool)) tool.clearSelection();
 				if (undone) _editor.history.redo();
 				else _editor.history.undo();
-				showWarning(`That change was not accepted: ${why} It was undone.`);
+				showWarning(`${reason ? `${inWords(reason)} ` : ''}That change was undone.`);
 				return;
 			} catch (e) {
 				console.warn('Could not take back the refused change; rebuilding', e);
@@ -347,7 +349,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				suppress--;
 			}
 		}
-		refusals.push(why);
+		if (reason) refusals.add(inWords(reason));
 		// Several refusals together are put right once.
 		if (!rebuildTimer) rebuildTimer = setTimeout(rebuildFromHub, 50);
 	}
@@ -355,8 +357,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	function rebuildFromHub() {
 		rebuildTimer = null;
 		if (destroyed) return;
-		showWarning(`That change was not accepted: ${[...new Set(refusals)].join(' ')} The canvas was rebuilt.`);
-		refusals = [];
+		showWarning([...refusals, 'Some changes were undone.'].join(' '));
+		refusals.clear();
 		rebuild(_editor.viewport.transform);
 	}
 
@@ -449,7 +451,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	listeners.push({
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
-			showWarning(message ?? 'The canvas was reloaded: the table’s history was compacted while you were away.');
+			showWarning(message ?? 'The board was updated while you were away.');
 			rebuild(_editor.viewport.transform);
 		})
 	});
@@ -551,6 +553,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	toolbar = makeEdgeToolbar(_editor);
+	listeners.push({ remove: tendColourPicker(_editor) });
 	/**
 	 * The session's own entries, in one menu (Editor.css shows it on a wide window): what ends the session or leaves it is last.
 	 * `board`: off while play stands still. @type {{ label: string, onselect: () => void, board?: boolean }[]}
@@ -560,7 +563,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		session.push({ label: 'Invite', onselect: copySessionUrl });
 		// The host's page for this table, in a tab of its own, where the site serves it
 		const manage = hostPageLink();
-		if (manage) session.push({ label: 'Manage table', onselect: () => window.open(manage, '_blank', 'noopener') });
+		if (manage) session.push({ label: 'Manage table (new tab)', onselect: () => window.open(manage, '_blank', 'noopener') });
 		session.push({ label: 'Save scene', onselect: () => saveScene(_editor, chrome) });
 		// A loaded scene is shown whole
 		session.push({
@@ -593,16 +596,16 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A table a site or
 				// the operator made is kept by them.
 				if (get(apiTable)) {
-					if (await ask('End this session for everyone? Everyone leaves the table. The table and its record are kept by whoever runs it.', 'End session', 'Cancel')) endSession();
+					if (await ask({ title: 'End session?', message: 'Play stops for everyone. The table is kept.', yes: 'End session' })) endSession();
 					return;
 				}
-				const said = await ask('End this session for everyone? Everyone leaves the table, and the table is deleted with its board, chat and rolls. Save and end downloads the board as a scene file first.', 'End without saving', 'Cancel', { also: 'Save and end', title: 'End session' });
+				const said = await ask({ title: 'End session?', message: 'Play stops for everyone, and the table is deleted. You can save the board first.', yes: 'End session', also: 'Save and end' });
 				if (said === 'also') {
 					try {
 						await saveScene(_editor, chrome);
 					} catch (e) {
 						console.error('The scene could not be saved', e);
-						return void showWarning('The board could not be saved, so the session goes on. Try Save scene.');
+						return void showWarning('The board could not be saved, so the session goes on. Try Save scene in the Session menu.');
 					}
 				}
 				if (said) endSession();
@@ -621,7 +624,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		}
 		toolbar.addSpacer();
 		toolbar.addActionButton(
-			{ label: getLocalizationTable().undo, icon: _editor.icons.makeUndoIcon() },
+			{ label: _editor.localization.undo, icon: _editor.icons.makeUndoIcon() },
 			() => {
 				_editor.history.undo();
 			}
@@ -630,21 +633,21 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		session.push({
 			label: 'Leave table',
 			onselect: () => {
-				ask('Are you sure you want to leave?', 'Leave table', 'Cancel').then((yes) => yes && leaveSession());
+				// Whoever has left is new to the table: a locked one lets them in no more
+				const message = get(tableLocked) ? 'The table is locked, so you can’t come back by the invite link.' : 'Your invite link brings you back.';
+				ask({ title: 'Leave table?', message, yes: 'Leave table', undoable: true }).then((yes) => yes && leaveSession());
 			}
 		});
 		toolbar.addWidget(
 			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
 		);
 		if (!selectionTool) throw new Error('No selection tool found');
-		toolbar.addWidget(
-			new SelectionToolWidget(_editor, selectionTool, getLocalizationTable(['en']))
-		);
+		toolbar.addWidget(new SelectionToolWidget(_editor, selectionTool, _editor.localization));
 		const primaryPanZoomTool = _editor.toolController
 			.getPrimaryTools()
 			.find((tool) => tool instanceof PanZoomTool);
 		if (!primaryPanZoomTool) throw new Error('No primary pan-zoom tool found');
-		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, getLocalizationTable(['en'])));
+		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, _editor.localization));
 		primaryPanZoomTool.setEnabled(true);
 	}
 	// Fit to window, for both roles: the board's contents fill the window, centred (M27). Only this seat's view moves.
@@ -673,6 +676,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		autoDisableInReadOnlyEditors: false
 	});
 	chatButton.addCSSClassToContainer('portal-secondary');
+	const chatElement = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find((b) => b.querySelector('label')?.textContent === 'Chat');
 	let chatWasOpen = false;
 	listeners.push(
 		{
@@ -680,16 +684,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				if (unread > 0) chatButton.addCSSClassToContainer('has-unread');
 				else chatButton.removeCSSClassFromContainer('has-unread');
 				// The mark is a dot; the accessible name says it too.
-				const button = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find(
-					(b) => b.querySelector('label')?.textContent === 'Chat'
-				);
-				if (unread > 0) button?.setAttribute('aria-label', `Chat, ${unread} unread`);
-				else button?.removeAttribute('aria-label');
+				if (unread > 0) chatElement?.setAttribute('aria-label', `Chat, ${unread} unread`);
+				else chatElement?.removeAttribute('aria-label');
 			})
 		},
 		{
-			// Closing the panel puts the keyboard back on the button that opened it.
+			// The button shows that its panel is open, as a menu's does. Closing the panel puts the keyboard back on it.
 			remove: chatOpen.subscribe((open) => {
+				chatElement?.setAttribute('aria-expanded', String(open));
 				if (chatWasOpen && !open && !destroyed) chatButton.focus();
 				chatWasOpen = open;
 			})
@@ -719,6 +721,11 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		const menu = mount(ToolbarMenu, { target, props });
 		listeners.push({ remove: () => unmount(menu) });
 	}
+	const tellEmpty = () => {
+		if (!destroyed && get(canvasCurrent)) onempty(!backgroundImageUrl && !canvasComponents(_editor, chrome).length);
+	};
+	listeners.push({ remove: canvasCurrent.subscribe(tellEmpty) });
+	for (const change of [EditorEventType.ObjectAdded, EditorEventType.CommandDone, EditorEventType.CommandUndone]) listeners.push(_editor.notifier.on(change, tellEmpty));
 	// While play stands still the hub takes no change: js-draw's read-only mode switches off the tools that make one, and
 	// leaves the view free to move
 	listeners.push({ remove: playStopped.subscribe((stopped) => void _editor.setReadOnly(stopped)) });

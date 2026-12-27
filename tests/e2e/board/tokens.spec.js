@@ -18,6 +18,7 @@ import {
 	toasts,
 	chooseEntry
 } from '../helpers/portal.js';
+import { selectionBodySelector } from '../helpers/selectors.js';
 
 // A real, decodable one-pixel image.
 const PNG =
@@ -265,6 +266,25 @@ test('a player with no token image of their own gets the core\'s neutral token (
 	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).toBeTruthy();
 });
 
+test('two players who place their tokens get a free spot each, and the menu then finds the token already there', async ({ participant, app }) => {
+	const { host, ari, bo } = await table(participant, app);
+	await placeToken(ari);
+	await expectSameCanvas([host, ari, bo], 1);
+	await placeToken(bo);
+	await expectSameCanvas([host, ari, bo], 2);
+	const overlap = await inApp(host, ({ ed }) => {
+		const [a, b] = ed.image.getAllElements().map((e) => e.getBBox());
+		return !!a.intersection(b);
+	});
+	expect(overlap).toBe(false);
+
+	await bo.getByRole('button', { name: 'Player token' }).first().click();
+	await expect(bo.getByRole('button', { name: 'Place my token' })).toHaveCount(0);
+	await bo.getByRole('button', { name: 'Select my token' }).click();
+	await expect(bo.locator(selectionBodySelector)).toBeVisible();
+	await expectSameCanvas([host, ari, bo], 2);
+});
+
 /** The host loads a scene of one stroke from a file. */
 async function loadAScene(host, testInfo) {
 	const file = testInfo.outputPath('scene.json');
@@ -272,7 +292,7 @@ async function loadAScene(host, testInfo) {
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [stroke] }));
 	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded 1 item/.test(t))).toBe(true);
+	await expect.poll(async () => (await toasts(host)).includes('Scene loaded.')).toBe(true);
 }
 
 /** Whether the player's token is on its canvas. */

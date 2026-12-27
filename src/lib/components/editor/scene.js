@@ -66,9 +66,8 @@ export async function saveScene(editor, chrome) {
 	link.click();
 	link.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
-	const saved = `Saved the board, ${elements.length} piece${elements.length === 1 ? '' : 's'}.`;
-	if (missing) showWarning(`${saved} ${missing} picture${missing === 1 ? '' : 's'} could not be read from the hub and ${missing === 1 ? 'is' : 'are'} not in the file.`);
-	else showAlert(saved);
+	if (missing) showWarning(`Board saved, but ${missing} picture${missing === 1 ? ' is' : 's are'} missing from the file.`);
+	else showAlert('Board saved.');
 }
 
 /** @param {Blob} blob @returns {Promise<string>} */
@@ -126,7 +125,7 @@ export async function loadScene(editor, chrome, host) {
 		elements = scene.elements;
 		if (Array.isArray(scene.fog)) fogOps = scene.fog;
 	} catch {
-		showError('That file is not a scene saved by Save scene.');
+		showError('That file is not a saved scene.');
 		return;
 	}
 
@@ -182,16 +181,11 @@ export async function loadScene(editor, chrome, host) {
 
 	// The file's fog goes first, so a connected player has it before the first element of the map arrives.
 	// It replaces the session's fog, whole or not at all, in one write (`fogLoad`).
-	let fogLoaded = 0;
-	/** Operations whose answer was lost to a dropped connection: the hub may or may not have them. */
-	let fogLost = 0;
-	/** Why the rest were not loaded. @type {Set<string>} */
-	const fogReasons = new Set();
+	let fogProblem = '';
 	if (fogOps) {
 		const answer = await changeFog('fogLoad', { ops: fogOps }, true);
-		if (answer.ok) fogLoaded = fogOps.length;
-		else if (answer.lost) fogLost = fogOps.length;
-		else fogReasons.add(answer.error ?? 'refused');
+		if (answer.lost) fogProblem = 'Some of the fog may be missing.';
+		else if (!answer.ok) fogProblem = `The fog could not be loaded.${answer.error ? ` ${answer.error}` : ''}`;
 	}
 
 	let added = 0;
@@ -241,9 +235,7 @@ export async function loadScene(editor, chrome, host) {
 
 	if (host.isDestroyed()) {
 		const sent = added + sentOnly;
-		showWarning(
-			`The scene load was interrupted because the canvas was rebuilt. ${sent} of ${order.length} item${order.length === 1 ? ' was' : 's were'} sent; the rest were not.`
-		);
+		if (sent < order.length) showWarning(`Only ${sent} of ${order.length} pieces were loaded. Load the scene again.`);
 		return;
 	}
 
@@ -252,15 +244,12 @@ export async function loadScene(editor, chrome, host) {
 		// A new scene: each player seat with no token is asked to place one on it (M16)
 		sceneLoaded();
 	}
-	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];
-	if (skipped) {
-		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);
-	}
-	if (unreadable) parts.push(`Skipped ${unreadable} that could not be read.`);
-	if (fogOps) {
-		parts.push(`Loaded ${fogLoaded} of ${fogOps.length} fog operation${fogOps.length === 1 ? '' : 's'}.`);
-		if (fogReasons.size) parts.push(`Not loaded: ${[...fogReasons].join(' ')}`);
-		if (fogLost) parts.push(`The connection dropped while the fog was sent, so ${fogLost} may not have reached the hub.`);
-	}
-	(skipped || unreadable || fogLoaded < (fogOps?.length ?? 0) ? showWarning : showAlert)(parts.join(' '));
+	const lost = skipped + unreadable;
+	const wrong = [
+		...(lost ? [`${lost} piece${lost === 1 ? '' : 's'} could not be loaded.`] : []),
+		...(fogProblem ? [fogProblem] : []),
+		...reasons
+	];
+	if (wrong.length) showWarning(`${added ? 'Scene loaded. ' : ''}${wrong.join(' ')}`);
+	else showAlert('Scene loaded.');
 }

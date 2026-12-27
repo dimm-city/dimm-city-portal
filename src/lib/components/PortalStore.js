@@ -5,8 +5,10 @@ import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
 import { nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
+import { inWords } from './refusals.js';
 import { rollParts, rollText } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
+import { getSessionValue, setSessionValue } from './StoreUtils.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -18,6 +20,9 @@ const CREDENTIALS_PREFIX = 'dc-portal:';
 const REJOIN_TIMEOUT_MS = 8000;
 /** How long a request to the hub waits for its answer before it is told the hub did not answer. */
 const ANSWER_MS = 30000;
+/** What a person is told of a change the hub did not answer, and of one it refused without a word. */
+const NO_ANSWER = 'No answer from the Portal. Check whether your change is there before you try again.';
+const NOT_DONE = 'That didn’t work. Try again.';
 const MAX_DICE_ROLLS = 50;
 const MAX_CHAT_MESSAGES = 100;
 /** A roll is shown when its dice settle, or after this long if they do not. */
@@ -50,6 +55,10 @@ export let sessionMode = writable('create');
 /** The session id from the invite link, used to prefill the form. Emptied once it is useless. */
 export const invitedPortalId = writable('');
 
+/** The session whose invite link this tab has copied, by its id: the host is asked to invite people only until then. */
+const INVITE_COPIED = 'dc-portal-invite-copied';
+export const inviteCopied = writable(getSessionValue(INVITE_COPIED));
+
 /** The origin invite links carry where it is not this page's own (a host at home plays on localhost, their friends do not); '' for this page's. Set by the page. */
 export const inviteOrigin = writable('');
 
@@ -62,7 +71,7 @@ export const invitedTable = writable({ id: '', name: '' });
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
 
-/** The hub's last error while the form is in join mode, shown at the Table ID field; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
+/** The hub's last error while the form is in join mode, shown at the Table ID field, or above an invited person's form; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
 
 /** The hub's refusal of the name typed in the form ('' when there is none), shown at the name field. Cleared by a new join and an edit of the name. */
@@ -70,6 +79,9 @@ export const nameRefusal = writable('');
 
 /** True while stored credentials are being tried after a page load. */
 export const rejoining = writable(false);
+
+/** True from a Create or a Join until the hub answers it, or the connection goes: the form sends no second one meanwhile. */
+export const entering = writable(false);
 
 /**
  * `offline`: the hub cannot be reached and the connection is retried. `refused`: the hub answered
@@ -507,7 +519,7 @@ function onConnect() {
 	if (id && !seat) onRejoinFailed({ sessionId: id });
 }
 
-/** Ask the hub the name of the table `id`; a table that has ended, or none, is told at the form's Table ID field. @param {string} id */
+/** Ask the hub the name of the table an invite link names; when it has ended, or there is none, the link is told not to work. @param {string} id */
 function askTableName(id) {
 	socket
 		?.timeout(ANSWER_MS)
@@ -516,7 +528,11 @@ function askTableName(id) {
 			(/** @type {{ ok?: boolean, name?: string, error?: string, retryAfterMs?: number }} */ answer) => {
 				if (get(invitedPortalId) !== id || get(sessionId)) return;
 				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name });
-				else if (answer?.error && answer.retryAfterMs === undefined) joinRefusal.set(answer.error);
+				else if (answer?.error && answer.retryAfterMs === undefined) {
+					// Nothing is behind the link: the person came by it and knows of no ID, so it is the link that is told
+					invitedPortalId.set('');
+					notice.set('This invite link no longer works. Ask the host for a new one.');
+				}
 			},
 			() => {}
 		);
@@ -572,6 +588,7 @@ function onConnectError(error) {
 function onDisconnect(reason) {
 	console.warn('Disconnected from the hub', reason);
 	leftId = ''; // an acknowledgement lost with the connection
+	entering.set(false); // and so is the answer to a Create or a Join
 	if (get(sessionId)) {
 		dropped = true;
 		clearTimeout(retryTimer); // the reconnect that follows is answered, and that answer sets the next one
@@ -598,18 +615,23 @@ function onSittingStarted(data) {
 	diceOptions.set(diceOptionsFor(data.ruleset));
 }
 
-/** @param {{ message: string, field?: string } | undefined} [error] */
+/** @param {{ message: string, field?: string, action?: string } | undefined} [error] */
 function onPortalError(error) {
+	if (error?.action === 'sendChat') return; // the answer to the message says it, in the chat (sendChat)
 	console.error('Error:', error?.message ?? 'unknown error');
+	entering.set(false);
 	// A refusal of the name typed is told at the name field.
 	if (!get(inSession) && error?.field === 'name' && error.message) {
 		nameRefusal.set(error.message);
 		if (inFlight.length) releaseRequest(inFlight[0]);
 		return;
 	}
-	// Every hub error in join mode, outside a session, is told at the Table ID field; any other error is a toast.
-	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) joinRefusal.set(error.message);
-	else toast.push(error?.message ?? 'unknown error', { classes: ['error'] });
+	// Every hub error in join mode, outside a session, is told in the form; any other error is a toast.
+	if (!get(inSession) && get(sessionMode) === 'join' && error?.message) {
+		joinRefusal.set(error.message);
+		// The table may have ended since the link was opened
+		if (get(invitedPortalId)) askTableName(get(invitedPortalId));
+	} else toast.push(error?.message ? inWords(error.message) : 'Something went wrong. Try again.', { classes: ['error'] });
 	// The hub answers a refused request with this: it releases that one request, nothing else.
 	if (inFlight.length) releaseRequest(inFlight[0]);
 }
@@ -682,6 +704,7 @@ function onSessionStarted(data) {
 	clearTimeout(rejoinTimer);
 	clearTimeout(retryTimer);
 	rejoining.set(false);
+	entering.set(false);
 
 	if (data.rejoined && leftId && data.sessionId === leftId) return; // the rejoin that raced the Leave, until the hub acknowledges it
 	if (leaving && data.rejoined) {
@@ -848,16 +871,16 @@ function onTargetRemoved(gone) {
 
 /**
  * A player showed their own sheet to the seats here now: it is drawn as it was then, until the page joins again.
- * @param {{ id: string, basics?: Record<string, any>, values?: Record<string, number>, rev?: number, sheet?: any }} shown
+ * @param {{ id: string, basics?: Record<string, any>, values?: Record<string, number>, rev?: number, sheet?: any, by?: string, at?: number }} shown
  */
 function onTargetShown(shown) {
 	if (!get(sessionId) || typeof shown?.id !== 'string') return;
-	const { id, values, rev, sheet } = shown;
-	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: true })));
+	const { id, values, rev, sheet, by, at } = shown;
+	targets.update((all) => all.map((t) => (t.id !== id || (t.values && !t.shown) ? t : { ...t, values, rev, sheet, shown: { by, at } })));
 	const own = get(targets).find((t) => t.id === id);
 	if (own?.mine) return; // the owner's panel already says it was shown
 	const name = nameOf(get(ruleSet)?.views?.participation, shown.basics ?? own?.basics);
-	toast.push(name ? `${name}'s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
+	toast.push(name ? `${name}\u2019s sheet was shown: it is under Characters.` : 'A player showed their sheet: it is under Characters.', {});
 }
 
 /**
@@ -896,15 +919,15 @@ export async function showSheet(target) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was shown.' };
 	try {
 		const result = await socket.timeout(10000).emitWithAck('targetShow', { target });
-		if (result?.ok) markShown(target, true);
-		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not show it.' };
+		if (result?.ok) markShown(target, result.at);
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'Your sheet could not be shown.' };
 	} catch {
-		return { ok: false, error: 'The connection dropped; it may or may not have been shown.' };
+		return { ok: false, error: NO_ANSWER };
 	}
 }
 
-/** Whether this seat's own sheet stands shown to the table (`shownToTable`, which the join payload carries too). @param {string} id @param {boolean} on */
-const markShown = (id, on) => targets.update((all) => all.map((t) => (t.id === id ? { ...t, shownToTable: on } : t)));
+/** Since when this seat's own sheet stands shown to the table (`shownToTable`, which the join payload carries too), if it does. @param {string} id @param {number|undefined} at */
+const markShown = (id, at) => targets.update((all) => all.map((t) => (t.id === id ? { ...t, shownToTable: at } : t)));
 
 /**
  * Hide this seat's own sheet it showed: the other seats drop their copy at once. Never rejects.
@@ -915,10 +938,10 @@ export async function hideSheet(target) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was hidden.' };
 	try {
 		const result = await socket.timeout(10000).emitWithAck('targetHide', { target });
-		if (result?.ok) markShown(target, false);
-		return result?.ok ? result : { ok: false, error: result?.error ?? 'The hub did not hide it.' };
+		if (result?.ok) markShown(target, undefined);
+		return result?.ok ? result : { ok: false, error: result?.error ?? 'Your sheet could not be hidden.' };
 	} catch {
-		return { ok: false, error: 'The connection dropped; it may or may not have been hidden.' };
+		return { ok: false, error: NO_ANSWER };
 	}
 }
 
@@ -928,7 +951,7 @@ export async function hideSheet(target) {
  * store has the change. Never rejects.
  * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
  * @param {Record<string, any>} fields
- * @returns {Promise<{ ok: boolean, error?: string }>}
+ * @returns {Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>}
  */
 async function changeItem(event, fields) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
@@ -936,9 +959,9 @@ async function changeItem(event, fields) {
 		const result = await socket.timeout(ANSWER_MS).emitWithAck(event, { op: randomId(), ...fence, ...fields });
 		if (result?.ok) return result;
 		// A rule set's refusal may name the input it is about: the form says it there.
-		return { ok: false, error: result?.error ?? 'The hub did not accept that.', ...(typeof result?.field === 'string' ? { field: result.field } : {}) };
+		return { ok: false, error: result?.error ? inWords(result.error) : NOT_DONE, ...(typeof result?.field === 'string' ? { field: result.field } : {}) };
 	} catch {
-		return { ok: false, error: 'The hub did not answer; the change may or may not have reached it.' };
+		return { ok: false, error: NO_ANSWER };
 	}
 }
 
@@ -956,9 +979,9 @@ export async function putPicture(blob) {
 	const file = randomId();
 	try {
 		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
-		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ?? 'The hub did not accept that picture.' };
+		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ? inWords(result.error) : 'That picture could not be used.' };
 	} catch {
-		return { ok: false, error: 'The hub did not answer; the picture may or may not have reached it.' };
+		return { ok: false, error: 'The picture may not have been sent. Look at the board before you try again.' };
 	}
 }
 
@@ -1052,18 +1075,19 @@ export const takeAction = (target, action, fields = {}) => changeItem('actionUse
 export const correctValues = (target, expect, set) => changeItem('valuesCorrect', { target, expect, set });
 
 /**
- * Send a chat message. Resolves true when the table has it, false when the hub refused it (too fast, the sitting paused) or gave no
- * answer: the caller keeps the text to send again. The refusal's words are shown by the hub's error, as before.
+ * Send a chat message. When the hub refused it (too fast, the sitting paused) or gave no answer, `error` says so and the caller keeps
+ * the text to send again. Never rejects.
  * @param {string} text
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ ok: boolean, error?: string }>}
  */
 export async function sendChat(text) {
-	if (!socket) return false;
+	if (!socket) return { ok: false, error: NOT_DONE };
 	// The same text sent again, after no answer, is the same message: the hub answers it once.
 	if (text !== chatPending.text) chatPending = { text, op: randomId() };
 	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text, op: chatPending.op }).catch(() => null);
-	if (answer?.ok === true) chatPending = { text: null, op: '' };
-	return answer?.ok === true;
+	if (answer?.ok !== true) return { ok: false, error: answer?.error ?? 'No answer from the Portal. Send it again.' };
+	chatPending = { text: null, op: '' };
+	return { ok: true };
 }
 /** The message last sent and not answered yet, with its operation id. @type {{ text: string|null, op: string }} */
 let chatPending = { text: null, op: '' };
@@ -1170,15 +1194,16 @@ function onSessionEnded(data) {
 	returnToForm(current, message);
 }
 
-/** @param {{ name: string, player: { name: string } }} sessionData */
+/** @param {{ name: string, player: { name: string }, ruleset?: string }} sessionData */
 export function handleCreateSession(sessionData) {
 	notice.set('');
-	// The table plays by the rule set the embedding page names (`config.ruleSet`), if the hub has it.
-	const asked = portalConfig.ruleSet ? { ...sessionData, ruleset: portalConfig.ruleSet } : sessionData;
+	// The table plays by the rule set the person picked, else the one the embedding page names (`config.ruleSet`), if the hub has it.
+	const asked = portalConfig.ruleSet ? { ruleset: portalConfig.ruleSet, ...sessionData } : sessionData;
+	const send = () => enter('createSession', asked);
 	if (leaving) {
-		afterLeave = () => socket?.emit('createSession', asked);
+		afterLeave = send;
 		connectAgain();
-	} else sendWhenConnected(() => socket?.emit('createSession', asked));
+	} else sendWhenConnected(send);
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
@@ -1198,7 +1223,13 @@ export function handleJoinSession(sessionData) {
 		socket?.disconnect().connect();
 		return;
 	}
-	sendWhenConnected(() => socket?.emit('joinSession', sessionData));
+	sendWhenConnected(() => enter('joinSession', sessionData));
+}
+
+/** Ask the hub for a seat; `entering` until it answers. @param {'createSession'|'joinSession'} event @param {Record<string, any>} asked */
+function enter(event, asked) {
+	entering.set(true);
+	socket?.emit(event, asked);
 }
 
 export function leaveSession() {
@@ -1234,7 +1265,7 @@ export function endSession() {
 async function sendEnd() {
 	const s = socket;
 	if (!s) return;
-	const answer = await s.timeout(ANSWER_MS).emitWithAck('endSession').catch(() => ({ ok: false, error: 'The hub did not answer; the session may not have ended.' }));
+	const answer = await s.timeout(ANSWER_MS).emitWithAck('endSession').catch(() => ({ ok: false, error: 'No answer. The session may still be running.' }));
 	if (answer?.ok === false) toast.push(answer.error ?? 'The session could not be ended.', { classes: ['error'] });
 }
 
@@ -1248,6 +1279,8 @@ export function copySessionUrl() {
 	const blocked = get(inviteBlocked);
 	if (blocked) return blocked();
 	const sessionUrl = getInviteUrl();
+	inviteCopied.set(get(sessionId));
+	setSessionValue(INVITE_COPIED, get(sessionId));
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
 	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
@@ -1299,7 +1332,7 @@ export function ownZ() {
 /** Called when this editor cannot catch up (the hub compacted past it, or restarted) and has to be rebuilt. @type {((message?: string) => void) | null} */
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
-const RESTARTED = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
+const RESTARTED = 'The Portal restarted. Check that your last change is there.';
 /** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
 let fence = { sitting: '', generation: '' };
 /**
@@ -1351,14 +1384,14 @@ export function setRebuildHandler(rebuild) {
 const outbox = createOutbox(async (payload) => {
 	const s = socket;
 	// `dropped` is true from the disconnect until the rejoin: the seat is not bound before that.
-	if (!s || !s.connected || dropped) throw new Error('Not connected to the hub.');
+	if (!s || !s.connected || dropped) throw new Error('You are offline.');
 	// emitWithAck rejects when the connection drops with the command sent and unanswered
 	// (socket.io-client's `_clearAcks`), so the outbox keeps the command for `resume()`.
 	const response = await s.emitWithAck('postCommand', payload);
 	// The hub's answer is passed on as it came, whatever fields it carries.
 	return response && typeof response.ok === 'boolean'
 		? response
-		: { ok: false, error: 'The hub sent an unexpected reply.' };
+		: { ok: false, error: 'Something went wrong. Reload the page.' };
 });
 
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
@@ -1802,9 +1835,9 @@ export async function changeFog(event, op, quiet = false) {
 	else {
 		try {
 			result = await (op ? socket.emitWithAck(event, op) : socket.emitWithAck(event));
-			if (!result?.ok) result = { ok: false, error: result?.error ?? 'The hub did not accept that.' };
+			if (!result?.ok) result = { ok: false, error: result?.error ? inWords(result.error) : NOT_DONE };
 		} catch {
-			result = { ok: false, lost: true, error: 'The connection dropped; the fog change may or may not have reached the hub.' };
+			result = { ok: false, lost: true, error: 'You were offline for a moment. Check the fog.' };
 		}
 	}
 	if (!result.ok && !quiet) toast.push(result.error ?? '', { classes: ['warning'] });

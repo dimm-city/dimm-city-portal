@@ -23,7 +23,7 @@ const storage = {
 test.use({ hubOptions: { ruleSets: [dimmCity], storage } });
 test.afterEach(() => Object.assign(control, { loadDelayMs: 0, failLoad: false, loads: 0 }));
 
-const RESTARTED = 'The table was loaded again on the server and the canvas was reloaded. A change that was not confirmed before that may be missing.';
+const RESTARTED = 'The Portal restarted. Check that your last change is there.';
 const restartToasts = async (page) => (await toasts(page)).filter((t) => t === RESTARTED).length;
 const connection = (page) => inApp(page, ({ m, g }) => g(m.connectionStatus));
 const built = (page) => expect.poll(() => inApp(page, ({ ed, g, m }) => !!ed && g(m.canvasCurrent))).toBe(true);
@@ -51,7 +51,7 @@ test('Leave table pressed while the restarted hub is loading the session leaves 
 	// The form shows at once, as connected as the socket is.
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	expect(await connection(ari)).toBe('connected');
-	await expect(ari.getByText('Cannot reach the server')).toHaveCount(0);
+	await expect(ari.getByText('Can’t reach the Portal.')).toHaveCount(0);
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	// The load ends: Ari's seat is gone for the host, and Ari is not back in.
 	await expect.poll(async () => (await state(host)).players.length, { timeout: 20_000 }).toBe(0);
@@ -121,7 +121,7 @@ test('Leave pressed while the page waits to retry a failed load leaves the seat 
 	await expect.poll(() => roster(host), { timeout: 10_000 }).toEqual([]);
 	// The page can create at once.
 	await ari.getByLabel('Table name').fill('Another');
-	await ari.getByRole('button', { name: 'Create', exact: true }).click();
+	await ari.getByRole('button', { name: 'Create table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
 });
 
@@ -142,7 +142,7 @@ test('Leave pressed while the retry is still connecting leaves the seat, and Cre
 	await expect.poll(() => connection(host), { timeout: 20_000 }).toBe('connected');
 	await expect.poll(() => roster(host), { timeout: 10_000 }).toEqual([]);
 	await ari.getByLabel('Table name').fill('Another');
-	await ari.getByRole('button', { name: 'Create', exact: true }).click();
+	await ari.getByRole('button', { name: 'Create table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession, { timeout: 10_000 }).toBe(true);
 });
 
@@ -225,7 +225,7 @@ test('Leave pressed while a retry is connecting and the load hangs: Create goes 
 	await expect(ari.locator('dialog[open]')).toHaveCount(0);
 	await ari.getByLabel('Table name').fill('Another');
 	const started = Date.now();
-	await ari.getByRole('button', { name: 'Create', exact: true }).click();
+	await ari.getByRole('button', { name: 'Create table' }).click();
 	await expect.poll(async () => (await state(ari)).inSession, { timeout: 30_000 }).toBe(true);
 	expect(Date.now() - started).toBeLessThan(6000);
 	const fns = app.hub.io.of('/')._fns;

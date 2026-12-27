@@ -123,10 +123,10 @@ async function dialogsClosed(page) {
 /** Create a session from the form already on the page, playing by `ruleSet` when named (the front page's pick). @param {import('@playwright/test').Page} page */
 export async function createIn(page, name, portal, ruleSet = undefined) {
 	await dialogsClosed(page);
-	if (ruleSet) await page.getByLabel('Rule set for a new table').selectOption(ruleSet);
+	if (ruleSet) await page.getByLabel('Rule set').selectOption(ruleSet);
 	if (name !== null) await page.getByLabel('Your name').fill(name);
 	await page.getByLabel('Table name').fill(portal);
-	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await page.getByRole('button', { name: 'Create table' }).click();
 	await editorReady(page);
 }
 
@@ -140,7 +140,7 @@ export async function joinSession(page, url, sessionId, name) {
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
 	if (name !== null) await page.getByLabel('Your name').fill(name);
-	await page.getByRole('button', { name: 'Join', exact: true }).click();
+	await page.getByRole('button', { name: 'Join table' }).click();
 	await editorReady(page);
 }
 
@@ -278,13 +278,13 @@ export const drawnPixels = (page) =>
 	}, canvasSelector);
 
 /**
- * A player places their token the way a user does: open the token menu, click the image.
+ * A player places their token the way a user does: open the token menu, press "Place my token".
  * Returns when the hub has told the player the token's id and the canvas shows it.
  * @param {import('@playwright/test').Page} page
  */
 export async function placeToken(page) {
 	await page.getByRole('button', { name: 'Player token' }).first().click();
-	await page.getByRole('button', { name: 'Player token' }).last().click();
+	await page.getByRole('button', { name: 'Place my token' }).click();
 	await expect
 		.poll(async () => {
 			const t = await tokenInfo(page);

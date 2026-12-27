@@ -1,4 +1,8 @@
 <script>
+	import { Button } from '@dimm-city/ui';
+	import { click } from '../attach.js';
+	import { player } from '../PortalStore.js';
+
 	/**
 	 * @type {{ tokens: import('./tokens.js').TokenController, hideDropdown: () => void }}
 	 */
@@ -15,40 +19,34 @@
 	}
 </script>
 
-<div class="token-selector-contianer">
-	<ul>
-		<li>
-			<button data-dc-focus onclick={place} title="Place your token, or select it if it is already placed">
-				<img src={$preview} alt="Player token" />
-			</button>
-		</li>
-		<li>
-			<button data-dc-focus class="choose" onclick={choose}>Choose image...</button>
-		</li>
-	</ul>
+<div class="token-selector">
+	<img src={$preview} alt="Your token" />
+	<div class="actions">
+		<!-- One token to a player: once it is on the board the button finds it there -->
+		<Button {...click(place)}>{$player?.tokenComponentId ? 'Select my token' : 'Place my token'}</Button>
+		<Button variant="outline" {...click(choose)}>Choose a picture</Button>
+	</div>
 </div>
 
 <style>
-	.token-selector-contianer ul li {
-		display: inline-block;
-		margin: var(--dc-space-sm);
+	.token-selector {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--dc-space-md);
+		padding: var(--dc-focus-room);
 	}
-	:global(:where(.portal-container) .toolbar-edgemenu-container .toolbar-edgemenu button:has(img)) {
-		border: none;
-		margin: 0;
-		background-color: var(--dc-surface-raised);
-	}
+	/* Beside the buttons on a phone too, smaller */
 	img {
-		max-height: 120px;
+		flex: 1 1 3rem;
+		min-width: 0;
+		max-width: 6rem;
+		aspect-ratio: 1;
+		object-fit: contain;
 	}
-
-	.token-selector-contianer {
-		width: 80svw;
-	}
-
-	:global(
-			:where(.portal-container) .editor-container .toolbar-edgemenu-container .toolbar-edgemenu:has(.token-selector-contianer)
-		) {
-		width: auto;
+	.actions {
+		display: grid;
+		justify-items: stretch;
+		gap: var(--dc-button-row-gap);
 	}
 </style>

@@ -21,7 +21,7 @@ test('the session ends while a player is reconnecting: on the form the page is c
 	const fns = app.hub.io.of('/')._fns;
 	fns.splice(fns.indexOf(slow), 1);
 	expect(await status(ari)).toMatchObject({ connection: 'connected', connected: true });
-	expect(await ari.locator('.notice').allTextContents()).not.toContain('Cannot reach the server. Retrying...');
+	await expect(ari.getByText('Can’t reach the Portal.')).toHaveCount(0);
 	// Ari is told on the form why the table is gone (a toast that the connection was lost is no longer shown: Minor 18)
 	await expect(ari.getByRole('status').filter({ hasText: 'You are no longer at that table; it may have ended.' })).toBeVisible();
 });
@@ -47,7 +47,7 @@ test('a page that opened an invitation and finds the portal gone after a restart
 	for (const route of stalled) await route.continue();
 
 	await expect(ari.getByText('You are no longer at that table; it may have ended. Create a new table or join another one.')).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await expect(ari.getByRole('button', { name: 'Create table' })).toBeVisible();
 	await expect(ari.getByText('You can join again')).toHaveCount(0);
 	await expect(ari.getByText('no longer valid')).toHaveCount(0);
 	expect((await state(ari)).inSession).toBe(false);

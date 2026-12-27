@@ -135,7 +135,7 @@ test('a page opened with a function that throws shows the form and the cannot-re
 	const page = await participant('ada');
 	await page.goto(app.url);
 	await signInWith(page, 'ada', 'throw');
-	await expect(page.getByText('Cannot reach the server. Retrying...')).toBeVisible();
+	await expect(page.getByText('Can’t reach the Portal. Trying again…')).toBeVisible();
 	await expect(page.getByText('refused the connection')).toHaveCount(0);
 	expect(await status(page)).toMatchObject({ connection: 'offline', connected: false, active: true });
 
@@ -146,13 +146,13 @@ test('a page opened with a function that throws shows the form and the cannot-re
 	try {
 		const handshakes = seen.length;
 		await page.getByLabel('Table name').fill('Friday Game');
-		await page.getByRole('button', { name: 'Create', exact: true }).click();
-		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await page.getByRole('button', { name: 'Create table' }).click();
+		await page.getByRole('button', { name: 'Create table' }).click();
 		const before = await calls(page);
 		await expect.poll(() => calls(page), { timeout: 20_000 }).toBeGreaterThan(before + 1);
 		expect(created).toBe(0);
 		expect(seen.length).toBe(handshakes);
-		await expect(page.getByText('Cannot reach the server. Retrying...')).toBeVisible();
+		await expect(page.getByText('Can’t reach the Portal. Trying again…')).toBeVisible();
 
 		await setMode(page, 'ok');
 		await expect.poll(async () => (await state(page)).inSession, { timeout: 20_000 }).toBe(true);

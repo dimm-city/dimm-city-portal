@@ -100,16 +100,15 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	// One list of the forms the owner may use; the keyboard alone: choose, type, Enter.
 	const actions = (page) => page.locator('[data-target="rook"]').getByLabel('Action', { exact: true });
 	await openPart(ana, 'Actions (3)');
-	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Pay another amount']);
+	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Use at another cost']);
 	await actions(ana).selectOption('Spend');
-	await expect(ana.getByText('Takes from your values for something no card\u2019s action covers.')).toBeVisible();
+	await expect(ana.getByText('For anything your cards don\u2019t cover.')).toBeVisible();
 	await ana.getByLabel('AP', { exact: true }).first().fill('1');
 	await ana.getByLabel('AP', { exact: true }).first().press('Enter');
 	await expect(value(ana, 'ap')).toHaveText('3');
 	await expect(value(host, 'ap')).toHaveText('3');
-	// The status line says what the command did, and stays until the character changes again.
-	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toBeVisible();
-	await expect(ana.getByRole('status').filter({ hasText: 'Spend: done.' })).toBeVisible();
+	// The status line under the name says what the command changed, and stays until the character changes again.
+	await expect(ana.getByRole('status').filter({ hasText: 'Rook lost 1 AP.' })).toBeVisible();
 
 	// A card's action, at the cost the copy gives it.
 	await ana.getByText('Abilities (1)').click();
@@ -136,7 +135,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await host.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(value(ana, 'dreamCredits')).toHaveText('3');
 	await expect(value(host, 'dreamCredits')).toHaveText('3');
-	await expect(ana.getByRole('status').filter({ hasText: 'done.' })).toHaveCount(0);
+	await expect(ana.getByRole('status').filter({ hasText: 'Rook lost' })).toHaveCount(0);
 	// The owner is told what the host did, once, in the rule set's words; the host who did it is not (M18)
 	await expect.poll(() => toasts(ana)).toContain('Rook: Awarded 2 Dream Credits. Note: a clever plan');
 	expect((await toasts(host)).filter((t) => t.includes('Awarded'))).toEqual([]);
@@ -241,7 +240,6 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	await openPart(host, 'Actions');
 
 	// Damage: what the Portal can check is said at the field and nothing is sent; then the HP is taken.
-	await expect(rook.getByText('Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.')).toBeVisible();
 	await rook.getByLabel('HP lost').fill('two');
 	await rook.getByRole('button', { name: 'Damage', exact: true }).click();
 	await expect(rook.getByText('Enter a whole number, 1 or more.')).toBeVisible();
@@ -255,16 +253,16 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	await actionsOf(host).selectOption('Change values');
 	const change = rook.locator('form[data-form="Change values"]');
 	await change.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(change.getByLabel('HP', { exact: true })).toHaveAccessibleDescription('Say what is awarded and how much.');
+	await expect(change.getByLabel('HP', { exact: true })).toHaveAccessibleDescription('Enter an amount.');
 	await expect(change.getByLabel('HP', { exact: true })).toBeFocused();
 	await change.getByLabel('AP', { exact: true }).fill('0');
 	await change.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Enter a whole number, 1 or more.');
+	await expect(change.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Enter 1 or more.');
 	await expect(change.getByLabel('AP', { exact: true })).toBeFocused();
 	await change.getByLabel('AP', { exact: true }).fill('1');
 	await change.getByRole('radio', { name: 'Take away' }).check();
 	await change.getByRole('button', { name: 'Take away', exact: true }).click();
-	await expect(change.getByLabel('Note')).toHaveAccessibleDescription('Say why in the note.');
+	await expect(change.getByLabel('Note')).toHaveAccessibleDescription(/Say why in the note\./);
 	await expect(change.getByLabel('Note')).toBeFocused();
 	await expect(change.locator(':scope > [role="alert"]')).toHaveCount(0);
 	await change.getByLabel('AP', { exact: true }).fill('');
@@ -305,7 +303,7 @@ test('the host acts on a sheet by picking: values up and down, damage, a card an
 	await rook.getByRole('button', { name: 'Remove Bleeding' }).click();
 	await expect(rook.getByText('Effects (1)')).toHaveCount(0);
 	await expect(rook.locator('[data-name]')).toBeFocused();
-	expect(await host.evaluate(() => window.__confirms)).toEqual(['Remove Ghost Step from Rook\u2019s sheet?', 'Remove Bleeding from Rook\u2019s sheet?']);
+	expect(await host.evaluate(() => window.__confirms)).toEqual(['It is taken off Rook\u2019s sheet.', 'It is taken off Rook\u2019s sheet.']);
 	// Gear with nothing to name it by has no Remove
 	await rook.getByText('Gear (1)').click();
 	await expect(rook.locator('[data-list="gear"] [data-remove]')).toHaveCount(0);
@@ -341,21 +339,22 @@ test('with no prepared card of the kind chosen, the card list says so in the rul
 	await expect(rook.getByText('Augs (1)')).toHaveCount(0);
 });
 
-test('the owner pays another amount for a card\u2019s action by choosing it, and a refusal is said in the form', async ({ participant, app }) => {
+test('the owner uses a card\u2019s action at another cost by choosing it, and a refusal is said at its field', async ({ participant, app }) => {
 	const links = await setUp(app, 't5');
 	const ana = await enter(participant, 'ana', links.ana);
 	await keepSent(ana);
 	const rook = ana.locator('[data-target="rook"]');
 	await openPart(ana, 'Actions');
-	await actionsOf(ana).selectOption('Pay another amount');
+	await actionsOf(ana).selectOption('Use at another cost');
 	await expect(rook.getByLabel('Card action').locator('option')).toHaveText(['Ghost Step: Step through', 'Ghost Step: Carry another', 'Ghost Step: Push through']);
 	await rook.getByLabel('Card action').selectOption({ label: 'Ghost Step: Carry another' });
 	await rook.getByLabel('AP', { exact: true }).fill('9');
 	await rook.getByLabel('Reason').fill('carried Ben too');
-	await rook.getByRole('button', { name: 'Pay', exact: true }).click();
-	await expect(rook.locator('form[data-form="Pay another amount"]').getByRole('alert')).toHaveText('Not enough AP: the spend is 9 and the character has 4.');
+	await rook.getByRole('button', { name: 'Use', exact: true }).click();
+	await expect(rook.getByLabel('AP', { exact: true })).toHaveAccessibleDescription('Not enough AP: the spend is 9 and the character has 4.');
+	await expect(rook.getByLabel('AP', { exact: true })).toBeFocused();
 	await rook.getByLabel('AP', { exact: true }).fill('1');
-	await rook.getByRole('button', { name: 'Pay', exact: true }).click();
+	await rook.getByRole('button', { name: 'Use', exact: true }).click();
 	await expect(value(ana, 'ap')).toHaveText('3');
 	expect((await sent(ana)).at(-1)).toEqual({ action: 'dimm-city/adjust-spend', ref: { abilityId: 'ab-207', revision: 3, actionId: 'act-2' }, input: { debit: { ap: 1 }, reason: 'carried Ben too' } });
 });

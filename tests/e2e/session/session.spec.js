@@ -167,7 +167,7 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 	]);
 	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
 	await expect.poll(async () => (await elements(host)).length).toBe(3);
-	expect((await toasts(host)).some((t) => /Loaded 3 items/.test(t))).toBe(true);
+	expect((await toasts(host)).includes('Scene loaded.')).toBe(true);
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, (await state(host)).sessionId, 'Bo');

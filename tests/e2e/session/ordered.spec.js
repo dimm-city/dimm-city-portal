@@ -88,8 +88,8 @@ test('changes made while offline are sent in order on return, once, with no relo
 	expect(mine.map((c) => c.data.commandType)).toEqual(['selection-tool-transform', 'selection-tool-transform']);
 	expect(mine.map((c) => c.seq)).toEqual([mine[0].seq, mine[0].seq + 1]);
 	expect(added.filter((c) => c.playerId !== ariId).map((c) => c.data.commandType)).toEqual(Array(3).fill('add-element'));
-	expect(await toasts(ari)).not.toContainEqual(expect.stringMatching(/reloaded|rebuilt/i));
-	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/reloaded|rebuilt/i));
+	expect(await toasts(ari)).not.toContainEqual(expect.stringMatching(/undone|while you were away/i));
+	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/undone|while you were away/i));
 });
 
 test('a connection closed in the same tick as an action loses nothing and doubles nothing', async ({
@@ -115,7 +115,7 @@ test('a connection closed in the same tick as an action loses nothing and double
 	}
 	const ids = (await elements(ari)).map((e) => e.id);
 	expect(new Set(ids).size).toBe(ids.length);
-	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/reloaded|rebuilt/i));
+	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/undone|while you were away/i));
 });
 
 test('an editor the hub has forgotten is rebuilt once, told, and works again', async ({ participant, app }) => {
@@ -143,7 +143,7 @@ test('an editor the hub has forgotten is rebuilt once, told, and works again', a
 	// The next stroke is refused as out of sequence: the editor is rebuilt, not just undone.
 	const logged = (await hubLog(host)).length;
 	await drag(host, stroke(5));
-	await expect.poll(async () => (await toasts(host)).some((t) => /not accepted/.test(t)), { timeout: 15_000 }).toBe(true);
+	await expect.poll(async () => (await toasts(host)).some((t) => / undone\.$/.test(t)), { timeout: 15_000 }).toBe(true);
 	await expect.poll(() => inApp(host, () => window.__editors.length - 1)).toBe(1);
 	expect((await hubLog(host)).length).toBe(logged);
 	await expectSameCanvas([host, ari], 17);
@@ -153,7 +153,7 @@ test('an editor the hub has forgotten is rebuilt once, told, and works again', a
 	await expectSameCanvas([host, ari], 18);
 	expect((await hubLog(host)).length).toBe(logged + 1);
 	expect(await inApp(host, () => window.__editors.length - 1)).toBe(1);
-	expect((await toasts(host)).filter((t) => /not accepted/.test(t))).toHaveLength(1);
+	expect((await toasts(host)).filter((t) => / undone\.$/.test(t))).toHaveLength(1);
 });
 
 test('commands the hub never received are sent again in order, once each, after every cut', async ({
@@ -181,7 +181,7 @@ test('commands the hub never received are sent again in order, once each, after 
 	const added = (await hubLog(host)).slice(logged);
 	expect(added.map((c) => c.data.data.elemData.id)).toEqual(['n1', 'n2', 'n3']);
 	expect(added.map((c) => c.seq)).toEqual([added[0].seq, added[0].seq + 1, added[0].seq + 2]);
-	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/reloaded|rebuilt|not accepted/i));
+	expect(await toasts(host)).not.toContainEqual(expect.stringMatching(/undone|while you were away/i));
 });
 
 test('a change over the byte limit but under it in characters is refused on the client, never sent, and sync goes on', async ({
@@ -232,8 +232,8 @@ test('loading a scene: one element the hub refuses inside a union does not take 
 		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded \d+/.test(t)), { timeout: 30_000 }).toBe(true);
-	expect((await toasts(host)).filter((t) => /^Loaded/.test(t))).toEqual(['Loaded 11 items.']);
+	await expect.poll(async () => (await toasts(host)).some((t) => /^Scene loaded/.test(t)), { timeout: 30_000 }).toBe(true);
+	expect((await toasts(host)).filter((t) => /^Scene loaded/.test(t))).toEqual(['Scene loaded.']);
 	// The scene's 11 and Ari's token, placed on the loaded scene (M16)
 	await expectSameCanvas([host, ari], 12);
 });

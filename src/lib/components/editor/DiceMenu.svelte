@@ -5,24 +5,30 @@
 	import { rollText } from '../rolls.js';
 	let { hideDropdown } = $props();
 
-	// The common dice, with how many of them: the hub rolls 1 to 50 at once
-	const plain = $derived($diceOptions === PLAIN_DICE);
-	const COUNTS = Array.from({ length: 50 }, (_, i) => String(i + 1));
-	let count = $state('1');
-	// A whole number added to the dice (the hub takes -1000 to +1000); a rule set's rolls take none
+	// The common dice, with how many of them and a whole number added to the total, in the hub's limits; a rule set's rolls take neither
+	const MAX_COUNT = 50;
 	const MAX_MODIFIER = 1000;
+	const plain = $derived($diceOptions === PLAIN_DICE);
+	let count = $state('1');
 	let modifier = $state('');
-	const added = $derived(modifier.trim() === '' ? 0 : /^[+-]?\d{1,4}$/.test(modifier.trim()) ? parseInt(modifier.trim(), 10) : NaN);
+	let countError = $state('');
 	let modifierError = $state('');
-	const written = $derived(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER && added !== 0 ? `${added > 0 ? '+' : ''}${added}` : '');
+	/** What was typed as a whole number in a range, NaN when it is not one. @param {string} typed @param {number} min @param {number} max */
+	const whole = (typed, min, max) => {
+		const n = /^[+-]?\d+$/.test(typed.trim()) ? Number(typed) : NaN;
+		return n >= min && n <= max ? n : NaN;
+	};
+	const dice = $derived(whole(count, 1, MAX_COUNT));
+	const added = $derived(modifier.trim() === '' ? 0 : whole(modifier, -MAX_MODIFIER, MAX_MODIFIER));
 	/** @param {string} value */
-	const expressionOf = (value) => (plain ? `${count}${value.slice(value.indexOf('d'))}${written}` : value);
+	const expressionOf = (value) => (plain ? `${dice || 1}${value.slice(value.indexOf('d'))}${added ? `${added > 0 ? '+' : ''}${added}` : ''}` : value);
 
 	/** @param {string} value */
 	function roll(value) {
-		if (plain && !(Number.isFinite(added) && Math.abs(added) <= MAX_MODIFIER)) {
-			modifierError = `Enter a whole number from -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.`;
-			return;
+		if (plain) {
+			countError = Number.isNaN(dice) ? `Enter 1 to ${MAX_COUNT}.` : '';
+			modifierError = Number.isNaN(added) ? `Enter -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.` : '';
+			if (countError || modifierError) return;
 		}
 		requestDiceRoll(value);
 		hideDropdown?.();
@@ -30,25 +36,14 @@
 </script>
 
 <div class="dice-menu" data-dc-focus-room>
-	<h4>Roll dice</h4>
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
 	{#if plain}
-		<Field label="How many dice" control="select" value={count} onchange={(v) => (count = v)}>
-			{#each COUNTS as n (n)}<option value={n}>{n}</option>{/each}
-		</Field>
-		<Field
-			label="Modifier"
-			hint="A whole number added to the total, such as 3 or -1."
-			autocomplete="off"
-			value={modifier}
-			error={modifierError}
-			oninput={(v) => {
-				modifier = v;
-				modifierError = '';
-			}}
-		/>
+		<div class="fields">
+			<Field label="How many dice" type="number" autocomplete="off" bind:value={() => count, (v) => (count = String(v ?? ''))} error={countError} oninput={() => (countError = '')} />
+			<Field label="Modifier" hint="Added to the total" type="number" autocomplete="off" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} error={modifierError} oninput={() => (modifierError = '')} />
+		</div>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
@@ -57,7 +52,10 @@
 			</li>
 		{/each}
 	</ul>
-	<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
+	<div class="recent">
+		<h2>Recent rolls</h2>
+		<p class="status" role="status">{$rollBusy ? 'Rolling…' : ''}</p>
+	</div>
 	<ol class="rolls" aria-label="Recent rolls">
 		{#each $diceRolls as r (r.key)}
 			<li>{rollText(r)}</li>
@@ -80,14 +78,23 @@
 		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */
 		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
 	}
-	h4 {
-		margin: 0 0 var(--dc-space-sm);
-	}
 	ul,
 	ol {
 		list-style: none;
 		margin: 0;
 		padding: 0;
+	}
+	.pending {
+		margin: 0 0 var(--dc-space-md);
+		color: var(--dc-accent);
+	}
+	/* Side by side where both fit */
+	.fields {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+		align-items: start;
+		gap: var(--dc-space-md);
+		margin-bottom: var(--dc-space-md);
 	}
 	.choices {
 		display: flex;
@@ -95,24 +102,25 @@
 		gap: var(--dc-button-row-gap);
 		/* The library's own knob for a narrow row */
 		--dc-button-padding-inline: var(--dc-space-md);
-		margin-bottom: var(--dc-space-sm);
+	}
+	.recent {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		margin-block: var(--dc-space-md) var(--dc-space-xs);
+	}
+	h2 {
+		font: var(--dc-type-subheading);
 	}
 	.status {
-		height: 1.25rem; /* the same with and without text, so nothing jumps */
-		line-height: 1.25rem;
-		margin: 0 0 var(--dc-space-xs);
 		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
-	}
-	.pending {
-		margin: 0 0 var(--dc-space-sm);
-		color: var(--dc-accent);
 	}
 	/* No scroll box of its own: a list cut off inside the menu, which scrolls as a whole, hid its last
 	   lines */
 	.rolls {
 		font: var(--dc-type-small);
-		border-top: var(--border-width) solid var(--dc-border);
+		border-top: var(--dc-hairline-width) solid var(--dc-border);
 	}
 	.rolls li {
 		padding-block: var(--dc-space-xs);

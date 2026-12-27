@@ -92,13 +92,8 @@
     font: var(--dc-type-heading);
 }
 
-:where(.portal-container) h1 > small {
-    /* The line above a title ("Welcome to the"): the library's lead role, larger than the body text */
-    display: block;
-    font: var(--dc-type-lead);
-    letter-spacing: normal;
-    word-spacing: normal;
-    text-transform: none;
+:where(.portal-container) small {
+    font: var(--dc-type-small);
 }
 
 :where(.portal-container) a {
@@ -143,4 +138,17 @@
     .portal-container .table-panels [data-panel] {
         background: Canvas;
     }
+}
+
+/* A Fold in an open Fold keeps its own arrow: the library hides the shut mark of every Fold inside an open one */
+.portal-container [data-dc='fold'] [data-dc='fold']:not([open]) > summary [data-dc-mark='chevron']:first-child {
+    display: block;
+}
+
+/* One of several is a round mark, as a radio button's: the library draws the square tick box of a switch there */
+.portal-container [data-dc='pick'] {
+    --dc-pick-check-shape: circle(30%);
+}
+.portal-container [data-dc='pick'] .dc-pick__mark {
+    border-radius: 50%;
 }

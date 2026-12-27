@@ -17,7 +17,7 @@ export default async function globalSetup() {
 		await page.goto(app.url);
 		await page.getByLabel('Your name').fill('Warm');
 		await page.getByLabel('Table name').fill('Warm up');
-		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await page.getByRole('button', { name: 'Create table' }).click();
 		await page.locator(editorSelector).waitFor();
 		await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 		await page.getByRole('button', { name: '1d20', exact: true }).click();

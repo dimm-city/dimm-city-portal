@@ -43,6 +43,8 @@ let labelLook = null;
 export function drawTokenLabelsAs(element) {
 	labelLook = element;
 	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw())];
+	// A canvas draws in another face, and does not draw again, when a font has yet to load: the first name asks for it here
+	document.fonts.load(getComputedStyle(element).font).then(() => labelLook === element && redraw());
 	return () => {
 		stops.forEach((stop) => stop());
 		if (labelLook === element) labelLook = null;

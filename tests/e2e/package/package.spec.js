@@ -32,10 +32,10 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.length, who).toBeGreaterThan(5);
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
-	// The library's dialog draws its own close mark; the chat panel's close button is from the sprite
-	await host.getByRole('button', { name: 'Close', exact: true }).click();
+	// The component library draws its own marks; the chat panel's Send is from the sprite
+	await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 	await host.getByRole('button', { name: /^Chat/ }).click();
-	await expect(host.locator('.chat-panel .close use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#x');
+	await expect(host.locator('.chat-panel use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#send');
 });
 
 /** A portal toast, pushed as the Portal's own code pushes one (the form's errors are told at its fields). @param {import('@playwright/test').Page} page */
@@ -61,7 +61,7 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 	await guest.goto(`${app.url}/?mode=join`);
 	await guest.getByLabel('Your name').fill('Dana');
 	await guest.getByLabel('Table ID').fill('no-such-session');
-	await guest.getByRole('button', { name: 'Join', exact: true }).click();
+	await guest.getByRole('button', { name: 'Join table' }).click();
 	const field = guest.getByLabel('Table ID');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
@@ -70,17 +70,17 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
 });
 
-test('the invite link of a table that has ended says so, not that no table has its ID', async ({ participant, app }) => {
+test('the invite link of a table that has ended says so at once, with the way on', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Last week');
 	await chooseEntry(host, 'End session');
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join&session=${id}`);
-	await guest.getByLabel('Your name').fill('Ari');
-	await guest.getByRole('button', { name: 'Join', exact: true }).click();
-	await expect(guest.getByRole('alert').filter({ hasText: 'That table has ended.' })).toBeVisible();
-	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toHaveCount(0);
+	await expect(guest.getByRole('status').filter({ hasText: 'This invite link no longer works. Ask the host for a new one.' })).toBeVisible();
+	await expect(guest.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+	// The link leads nowhere, but another table can be joined from here
+	await expect(guest.getByLabel('Table ID')).toHaveValue('');
 });
 
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
@@ -117,28 +117,32 @@ test('the portal paints its own background, so its text is readable on any host 
 });
 
 for (const width of [1100, 375]) {
-	test(`the 3D dice cover the whole portal in a session, at ${width} px`, async ({ participant, app }) => {
+	test(`the 3D dice have the whole portal under the toolbar, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
 		await host.getByRole('button', { name: width < 600 ? 'Dice' : 'Roll dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
-		const size = (page) =>
-			page.evaluate(() => {
+		const boxes = () =>
+			host.evaluate(() => {
 				const canvas = document.querySelector('.dice-container canvas');
-				const portal = document.querySelector('.portal-container:not(body)').getBoundingClientRect();
-				if (!canvas) return null;
-				// The element is scaled down while the dice rest, so read the canvas's own size.
-				return { canvas: [canvas.width, canvas.height], portal: [portal.width, portal.height] };
+				const edges = (selector) => {
+					const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect();
+					return { left, right, top, bottom };
+				};
+				const layer = edges('.dice-container');
+				return {
+					// The box is sized from its container when the roll starts.
+					fits: !!canvas && Math.abs(canvas.width - (layer.right - layer.left)) < 3 && Math.abs(canvas.height - (layer.bottom - layer.top)) < 3,
+					layer,
+					portal: edges('.portal-container:not(body)'),
+					toolbar: edges('.toolbar-root')
+				};
 			});
-		// The box is sized from its container when the roll starts.
-		await expect
-			.poll(async () => {
-				const now = await size(host);
-				return now && Math.max(Math.abs(now.canvas[0] - now.portal[0]), Math.abs(now.canvas[1] - now.portal[1]));
-			})
-			.toBeLessThan(3);
-		const { portal } = await size(host);
-		expect(portal[1]).toBeGreaterThan(700);
+		await expect.poll(async () => (await boxes()).fits).toBe(true);
+		const { layer, portal, toolbar } = await boxes();
+		expect({ left: layer.left, right: layer.right, bottom: layer.bottom }).toEqual({ left: portal.left, right: portal.right, bottom: portal.bottom });
+		expect(layer.top).toBeGreaterThanOrEqual(toolbar.bottom);
+		expect(layer.bottom - layer.top).toBeGreaterThan(600);
 	});
 }
 
@@ -344,7 +348,7 @@ test('the package entry exports invitedPortalId, and it cannot be set', async ({
 	const id = await createSession(await participant('host'), app.url, 'Dana', 'Friday');
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect(guest.getByText('You are invited to this table.')).toBeVisible();
+	await expect(guest.getByRole('heading', { name: 'Join a table' })).toBeVisible();
 	const seen = await guest.evaluate(async () => {
 		const entry = await import(/* @vite-ignore */ '/src/lib/index.js');
 		let value;

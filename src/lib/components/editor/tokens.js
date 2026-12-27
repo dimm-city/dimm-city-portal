@@ -1,4 +1,4 @@
-import { Erase, ImageComponent, Mat33, SelectionTool, Vec2, uniteCommands } from 'js-draw';
+import { Erase, ImageComponent, Mat33, Rect2, SelectionTool, Vec2, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
 import { player, players, putPicture } from '../PortalStore.js';
@@ -19,6 +19,9 @@ const MIN_PLACED_SIDE = 24;
 const TOKEN_WAIT_MS = 2500;
 /** How many spots along the top of the board a token placed on joining tries before it stands on another. */
 const MAX_SPOTS = 10;
+/** Where a token the player places is tried, in steps of a little over its own size from the middle of their view, the nearest first. */
+const STEPS = [0, 1, -1, 2, -2, 3, -3];
+const SPOTS = STEPS.flatMap((y) => STEPS.map((x) => ({ x: x * 1.15, y: y * 1.15 }))).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
 
 /**
  * Is `src` something an <img> can load? A page's `player.token.src` is used only when it is.
@@ -57,9 +60,9 @@ function loadImage(src) {
 		image.crossOrigin = 'anonymous'; // Keeps the canvas untainted so it can be read back.
 		image.onload = () => {
 			if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
-			else reject(new Error('The image has no size.'));
+			else reject(new Error('That picture is empty.'));
 		};
-		image.onerror = () => reject(new Error('The image could not be loaded.'));
+		image.onerror = () => reject(new Error('That picture could not be loaded.'));
 		image.src = src;
 	});
 }
@@ -76,7 +79,7 @@ export async function downscaleImage(src) {
 	canvas.width = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalWidth * scale));
 	canvas.height = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalHeight * scale));
 	const context = canvas.getContext('2d');
-	if (!context) throw new Error('Could not prepare the image.');
+	if (!context) throw new Error('That picture could not be used.');
 	context.drawImage(image, 0, 0, canvas.width, canvas.height);
 	return canvas.toDataURL('image/png');
 }
@@ -206,19 +209,33 @@ export class TokenController {
 		try {
 			const comp = await this.#makeComponent();
 			if (!comp || this.getToken()) return;
-			// Where the others' tokens stand, so this one is put beside them
-			const others = get(players)
-				.map((p) => (typeof p.tokenComponentId === 'string' ? this.editor.image.lookupElement(p.tokenComponentId)?.getBBox() : null))
-				.filter((box) => !!box);
+			const others = this.#others();
 			const bbox = comp.getBBox();
 			const side = Math.max(bbox.width, bbox.height) * this.#scaleOf(comp);
 			let at = board.topLeft.plus(Vec2.of(side / 2, side / 2));
-			for (let tries = 0; tries < MAX_SPOTS && others.some((box) => box?.containsPoint(at)); tries++) at = at.plus(Vec2.of(side * 1.25, 0));
+			for (let tries = 0; tries < MAX_SPOTS && others.some((box) => box.containsPoint(at)); tries++) at = at.plus(Vec2.of(side * 1.25, 0));
 			this.pendingId = comp.getId();
 			await this.editor.dispatch(this.#placement(comp, at));
 		} finally {
 			this.busy = false;
 		}
+	}
+
+	/** Where the other players' tokens stand: a new one is put beside them. */
+	#others() {
+		return get(players).flatMap((p) => {
+			const token = typeof p.tokenComponentId === 'string' ? this.editor.image.lookupElement(p.tokenComponentId) : null;
+			return token ? [token.getBBox()] : [];
+		});
+	}
+
+	/** The middle of the player's view, or the spot nearest to it that no other token stands on. @param {SafeImageComponent} comp */
+	#freeSpot(comp) {
+		const size = comp.getBBox().size.times(this.#scaleOf(comp));
+		const middle = this.editor.viewport.visibleRect.center;
+		const others = this.#others();
+		const spots = SPOTS.map((s) => middle.plus(Vec2.of(s.x * size.x, s.y * size.y)));
+		return spots.find((at) => !others.some((box) => box.intersects(Rect2.fromCorners(at.minus(size.times(0.5)), at.plus(size.times(0.5)))))) ?? middle;
 	}
 
 	/**
@@ -230,14 +247,14 @@ export class TokenController {
 		if (!file) return false;
 		if (this.busy) return false;
 		if (!file.type.startsWith('image/') || file.size > MAX_FILE_BYTES) {
-			showError('Choose an image file smaller than 20 MB.');
+			showError('Choose a picture smaller than 20 MB.');
 			return false;
 		}
 		let url;
 		try {
 			url = await downscaleImage(await readAsDataUrl(file));
 		} catch (e) {
-			showError(e instanceof Error ? e.message : 'That image could not be used.');
+			showError(e instanceof Error ? e.message : 'That picture could not be used.');
 			return false;
 		}
 		setLocalValue(TOKEN_STORAGE_KEY, url);
@@ -257,7 +274,7 @@ export class TokenController {
 	async #place(replacing = null) {
 		const comp = await this.#makeComponent();
 		if (!comp) return;
-		const at = replacing ? replacing.getBBox().center : undefined;
+		const at = replacing ? replacing.getBBox().center : this.#freeSpot(comp);
 		const commands = [];
 		if (replacing) commands.push(new Erase([replacing]));
 		commands.push(this.#placement(comp, at));
@@ -278,16 +295,16 @@ export class TokenController {
 		} catch (e) {
 			console.warn('Token image failed to load, using the placeholder', wanted.slice(0, 80), e);
 			if (wanted === placeholder) {
-				showError('The token image could not be loaded.');
+				showError('Your token’s picture could not be loaded.');
 				return null;
 			}
 			try {
 				url = await downscaleImage(placeholder);
 			} catch {
-				showError('The token image could not be loaded.');
+				showError('Your token’s picture could not be loaded.');
 				return null;
 			}
-			showWarning('Your token image could not be loaded; using a placeholder.');
+			showWarning('Your token’s picture could not be loaded, so it has the plain one.');
 		}
 		// A picture on the board is a file of the table, put first and then named by its id (`file:<id>`), never carried in the command.
 		let file = this.putFiles.get(url);
@@ -318,16 +335,14 @@ export class TokenController {
 	}
 
 	/**
-	 * Add the component, then move and scale it so it sits at `at` (default: the middle of the view)
-	 * at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
+	 * Add the component, then move and scale it so it sits at `at` at a modest size. This is the "union of add-element then transform-element" shape the hub accepts.
 	 * @param {SafeImageComponent} comp
-	 * @param {import('js-draw').Vec2} [at]
+	 * @param {import('js-draw').Vec2} at
 	 */
 	#placement(comp, at) {
 		const bbox = comp.getBBox();
 		const scale = this.#scaleOf(comp);
-		const target = at ?? this.editor.viewport.visibleRect.center;
-		const transform = Mat33.translation(target.minus(bbox.center)).rightMul(
+		const transform = Mat33.translation(at.minus(bbox.center)).rightMul(
 			Mat33.scaling2D(scale, bbox.center)
 		);
 		return uniteCommands([this.editor.image.addElement(comp), comp.transformBy(transform)], {

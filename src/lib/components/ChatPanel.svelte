@@ -1,8 +1,11 @@
 <script>
 	import { onMount, tick } from 'svelte';
 	import { Field } from '@dimm-city/ui';
-	import { attach } from './attach.js';
+	import { X } from '@dimm-city/ui/icons';
+	import { IconButton } from '@dimm-city/ui/game';
+	import { attach, click } from './attach.js';
 	import { assetUrl } from './assets.js';
+	import { timeOf } from './time.js';
 	import { chatAnnouncement, chatMessages, chatOpen, chatUnread, connectionStatus, playStopped, player, sendChat, sittingEnded } from './PortalStore.js';
 
 	const MAX_LENGTH = 500;
@@ -12,15 +15,11 @@
 	let input = $state();
 	/** @type {HTMLElement | undefined} */
 	let log = $state();
-	const offline = $derived($connectionStatus !== 'connected');
-	/** Why nothing can be sent now, '' when it can. */
-	const closed = $derived(
-		offline
-			? 'You are offline. Messages cannot be sent until the connection is back.'
-			: $playStopped
-				? `Messages cannot be sent until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.`
-				: ''
-	);
+	/** Why the last message was refused, until the text is changed. */
+	let refused = $state('');
+	/** Nothing can be sent now: the table's own notice says why while the connection is out, the hint below while play stands still. */
+	const closed = $derived($connectionStatus !== 'connected' || $playStopped);
+	const waits = $derived($playStopped ? `Messages wait until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.` : undefined);
 
 	// Opening the panel reads what came in while it was closed.
 	onMount(() => {
@@ -42,31 +41,29 @@
 		event.preventDefault();
 		if (closed || !text.trim()) return;
 		const sent = text;
-		text = '';
+		text = refused = '';
 		input?.focus();
 		// A message the hub refuses (sent too fast, the sitting paused) comes back to the box to send again, after what is there:
 		// nothing typed is lost.
-		if (!(await sendChat(sent))) text = text ? `${text} ${sent}` : sent;
+		const answer = await sendChat(sent);
+		if (answer.ok) return;
+		text = text ? `${text} ${sent}` : sent;
+		refused = answer.error ?? '';
 	}
 
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {
 		if (event.key === 'Escape') chatOpen.set(false);
 	}
-
-	/** @param {number} at */
-	const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
+
+{#snippet plane()}<svg fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg>{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="chat-panel" aria-label="Chat" onkeydown={keydown}>
 	<header>
-		<h4>Chat</h4>
-		<button data-dc-focus type="button" class="close" aria-label="Close chat" onclick={() => chatOpen.set(false)}>
-			<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
-				><use href="{assetUrl('/assets/bootstrap-icons.svg')}#x" /></svg
-			>
-		</button>
+		<h2>Chat</h2>
+		<IconButton label="Close chat" {...click(() => chatOpen.set(false))}><X /></IconButton>
 	</header>
 	<!-- A log the keyboard can scroll (it takes the focus), holding a list of the messages -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -75,7 +72,7 @@
 			{#each $chatMessages as message (message.id)}
 				<li class:own={message.playerId === $player?.id}>
 					<span class="who">{message.playerName}</span>
-					<time datetime={new Date(message.at).toISOString()}>{time(message.at)}</time>
+					<time datetime={new Date(message.at).toISOString()}>{timeOf(message.at)}</time>
 					<p>{message.text}</p>
 				</li>
 			{:else}
@@ -90,21 +87,19 @@
 			autocomplete="off"
 			maxlength={MAX_LENGTH}
 			bind:value={text}
-			disabled={!!closed}
-			placeholder={offline ? 'Offline: reconnecting' : ''}
+			disabled={closed}
+			hint={waits}
+			error={refused}
+			oninput={() => (refused = '')}
 			{...attach((/** @type {HTMLInputElement} */ el) => {
 				input = el;
 			})}
 		>
 			{#snippet beside()}
-				<button data-dc-focus type="submit" class="send" aria-label="Send" disabled={!!closed}>
-					<svg class="bi" width="1em" height="1em" fill="currentColor" aria-hidden="true"
-						><use href="{assetUrl('/assets/bootstrap-icons.svg')}#send" /></svg
-					>
-				</button>
+				{#if closed}<IconButton label="Send" none>{@render plane()}</IconButton>
+				{:else}<IconButton label="Send" type="submit">{@render plane()}</IconButton>{/if}
 			{/snippet}
 		</Field>
-		{#if closed}<small role="status">{closed}</small>{/if}
 	</form>
 </section>
 
@@ -122,7 +117,7 @@
 		display: flex;
 		flex-direction: column;
 		background: var(--dc-surface-raised);
-		border: 1px solid var(--dc-text-strong);
+		border: var(--dc-hairline-width) solid var(--dc-border-strong);
 		border-radius: var(--dc-card-radius);
 		color: var(--dc-text-body);
 	}
@@ -139,19 +134,10 @@
 		justify-content: space-between;
 		align-items: center;
 		padding: var(--dc-space-xs) var(--dc-space-sm);
-		border-bottom: 1px solid var(--dc-text-strong);
+		border-bottom: var(--dc-hairline-width) solid var(--dc-border);
 	}
-	/* Close and Send are 44 px targets */
-	.close,
-	.send {
-		display: inline-grid;
-		place-items: center;
-		min-width: 44px;
-		min-height: 44px;
-	}
-	.close {
-		color: var(--dc-link);
-		font-size: 1.25rem;
+	h2 {
+		font: var(--dc-type-subheading);
 	}
 	.messages {
 		flex: 1;
@@ -169,7 +155,7 @@
 	}
 	.who {
 		overflow-wrap: anywhere;
-		font-weight: 600;
+		font-weight: bold;
 		color: var(--dc-accent);
 	}
 	.own .who {
@@ -189,19 +175,7 @@
 	}
 	form {
 		padding: var(--dc-space-sm);
-		border-top: 1px solid var(--dc-text-strong);
-	}
-	.send {
-		color: var(--dc-link);
-		font-size: 1.25rem;
-	}
-	button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-	small {
-		display: block;
-		margin-top: var(--dc-space-xs);
+		border-top: var(--dc-hairline-width) solid var(--dc-border);
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates:
 	   the panel is see-through over the drawing */

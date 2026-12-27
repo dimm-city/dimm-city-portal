@@ -39,7 +39,7 @@ for (const width of [375, 700, 1100, 1280]) {
 
 		const ari = await participant('ari', { viewport });
 		await ari.goto(`${app.url}/?mode=join&session=${id}`);
-		await expectFormFits(ari, 'Join Friday Game');
+		await expectFormFits(ari, 'Join a table');
 		await joinIn(ari, 'Ari');
 		await expectFits(ari);
 	});
@@ -58,7 +58,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	// The player list: the entry is inside its box, and the whole name is in it.
 	// The toolbar button has no name at this width, so the store opens the list.
 	await inApp(ari, ({ m }) => m.showPlayerList.set(true));
-	const entry = ari.locator('.roster li', { hasText: name });
+	const entry = ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem').filter({ hasText: name });
 	await expect(entry).toBeVisible();
 	const listed = await entry.evaluate((li) => ({
 		over: li.scrollWidth - li.clientWidth,
@@ -142,7 +142,7 @@ test('at 320 px wide the create form and the join form fit the window', async ({
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport });
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
-	await expectFormFits(ari, 'Join Friday Game');
+	await expectFormFits(ari, 'Join a table');
 });
 
 test('a wrapped heading has room: the title\'s lines stand clear of each other at every width', async ({ participant, app }) => {
@@ -437,7 +437,7 @@ test('at 1440 px and twice the text size the dice and fog menus fit js-draw\'s p
 			return r.left >= panel.left && r.right <= panel.right;
 		});
 		expect(fits, menu).toBe(true);
-		await page.locator('.toolbar-edgemenu > button.drag-elem').click();
+		await page.keyboard.press('Escape');
 		await expect(page.locator(menu)).toBeHidden();
 	}
 });
@@ -478,8 +478,9 @@ test('on a 1440 px window a tool’s menu opens under the toolbar, at the end wh
 			return box.y >= toolbarBottom && box.y < toolbarBottom + 40 && box.x + box.width > 1440 - 48;
 		})
 		.toBe(true);
-	// The drag handle still closes it
-	await page.locator('.toolbar-edgemenu > button.drag-elem').click();
+	// A mouse closes it with the tool's own button: the handle is for a finger
+	expect((await page.locator('.toolbar-edgemenu > button.drag-elem').boundingBox()).height).toBeLessThan(2);
+	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await expect(page.locator('.dice-menu')).toBeHidden();
 });
 

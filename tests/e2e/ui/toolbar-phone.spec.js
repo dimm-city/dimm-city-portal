@@ -59,7 +59,7 @@ test('at 375 px an open panel gives way while a tool’s menu is open, and a tab
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const panels = host.locator('.table-panels');
 	await tab(host, 'Items').click();
-	await expect(panels.getByLabel('Item title')).toBeVisible();
+	await expect(panels.getByRole('button', { name: 'Add item' })).toBeVisible();
 	await host.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Pen 1' }).click();
 	const menu = host.locator('.toolbar-edgemenu');
 	await expect(menu).toBeVisible();
@@ -69,7 +69,7 @@ test('at 375 px an open panel gives way while a tool’s menu is open, and a tab
 	await expect(panels.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
 });
 
-const HOST_SESSION = ['Players', 'Invite', 'Manage table', 'Save scene', 'Load scene', 'End session'];
+const HOST_SESSION = ['Players', 'Invite', 'Manage table (new tab)', 'Save scene', 'Load scene', 'End session'];
 const HOST_MORE = ['Page', 'Text', 'Fog of war', 'Fit to window', ...HOST_SESSION];
 const PLAYER_MORE = ['Fit to window', 'Players', 'Leave table'];
 
@@ -192,7 +192,7 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	}
 
 	const shown = {
-		Items: host.getByLabel('Item title'),
+		Items: host.locator('.table-panels').getByRole('button', { name: 'Add item' }),
 		Chat: host.getByRole('textbox', { name: 'Message', exact: true }),
 		Dice: host.getByRole('button', { name: '1d20', exact: true })
 	};
@@ -224,9 +224,11 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 
 	// What the host shows a player opens for them, and a message that came in is marked on the tab
 	await tab(host, 'Items').click();
-	await shown.Items.fill('A letter');
-	await host.getByRole('button', { name: 'Add item' }).click();
-	await host.getByRole('button', { name: 'Show to everyone' }).click();
+	await shown.Items.click();
+	await host.getByLabel('Title', { exact: true }).fill('A letter');
+	await shown.Items.click();
+	await host.getByRole('button', { name: 'Show to: A letter' }).click();
+	await host.getByRole('menuitem', { name: 'Everyone' }).click();
 	await expect(ari.locator('.table-panels').getByText('A letter', { exact: true })).toBeVisible();
 	await expect(tab(ari, 'Items')).toHaveAttribute('aria-expanded', 'true');
 	await tab(host, 'Chat').click();

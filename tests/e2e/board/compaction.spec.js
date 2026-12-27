@@ -112,7 +112,7 @@ test('after a compaction a late joiner and a reloading player have exactly the h
 	const same = await expectSameStack([host, ari, bo, late]);
 	expect(same).toHaveLength(32);
 	expect(await toasts(late)).toEqual([]);
-	expect((await toasts(bo)).filter((t) => /reloaded|rebuilt/i.test(t))).toEqual([]);
+	expect((await toasts(bo)).filter((t) => /updated while you were away|undone/.test(t))).toEqual([]);
 });
 
 
@@ -366,9 +366,8 @@ test('a player who was offline across a compaction comes back, is rebuilt and ma
 	await ari.context().setOffline(false);
 	await expect.poll(() => connectedOf(host, 'Ari'), { timeout: 20_000 }).toBe(true);
 	await expectSameStack([host, ari, bo]);
-	expect(await toasts(ari)).toContainEqual(expect.stringMatching(/reloaded/));
-	expect(await toasts(ari)).toContain('The canvas was reloaded: the table’s history was compacted while you were away.');
-	expect(await toasts(bo)).not.toContainEqual(expect.stringMatching(/reloaded/));
+	expect(await toasts(ari)).toContain('The board was updated while you were away.');
+	expect(await toasts(bo)).not.toContain('The board was updated while you were away.');
 	expect(await stack(ari)).toHaveLength(29);
 	// The seat still works: Ari moves their token and everyone sees it.
 	await nudge(ari, 40, 20);
@@ -419,7 +418,7 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	let looks = 0;
 	for (;;) {
 		const { uptoId } = await hubState(host);
-		const loaded = (await toasts(host)).some((t) => /^Loaded 3/.test(t));
+		const loaded = (await toasts(host)).includes('Scene loaded.');
 		if (uptoId > 0) expect(loaded).toBe(true);
 		if (loaded) break;
 		looks++;
@@ -510,7 +509,7 @@ test('a change the hub refused and the editor has not taken back yet is not part
 	await staysWithout(host, 2000);
 
 	// Then the editor is rebuilt from the hub's log, and the compaction follows from the rebuilt one.
-	await expect.poll(async () => (await toasts(host)).some((t) => /not accepted/.test(t)), { timeout: 15_000 }).toBe(true);
+	await expect.poll(async () => (await toasts(host)).some((t) => / undone\.$/.test(t)), { timeout: 15_000 }).toBe(true);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(19);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
@@ -733,7 +732,7 @@ test('a player connected throughout a compaction whose own move is the last comm
 	await expectSameCanvas([host, ari], 20);
 	await inApp(ari, ({ ed }) => (ed.__marker = 'same editor'));
 	await blip(ari, host);
-	expect((await toasts(ari)).filter((t) => /reloaded/.test(t))).toEqual([]);
+	expect((await toasts(ari)).filter((t) => /updated while you were away/.test(t))).toEqual([]);
 	expect(await inApp(ari, ({ ed }) => ed.__marker ?? null)).toBe('same editor');
 	bare.close();
 });
@@ -807,7 +806,7 @@ test('a compaction between two pages of the snapshot a late joiner reads: the jo
 	await joining;
 	await expect.poll(() => inApp(late, ({ g, m }) => g(m.canvasCurrent)), { timeout: 30_000 }).toBe(true);
 	await expectSameCanvas([host, ari, late], 43);
-	expect((await toasts(late)).filter((t) => /reloaded/.test(t))).toHaveLength(1);
+	expect((await toasts(late)).filter((t) => /updated while you were away/.test(t))).toHaveLength(1);
 	// The first read, which went on with the mixed pages, would have asked for what comes after the first snapshot. A
 	// reconnect cannot add to this: it asks from the watermark, which is never the first snapshot's id here.
 	expect(held.stale).toBe(0);

@@ -4,8 +4,10 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import ChatPanel from '../ChatPanel.svelte';
-	import { beginCommandSync, chatAnnouncement, chatOpen, player } from '../PortalStore.js';
+	import { Notice } from '@dimm-city/ui/game';
+	import { beginCommandSync, chatAnnouncement, chatOpen, isHost, player, playStopped } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
+	import { finishMenus } from './menus.js';
 
 	/** `children` stand on the board, under the toolbar. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
 	let { backgroundImageUrl, children } = $props();
@@ -13,9 +15,13 @@
 	 * @type {HTMLElement}
 	 */
 	let editorElement = $state();
+	/** @type {HTMLElement} */
+	let onBoard = $state();
 
 	/** @type {{ destroy: () => void } | null} */
 	let instance = null;
+	/** The board holds nothing yet. */
+	let empty = $state(false);
 
 	// One editor per mount: it is built here and taken down when the session ends, so a later
 	// session starts from nothing. The toolbar is built once, for the role the player has now.
@@ -27,6 +33,7 @@
 			backgroundImageUrl,
 			isHost: get(player)?.host === true,
 			viewport,
+			onempty: (nothing) => (empty = nothing),
 			rebuild: (view) => {
 				instance?.destroy();
 				start(view);
@@ -41,6 +48,7 @@
 	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"]';
 	const FIELD = '.toolbar-edgemenu-container :is(input, select, textarea)';
 	function markControls() {
+		finishMenus(editorElement);
 		// The canvas was two Tab stops: itself, then its hidden keyboard field (which a screen reader
 		// announces with js-draw's instructions). The field is the one stop; its keys reach the canvas's
 		// listeners all the same, and the canvas shows the marks round it. A click still focuses the canvas.
@@ -55,7 +63,7 @@
 			bar.setAttribute('data-dc-focus-bar', '');
 		for (const menu of editorElement.querySelectorAll('.toolbar-edgemenu:not([data-dc-focus-room])'))
 			menu.setAttribute('data-dc-focus-room', '');
-		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus])`)) {
+		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus], [aria-hidden])`)) {
 			control.setAttribute('data-dc-focus', '');
 		}
 		for (const field of editorElement.querySelectorAll(FIELD)) {
@@ -78,10 +86,19 @@
 		if (!toolbar) return;
 		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
 		editorElement.parentElement?.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
-		// The toasts are in the browser's top layer, so they stand against the window: the toolbar's bottom there
-		// (on the portal's root, which they hang from; it follows a scroll or a resize)
-		const inWindow = Math.max(0, Math.round(toolbar.getBoundingClientRect().bottom));
+		// The toasts are in the browser's top layer, so they stand against the window: under the toolbar there, and the notices
+		// on the board (on the portal's root, which they hang from; it follows a scroll or a resize)
+		const notices = onBoard.getBoundingClientRect();
+		const inWindow = Math.max(0, Math.round(notices.height ? notices.bottom : toolbar.getBoundingClientRect().bottom));
 		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-window-bottom', `${inWindow}px`);
+	}
+
+	// A pressed toolbar button's name goes until the pointer comes back, instead of lying on the board
+	/** @param {Event} event */
+	function hideName(event) {
+		const button = event.target instanceof Element ? event.target.closest('.toolbar-edge-toolbar .toolbar-button') : null;
+		button?.setAttribute('data-pressed', '');
+		button?.addEventListener('pointerleave', () => button.removeAttribute('data-pressed'), { once: true });
 	}
 
 	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
@@ -117,6 +134,7 @@
 	onMount(() => {
 		start();
 		editorElement.addEventListener('keyup', escapeCloses, { capture: true });
+		editorElement.addEventListener('pointerdown', hideName);
 		// js-draw sets the box's size and lift when it opens and as it is typed in
 		editorElement.addEventListener('focusin', frameTextBox);
 		editorElement.addEventListener('input', frameTextBox);
@@ -129,6 +147,7 @@
 		observer.observe(editorElement, { childList: true, subtree: true });
 		const sizes = new ResizeObserver(placeLabels);
 		sizes.observe(editorElement);
+		sizes.observe(onBoard);
 		// Any scroll that moves the toolbar in the window (the page around the portal, or a scroller in it)
 		addEventListener('scroll', placeLabels, { capture: true, passive: true });
 		addEventListener('resize', placeLabels);
@@ -140,6 +159,7 @@
 			editorElement.removeEventListener('focusin', frameTextBox);
 			editorElement.removeEventListener('input', frameTextBox);
 			editorElement.removeEventListener('keyup', escapeCloses, { capture: true });
+			editorElement.removeEventListener('pointerdown', hideName);
 			instance?.destroy();
 			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-window-bottom');
 		};
@@ -148,7 +168,10 @@
 
 <div class="editor-container">
 	<div bind:this={editorElement}></div>
-	<div class="on-board">{@render children?.()}</div>
+	<div class="on-board" bind:this={onBoard}>
+		{@render children?.()}
+		{#if empty && $isHost && !$playStopped}<Notice>Start with a map: add a picture with Image, draw one, or load a saved scene.</Notice>{/if}
+	</div>
 	{#if $chatOpen}<ChatPanel />{/if}
 	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
 </div>
@@ -167,15 +190,23 @@
 		position: relative;
 		container-type: inline-size;
 	}
-	/* Centred under the toolbar, as wide as its words, and no wider than reads well */
+	/* The notices, centred under the toolbar, as wide as their words, and no wider than reads well */
 	.on-board {
+		display: grid;
+		justify-items: center;
+		gap: var(--dc-space-sm);
 		position: absolute;
 		top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
 		inset-inline: var(--dc-space-sm);
-		z-index: 1;
+		z-index: 0;
 		width: fit-content;
 		max-width: min(40rem, 100% - 2 * var(--dc-space-sm));
 		margin-inline: auto;
+		/* Words over the board: what is drawn under them is not lost */
+		pointer-events: none;
+	}
+	.on-board :global(a) {
+		pointer-events: auto;
 	}
 	/* Read out, never seen, and out of the layout. */
 	.chat-announcement {

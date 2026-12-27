@@ -74,7 +74,7 @@ test('a player drags their token and it moves on every canvas', async ({ partici
 	expect(after.id).toBe(before.id);
 	expect(after.y).toBeGreaterThan(before.y + 30);
 	expect((await hubLog(host)).at(-1).data.commandType).toBe('selection-tool-transform');
-	expect((await toasts(ari)).filter((t) => /not accepted/.test(t))).toEqual([]);
+	expect((await toasts(ari)).filter((t) => / undone\.$/.test(t))).toEqual([]);
 });
 
 test('a player who duplicates their token is refused and told', async ({ participant, app }) => {
@@ -87,7 +87,7 @@ test('a player who duplicates their token is refused and told', async ({ partici
 
 	await ari.keyboard.press('Control+d');
 	await expect
-		.poll(async () => (await toasts(ari)).some((t) => /not accepted/.test(t)), { timeout: 15_000 })
+		.poll(async () => (await toasts(ari)).some((t) => / undone\.$/.test(t)), { timeout: 15_000 })
 		.toBe(true);
 
 	await expectSameCanvas([host, ari, bo], 2);
@@ -121,7 +121,7 @@ test('a player cannot draw: the pen shortcut and a drag add nothing anywhere', a
 	expect((await hubLog(host)).length).toBe(logged + 1);
 	// The hub would refuse a stroke too, but the player must not get as far as posting one:
 	// a refusal would be shown as a toast.
-	expect((await toasts(bo)).filter((t) => /not accepted/.test(t))).toEqual([]);
+	expect((await toasts(bo)).filter((t) => / undone\.$/.test(t))).toEqual([]);
 });
 
 test('the host duplicates a selection; undo and redo take the copies away and bring them back with the same ids everywhere', async ({
