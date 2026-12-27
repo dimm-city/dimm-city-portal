@@ -15,7 +15,7 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
 
 ## 2. Open a table and invite your friends
 
-1. Type your name and a name for the table, and press **Create**.
+1. Type your name and a name for the table, and press **Create table**.
 2. Press **Copy invite link**. The first time, the Portal asks how your friends reach it. Pick one:
 
    | | Quick link | Permanent address |

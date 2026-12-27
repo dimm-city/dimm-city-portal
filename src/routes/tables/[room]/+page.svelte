@@ -2,6 +2,8 @@
 	// The host's page for their table, reached by the host link (`/tables/<table>#<seat>:<secret>`): the link is exchanged for a
 	// sign-in cookie and taken out of the address at once.
 	import { onMount } from 'svelte';
+	import { Button } from '@dimm-city/ui';
+	import { Notice } from '@dimm-city/ui/game';
 	import { page } from '$app/state';
 	import { call } from '../../manage/api.js';
 	import { providersOn, whoAmI } from '../../manage/account.js';
@@ -13,6 +15,9 @@
 	const room = $derived(page.params.room ?? '');
 	/** `null` while it is not known whether someone is signed in. @type {boolean|null} */
 	let signedIn = $state(null);
+	let name = $state('');
+	/** The table's state in words. */
+	let note = $state('');
 	let expired = $state(false);
 	let refused = $state(false);
 	/** The host ended a table opened in the browser: it is gone with its session. */
@@ -52,27 +57,31 @@
 </script>
 
 <svelte:head>
-	<title>Your table · Dimm City Portal</title>
+	<title>{name || 'Your table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Your table" signedIn={signedIn === true && !person} onsignout={signOut}>
+<Shell title={name || 'Your table'} named={!!name} {note} signedIn={signedIn === true && !person} onsignout={signOut}>
 	{#if signedIn === null}
-		<p role="status">Loading…</p>
+		<p class="loading" role="status">Loading…</p>
 	{:else if signedIn}
-		<TableManager {room} role="host" onexpired={() => ((signedIn = false), (expired = true))} onleft={() => ((signedIn = false), (gone = true))} />
+		<TableManager {room} role="host" bind:name bind:note onexpired={() => ((signedIn = false), (expired = true))} onleft={() => ((signedIn = false), (gone = true))} />
 	{:else if gone}
-		<p role="status">The session has ended and the table is deleted.</p>
-		<p><a href="/">Your tables</a></p>
+		<Notice role="status">The session has ended and the table is deleted.</Notice>
+		<div><Button variant="outline" href="/">Your tables</Button></div>
 	{:else}
-		{#if refused}<p role="alert">That host link is not accepted for this table. Check it, or ask for a new one.</p>{/if}
-		{#if expired}<p role="status">You were signed out. Sign in again with your host link.</p>{/if}
+		{#if refused}<Notice tone="danger" role="alert">This host link doesn’t work for this table. Ask for a new one.</Notice>{/if}
+		{#if expired}<Notice tone="warning" role="status">You were signed out. Sign in again.</Notice>{/if}
 		<SignIn
 			title="Open your table"
 			label="Host link"
 			hint="Paste the host link you were given, or its last part after the #."
 			normalize={credential}
 			onsignin={(who) => (signedIn = who.role === 'host')}
-		/>
-		{#if providers.length > 0}<p>Or sign in, if this is your table.</p><SignInLinks {providers} next="/tables/{encodeURIComponent(room)}" />{/if}
+		>
+			{#if providers.length > 0}
+				<p>Or sign in, if this table is in your account.</p>
+				<SignInLinks {providers} next="/tables/{encodeURIComponent(room)}" />
+			{/if}
+		</SignIn>
 	{/if}
 </Shell>

@@ -1,8 +1,9 @@
 <script>
-	import { Card, Field } from '@dimm-city/ui';
-	import { Dialog } from '@dimm-city/ui/game';
+	import { Card } from '@dimm-city/ui';
+	import { Dialog, Notice } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
-	import { acceptInvite, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import ModeTabs from '../lib/components/ModeTabs.svelte';
+	import { acceptInvite, connectionStatus, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
 	import SignInLinks from './manage/SignInLinks.svelte';
 	import YourTables from './YourTables.svelte';
 	import Sharing from './settings/Sharing.svelte';
@@ -32,14 +33,12 @@
 	// The host's invite link reaches nobody until their friends can: pressing it shows how to let them in.
 	let lettingIn = $state(false);
 	$effect(() => inviteBlocked.set($sharing?.state && $sharing.state !== 'on' ? () => (lettingIn = true) : null));
-	// The rule sets the hub has installed (GET /portal), by name: a table opened here plays by the one picked, or by none.
-	/** @type {string[]} */
-	let ruleSetNames = $state([]);
-	/** The name people are shown for each, by name (`title`). @type {Record<string, string>} */
-	let ruleSetTitles = $state({});
-	let ruleSet = $state('');
+	/** The rule sets the hub has installed (GET /portal), one of each name: a table created here plays by the one picked, or by none. @type {{ name: string, title: string }[]} */
+	let ruleSets = $state([]);
 	/** Who may create a table here (GET /portal). */
 	let whoMayOpen = $state('anyone');
+	/** Whether GET /portal has answered: it decides what the form holds, so the form waits for it, and stands still from then on. */
+	let asked = $state(false);
 	// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
 	// Set again when the Portal below mounts again, which clears it. Never cleared here: a site's own sign-in (`config.auth`) sets it too.
 	$effect(() => {
@@ -49,15 +48,15 @@
 	const mayNotCreate = $derived(
 		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && $me === null))
 	);
-	// Keep the address bar in step with the session: the invite link while in one, the bare path otherwise.
+	const waiting = $derived(!inSession && !$rejoining && $connectionStatus === 'connected' && (!asked || (whoMayOpen === 'people' && $me === undefined)));
+	// Keep the address bar in step with the page: the invite link in a session, else whether the form creates or joins.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
 		call('GET', '/portal').then((portal) => {
-			const sets = /** @type {{ name: string, title: string }[]} */ (portal.ruleSets ?? []);
-			ruleSetNames = [...new Set(sets.map((r) => r.name))];
-			ruleSetTitles = Object.fromEntries(sets.map((r) => [r.name, r.title]));
+			ruleSets = [...new Map((portal.ruleSets ?? []).map((/** @type {{ name: string, title: string }} */ r) => [r.name, r])).values()];
 			whoMayOpen = portal.whoMayOpen ?? 'anyone';
+			asked = true;
 		});
 		const timer = setTimeout(() => (ready = true), 0);
 		return () => clearTimeout(timer);
@@ -76,6 +75,12 @@
 		} else if (wasInSession && !invited) {
 			target = page.url.pathname; // left or ended: back to the bare path
 			wasInSession = false;
+		} else if (!invited) {
+			const address = new URL(window.location.href);
+			address.searchParams.delete('session');
+			if ($sessionMode === 'join') address.searchParams.set('mode', 'join');
+			else address.searchParams.delete('mode');
+			target = address.pathname + address.search;
 		}
 		if (target !== current) replaceState(target, page.state);
 	});
@@ -90,7 +95,7 @@
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
 		<h1 class="table-name">{$sessionName}</h1>
 	{:else}
-		<h1><small>Welcome to the</small>Dimm City Portal</h1>
+		<h1>Dimm City Portal</h1>
 	{/if}
 	<div class:home={!inSession}>
 		{#if ready && !inSession && !$rejoining}<YourTables />{/if}
@@ -104,41 +109,26 @@
 				{#if mayNotCreate}
 					<div class="turned-away">
 						<Card title="Create a table" headingLevel={2}>
-							{#if $notice}<p role="status">{$notice}</p>{/if}
+							<ModeTabs />
+							{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
 							{#if whoMayOpen === 'sites'}
 								<p>Tables here are created by sites and the operator.</p>
 							{:else}
-								<p>Sign in to create a table here.</p>
+								<p>Sign in to create a table.</p>
 								<SignInLinks providers={$providers} next="/" />
 							{/if}
-							<p class="or-join"><small>Or <button data-dc-focus type="button" onclick={() => ($sessionMode = 'join')}>join a table</button></small></p>
 						</Card>
 					</div>
 				{/if}
-				{#if ruleSetNames.length && $sessionMode !== 'join' && !turnedAway && !mayNotCreate}
-					<div class="rule-set">
-						<Field
-							control="select"
-							label="Rule set for a new table"
-							hint="A rule set gives the table its dice. Character sheets and gifts are put on a table by a site that runs it or by the operator, not here."
-							bind:value={ruleSet}
-						>
-							<option value="">No rule set (plain dice)</option>
-							{#each ruleSetNames as name (name)}<option value={name}>{ruleSetTitles[name]}</option>{/each}
-						</Field>
-					</div>
-				{/if}
+				{#if waiting}<p class="loading" role="status">Loading…</p>{/if}
 			{/if}
-			<!-- The Portal reads its config when it mounts: a new pick mounts it again with that rule set. -->
-			<div hidden={turnedAway || mayNotCreate}>
-				{#key ruleSet}
-					<Portal config={{ ...data.portalConfig, ruleSet: ruleSet || undefined }} player={data.player} />
-				{/key}
+			<div hidden={turnedAway || mayNotCreate || waiting}>
+				<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
 			</div>
 		</div>
 	</div>
 </main>
-{#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends"><Sharing /></Dialog>{/if}
+{#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends" closeLabel="Close"><Sharing /></Dialog>{/if}
 
 <style>
 	h1 {
@@ -159,27 +149,6 @@
 	.turned-away {
 		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
 		margin: 0 auto var(--dc-space-md);
-	}
-
-	/* As the form's own switch between creating and joining */
-	.or-join {
-		text-align: center;
-	}
-	.or-join button {
-		min-height: 44px;
-		color: var(--dc-accent);
-	}
-
-	/* As wide as the card under it, edge to edge (the card is min(100%, 34rem) inside the form's side room) */
-	.rule-set {
-		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
-		margin-inline: auto;
-		margin-block-end: var(--dc-space-md);
-	}
-	@media (max-width: 19.5em) {
-		.rule-set {
-			inline-size: min(100% - 2 * var(--dc-space-xs), 34rem);
-		}
 	}
 
 	main {

@@ -19,40 +19,27 @@
 
 <svelte:head>
 	<title>Dimm City Portal</title>
-
-	<link
-		rel="stylesheet"
-		href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-	/>
 </svelte:head>
 <div class="layout-container">
 	<section class:in-session={$inSession}>
 		{#if !$inSession && (!home || $me || $providers.length > 0 || $sharing?.state)}
 			<nav aria-label="Portal">
-				{#if !home}<a href="/"><span aria-hidden="true">‹</span> Portal</a>{/if}
+				{#if page.route.id === '/admin/tables/[room]'}<a href="/admin"><span aria-hidden="true">‹</span> All tables</a>
+				{:else if !home}<a href="/"><span aria-hidden="true">‹</span> Portal</a>{/if}
 				<div>
 					{#if $me}<a href="/account" aria-label="{$me.name}, your account">{$me.name}</a>
 					{:else if home && $providers.length > 0}<a href="/account">Sign in</a>{/if}
-					{#if $sharing?.state}<a href="/settings">Settings</a>{/if}
+					{#if $sharing?.state && page.route.id !== '/settings'}<a href="/settings">Settings</a>{/if}
 				</div>
 			</nav>
 		{/if}
 		{@render children()}
 	</section>
 	{#if !$inSession}
-		<!-- Each link says where it goes, in words beside its mark -->
 		<footer>
-			<a href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">
-				<i class="bi bi-github" aria-hidden="true"></i> Source code
-			</a>
-			{#if home}
-				<a href="/about"><i class="bi bi-patch-question" aria-hidden="true"></i> About</a>
-			{:else}
-				<a href="/"><i class="bi bi-brilliance" aria-hidden="true"></i> Front page</a>
-			{/if}
-			<a href="https://dimm.city" target="_blank" rel="noopener noreferrer">
-				<i class="bi bi-house" aria-hidden="true"></i> Dimm City
-			</a>
+			<a href="/about">About</a>
+			<a href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">Source code</a>
+			<a href="https://dimm.city" target="_blank" rel="noopener noreferrer">Dimm City</a>
 		</footer>
 	{/if}
 </div>
@@ -85,8 +72,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--dc-space-xs);
-		min-width: 44px;
-		min-height: 44px;
+		min-width: var(--dc-target-min);
+		min-height: var(--dc-target-min);
 	}
 	nav div a {
 		justify-content: end;
@@ -110,13 +97,12 @@
 		/* The links' focus marks hang below them: room above the window's bottom edge */
 		padding-bottom: var(--dc-focus-room);
 	}
-	/* Each link is a 44 px target, its mark beside its words */
 	footer a {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--dc-space-xs);
-		min-width: 44px;
-		min-height: 44px;
+		justify-content: center;
+		min-width: var(--dc-target-min);
+		min-height: var(--dc-target-min);
 		color: var(--dc-accent);
 	}
 </style>

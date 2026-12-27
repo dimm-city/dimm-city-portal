@@ -1,77 +1,128 @@
 <script>
 	// How friends reach a Portal on the host's own computer: two services to pick from, what the picked one still needs, and the
 	// address. In the settings, and where an invite link is asked for before there is an address.
+	import { tick } from 'svelte';
 	import { Button, ButtonRow } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import { copySessionUrl, inSession } from '../../lib/components/PortalStore.js';
+	import Mark from '../manage/Mark.svelte';
 	import { share, sharing } from '../sharing.js';
 
 	let refusal = $state('');
+	/** The pick being sent, '' for none: a second press does not send it again. */
+	let busy = $state('');
+	/** Whether the person is asked before the address closes, in the buttons' place: this may stand in a dialog already. */
+	let stopping = $state(false);
+	/** @type {HTMLElement | undefined} */
+	let root = $state();
+	/** Ask, or take the question back: the keyboard goes to the button that stands there then. @param {boolean} asking */
+	function askToStop(asking) {
+		stopping = asking;
+		tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector('[data-stop]'))?.focus());
+	}
 	/** @param {'cloudflare'|'tailscale'|null} service */
-	const pick = async (service) => (refusal = await share(service));
+	async function pick(service) {
+		if (busy) return;
+		busy = service ?? 'off';
+		refusal = await share(service);
+		busy = '';
+		stopping = false;
+	}
 
 	const now = $derived($sharing?.state);
+	const failed = $derived(refusal || $sharing?.error);
 </script>
 
-<div data-sharing={now}>
-	{#if refusal || $sharing?.error}<Notice tone="warning" role="status">{refusal || $sharing?.error}</Notice>{/if}
+<div class="sharing" data-sharing={now} bind:this={root}>
+	{#if failed}<Notice tone="warning" role="status">{failed}</Notice>{/if}
 	{#if now === 'off'}
-		<p>Only this computer can open the Portal so far. Pick how your friends reach it. They need a browser and nothing else.</p>
+		<p>Choose how your friends reach you.</p>
 		<ul>
 			<li>
 				<h3>Quick link</h3>
-				<p>No account, ready in seconds. Best for one evening: the address changes when the Portal restarts, and everyone then joins anew. By Cloudflare.</p>
-				<Button variant="primary" {...click(() => pick('cloudflare'))}>Use a quick link</Button>
+				<p>Ready in seconds. The address changes when the Portal restarts.</p>
+				<p class="by"><Mark of="cloudflare" /> By Cloudflare</p>
+				<Button variant="secondary" busy={busy === 'cloudflare'} --dc-button-min-width="100%" {...click(() => pick('cloudflare'))}>Use a quick link</Button>
 			</li>
 			<li>
 				<h3>Permanent address</h3>
-				<p>For a game that goes on: the same address every time, and players find their seat again. Needs a free account and a few minutes, once. By Tailscale.</p>
-				<Button variant="secondary" {...click(() => pick('tailscale'))}>Get a permanent address</Button>
+				<p>The same address every time. Needs a free account.</p>
+				<p class="by"><Mark of="tailscale" /> By Tailscale</p>
+				<Button variant="secondary" busy={busy === 'tailscale'} --dc-button-min-width="100%" {...click(() => pick('tailscale'))}>Get an address</Button>
 			</li>
 		</ul>
+	{:else if now === 'on' && stopping}
+		<div class="sharing" role="group" aria-labelledby="stop-sharing">
+			<p id="stop-sharing">Stop sharing? Everyone who came by your address loses the connection.</p>
+			<ButtonRow>
+				<Button variant="outline" back data-stop="" {...click(() => askToStop(false))}>Cancel</Button>
+				<Button tone="danger" busy={busy === 'off'} {...click(() => pick(null))}>Stop sharing</Button>
+			</ButtonRow>
+		</div>
 	{:else if now === 'on'}
-		<p><strong>Your friends can join</strong></p>
-		<p>{$inSession ? 'Send your friends the invite link.' : 'Open a table and send its invite link.'} Everyone who has the link can join, for as long as this computer is on.</p>
+		<p>{$inSession ? 'Send your friends the invite link.' : 'Create a table and send its invite link.'} Your friends can join while this computer is on.</p>
 		<p>Your address: <strong class="address">{$sharing?.url}</strong></p>
 		<ButtonRow>
-			{#if $inSession}<Button variant="primary" {...click(copySessionUrl)}>Copy invite link</Button>{:else}<Button variant="primary" href="/">Open a table</Button>{/if}
-			<Button variant="outline" {...click(() => pick(null))}>Stop sharing</Button>
+			{#if $inSession}<Button variant="primary" {...click(copySessionUrl)}>Copy invite link</Button>{:else}<Button variant="primary" href="/">Create a table</Button>{/if}
+			<Button variant="outline" tone="danger" data-stop="" {...click(() => askToStop(true))}>Stop sharing</Button>
 		</ButtonRow>
 	{:else if now}
-		<div role="status">
-			{#if now === 'sign-in'}
-				<p><strong>Step 1 of 2: sign in to Tailscale</strong></p>
-				<p>Make a free account or use the one you have, then press Connect there. This page goes on by itself.</p>
-			{:else if now === 'approve'}
-				<p><strong>Step 2 of 2: allow the address</strong></p>
-				<p>Tailscale asks whether this computer may have a public address. Allow it there. This page goes on by itself.</p>
-			{:else}
-				<p><strong>Getting your address…</strong></p>
-				{#if $sharing?.url}
-					<p><strong class="address">{$sharing.url}</strong> is yours. A new address can take a few minutes until it works everywhere.</p>
+		{#if !failed}
+			<div class="sharing" role="status">
+				{#if now === 'sign-in'}
+					<h3>Step 1 of 2: sign in to Tailscale</h3>
+					<p>Make a free account or use the one you have, then press Connect there. This page goes on by itself.</p>
+				{:else if now === 'approve'}
+					<h3>Step 2 of 2: allow the address</h3>
+					<p>Tailscale asks whether this computer may have a public address. Allow it there. This page goes on by itself.</p>
 				{:else}
-					<p>This takes a few seconds.</p>
+					<h3>Getting your address…</h3>
+					{#if $sharing?.url}
+						<p><strong class="address">{$sharing.url}</strong> is yours. A new address can take a few minutes until it works everywhere.</p>
+					{:else}
+						<p>This takes a few seconds.</p>
+					{/if}
 				{/if}
-			{/if}
-		</div>
+			</div>
+		{/if}
 		<ButtonRow>
 			{#if $sharing?.link}<Button variant="primary" href={$sharing.link} external>{now === 'sign-in' ? 'Sign in to Tailscale' : 'Allow it at Tailscale'}</Button>{/if}
-			<Button variant="outline" {...click(() => pick(null))}>Cancel</Button>
+			<Button variant="outline" back busy={busy === 'off'} {...click(() => pick(null))}>Cancel</Button>
 		</ButtonRow>
 	{/if}
 </div>
 
 <style>
-	p {
-		margin-block: var(--dc-space-sm);
+	.sharing {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-md);
+	}
+	/* Under the card's title: smaller than it, and plain */
+	h3 {
+		font: var(--dc-type-body);
+		font-weight: bold;
+		letter-spacing: normal;
+		text-transform: none;
+		color: inherit;
 	}
 	ul {
 		list-style: none;
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 		gap: var(--dc-space-lg);
-		margin-top: var(--dc-space-md);
+	}
+	/* The two choices level with each other: each part in a row of its own */
+	li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: subgrid;
+		grid-row: span 4;
+		gap: var(--dc-space-sm);
+	}
+	.by {
+		font: var(--dc-type-small);
 	}
 	.address {
 		overflow-wrap: anywhere;

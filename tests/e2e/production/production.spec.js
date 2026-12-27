@@ -75,14 +75,14 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	await host.goto(built);
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await host.getByRole('button', { name: 'Create table' }).click();
 	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
 	await expect(host).toHaveURL(/\?mode=join&session=[\w-]{16}$/);
 
 	const ari = await participant('ari');
 	await ari.goto(host.url());
 	await ari.getByLabel('Your name').fill('Ari');
-	await ari.getByRole('button', { name: 'Join', exact: true }).click();
+	await ari.getByRole('button', { name: 'Join table' }).click();
 	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
 
 	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
@@ -102,12 +102,12 @@ test('the built app: shrinking the window from 1280 to 375 px keeps every toolba
 	await host.goto(built);
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await host.getByRole('button', { name: 'Create table' }).click();
 	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
 	const ari = await participant('ari');
 	await ari.goto(host.url());
 	await ari.getByLabel('Your name').fill('Ari');
-	await ari.getByRole('button', { name: 'Join', exact: true }).click();
+	await ari.getByRole('button', { name: 'Join table' }).click();
 	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
 
 	for (let width = 1280; width >= 375; width -= 10) {
@@ -162,10 +162,10 @@ for (const colorScheme of ['light', 'dark']) {
 	}) => {
 		const host = await participant('host', { colorScheme });
 		await host.goto(built);
-		await host.getByLabel('Rule set for a new table').selectOption('dimm-city');
+		await host.getByLabel('Rule set').selectOption('dimm-city');
 		await host.getByLabel('Your name').fill('Dana');
 		await host.getByLabel('Table name').fill('Friday Game');
-		await host.getByRole('button', { name: 'Create', exact: true }).click();
+		await host.getByRole('button', { name: 'Create table' }).click();
 		await expect(sessionEntry(host, 'End session')).toHaveCount(1);
 
 		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
@@ -225,7 +225,7 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await host.goto(pageUrl);
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Far Hub');
-	await host.getByRole('button', { name: 'Create', exact: true }).click();
+	await host.getByRole('button', { name: 'Create table' }).click();
 	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
 	const invite = new URL(host.url());
 	expect(invite.origin).toBe(pageOrigin);
@@ -238,7 +238,7 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	const ari = await participant('ari');
 	await ari.goto(`${hubUrl}${invite.pathname}${invite.search}`);
 	await ari.getByLabel('Your name').fill('Ari');
-	await ari.getByRole('button', { name: 'Join', exact: true }).click();
+	await ari.getByRole('button', { name: 'Join table' }).click();
 	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
 });
 
@@ -258,7 +258,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		await expect(host.locator('[data-sharing]')).toHaveCount(0);
 		await host.getByLabel('Your Name').fill('Dana');
 		await host.getByLabel('Table Name').fill('Friday Game');
-		await host.getByRole('button', { name: 'Create', exact: true }).click();
+		await host.getByRole('button', { name: 'Create table' }).click();
 		await host.getByRole('button', { name: 'Copy invite link' }).click();
 		const dialog = host.getByRole('dialog', { name: 'Invite your friends' });
 		await dialog.getByRole('button', { name: 'Use a quick link' }).click();
@@ -271,15 +271,15 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		const ari = await participant('ari');
 		await ari.goto(door + invite.pathname + invite.search);
 		await ari.getByLabel('Your Name').fill('Ari');
-		await ari.getByRole('button', { name: 'Join', exact: true }).click();
+		await ari.getByRole('button', { name: 'Join table' }).click();
 		await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
 
 		const stranger = await participant('stranger');
 		await stranger.goto(door);
 		await expect(stranger.getByRole('heading', { name: 'You need an invite link' })).toBeVisible();
-		await expect(stranger.getByRole('button', { name: 'Create', exact: true })).toBeHidden();
+		await expect(stranger.getByRole('button', { name: 'Create table' })).toBeHidden();
 		await stranger.goto(`${door}/settings`);
-		await expect(stranger.getByRole('heading', { name: 'Sign-in providers' })).toBeVisible();
+		await expect(stranger.getByRole('heading', { name: 'Sign-in', exact: true })).toBeVisible();
 		await expect(stranger.getByText('Playing online')).toHaveCount(0);
 		const socket = connectClient(door, { path: '/portal-hub', forceNew: true, transports: ['websocket'] });
 		const said = await new Promise((resolve) => {
@@ -294,7 +294,16 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		const again = await host.context().newPage();
 		await again.goto(`${url}/settings`);
 		await expect(again.getByText(invite.origin)).toBeVisible();
-		await again.getByRole('button', { name: 'Stop sharing' }).click();
+		// It is asked first, in the same place; the keyboard is on Cancel, which leaves the address up
+		const stop = again.getByRole('button', { name: 'Stop sharing' });
+		await stop.click();
+		await expect(again.getByText('Everyone who came by your address loses the connection.')).toBeVisible();
+		await expect(again.getByRole('button', { name: 'Cancel' })).toBeFocused();
+		await again.getByRole('button', { name: 'Cancel' }).click();
+		await expect(again.getByText(invite.origin)).toBeVisible();
+		await expect(stop).toBeFocused();
+		await stop.click();
+		await stop.click();
 		await expect(again.getByRole('button', { name: 'Use a quick link' })).toBeVisible();
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });
@@ -307,7 +316,7 @@ test('HOME_SHARING with no DATA_DIR: there is nothing to share with, and the pag
 	let asked = 0;
 	page.on('request', (r) => (asked += r.url().endsWith('/portal-api/sharing') ? 1 : 0));
 	await page.goto(url);
-	await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Create table' })).toBeVisible();
 	await page.waitForTimeout(3000);
 	expect(asked).toBe(1);
 	await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0);
@@ -427,7 +436,7 @@ test('PORTAL_AUTH_SECRET: a token makes a signed-in user, no token is a guest, a
 		page.on('websocket', (ws) => ws.on('framereceived', (frame) => received.push(String(frame.payload))));
 		await page.goto(`${built}/?mode=join&session=${host.sessionId}`);
 		await page.getByLabel('Your name').fill('Pia');
-		await page.getByRole('button', { name: 'Join', exact: true }).click();
+		await page.getByRole('button', { name: 'Join table' }).click();
 		await expect(sessionEntry(page, 'Leave table')).toHaveCount(1);
 		const joinedFrame = received.find((f) => f.startsWith('42["sessionJoined"'));
 		const view = JSON.parse(joinedFrame.slice(2))[1];

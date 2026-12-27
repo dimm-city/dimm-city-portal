@@ -4,6 +4,7 @@
 
 import { get } from 'svelte/store';
 import { inviteOrigin } from '../../lib/components/PortalStore.js';
+import { inWords } from '../../lib/components/refusals.js';
 import { randomId } from '../../lib/id.js';
 
 export const BASE = '/portal-api';
@@ -29,7 +30,7 @@ export async function call(method, path, body, authorization) {
 			body: body === undefined ? undefined : plain ? JSON.stringify(body) : body
 		});
 		const answer = await response.json().catch(() => ({}));
-		return { ...answer, ok: response.ok && answer.ok !== false, status: response.status, error: answer.error ?? (response.ok ? undefined : 'That did not work. Try again.') };
+		return { ...answer, ok: response.ok && answer.ok !== false, status: response.status, error: answer.error ? inWords(answer.error) : response.ok ? undefined : 'That didn’t work. Try again.' };
 	} catch {
 		return { ok: false, status: 0, error: 'The Portal cannot be reached. Check the connection and try again.' };
 	}

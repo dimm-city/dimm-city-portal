@@ -39,31 +39,34 @@ async function signIn(page, app, name) {
 	await page.getByRole('link', { name: 'Sign in with Google' }).click();
 	await expect(page).toHaveURL(app.url + '/account');
 	await expect(page.getByRole('link', { name: `${name}, your account` })).toBeVisible();
-	await expect(page.getByText('Signed in with Google.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Signed in with Google' })).toBeVisible();
 }
 
 /** A visitor with no provider on sees no sign-in anywhere. */
 test('with no provider on, a Portal is as it was: no sign-in control, and the account page says so', async ({ participant, app }) => {
 	const visitor = await participant('guest');
 	await visitor.goto(app.url);
-	await expect(visitor.getByLabel('Rule set for a new table')).toBeVisible();
+	await expect(visitor.getByLabel('Rule set')).toBeVisible();
 	await expect(visitor.getByRole('link', { name: /Sign in/ })).toHaveCount(0);
 	await visitor.goto(app.url + '/account');
-	await expect(visitor.getByText('Signing in is not turned on at this Portal')).toBeVisible();
+	await expect(visitor.getByText('Signing in is not turned on here')).toBeVisible();
 });
 
 test('the operator turns a provider on; the redirect address is shown, the secret never again; turning it off removes it', async ({ participant, app }) => {
-	const operator = await participant('operator');
+	const operator = await participant('operator', { manualConfirm: true });
 	await operatorOpensSettings(operator, app);
 	const google = operator.locator('[data-provider=google]');
-	await expect(google.getByLabel('Redirect address to register with Google')).toHaveValue(`${app.url}/portal-api/accounts/google/callback`);
-	await google.getByLabel('Google client id').fill('the-client-id');
-	await google.getByLabel('Google client secret').fill(SECRET);
-	await google.getByRole('button', { name: 'Turn on Google' }).click();
-	await expect(operator.getByText('Google is on.')).toBeVisible();
+	await google.getByRole('button', { name: 'Set up Google' }).click();
+	await expect(google.getByLabel('Redirect address')).toHaveValue(`${app.url}/portal-api/accounts/google/callback`);
+	await google.getByLabel('Client ID').fill('the-client-id');
+	await google.getByLabel('Client secret').fill(SECRET);
+	await google.getByRole('button', { name: 'Turn on', exact: true }).click();
+	await expect(operator.getByText('People can sign in with Google.')).toBeVisible();
+	await expect(google).toContainText('On');
 	// the secret is not in the page, its fields, its storage or what the Portal answers
-	await expect(google.getByLabel('Google client secret')).toHaveValue('');
-	await expect(google.getByText('A secret is set')).toBeVisible();
+	await google.getByRole('button', { name: 'Change Google' }).click();
+	await expect(google.getByLabel('Client secret')).toHaveValue('');
+	await expect(google.getByLabel('Client secret')).toHaveAccessibleDescription('Leave this empty to keep the secret you saved.');
 	expect(await operator.content()).not.toContain(SECRET);
 	expect(await operator.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(SECRET);
 	expect(JSON.stringify((await operator.request.get(`${app.url}/portal-api/accounts/providers`)).status())).toBe('200');
@@ -75,16 +78,24 @@ test('the operator turns a provider on; the redirect address is shown, the secre
 	await visitor.getByRole('link', { name: 'Sign in', exact: true }).click();
 	await expect(visitor.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
 	await expect(visitor.getByRole('link', { name: /itch/ })).toHaveCount(0);
+	// Turning it off is asked first, as what was entered goes with it: Cancel leaves it on
+	const question = operator.getByRole('dialog', { name: 'Turn off sign-in?' });
 	await google.getByRole('button', { name: 'Turn off Google' }).click();
-	await expect(operator.getByText('Google is off.')).toBeVisible();
+	await expect(question).toContainText('What you entered here is deleted.');
+	await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(google.getByRole('button', { name: 'Turn off Google' })).toBeVisible();
+	await google.getByRole('button', { name: 'Turn off Google' }).click();
+	await question.getByRole('button', { name: 'Turn off', exact: true }).click();
+	await expect(operator.getByText('Sign-in with Google is off.')).toBeVisible();
 	await visitor.reload();
 	await expect(visitor.getByRole('link', { name: /Sign in with/ })).toHaveCount(0);
 	// itch.io needs only a client id
 	const itch = operator.locator('[data-provider=itch]');
-	await expect(itch.getByLabel(/client secret/)).toHaveCount(0);
-	await itch.getByLabel('itch.io client id').fill('itch-id');
-	await itch.getByRole('button', { name: 'Turn on itch.io' }).click();
-	await expect(operator.getByText('itch.io is on.')).toBeVisible();
+	await itch.getByRole('button', { name: 'Set up itch.io' }).click();
+	await expect(itch.getByLabel(/client secret/i)).toHaveCount(0);
+	await itch.getByLabel('Client ID').fill('itch-id');
+	await itch.getByRole('button', { name: 'Turn on', exact: true }).click();
+	await expect(operator.getByText('People can sign in with itch.io.')).toBeVisible();
 });
 
 test('signing in, changing the name and signing out', { tag: '@smoke' }, async ({ participant, app }) => {
@@ -101,7 +112,7 @@ test('signing in, changing the name and signing out', { tag: '@smoke' }, async (
 	await page.goto(app.url);
 	await expect(page.getByLabel('Table name')).toBeVisible();
 	await expect(page.getByLabel('Your name')).toHaveCount(0);
-	await page.getByLabel('Rule set for a new table').selectOption('dimm-city');
+	await page.getByLabel('Rule set').selectOption('dimm-city');
 	await expect(page.getByLabel('Table name')).toBeVisible();
 	await expect(page.getByLabel('Your name')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Ana, your account' }).click();
@@ -195,7 +206,7 @@ test('a table a person opens is listed on another device and hosted there withou
 	await expect(cy.getByRole('heading', { name: 'Bo’s table', exact: true })).toHaveCount(0);
 });
 
-test('a guest who signs in keeps the table their browser holds only when they press Keep, which names who is signed in', async ({ participant, app }) => {
+test('a guest who signs in keeps the table their browser holds only when they add it on their account page', async ({ participant, app }) => {
 	const page = await participant('guest-host');
 	const room = await createSession(page, app.url, 'Dee', 'Dee’s table');
 	await page.goto(app.url);
@@ -211,13 +222,13 @@ test('a guest who signs in keeps the table their browser holds only when they pr
 	expect((await (await other.request.get(`${app.url}/portal-api/accounts/rooms`)).json()).rooms).toEqual([]);
 	// Dee says so on her account page
 	await page.goto(app.url + '/account');
-	await page.getByRole('button', { name: 'Keep as Dee' }).click();
+	await page.getByRole('button', { name: 'Add to my account' }).click();
 	await expect(page.getByText('A table from this browser is now yours.')).toBeVisible();
 	await other.goto(app.url);
 	await expect(other.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
 	// and what the page offers is the same command a site sends: End
-	await other.getByRole('button', { name: 'End Dee’s table' }).click();
-	await expect(other.getByText('Dee’s table has ended.')).toBeVisible();
+	await other.getByRole('button', { name: 'End session at Dee’s table' }).click();
+	await expect(other.getByText('The session at Dee’s table has ended.')).toBeVisible();
 });
 
 test('a failed sign-in says so and signs nobody in', async ({ participant, app }) => {

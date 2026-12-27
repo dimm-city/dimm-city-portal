@@ -9,6 +9,6 @@ test('the front page says who creates tables, and lets a visitor join one', asyn
 	await visitor.goto(app.url);
 	await expect(visitor.getByText('Tables here are created by sites and the operator.')).toBeVisible();
 	await expect(visitor.getByLabel('Table name')).toBeHidden();
-	await visitor.getByRole('button', { name: 'join a table' }).click();
+	await visitor.getByRole('button', { name: 'Join a table' }).click();
 	await expect(visitor.getByLabel('Table ID')).toBeVisible();
 });

@@ -4,6 +4,9 @@ import { writable } from 'svelte/store';
 import { heldSeats } from '../../lib/components/PortalStore.js';
 import { call } from './api.js';
 
+/** The sign-in services by the names they go by. @type {Record<string, string>} */
+export const PROVIDERS = { google: 'Google', itch: 'itch.io' };
+
 /** The ways to sign in that are on, as last read. @type {import('svelte/store').Writable<string[]>} */
 export const providers = writable([]);
 

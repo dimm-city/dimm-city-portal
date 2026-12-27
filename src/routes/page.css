@@ -14,6 +14,90 @@ body {
 	margin: 0;
 }
 
+/* What a page says while it waits for the Portal's answer: nothing at first, as most answers come at once */
+.loading {
+	text-align: center;
+	opacity: 0;
+	animation: loading-shown 0s 0.4s forwards;
+}
+@keyframes loading-shown {
+	to {
+		opacity: 1;
+	}
+}
+
+/* A list of tables, sites or seats: a line between two, what it is at the start and what can be done at the end */
+.rows {
+	list-style: none;
+}
+.rows > li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--dc-space-xs) var(--dc-space-md);
+	padding-block: var(--dc-space-sm);
+	overflow-wrap: anywhere;
+}
+.rows > li + li {
+	border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+}
+/* The buttons beside it stay as wide as they are; on a line of their own they have the whole line */
+.rows .what {
+	display: grid;
+	flex: 1000 1 8rem;
+}
+.rows .do {
+	flex: 1 0 auto;
+	max-inline-size: 100%;
+}
+/* A row that leads somewhere is the link, edge to edge */
+.rows a.what {
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-content: center;
+	align-items: center;
+	min-block-size: var(--dc-target-min);
+	color: var(--dc-text-body);
+	text-decoration: none;
+}
+.rows a.what::after {
+	content: '›' / '';
+	grid-row: 1 / span 2;
+	grid-column: 2;
+	font-size: var(--dc-size-5);
+	color: var(--dc-link);
+}
+.rows a.what:hover strong {
+	color: var(--dc-link-hover);
+	text-decoration: underline;
+}
+/* Buttons, in one line where there is room */
+.do {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--dc-space-sm);
+}
+/* An outline button beside a filled one keeps the room of that one's plate under it: their faces start and end on one line */
+.do:has(> .dc-button--primary, > .dc-button--secondary) > .dc-button--outline {
+	margin-block-end: var(--dc-button-plate-offset);
+}
+main form > .dc-button,
+.copy > .dc-button {
+	justify-self: start;
+}
+/* On a phone the buttons fill the line, as they do in a row of buttons, and leave out their mark to share it */
+@media (max-width: 30rem) {
+	.do > .dc-button {
+		flex: 1 1 auto;
+		--dc-button-mark-display: none;
+		--dc-button-mark-gap: 0px;
+	}
+	main form > .dc-button,
+	.copy > .dc-button {
+		justify-self: stretch;
+	}
+}
+
 /* The one column of every page but the front page, under a centred title */
 .page-column {
 	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
@@ -21,6 +105,14 @@ body {
 }
 .page-column h1 {
 	text-align: center;
+}
+/* In a card, rows and forms run its whole width; only running text is held to a line that reads well */
+main {
+	--dc-measure: none;
+	--dc-gap-actions: var(--dc-space-md);
+}
+main [data-dc='card'] p {
+	max-width: 70ch;
 }
 /* A narrow window with large text (up to 312 px at the browser's default text size): the side room goes to the text */
 @media (max-width: 19.5em) {

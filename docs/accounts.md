@@ -34,9 +34,9 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 
 ## 3. Turn a provider on
 
-Open `/settings`, press **Set up sign-in** and sign in with the operator key. Under **Sign-in providers** enter the client id (and for Google the client secret) and press **Turn on**.
+Open `/settings`, press **Set up sign-in** and sign in with the operator key. Under **Sign-in providers** press **Set up** at the provider, enter the client id (and for Google the client secret) and press **Turn on**.
 The page shows the redirect address to register with each provider. From then on the front page has **Sign in**, which leads to `/account` and its "Sign in with Google" or "Sign in with
-itch.io". To change what you entered press **Replace**: for Google, leave the secret empty to keep the one saved. **Turn off** forgets what the provider
+itch.io". To change what you entered press **Change**: for Google, leave the secret empty to keep the one saved. **Turn off** forgets what the provider
 issued; sign-ins already under way at that provider are refused, and people already signed in stay signed in until they sign out or 12 hours pass.
 
 A saved secret is never shown again: the page says only that one is set. Settings are never read from environment variables.

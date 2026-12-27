@@ -3,8 +3,8 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { click } from '../../lib/components/attach.js';
 
-	/** `action` is the button's words, such as "Copy key". @type {{ label: string, value: string, action: string }} */
-	let { label, value, action } = $props();
+	/** `action` is the button's words, such as "Copy key"; `name` the field's accessible name, where the label alone does not tell it from another. @type {{ label: string, value: string, action: string, name?: string, hint?: string }} */
+	let { label, value, action, name, hint } = $props();
 	/** What the last press did, and with which value: a new value has not been copied. */
 	let told = $state({ value: '', text: '' });
 
@@ -20,8 +20,8 @@
 	}
 </script>
 
-<div>
-	<Field {label} {value} readonly autocomplete="off" />
+<div class="copy">
+	<Field {label} aria-label={name} {hint} {value} readonly autocomplete="off" />
 	<Button variant="secondary" {...click(copy)}>{action}</Button>
 	<small role="status">{told.value === value ? told.text : ''}</small>
 </div>
@@ -30,10 +30,6 @@
 	div {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		justify-items: start;
-		gap: var(--dc-space-xs);
-	}
-	div > :global(:first-child) {
-		width: 100%;
+		gap: var(--dc-space-sm);
 	}
 </style>
