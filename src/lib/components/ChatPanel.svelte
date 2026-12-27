@@ -116,8 +116,8 @@
 		height: min(28rem, calc(100% - 4rem));
 		display: flex;
 		flex-direction: column;
-		background: var(--dc-surface-raised);
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
+		background: var(--dcg-surface-panel);
+		border: var(--dc-hairline-width) solid var(--dcg-line);
 		border-radius: var(--dc-card-radius);
 		color: var(--dc-text-body);
 	}
@@ -133,8 +133,8 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		padding: var(--dc-space-xs) var(--dc-space-sm);
-		border-bottom: var(--dc-hairline-width) solid var(--dc-border);
+		padding: var(--dc-space-xs) var(--dc-space-md);
+		border-bottom: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 	h2 {
 		font: var(--dc-type-subheading);
@@ -143,7 +143,7 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: var(--dc-space-sm);
+		padding: var(--dc-space-sm) var(--dc-space-md);
 	}
 	.messages ol {
 		list-style: none;
@@ -174,8 +174,8 @@
 		color: var(--dc-text-muted);
 	}
 	form {
-		padding: var(--dc-space-sm);
-		border-top: var(--dc-hairline-width) solid var(--dc-border);
+		padding: var(--dc-space-sm) var(--dc-space-md);
+		border-top: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates:
 	   the panel is see-through over the drawing */

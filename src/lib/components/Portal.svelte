@@ -257,6 +257,8 @@
 			grid-area: 2 / 1;
 		}
 		.table-panels {
+			width: 100%;
+			scrollbar-gutter: auto;
 			max-height: max(50%, min(18rem, 100% - var(--portal-toolbar-window-bottom, 0px)));
 		}
 		.tab:not(.current) {
@@ -264,7 +266,8 @@
 		}
 		.dice {
 			display: block;
-			padding: var(--dc-space-md);
+			/* In line with the other panels: the dice menu brings the room for its focus marks */
+			padding: var(--dc-space-md) calc(var(--dc-space-md) - var(--dc-focus-room));
 			/* The panels scroll as one */
 			--portal-dice-height: none;
 		}

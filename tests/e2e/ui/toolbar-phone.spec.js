@@ -178,7 +178,7 @@ test('on a wide window the session’s entries stand in one named menu, the last
 });
 
 test('on a phone the panels are tabs under the board: one open at a time, over its lower half, with one row of tools above', async ({ participant, app }) => {
-	const host = await participant('host', { viewport: { width: 375, height: 812 } });
+	const host = await participant('host', { viewport: { width: 430, height: 932 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 812 } });
 	await joinSession(ari, app.url, id, 'Ari');
@@ -207,6 +207,9 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 		const panel = await host.locator(name === 'Chat' ? '.chat-panel' : '.table-panels').boundingBox();
 		expect(panel.y, name).toBeGreaterThanOrEqual(board.y + board.height / 2 - 1);
 		expect(panel.y + panel.height, name).toBeLessThanOrEqual((await host.locator('.tab-bar').boundingBox()).y + 1);
+		// What is drawn goes from edge to edge
+		const drawn = await host.locator(name === 'Chat' ? '.chat-panel' : '.table-panels [data-panel]:visible').first().boundingBox();
+		expect([drawn.x, drawn.width], name).toEqual([board.x, board.width]);
 	}
 	// The same tab closes it
 	await tab(host, 'Items').click();
