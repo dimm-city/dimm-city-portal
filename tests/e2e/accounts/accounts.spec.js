@@ -119,6 +119,55 @@ test('signing in, changing the name and signing out', { tag: '@smoke' }, async (
 	await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
+test('a late answer to who is signed in brings no old name back', async ({ participant, app }) => {
+	await app.hub.ready;
+	await fetch(`${app.url}/portal-api/accounts/providers/google`, { method: 'PUT', headers: { authorization: `Bearer ${app.hub.operatorKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ clientId: 'id', clientSecret: SECRET }) });
+	next.subject = 'late-sub';
+	next.name = 'Ana';
+	const page = await participant('ana');
+	await signIn(page, app, 'Ana');
+	/** Holds the answer to the nth question from now on; `release` lets it through as it was. */
+	const holdAnswer = async (nth) => {
+		let release;
+		const held = new Promise((r) => (release = r));
+		let asked = 0;
+		await page.route('**/accounts/me', async (route) => {
+			if (route.request().method() !== 'GET' || ++asked !== nth) return route.continue();
+			const response = await route.fetch();
+			await held;
+			await route.fulfill({ response });
+		});
+		return async () => {
+			const answered = page.waitForResponse((r) => r.url().endsWith('/accounts/me') && r.request().method() === 'GET');
+			release();
+			await (await answered).finished();
+			await page.unroute('**/accounts/me');
+		};
+	};
+
+	// From the front page: the name is offered to be changed once it is known, so nothing typed is written over
+	await page.goto(app.url);
+	const corner = page.getByRole('link', { name: 'Ana, your account' });
+	await expect(corner).toBeVisible();
+	const pageAnswer = await holdAnswer(1);
+	await corner.click();
+	await expect(page.getByText('Loading…')).toBeVisible();
+	await expect(page.getByLabel('Name')).toHaveCount(0);
+	await pageAnswer();
+	await expect(page.getByLabel('Name')).toHaveValue('Ana');
+
+	// Opened by its address, the frame asks too: its answer, from before the change, comes after it
+	const frameAnswer = await holdAnswer(2);
+	await page.goto(app.url + '/account');
+	await page.getByLabel('Name').fill('Ana B');
+	await page.getByRole('button', { name: 'Save name' }).click();
+	await expect(page.getByText('Your name is saved.')).toBeVisible();
+	await frameAnswer();
+	await page.waitForTimeout(300);
+	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
+	await expect(page.getByLabel('Name')).toHaveValue('Ana B');
+});
+
 test('a table a person opens is listed on another device and hosted there without a host link', async ({ participant, app }) => {
 	next.subject = 'bo-sub';
 	next.name = 'Bo';

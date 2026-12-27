@@ -7,12 +7,14 @@
 	import { click } from '../../lib/components/attach.js';
 	import SignInLinks from '../manage/SignInLinks.svelte';
 	import { call } from '../manage/api.js';
-	import { claimHeld, heldCount, me, providers, signOut, whoAmI } from '../manage/account.js';
+	import { claimHeld, heldCount, me, providers, setMe, signOut, whoAmI } from '../manage/account.js';
 
 	let name = $state('');
 	let error = $state('');
 	let notice = $state('');
 	let busy = $state(false);
+	/** Whether this page's own question who is signed in is answered: a name typed before that would be written over. */
+	let asked = $state(false);
 	/** How many tables and seats this browser holds that could be kept. */
 	let held = $state(0);
 	let keeping = $state(false);
@@ -26,6 +28,7 @@
 			name = who.name;
 			held = heldCount();
 		}
+		asked = true;
 	});
 
 	/** Only on this press: what the browser holds becomes the signed-in person's, whose name is shown beside the button. */
@@ -45,7 +48,7 @@
 		const answer = await call('PATCH', '/accounts/me', { name });
 		busy = false;
 		if (answer.ok && $me) {
-			$me = { ...$me, name: answer.name };
+			setMe({ ...$me, name: answer.name });
 			name = answer.name;
 			notice = 'Your name is saved.';
 		} else error = answer.error;
@@ -62,7 +65,7 @@
 </svelte:head>
 
 <Shell title="Your account">
-	{#if $me === undefined}
+	{#if !asked}
 		<p role="status">Loading…</p>
 	{:else if $me}
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
