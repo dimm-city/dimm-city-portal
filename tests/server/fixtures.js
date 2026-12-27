@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { after } from 'node:test';
 import { Server } from 'socket.io';
 import { io as connectClient } from 'socket.io-client';
 import { createPortalServer } from '../../src/lib/server/PortalServer.js';
 
+/** What stops each hub still running. A test that fails before its `close()` leaves one, which would keep the file's process, and so the whole run, from ending. */
+const running = new Set();
+after(() => Promise.allSettled([...running].map((stop) => stop())));
+
 /**
- * Start a hub on a random port. Returns helpers; call `close()` in an `after` hook.
+ * Start a hub on a random port. Returns helpers; call `close()` when done.
  * @param {{ emptySessionTtlMs?: number, maxCommands?: number }} [options]
  * @param {Record<string, any>} [ioOptions]
  */
@@ -51,6 +56,7 @@ export async function startHub(options = {}, ioOptions = {}) {
 
 	/** @param {{ crashed?: boolean }} [how] - `crashed`: the process stops with writes held, as a crash does; nothing is waited for */
 	async function close({ crashed = false } = {}) {
+		if (!running.delete(stop)) return;
 		for (const c of clients) c.disconnect();
 		await io.close();
 		await new Promise((resolve) => httpServer.close(() => resolve(undefined)));
@@ -58,6 +64,17 @@ export async function startHub(options = {}, ioOptions = {}) {
 		if (!crashed) await hub.flush();
 	}
 
+	/** Every connection of this hub: one that a test left open without reading would keep `close()` waiting. @type {Set<import('node:net').Socket>} */
+	const sockets = new Set();
+	httpServer.on('connection', (socket) => {
+		sockets.add(socket);
+		socket.on('close', () => sockets.delete(socket));
+	});
+	const stop = () => {
+		for (const socket of sockets) socket.destroy();
+		return close();
+	};
+	running.add(stop);
 	return { io, hub, url, connect, close, httpServer };
 }
 
