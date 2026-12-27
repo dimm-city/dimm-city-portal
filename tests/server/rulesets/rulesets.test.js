@@ -381,6 +381,8 @@ describe('what the Portal holds a rule set to at the table', () => {
 			{ participation: { values: [{ field: 'hp' }] } },
 			{ participation: { values: [{ field: 'hp', label: 'HP' }, { field: 'hp', label: 'HP again' }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'html' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'text', hint: 5 }], actions: [{ action: 'g/x', label: 'X' }] }] } },
+			{ participation: { forms: [{ label: 'X', inputs: [null], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', actions: [] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 3, max: 1 }], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'choice', from: 'friends' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
@@ -401,6 +403,8 @@ describe('what the Portal holds a rule set to at the table', () => {
 		for (const v of views) assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: v }] }), TypeError, JSON.stringify(v));
 		assert.throws(() => createPortalServer(new Server(), { ruleSets: [{ ...base, name: 'x'.repeat(65) }] }), TypeError, 'a name in every header is short');
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [dimmCity] }));
+		const hinted = { participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 1, hint: 'The player sees this.' }], actions: [{ action: 'g/x', label: 'X' }] }] } };
+		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: hinted }] }));
 		const matched = { participation: { forms: [{ label: 'X', inputs: [{ name: 'k', label: 'K', kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts', match: { input: 'k', when: { a: { has: 'aId', none: 'No A.' }, b: { has: 'bId', none: 'No B.' } } } }], actions: [{ action: 'g/x', label: 'X' }] }] } };
 		assert.doesNotThrow(() => createPortalServer(new Server(), { ruleSets: [{ ...base, views: matched }] }));
 	});

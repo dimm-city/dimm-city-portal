@@ -101,10 +101,10 @@ game word. A seat sees a form when it may take one of its actions; with more tha
 ```js
 forms: [{
   label: 'Change values',                         // the form's name, in the list of forms
-  about: 'Adds to or takes away from the values.', // one plain sentence under it: what it does
+  about: 'Adds to or takes away from the values.', // optional: a plain sentence under it, where the name does not say enough
   inputs: [                                       // the controls, in order; `name` is the input's path (dotted: `a.b`)
     { name: 'hp', label: 'HP', kind: 'whole', min: 1, max: 99 }, // a whole number; min and max optional
-    { name: 'note', label: 'Note', kind: 'text', max: 200 },     // a line of text; max (characters) optional
+    { name: 'note', label: 'Note', kind: 'text', max: 200, hint: 'The player sees this.' }, // a line of text; max (characters) optional. Any input may have a `hint`, a sentence under it
     { name: 'kind', label: 'Kind', kind: 'choice', options: [{ value: 'aug', label: 'Aug' }] }, // a fixed list
     { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts', // the sitting's prepared gifts, by name (the host's)
       match: { input: 'kind', when: { aug: { has: 'augId', none: 'No prepared augs.' } } } }, // optional: narrowed by `kind`
@@ -129,8 +129,8 @@ forms: [{
   refusal is said at the input its `field` names (the path the action is sent the input at), else in the form. The keyboard
   goes to the first field that says what is wrong. An action with no inputs is its button alone. Nothing else is read: the record line is
   `{ action, ref?, input }` exactly as before.
-- `remove` on a list is `{ action, fixed?, entry: { <input path>: [<entry field>, …] } }`: Remove on an entry, after the
-  library's confirm, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
+- `remove` on a list is `{ action, fixed?, entry: { <input path>: [<entry field>, …] } }`: Remove on an entry, after a
+  question, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
   value. An entry with none of them has no Remove.
 
 Who is offered an action is the action's `who`, which the Portal sends with the views as
@@ -182,7 +182,7 @@ result below zero (409):
   An unknown entry or prepared card is a 404.
 
 Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a
-list, the card by name from the prepared gifts of that kind: an ability's data has `abilityId`, an aug's `cyberneticId`, gear neither) and Add an effect; the owner's Damage, Spend and Pay another amount (the card's
+list, the card by name from the prepared gifts of that kind: an ability's data has `abilityId`, an aug's `cyberneticId`, gear neither) and Add an effect; the owner's Damage, Spend and Use at another cost (the card's
 action chosen from the sheet, sent as `adjust-spend`'s `ref`). Every list has Remove on its entries (`remove`, `{ kind, ref }`):
 an ability by its `abilityId`, gear and an aug by the prepared card it came from or else its own `id`, an effect by its text. The
 inputs each sends are the ones above, unchanged.

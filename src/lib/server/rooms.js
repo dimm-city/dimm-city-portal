@@ -324,6 +324,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			state: stateOf(session),
 			// Whether a site runs this table: its sittings are started by that site alone (the screens offer no Start).
 			managed: session.owner !== null,
+			// Whether the table stays when its session ends: one opened in the browser goes with it.
+			kept: !!session.api,
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,

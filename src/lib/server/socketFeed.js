@@ -189,9 +189,9 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 
 		on('sendChat', (data, ack) => {
 			// A message with an ack is answered too, `{ ok: true }` once it is stored or `{ ok: false, error }`, so the sender's page
-			// keeps the text of one that was refused.
+			// keeps the text of one that was refused. The error names the action, so a page that reads the answer does not say it twice.
 			const refuse = (/** @type {string} */ message, /** @type {Record<string, any>} */ more = {}) => {
-				sendError(message, more);
+				sendError(message, { action: 'sendChat', ...more });
 				reply(ack, { ok: false, error: message, ...more });
 			};
 			const ctx = context(socket);

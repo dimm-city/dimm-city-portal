@@ -197,9 +197,10 @@ describe('Show', () => {
 		const bo = await t.sit('bo', t.bo.incarnation, 'p-bo');
 		const ownHero = (socket) => received(socket, 'sessionJoined')[0][0].targets.find((x) => x.id === 'hero');
 		assert.equal(ownHero(ana).shownToTable, undefined);
-		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		const { ok, at } = await emitAck(ana, 'targetShow', { target: 'hero' });
+		assert.ok(ok && Math.abs(Date.now() - at) < 60_000, 'its player is told when');
 		const again = await t.sit('ana', t.ana.incarnation, 'p-ana');
-		assert.equal(ownHero(again).shownToTable, true, 'the owner\u2019s reloaded page is told it stands shown');
+		assert.equal(ownHero(again).shownToTable, at, 'the owner\u2019s reloaded page is told since when it stands shown');
 		assert.equal(ownHero(bo).shownToTable, undefined);
 		assert.equal((await emitAck(bo, 'targetHide', { target: 'hero' })).ok, false, 'only its player hides it');
 		assert.deepEqual(await emitAck(again, 'targetHide', { target: 'hero' }), { ok: true });
@@ -221,9 +222,9 @@ describe('Show', () => {
 		const stored = async () => (await t.api.call(t.api.operator, 'GET', `/rooms/${t.room}?view=access`)).body.targets.find((x) => x.id === 'hero');
 		const { audience, audienceVersion } = await stored();
 		assert.equal((await emitAck(bo, 'targetShow', { target: 'hero' })).ok, false, 'only its player shows it');
-		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		const { at } = await emitAck(ana, 'targetShow', { target: 'hero' });
 		const [shown] = await until(() => received(bo, 'targetShown')[0], 'bo to be shown the sheet');
-		assert.deepEqual(shown, { id: 'hero', basics: { name: 'Rook', portrait: 'file:rook-small' }, values: { hp: 9, ap: 4, credits: 1 }, rev: 1, sheet: SHEET });
+		assert.deepEqual(shown, { id: 'hero', basics: { name: 'Rook', portrait: 'file:rook-small' }, values: { hp: 9, ap: 4, credits: 1 }, rev: 1, sheet: SHEET, by: 'Name ana', at }, 'with who showed it, and when');
 		assert.equal(received(ana, 'targetShown').length, 0, 'not sent back to its own seat');
 		assert.deepEqual(await stored().then((x) => [x.audience, x.audienceVersion]), [audience, audienceVersion], 'the stored audience and its version are unchanged');
 		const file = await emitAck(bo, 'fileGet', { file: 'rook' });
@@ -248,7 +249,7 @@ describe('Show', () => {
 		ctx.after(() => t.close());
 		await t.register('hero');
 		const ana = await t.sit('ana', t.ana.incarnation, 'p-ana');
-		assert.deepEqual(await emitAck(ana, 'targetShow', { target: 'hero' }), { ok: true });
+		assert.equal((await emitAck(ana, 'targetShow', { target: 'hero' })).ok, true);
 		const again = await emitAck(ana, 'targetShow', { target: 'hero' });
 		assert.equal(again.ok, false);
 		assert.ok(again.retryAfterMs > 0, JSON.stringify(again));

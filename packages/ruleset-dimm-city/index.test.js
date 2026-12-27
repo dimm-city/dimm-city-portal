@@ -47,9 +47,9 @@ test('its refusals are in plain words: a value by its label, never a field name 
 	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1'), before: { ...BEFORE, ap: 1 } }), 'Not enough AP: Step through costs 2 and the character has 1.');
 	assert.equal(said('dimm-city/spend', { input: { dreamCredits: 5 } }), 'Not enough Dream Credits: this spends 5 and the character has 3.');
 	assert.equal(said('dimm-city/damage', { input: { amount: 9 } }), 'Not enough HP: the damage is 9 and the character has 6.');
-	assert.equal(said('dimm-city/spend', { input: { ap: 1.5 } }), 'AP is spent in whole numbers, 0 or more.');
-	assert.equal(said('dimm-city/spend', { input: {} }), 'Say how much is spent.');
-	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-3'), input: { ap: 9 } }), 'Choose AP from 1 to 3.');
+	assert.equal(said('dimm-city/spend', { input: { ap: 1.5 } }), 'Enter a whole number, 0 or more.');
+	assert.equal(said('dimm-city/spend', { input: {} }), 'Enter an amount.');
+	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-3'), input: { ap: 9 } }), 'Enter 1 to 3.');
 	assert.equal(said('dimm-city/award', { input: { xp: 1 } }), 'This character has no xp.');
 	assert.equal(said('dimm-city/use', { sheet: SHEET, ref: ref('act-1', 2) }), 'That card has changed since this page showed it. Reload the page to see it as it is now.');
 	assert.equal(said('dimm-city/use', { sheet: SHEET }), 'Choose the card and its action.');
@@ -65,7 +65,11 @@ test('a refusal about one input names it by the path it is sent at, so the page 
 	assert.equal(field('dimm-city/award', { dreamCredits: 0 }), 'dreamCredits');
 	assert.equal(field('dimm-city/award', {}), 'hp');
 	assert.equal(field('dimm-city/award', { note: 'why' }), 'hp');
-	assert.equal(field('dimm-city/spend', {}), undefined, 'a refusal about no one input names none');
+	assert.equal(field('dimm-city/spend', {}), 'hp');
+	assert.equal(field('dimm-city/spend', { ap: 9 }), 'ap');
+	assert.equal(field('dimm-city/damage', { amount: 9 }), 'amount');
+	assert.equal(field('dimm-city/adjust', { debit: { ap: 9 }, note: 'why' }), 'debit.ap');
+	assert.equal(field('dimm-city/spend', { xp: 1 }), undefined, 'a refusal about no one input names none');
 });
 
 describe('use', () => {
@@ -150,10 +154,10 @@ describe('views', () => {
 		for (const name of named) assert.ok(Object.hasOwn(dimmCity.actions, name), name);
 		assert.deepEqual(new Set(named), new Set(Object.keys(dimmCity.actions)), 'and every action has a way to be taken');
 	});
-	test('the host\u2019s forms are few and each says what it does; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
+	test('the host\u2019s forms are few, and what a label leaves open is a full sentence; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
 		const host = view.forms.filter((f) => f.actions.some((a) => dimmCity.actions[a.action].who.includes('host')));
 		assert.deepEqual(host.map((f) => f.label), ['Damage', 'Change values', 'Add a card', 'Add an effect']);
-		for (const f of view.forms) assert.match(f.about, /^[A-Z].*\.$/, f.label);
+		for (const said of view.forms.flatMap((f) => [f.about, ...(f.inputs ?? []).map((i) => i.hint)])) if (said !== undefined) assert.match(said, /^[A-Z].*\.$/);
 		const add = view.forms.find((f) => f.label === 'Add a card');
 		assert.deepEqual(add.inputs.map((i) => [i.name, i.kind]), [['kind', 'choice'], ['ref', 'choice']]);
 		assert.equal(add.inputs[1].from, 'gifts');

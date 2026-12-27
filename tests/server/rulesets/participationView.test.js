@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entriesAt, offeredOf, optionsOf, sheetHref } from '../../../src/lib/components/participationView.js';
+import { changeInWords, entriesAt, offeredOf, optionsOf, sheetHref } from '../../../src/lib/components/participationView.js';
 
 test('a sheet link is a web address or a path of this site, and nothing a browser would read another way', () => {
 	for (const ok of ['https://dimm.city/characters/7', 'http://example.test/a?b=c#d', 'HTTPS://dimm.city/x', '/characters/7', '/']) assert.equal(sheetHref(ok), ok);
@@ -32,4 +32,12 @@ test('a gifts choice with `match` offers the gifts whose data has the field the 
 	assert.deepEqual(offeredOf(input, optionsOf(input, { gifts: rope }), rope, 'ability'), { options: [], none: 'No prepared ability cards.' });
 	const plain = { name: 'ref', label: 'Card', kind: 'choice', from: 'gifts' };
 	assert.deepEqual(offeredOf(plain, options, gifts, ''), { options, none: '' }, 'without match, every gift');
+});
+
+test('what an action changed is said in words: what was lost, then what was gained, by the view\u2019s labels', () => {
+	const values = [{ field: 'hp', label: 'HP' }, { field: 'ap', label: 'AP' }, { field: 'xp', label: 'XP' }];
+	const said = (after) => changeInWords('Rook', values, { hp: 6, ap: 4, xp: 1 }, { hp: 6, ap: 4, xp: 1, ...after });
+	assert.equal(said({ hp: 3 }), 'Rook lost 3 HP.');
+	assert.equal(said({ xp: 3, hp: 4, ap: 1 }), 'Rook lost 2 HP and 3 AP and gained 2 XP.');
+	assert.equal(said({}), 'Rook\u2019s sheet is updated.', 'the values are as they were: it was the sheet');
 });

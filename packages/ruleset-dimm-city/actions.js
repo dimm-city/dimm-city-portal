@@ -31,17 +31,18 @@ const extra = (input, takes) => (plain(input) ? Object.keys(input).filter((k) =>
 
 /**
  * Take `debit` (value name to amount) from `before`. A name the participation does not track, an amount that is not a
- * whole number from 0, and a value that would go below zero are refused; the overdraft is a 409.
+ * whole number from 0, and a value that would go below zero are refused, at the amount's own input; the overdraft is a 409.
  * @param {Record<string, number>} before @param {unknown} debit @param {string} [what] - the words before the amount in an overdraft's refusal
+ * @param {(name: string) => string} [at] - the input path of a value's amount
  */
-function debited(before, debit, what = 'this spends') {
-	if (!plain(debit) || Object.keys(debit).length < 1) return refuse('Say how much is spent.');
+function debited(before, debit, what = 'this spends', at = (name) => name) {
+	if (!plain(debit) || Object.keys(debit).length < 1) return refuse('Enter an amount.', 400, at(VALUES[0].field));
 	const result = { ...before };
 	for (const [name, amount] of Object.entries(debit)) {
 		if (!Object.hasOwn(before, name)) return refuse(`This character has no ${word(name)}.`);
-		if (!whole(amount)) return refuse(`${word(name)} is spent in whole numbers, 0 or more.`);
+		if (!whole(amount)) return refuse('Enter a whole number, 0 or more.', 400, at(name));
 		result[name] -= amount;
-		if (result[name] < 0) return refuse(`Not enough ${word(name)}: ${what} ${amount} and the character has ${before[name]}.`, 409);
+		if (result[name] < 0) return refuse(`Not enough ${word(name)}: ${what} ${amount} and the character has ${before[name]}.`, 409, at(name));
 	}
 	return { result };
 }
@@ -60,6 +61,8 @@ function cardAction(sheet, ref) {
 	return action ? { action } : refuse('That action is not on the card.', 404);
 }
 
+/** The input path of an amount an action takes under `debit`. @param {string} name */
+const inDebit = (name) => `debit.${name}`;
 /** @param {unknown} text */
 const said = (text) => typeof text === 'string' && text.trim() !== '';
 const unasked = (/** @type {string[]} */ keys) => refuse(`This action does not take ${keys.map(word).join(', ')}.`);
@@ -76,7 +79,7 @@ function sheetChange(sheet, input, add = false) {
 	const list = typeof input?.kind === 'string' && Object.hasOwn(LISTS, input.kind) ? LISTS[/** @type {keyof typeof LISTS} */ (input.kind)] : null;
 	if (!list) return refuse('Choose an ability, an aug, gear or an effect.');
 	if (input.kind === 'gear' && add) return refuse('Gear is handed out with Give.', 409);
-	if (!said(input.ref) || input.ref.length > 200) return refuse('Say which card (for an effect, its text, up to 200 characters).');
+	if (!said(input.ref) || input.ref.length > 200) return refuse(input.kind === 'effect' ? 'Enter the effect, up to 200 characters.' : 'Choose a card.', 400, 'ref');
 	if (!plain(sheet?.data)) return refuse('This character has no sheet.', 409);
 	return { list, ref: input.ref, entries: Array.isArray(sheet.data[list]) ? sheet.data[list] : [] };
 }
@@ -103,7 +106,7 @@ export const actions = {
 				if (whole(c)) debit[name] = c;
 				else if (plain(c) && whole(c.min) && whole(c.max)) {
 					const amount = input?.[name];
-					if (!whole(amount) || amount < c.min || amount > c.max) return refuse(`Choose ${word(name)} from ${c.min} to ${c.max}.`);
+					if (!whole(amount) || amount < c.min || amount > c.max) return refuse(`Enter ${c.min} to ${c.max}.`, 400, name);
 					debit[name] = amount;
 				} else return refuse('This action\u2019s cost cannot be read, so it cannot be used here.', 409);
 			}
@@ -118,8 +121,8 @@ export const actions = {
 			if (found.error) return found;
 			const more = extra(input, (k) => k === 'debit' || k === 'reason');
 			if (more.length) return unasked(more);
-			if (!said(input?.reason)) return refuse('Say why the spend is different.');
-			return debited(before, input.debit, 'the spend is');
+			if (!said(input?.reason)) return refuse('Say why it costs something else.', 400, 'reason');
+			return debited(before, input.debit, 'the spend is', inDebit);
 		}
 	},
 	/** The owner spends from their own values: `{ ap: 3, dreamCredits: 1 }`. */
@@ -133,8 +136,8 @@ export const actions = {
 		act({ before, input }) {
 			const more = extra(input, (k) => k === 'amount');
 			if (more.length) return unasked(more);
-			if (!whole(input?.amount) || input.amount < 1) return refuse('Damage is a whole number, 1 or more.');
-			const done = debited(before, { hp: input.amount }, 'the damage is');
+			if (!whole(input?.amount) || input.amount < 1) return refuse('Enter 1 or more.', 400, 'amount');
+			const done = debited(before, { hp: input.amount }, 'the damage is', () => 'amount');
 			return done.error ? done : { ...done, notice: `Took ${input.amount} HP of damage.` };
 		}
 	},
@@ -145,11 +148,11 @@ export const actions = {
 			const { note, ...given } = plain(input) ? input : {};
 			if (note !== undefined && typeof note !== 'string') return refuse('A note is text.');
 			const names = Object.keys(given);
-			if (names.length < 1) return refuse('Say what is awarded and how much.', 400, VALUES[0].field);
+			if (names.length < 1) return refuse('Enter an amount.', 400, VALUES[0].field);
 			const result = { ...before };
 			for (const name of names) {
 				if (!Object.hasOwn(before, name)) return refuse(`This character has no ${word(name)}.`);
-				if (!whole(given[name]) || given[name] < 1) return refuse(`${word(name)} is awarded in whole numbers, 1 or more.`, 400, name);
+				if (!whole(given[name]) || given[name] < 1) return refuse('Enter 1 or more.', 400, name);
 				result[name] += given[name];
 			}
 			return { result, notice: `Awarded ${inWords(given)}.${noted(note)}` };
@@ -162,7 +165,7 @@ export const actions = {
 			const more = extra(input, (k) => k === 'debit' || k === 'note');
 			if (more.length) return unasked(more);
 			if (!said(input?.note)) return refuse('Say why in the note.', 400, 'note');
-			const done = debited(before, input.debit, 'this takes');
+			const done = debited(before, input.debit, 'this takes', inDebit);
 			return done.error ? done : { ...done, notice: `${inWords(input.debit)} taken away.${noted(input.note)}` };
 		}
 	},

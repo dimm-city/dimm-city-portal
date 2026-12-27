@@ -22,7 +22,9 @@ test('GET /rooms lists browser tables for the operator, not for a site; the oper
 	assert.ok(list.some((r) => r.room === 'c12'), 'the API table is still listed');
 	assert.deepEqual((await api.call(site.key, 'GET', '/rooms')).body.rooms.map((r) => r.room), ['c12'], 'a site sees its own only');
 
-	assert.equal((await api.call(api.operator, 'GET', `/rooms/${created.sessionId}`)).status, 200);
+	const read = await api.call(api.operator, 'GET', `/rooms/${created.sessionId}`);
+	assert.equal(read.status, 200);
+	assert.equal(read.body.kept, false, 'it goes when its session ends');
 	assert.equal((await api.call(api.operator, 'PATCH', `/rooms/${created.sessionId}`, { op: opId(), state: 'closed' })).status, 200);
 	assert.equal((await api.call(api.operator, 'GET', '/rooms')).body.rooms.find((r) => r.room === created.sessionId)?.state, 'closed');
 	assert.equal((await api.call(api.operator, 'DELETE', `/rooms/${created.sessionId}`)).status, 200);

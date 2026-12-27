@@ -118,11 +118,17 @@ const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && wo
 const matchOk = (/** @type {any} */ m) =>
 	isObject(m, ['input', 'when']) && word(m.input) && plainObject(m.when) && Object.values(m.when).every((w) => isObject(w, ['has', 'none']) && word(w.has) && word(w.none));
 /**
- * An input of a form (docs/rulesets.md, "Forms"): a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
+ * An input of a form (docs/rulesets.md, "Forms"), with a sentence under it when it has a `hint`: a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
  * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`, narrowed by `match`), or one of the character's own card actions (`entry`, `list`).
  * @param {any} i
  */
-const inputOk = (i) =>
+const inputOk = (i) => {
+	if (!plainObject(i)) return false;
+	const { hint, ...asked } = i;
+	return (hint === undefined || word(hint)) && askedOk(asked);
+};
+/** @param {any} i - an input without its `hint` */
+const askedOk = (i) =>
 	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list', 'match']) &&
 	word(i.name) &&
 	word(i.label) &&

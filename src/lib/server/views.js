@@ -154,22 +154,23 @@ export function giftsView(session) {
 }
 
 /**
- * The sheets shown to the table and not hidden since, by participation id: held in memory with the table, as the copies the other
- * seats were sent are, and never stored. A new sitting starts with none (its participations are new). @param {SessionRecord} session
+ * When each sheet shown to the table and not hidden since was shown, by participation id: held in memory with the table, as the
+ * copies the other seats were sent are, and never stored. A new sitting starts with none (its participations are new). @param {SessionRecord} session
  */
 export function shownSheets(session) {
 	const held = /** @type {any} */ (session);
-	if (held.shownFor !== session.sittingId) Object.assign(held, { shownFor: session.sittingId, shown: new Set() });
-	return /** @type {Set<string>} */ (held.shown);
+	if (held.shownFor !== session.sittingId) Object.assign(held, { shownFor: session.sittingId, shown: new Map() });
+	return /** @type {Map<string, number>} */ (held.shown);
 }
 
 /**
- * A participation as a seat is sent it (`targetFor`), its owner told whether it stands shown to the table (`shownToTable`).
+ * A participation as a seat is sent it (`targetFor`), its owner told since when it stands shown to the table (`shownToTable`).
  * @param {SessionRecord} session @param {Parameters<typeof targetFor>[0]} who @param {Parameters<typeof targetFor>[1]} target
  */
 export function seatsTarget(session, who, target) {
 	const t = targetFor(who, target);
-	return t?.mine && shownSheets(session).has(t.id) ? { ...t, shownToTable: true } : t;
+	const at = t?.mine && shownSheets(session).get(t.id);
+	return at ? { ...t, shownToTable: at } : t;
 }
 
 /** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */
