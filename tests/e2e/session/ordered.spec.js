@@ -13,7 +13,8 @@ import {
 	rawPost,
 	state,
 	toasts,
-	tokenScreenPoint
+	tokenScreenPoint,
+	chooseEntry
 } from '../helpers/portal.js';
 
 const stroke = (n) => [
@@ -228,7 +229,7 @@ test('loading a scene: one element the hub refuses inside a union does not take 
 	fs.writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [...strokes.slice(0, 5), deep, ...strokes.slice(5)] }));
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		host.getByRole('button', { name: 'Load scene' }).click()
+		chooseEntry(host, 'Load scene')
 	]);
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await toasts(host)).some((t) => /^Loaded \d+/.test(t)), { timeout: 30_000 }).toBe(true);

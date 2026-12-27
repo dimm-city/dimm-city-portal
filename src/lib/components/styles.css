@@ -135,12 +135,12 @@
 
 /* A panel over the board (Portal.svelte's .table-panels: Items, Gifts, Characters) is the game kit's Fold on the
    kit's panel surface. The kit has no Fold with a surface of its own, and its Panel has no way to open and shut. */
-.portal-container .table-panels > [data-panel] {
+.portal-container .table-panels [data-panel] {
     background: var(--dcg-surface-panel);
     border: var(--dc-hairline-width) solid var(--dcg-line);
 }
 @media (forced-colors: active) {
-    .portal-container .table-panels > [data-panel] {
+    .portal-container .table-panels [data-panel] {
         background: Canvas;
     }
 }

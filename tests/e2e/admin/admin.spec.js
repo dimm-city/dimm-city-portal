@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state, toasts } from '../helpers/portal.js';
+import { createSession, inApp, joinSession, state, toasts, chooseEntry, sessionEntry } from '../helpers/portal.js';
 
 // The built-in screens: the operator's page, a table's page, the host's page. Each is a user of the API (docs/contract-design.md,
 // section 10, step 5): nothing here is seeded through the hub's own functions but the credentials a person would be handed.
@@ -147,6 +147,9 @@ test.describe('a table, from open to delete', () => {
 		await answer(page, 'End the session at Friday Night');
 		await expect(stateOf(page)).toHaveText('Ended');
 
+		// The raw record is closed until asked for
+		await expect(page.locator('[data-record="ended"]')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Show the record' }).click();
 		await expect(page.locator('[data-record="ended"]')).toBeVisible();
 		await page.getByRole('button', { name: 'Read the operations' }).click();
 		await expect(page.getByRole('list', { name: 'Operations' }).getByRole('listitem').first()).toBeVisible();
@@ -186,6 +189,98 @@ test.describe('a table, from open to delete', () => {
 		expect((await page.request.get(`${app.url}/portal-api/rooms/friday-again`)).status()).toBe(410);
 	});
 
+	test('an id in use is refused at its field and its table keeps its name', async ({ participant, app }) => {
+		const page = await participant('operator');
+		await operatorSignsIn(page, app);
+		await openTable(page, 'in-use', 'First come');
+		await page.getByRole('link', { name: 'All tables' }).click();
+		await page.getByLabel('Table id', { exact: true }).fill('in-use');
+		await page.getByLabel('Table name', { exact: true }).fill('Second');
+		await page.getByRole('button', { name: 'Create a table' }).click();
+		await expect(page.getByLabel('Table id', { exact: true })).toHaveAccessibleDescription(/“First come” already has this id/);
+		await expect(page).toHaveURL(/\/admin$/);
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Tables' })).toContainText('First come');
+		await expect(page.getByRole('list', { name: 'Tables' })).not.toContainText('Second');
+	});
+
+	test('a new seat’s link stands at its seat, in view, with what it is and a button that copies it', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'many-seats', 'Many seats');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		for (const name of ['Ana', 'Bo', 'Cy', 'Di']) {
+			await page.getByLabel('Seat name').fill(name);
+			await page.getByRole('button', { name: 'Add seat' }).click();
+			const seat = page.locator('[data-seat]').filter({ has: page.getByText(name, { exact: true }) });
+			await expect(seat.getByRole('status').filter({ hasText: `${name} is added. Send them this link; it is shown once.` })).toBeInViewport();
+			await expect(seat.getByLabel(`Play link for ${name}`)).toBeInViewport();
+			await seat.getByRole('button', { name: 'Copy play link' }).click();
+			await expect(seat.getByText('Copied.')).toBeVisible();
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await seat.getByLabel(`Play link for ${name}`).inputValue());
+		}
+		// The first seat's new link stands at the first seat
+		await page.getByRole('button', { name: 'New link for Ana' }).click();
+		await expect(page.locator('[data-seat="ana"]').getByLabel('Play link for Ana')).toBeInViewport();
+	});
+
+	test('a page that is still scrolling when a new link arrives stops at the link', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 } });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'scrolling', 'Scrolling');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		await page.getByLabel('Seat name').fill('Ana');
+		// As the link appears, in view, a scroll to the end of the page has just begun
+		await page.evaluate(() =>
+			new MutationObserver((_, seen) => {
+				const link = document.querySelector('[data-links]');
+				if (!link) return;
+				seen.disconnect();
+				link.scrollIntoView({ block: 'center', behavior: 'instant' });
+				scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+			}).observe(document.body, { childList: true, subtree: true })
+		);
+		await page.getByRole('button', { name: 'Add seat' }).click();
+		const link = page.getByLabel('Play link for Ana');
+		await expect(link).toBeVisible();
+		// Longer than a scroll takes
+		await page.waitForTimeout(1500);
+		await expect(link).toBeInViewport();
+	});
+
+	test('a seat is one row, its actions at the card’s right edge; on a phone they stand under its name', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 } });
+		await operatorSignsIn(page, app);
+		await openTable(page, 'rows', 'Rows');
+		await page.getByRole('button', { name: 'Start a session' }).click();
+		await page.getByLabel('Seat name').fill('Ana');
+		await page.getByRole('button', { name: 'Add seat' }).click();
+		await page.reload();
+		const row = page.locator('[data-seat="ana"]');
+		const actions = ['New link for Ana', 'Rename Ana', 'Remove Ana'].map((name) => row.getByRole('button', { name, exact: true }));
+		const tops = async () => new Set(await Promise.all(actions.map(async (a) => Math.round((await a.boundingBox()).y))));
+		expect((await tops()).size).toBe(1);
+		expect((await row.boundingBox()).height).toBeLessThan(70);
+		const [name, first, last, seats, add] = await Promise.all([row.getByText('Ana', { exact: true }), actions[0], actions[2], page.locator('.seats'), page.getByLabel('Seat name')].map((l) => l.boundingBox()));
+		expect(name.x + name.width).toBeLessThan(first.x);
+		expect(Math.abs(last.x + last.width - (seats.x + seats.width))).toBeLessThan(8);
+		// The list fills its card, but for the card's padding and edge
+		expect((await page.locator('.manager').boundingBox()).width - seats.width).toBeLessThan(60);
+		expect(add.width).toBeLessThanOrEqual(seats.width);
+
+		// Rename opens under the row, and its button says so
+		await expect(actions[1]).toHaveAttribute('aria-expanded', 'false');
+		await actions[1].click();
+		await expect(actions[1]).toHaveAttribute('aria-expanded', 'true');
+		expect((await row.getByLabel('New name for Ana').boundingBox()).y).toBeGreaterThan(last.y + last.height);
+		await actions[1].click();
+		await expect(row.getByLabel('New name for Ana')).toHaveCount(0);
+
+		await page.setViewportSize({ width: 375, height: 700 });
+		expect((await actions[0].boundingBox()).y).toBeGreaterThan((await row.getByText('Ana', { exact: true }).boundingBox()).y);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+	});
+
 	test('an id that is not an id opens no table', async ({ participant, app }) => {
 		const page = await participant('operator');
 		await operatorSignsIn(page, app);
@@ -220,6 +315,26 @@ test.describe('sites', () => {
 		await expect(page.getByRole('list', { name: 'Sites' })).toContainText('revoked');
 		const after = await page.request.get(`${app.url}/portal-api/rooms`, { headers: { authorization: `Bearer ${key}` } });
 		expect(after.status()).toBe(401);
+	});
+});
+
+test.describe('issuing a site key', () => {
+	test('a second press while the first is on its way issues no second key; the key stands by its button and is copied', async ({ participant, app }) => {
+		const page = await participant('operator', { viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'] });
+		await operatorSignsIn(page, app);
+		await page.route('**/portal-api/sites', async (route) => {
+			if (route.request().method() === 'POST') await new Promise((resolve) => setTimeout(resolve, 400));
+			await route.continue();
+		});
+		await page.getByLabel('Site name').fill('Pressed twice');
+		await page.getByRole('button', { name: 'Issue a site key' }).dblclick();
+		await expect(page.getByText('The key for Pressed twice is shown once. Copy it now.')).toBeInViewport();
+		await expect(page.getByLabel('Key for Pressed twice')).toBeInViewport();
+		await page.getByRole('button', { name: 'Copy key' }).click();
+		await expect(page.getByText('Copied.')).toBeVisible();
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await page.getByLabel('Key for Pressed twice').inputValue());
+		await page.reload();
+		await expect(page.getByRole('list', { name: 'Sites' }).getByText('Pressed twice', { exact: true })).toHaveCount(1);
 	});
 });
 
@@ -265,21 +380,21 @@ test.describe('your tables, for a visitor with no key', () => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await visitor.goto(app.url + '/');
-		await visitor.getByRole('link', { name: 'Your tables' }).click();
 		const row = visitor.locator(`[data-table="${id}"]`);
 		await expect(row).toContainText('Thursday Table');
 		await expect(row).toContainText('running');
 		await expect(row.getByRole('link', { name: 'Open Thursday Table' })).toHaveText('Open');
 		await expect(row.getByRole('button', { name: 'End Thursday Table' })).toHaveText('End');
-		await expect(visitor.getByRole('link', { name: 'Create a table' })).toBeVisible();
-		// Another browser holds no seat here: its list is empty.
+		await expect(visitor.getByRole('heading', { name: 'Create a table' })).toBeVisible();
+		// Another browser holds no seat here: it has no list.
 		const stranger = await participant('stranger');
-		await stranger.goto(app.url + '/tables');
-		await expect(stranger.getByText('No tables in this browser yet. A table you create here is listed until it ends.')).toBeVisible();
+		await stranger.goto(app.url);
+		await expect(stranger.getByRole('heading', { name: 'Create a table' })).toBeVisible();
+		await expect(stranger.getByRole('heading', { name: 'Your tables' })).toHaveCount(0);
 
 		await row.getByRole('link', { name: 'Open Thursday Table' }).click();
 		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('button', { name: 'End Thursday Table' }).click();
 		await expect(dialog(visitor)).toContainText('Thursday Table');
 		await answer(visitor, 'Keep it');
@@ -290,10 +405,30 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(row).toHaveCount(0);
 	});
 
+	test('the list stands beside the form, above it in a narrow window, and the form alone is centred; the old address leads here', async ({ participant, app }) => {
+		const visitor = await participant('visitor', { viewport: { width: 1280, height: 800 } });
+		const box = (name) => visitor.locator(name).boundingBox();
+		const centre = (b) => b.x + b.width / 2;
+		await visitor.goto(app.url);
+		await expect(visitor.getByLabel('Table name')).toBeVisible();
+		expect(Math.abs(centre(await box('.session-form-container')) - 640)).toBeLessThanOrEqual(1);
+		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
+		await visitor.goto(app.url + '/tables');
+		await expect(visitor).toHaveURL(app.url + '/');
+		await expect(visitor.getByRole('heading', { name: 'Your tables' })).toBeVisible();
+		let [list, right] = [await box('.your-tables'), await box('.rule-set')];
+		expect(list.x + list.width).toBeLessThan(right.x);
+		expect(Math.abs(list.y - right.y)).toBeLessThanOrEqual(1);
+		await visitor.setViewportSize({ width: 700, height: 800 });
+		[list, right] = [await box('.your-tables'), await box('.rule-set')];
+		expect(list.y + list.height).toBeLessThan(right.y);
+		expect([list.x, list.width]).toEqual([right.x, right.width]);
+	});
+
 	test('each table the browser hosts has a way to its host panel', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.locator(`[data-table="${id}"]`).getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(visitor).toHaveURL(new RegExp(`/tables/${id}`));
 		await expect(visitor.getByRole('heading', { name: 'Seats' })).toBeVisible();
@@ -304,19 +439,19 @@ test.describe('your tables, for a visitor with no key', () => {
 		const id = await createSession(host, app.url, 'Vi', 'Thursday Table');
 		const ari = await participant('ari');
 		await joinSession(ari, app.url, id, 'Ari');
-		const [tab] = await Promise.all([host.context().waitForEvent('page'), host.getByRole('button', { name: 'Manage table' }).click()]);
+		const [tab] = await Promise.all([host.context().waitForEvent('page'), chooseEntry(host, 'Manage table')]);
 		await expect(tab).toHaveURL(new RegExp(`/tables/${id}$`));
 		await expect(tab.getByRole('heading', { name: 'Seats' })).toBeVisible();
-		await expect(host.getByRole('button', { name: 'End session' })).toBeVisible();
-		await expect(ari.getByRole('button', { name: 'Leave table' })).toBeVisible();
-		await expect(ari.getByRole('button', { name: 'Manage table' })).toHaveCount(0);
+		await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+		await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+		await expect(sessionEntry(ari, 'Manage table')).toHaveCount(0);
 	});
 
 	test('removing a player says that the table’s invite link still lets them join', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await joinSession(await participant('ari'), app.url, id, 'Ari');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByRole('button', { name: 'Remove Ari' }).click();
 		await expect(dialog(visitor)).toContainText('The table’s invite link still lets anyone join, them included.');
@@ -327,7 +462,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the link shown for a seat goes when the seat is removed', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByLabel('Seat name').fill('Bo');
 		await visitor.getByRole('button', { name: 'Add seat' }).click();
@@ -340,7 +475,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the host panel tells an empty seat name at its field, and asks for no seat id: it is made from the name', async ({ participant, app }) => {
 		const visitor = await participant('visitor');
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(visitor.getByLabel('Seat id')).toHaveCount(0);
 		await visitor.getByRole('button', { name: 'Add seat' }).click();
@@ -351,7 +486,7 @@ test.describe('your tables, for a visitor with no key', () => {
 			await expect(visitor.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
 		}
 		// Rename says its limit, and an empty new name is told at its field too
-		await visitor.locator('summary[aria-label="Rename Ana Lucia"]').click();
+		await visitor.getByRole('button', { name: 'Rename Ana Lucia', exact: true }).click();
 		const renamed = visitor.getByLabel('New name for Ana Lucia');
 		await expect(renamed).toHaveAccessibleDescription(/Up to 60 characters\./);
 		await visitor.locator('[data-seat="ana-lucia-2"]').getByRole('button', { name: 'Rename', exact: true }).click();
@@ -371,7 +506,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await ari.getByRole('button', { name: '2d20', exact: true }).click();
 		await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBe(1);
 		const told = (await toasts(ari)).find((t) => /rolled/.test(t));
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await expect(stateOf(visitor)).toHaveText('Running');
 		const panel = visitor.locator('.manager');
@@ -400,7 +535,7 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the host panel says that ending a table opened in the browser deletes it, and says so after', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
 		await visitor.getByRole('button', { name: 'End the session' }).click();
 		await expect(dialog(visitor)).toContainText('a table created in the browser is deleted with its board, chat and rolls');
@@ -412,12 +547,13 @@ test.describe('your tables, for a visitor with no key', () => {
 	test('the list fits 375px with the text doubled, and works from the keyboard', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');
-		await visitor.goto(app.url + '/tables');
+		await visitor.goto(app.url);
 		await expect(visitor.getByRole('button', { name: /^End A table whose/ })).toBeVisible();
 		await visitor.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 		await visitor.getByRole('link', { name: /^Open A table whose/ }).focus();
 		await visitor.keyboard.press('Enter');
+		await expect(visitor.locator('.toolbar-root')).toBeVisible();
 		await expect.poll(async () => (await state(visitor)).inSession).toBe(true);
 	});
 });

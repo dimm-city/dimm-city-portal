@@ -159,7 +159,7 @@ the viewer's own view of it (`targetChanged`, with `mine` for its owner): values
 audience, basics for the others. The seat runs an action with the socket event `actionUse`
 (`{ target, action, ref?, input }`) or `api.actions.use`; the result is applied and recorded as one operation and
 delivered as a values change to the seats that may read the participation. A refusal goes to the caller alone.
-The owner's "Correct a value" is the existing `values.correct`, drawn as the last of the owner's forms.
+The owner's "Correct a value" is the existing `values.correct`, drawn in a part of its own under the actions.
 
 ## The Dimm City rule set
 

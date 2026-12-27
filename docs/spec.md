@@ -444,12 +444,13 @@ The one who did it is sent nothing; a value correction is the owner's alone, so 
 
 The characters panel draws each participation from the rule set's view: its values, its lists (Remove on an entry, behind the
 confirm, where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
-("Action"), one form at a time, each with its sentence. A form's inputs are the library's fields, selects and choice; what the
+("Action"), one form at a time, each with its sentence. Only the name, the values and the link to the site's sheet stand open: each list, the
+actions, the owner's Correct a value and Share my sheet are each closed until opened. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
 said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
 with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
 there is none; changing that other input clears the card chosen. The keyboard goes to the first field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
-"Forms"); the owner's last form is Correct a value (`valuesCorrect`). After a Remove the keyboard goes to the entry that took its
+"Forms"); the owner's Correct a value (`valuesCorrect`) is a form of the Portal's own, in a part of its own. After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
@@ -950,7 +951,7 @@ played with board strokes and no writes); both sweeps count from it. A table wit
 ended sitting whose record is not acknowledged is not deleted (design section 4); a table the operator opened has no site to take
 its record and is deleted all the same.
 
-**The built-in screens** (step 5; `src/routes/admin`, `src/routes/settings`, `src/routes/tables`, `src/routes/manage`). They are the API's first user: every button
+**The built-in screens** (step 5; `src/routes/admin`, `src/routes/settings`, `src/routes/tables`, `src/routes/YourTables.svelte`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
 - `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
@@ -970,24 +971,28 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   revoked seat or a changed operator key ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
-- `/admin` (operator): the tables (name, id, state, owner site), open a table (`PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
-  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once). `/admin/tables/<table>` and `/tables/<table>`
+- `/admin` (operator): the tables (name, id, state, owner site), open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
+  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, in the sites' card, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
   (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
   (`sittings.*`); the log (`GET …/events`, read again by "Read newer"); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
-  the host seat's also gives the host link); and, for the operator only, the settings, the sitting's record (header, operations, `Download the
+  the host seat's also gives the host link; both are shown once, at their seat, each with a button that copies it); and, for the operator only, the settings, the sitting's record (header, operations, `Download the
   export`, `Acknowledge`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End and Revoke open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and "Keep it" change nothing.
 - `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`): "Playing online", for the host of a
   Portal at home (`HOME_SHARING`, below; the front page links here only for them), and the sign-in providers (4.12), for the operator, who is asked for the key on a press.
-- `/tables` ("Your tables", linked from the front page) is a visitor's, with no key: the tables this browser holds the
-  host seat of, and, for a signed-in person (4.12), their tables on any device, with a sign-in control where a provider is on. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the page offers no "Create a table" either), and the Portal page keeps that seat's credentials to
+- **The pages' frame.** Every page but the front page is one centred column (`.page-column` in `page.css`, 46rem) under a centred title. In the corners
+  (`+layout.svelte`; above the title in a narrow window) stand the way home, the signed-in person's name, which leads to `/account` (on the front page
+  "Sign in" for a guest where a provider is on), and Settings for the host of a Portal at home. The operator, and a host signed in by their link, have
+  Sign out beside the title; a person signs out on `/account`.
+- **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page beside the form (above it in a narrow window),
+  where there are any: the tables this browser holds the host seat of, and, for a signed-in person (4.12), their tables on any device. `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
-  the host's, with "Come back to <name>" (the Portal page, which rejoins with the kept seat) and "End <name>" (`PATCH
+  the host's, with "Open <name>" (the Portal page, which rejoins with the kept seat), "Manage <name>" (the host's page) and "End <name>" (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, after a named dialog). A table opened on the front page lives as long as its
   sitting: its End removes it (`endSession`, 4.3), so End is also its delete; a table the API opened stays, ended, and is listed with its state.
 - The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
@@ -1158,7 +1163,7 @@ Code: `src/lib/server/accounts/`.
   while its answer was awaited) and anything the provider did not confirm; else it trades the code, makes or finds the person, sets the session
   cookie (`portal_person`: HttpOnly, SameSite=Strict, Path `/`, Secure behind TLS, 12 hours, a random token of which only the hash is kept, in
   `signins.json` with kind `person` and the person's id, so a restart keeps it; one that cannot be written is answered 303 to `/account?signin=failed` with no cookie; the session the browser had before is ended) and sends the browser to `next` if it is a path on this Portal
-  (no scheme, host, `//` or backslash, also once normalised: `/.//x` is not), else `/tables`. Both
+  (no scheme, host, `//` or backslash, also once normalised: `/.//x` is not), else `/`. Both
   addresses are throttled by client address as the operator's sign-in is. Google (`google.js`): the OpenID Connect endpoints with scope `openid
   profile`; who the person is comes from the userinfo endpoint with the access token the token endpoint gave over TLS (the id token is not read,
   so no signature or nonce check is needed), and the token is dropped. itch.io (`itch.js`): the authorization code with PKCE at itch.io's OAuth
@@ -1188,9 +1193,9 @@ Code: `src/lib/server/accounts/`.
   connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin of their bound seat work as they do with a hook); a
   connection whose `Origin` is not the `Host` it came to is a guest, and at a site's table a person is a guest. Sign-out ends the session and the
   person's connections.
-- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest is told to sign
-  in); sites and the operator still open tables through the API.
-- **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the sign-in links and the person's tables on `/tables`, the host's page
+- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest finds the
+  sign-in links there in the form's place); sites and the operator still open tables through the API.
+- **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the person's name and tables on the front page, the host's page
   `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/settings`. The front page does not ask a signed-in person for a name.
 
 ## 5. Client behaviour
@@ -1512,8 +1517,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - Both roles have a "chat" button in the toolbar's tool row. It opens and closes the panel
   (`ChatPanel.svelte`, drawn inside the editor's box): a column at the right of the canvas, at
   most 22rem wide and at most 28rem high, and never higher than the canvas less 4rem, so the toolbar above it stays clear; when
-  the editor is 600px wide or less, the full width over the lower part (at most 45% of the
-  height). The dice menu and dialogs are drawn over it.
+  the editor is 37.5em wide or less, the full width over the lower part (at most 45% of the
+  height), opened by the Chat tab in place of the toolbar's button. The dice menu and dialogs are drawn over it.
 - While the panel is closed, a message that arrives, or one that came in while the connection was
   down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
   clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
@@ -1527,7 +1532,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
 - The text box has the visible label "Message", allows 500 characters, and Enter or the Send
   button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
-  box; Escape or the close button closes it and the focus goes back to the toolbar button.
+  box; Escape or the close button closes it and the focus goes back to the toolbar button (on a phone, the tab).
   The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
 - While the connection is down (`connectionStatus` is not `connected`) the box and the Send
   button are disabled and the panel says "You are offline". Nothing is queued.
@@ -1536,11 +1541,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and toolbar without a page reload.
-- Host toolbar has "End session" (asks, then `endSession()`). Players have "Leave table" (asks, then `leaveSession()`).
+- **Session (the toolbar's first menu).** The host's has Players, Invite, Manage table, Save scene, Load scene and, last and set apart, "End session"
+  (asks, then `endSession()`). A player's has Players and "Leave table" (asks, then `leaveSession()`). It is the library's `Menu`, its name shown.
 - **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
-  id to its address; the standalone app passes `/tables/<table>`'s), the host's toolbar has Manage table, which opens that address
+  id to its address; the standalone app passes `/tables/<table>`'s), the host's Session menu has Manage table, which opens that address
   with `#<seat>:<secret>` in a new tab (`hostPageLink`): the
-  host's own seat signs that page in. A player's toolbar has none, and neither has a host's on a site that does not set it.
+  host's own seat signs that page in. A player's menu has none, and neither has a host's on a site that does not set it.
 - **Questions.** The three yes-or-no questions (clear the fog, end the session, leave) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. It shows the question as text and two buttons: Clear fog / Cancel,
@@ -1592,6 +1598,16 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   others.
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
+- **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
+  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, Load scene in the menu, the token and the dice are
+  off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
+  the Items, Gifts and Characters panels are disabled. One notice under the toolbar says why, with a link to the table's page for
+  the host. A message the hub refuses because the Pause was on its way comes back to the box.
+- **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
+  the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
+  included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The
+  drawing itself is never changed: what is posted, stored, exported and saved is the ink as it was made. Pictures and the
+  names under tokens are drawn as they are. js-draw has no option for this: the editor's own renderers are wrapped.
 - **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
   on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
   of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,
@@ -1601,14 +1617,21 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **More (a phone).** The toolbar's secondary entries (the host's End session, Save scene, Load scene, Players, Invite,
-  Manage table and Fit to window; a player's Leave table, Players and Fit to window) are added with `addSecondary`. Where the
-  editor is 37.5em wide or less (600 px at the usual text size, wider with larger text) they are not shown in the toolbar
-  and stand, in the same order, in one menu, More, the library's `Menu` at the end of the action row; the drawing tools,
-  Undo, Chat and Roll dice stay. Choosing an entry gives the focus back to More, then does what the button does. Wider,
-  More is not shown.
+- **A phone.** Where the portal is 37.5em wide or less (600 px at the usual text size, wider with larger text):
+  - The toolbar is one row from 360 px up: More, Undo, Image, Pen, Eraser, Select and Pan (a player's: More, Player token, Select and
+    Pan). More, one menu in place of Session and Fit to window, has the host's Page, Text and Fog of war, then Fit to window and
+    the session's entries in the same order. Text and Fog of war show in the row while they are the chosen tool. Choosing an
+    entry gives the focus back to the menu's button first. Wider, More is not shown.
+  - A bar of tabs stands under the board (`PanelTabs.svelte`): Items (the Gifts under it; for a player only while something is shown
+    to them), Characters (while there are any), Chat and Dice. One panel is open at a time, over at most the lower half of the
+    board (more of it with large text or in a short window), so the board stays in view above it; pressing its tab again closes it, and pressing a tab closes an open tool's menu,
+    in whose place the panels stand. A roll closes the dice panel, which makes way for the dice. An item the host shows a
+    player opens Items when no other panel is open. The notices of the panels (offline, a covered map, the first step) stand above
+    the bar at all times. Wider, there is no bar: Items, Gifts and Characters are folds over the board's lower left.
+- **Names.** Where the editor is 72em wide or more the toolbar's buttons show their names under their icons. Narrower, a name
+  opens under the toolbar on hover and on keyboard focus.
 - The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
-  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser and Text are never hidden. A button
+  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser is never hidden. A button
   row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
   page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing

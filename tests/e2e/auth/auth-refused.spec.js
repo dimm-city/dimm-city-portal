@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createIn, inApp, joinIn, signIn, state, toasts } from '../helpers/portal.js';
+import { createIn, inApp, joinIn, signIn, state, toasts, sessionEntry } from '../helpers/portal.js';
 
 const USERS = {
 	ada: { id: 'sub-ada', name: 'Ada' },
@@ -55,7 +55,7 @@ test('a reconnect the hub refuses in a session ends on the form, and Connect tak
 	revoked.add('bo');
 	await dropConnection(bo);
 	await expect(bo.getByText(REFUSED)).toBeVisible();
-	await expect(bo.getByRole('button', { name: 'Leave table' })).toHaveCount(0);
+	await expect(sessionEntry(bo, 'Leave table')).toHaveCount(0);
 	await expect(bo.getByLabel('Table ID')).toHaveValue(id);
 	expect((await state(bo)).inSession).toBe(false);
 	// the seat is still on the hub's roster, not connected

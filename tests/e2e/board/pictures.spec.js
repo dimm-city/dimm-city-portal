@@ -9,7 +9,8 @@ import {
 	putTestPicture,
 	PNG_1PX,
 	rawPost,
-	toasts
+	toasts,
+	chooseEntry
 } from '../helpers/portal.js';
 
 // Pictures are files of the table (docs/spec.md, "Pictures"): what the host puts on the board as a picture of its own (js-draw's
@@ -127,7 +128,7 @@ test('a saved scene says how many pictures it could not write into the file', as
 	});
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		host.getByRole('button', { name: 'Save scene' }).click()
+		chooseEntry(host, 'Save scene')
 	]);
 	const path = testInfo.outputPath('scene.json');
 	await download.saveAs(path);

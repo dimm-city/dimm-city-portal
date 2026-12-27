@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, inApp, joinIn, signIn, state } from '../helpers/portal.js';
+import { createIn, inApp, joinIn, signIn, state, chooseEntry } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -35,7 +35,7 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	app.hub.io.of('/').use(slow);
 	for (const s of app.hub.io.of('/').sockets.values()) if (s.handshake.auth?.token === 'bo') s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { intervals: [50] }).toBe(false);
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await expect.poll(async () => (await status(bo)).inSession).toBe(false);
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
 	const fns = app.hub.io.of('/')._fns;

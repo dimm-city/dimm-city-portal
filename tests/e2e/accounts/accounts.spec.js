@@ -33,11 +33,20 @@ async function operatorOpensSettings(page, app) {
 	await expect(page.locator('[data-provider="google"]')).toBeVisible();
 }
 
+/** Sign in on the account page as the person the bounce answers with. */
+async function signIn(page, app, name) {
+	await page.goto(app.url + '/account');
+	await page.getByRole('link', { name: 'Sign in with Google' }).click();
+	await expect(page).toHaveURL(app.url + '/account');
+	await expect(page.getByRole('link', { name: `${name}, your account` })).toBeVisible();
+	await expect(page.getByText('Signed in with Google.')).toBeVisible();
+}
+
 /** A visitor with no provider on sees no sign-in anywhere. */
 test('with no provider on, a Portal is as it was: no sign-in control, and the account page says so', async ({ participant, app }) => {
 	const visitor = await participant('guest');
-	await visitor.goto(app.url + '/tables');
-	await expect(visitor.getByText('No tables in this browser yet')).toBeVisible();
+	await visitor.goto(app.url);
+	await expect(visitor.getByLabel('Rule set for a new table')).toBeVisible();
 	await expect(visitor.getByRole('link', { name: /Sign in/ })).toHaveCount(0);
 	await visitor.goto(app.url + '/account');
 	await expect(visitor.getByText('Signing in is not turned on at this Portal')).toBeVisible();
@@ -62,7 +71,8 @@ test('the operator turns a provider on; the redirect address is shown, the secre
 	expect(await (await operator.request.get(`${app.url}/portal-api/portal`)).text()).not.toContain(SECRET);
 	// only a visitor is told that Google is on
 	const visitor = await participant('guest');
-	await visitor.goto(app.url + '/tables');
+	await visitor.goto(app.url);
+	await visitor.getByRole('link', { name: 'Sign in', exact: true }).click();
 	await expect(visitor.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
 	await expect(visitor.getByRole('link', { name: /itch/ })).toHaveCount(0);
 	await google.getByRole('button', { name: 'Turn off Google' }).click();
@@ -83,23 +93,29 @@ test('signing in, changing the name and signing out', { tag: '@smoke' }, async (
 	next.subject = 'ana-sub';
 	next.name = 'Ana';
 	const page = await participant('ana');
-	await page.goto(app.url + '/tables');
-	await page.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(page).toHaveURL(app.url + '/tables');
-	await expect(page.getByRole('heading', { name: 'Tables of Ana' })).toBeVisible();
+	await signIn(page, app, 'Ana');
 	const cookie = (await page.context().cookies()).find((c) => c.name === 'portal_person');
 	expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/' });
 	expect(await page.evaluate(() => document.cookie)).not.toContain('portal_person');
-	await page.getByRole('link', { name: 'Your account' }).click();
-	await expect(page.getByText('Signed in with Google.')).toBeVisible();
+	// The front page says who is signed in, and does not ask them for a name, whichever rule set they pick
+	await page.goto(app.url);
+	await expect(page.getByLabel('Table name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toHaveCount(0);
+	await page.getByLabel('Rule set for a new table').selectOption('dimm-city');
+	await expect(page.getByLabel('Table name')).toBeVisible();
+	await expect(page.getByLabel('Your name')).toHaveCount(0);
+	await page.getByRole('link', { name: 'Ana, your account' }).click();
 	await page.getByLabel('Name').fill('Ana B');
 	await page.getByRole('button', { name: 'Save name' }).click();
 	await expect(page.getByText('Your name is saved.')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Name')).toHaveValue('Ana B');
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-	await page.reload();
+	await page.getByRole('link', { name: 'Portal', exact: true }).click();
+	await expect(page.getByLabel('Your name')).toBeVisible();
+	await page.goto(app.url + '/account');
 	await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
@@ -107,27 +123,23 @@ test('a table a person opens is listed on another device and hosted there withou
 	next.subject = 'bo-sub';
 	next.name = 'Bo';
 	const first = await participant('bo-laptop');
-	await first.goto(app.url + '/tables');
-	await first.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(first.getByRole('heading', { name: 'Tables of Bo' })).toBeVisible();
+	await signIn(first, app, 'Bo');
 	const room = await createSession(first, app.url, null, 'Bo’s table');
 	// another device: its own browser, nothing held, the same account
 	const phone = await participant('bo-phone');
-	await phone.goto(app.url + '/tables');
-	await phone.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(phone.getByRole('heading', { name: 'Tables of Bo' })).toBeVisible();
+	await signIn(phone, app, 'Bo');
+	await phone.goto(app.url);
 	await expect(phone.locator(`[data-table="${room}"]`)).toContainText('Bo’s table');
 	await phone.goto(`${app.url}/tables/${room}`);
 	await expect(phone.getByRole('heading', { name: 'Bo’s table', exact: true })).toBeVisible();
-	await expect(phone.getByRole('button', { name: 'Sign out' })).toBeVisible();
+	// they sign out on their account page
+	await expect(phone.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 	// a stranger who is signed in is not the host
 	next.subject = 'cy-sub';
 	next.name = 'Cy';
 	const cy = await participant('cy');
-	await cy.goto(app.url + '/tables');
-	await cy.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(cy.getByRole('heading', { name: 'Tables of Cy' })).toBeVisible();
-	await expect(cy.locator(`[data-table="${room}"]`)).toHaveCount(0);
+	await signIn(cy, app, 'Cy');
+	expect((await (await cy.request.get(`${app.url}/portal-api/accounts/rooms`)).json()).rooms).toEqual([]);
 	await cy.goto(`${app.url}/tables/${room}`);
 	await expect(cy.getByRole('heading', { name: 'Open your table' })).toBeVisible();
 	await expect(cy.getByRole('heading', { name: 'Bo’s table', exact: true })).toHaveCount(0);
@@ -136,24 +148,22 @@ test('a table a person opens is listed on another device and hosted there withou
 test('a guest who signs in keeps the table their browser holds only when they press Keep, which names who is signed in', async ({ participant, app }) => {
 	const page = await participant('guest-host');
 	const room = await createSession(page, app.url, 'Dee', 'Dee’s table');
-	await page.goto(app.url + '/tables');
+	await page.goto(app.url);
 	await expect(page.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
 	next.subject = 'dee-sub';
 	next.name = 'Dee';
-	await page.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(page.getByRole('heading', { name: 'Tables of Dee' })).toBeVisible();
+	await signIn(page, app, 'Dee');
+	await page.goto(app.url);
 	await expect(page.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
 	// signing in bound nothing: another device does not find it yet
 	const other = await participant('dee-phone');
-	await other.goto(app.url + '/tables');
-	await other.getByRole('link', { name: 'Sign in with Google' }).click();
-	await expect(other.getByRole('heading', { name: 'Tables of Dee' })).toBeVisible();
-	await expect(other.locator(`[data-table="${room}"]`)).toHaveCount(0);
+	await signIn(other, app, 'Dee');
+	expect((await (await other.request.get(`${app.url}/portal-api/accounts/rooms`)).json()).rooms).toEqual([]);
 	// Dee says so on her account page
 	await page.goto(app.url + '/account');
 	await page.getByRole('button', { name: 'Keep as Dee' }).click();
 	await expect(page.getByText('A table from this browser is now yours.')).toBeVisible();
-	await other.reload();
+	await other.goto(app.url);
 	await expect(other.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
 	// and what the page offers is the same command a site sends: End
 	await other.getByRole('button', { name: 'End Dee’s table' }).click();
@@ -178,17 +188,19 @@ test('the screens fit 375px with the text doubled: the providers, the sign-in, t
 	await operator.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 	expect(await fits(operator)).toBe(true);
 	const guest = await participant('guest', { viewport: { width: 375, height: 700 } });
-	for (const where of ['/tables', '/account']) {
+	for (const where of ['/', '/account']) {
 		await guest.goto(app.url + where);
-		await expect(guest.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
+		await expect(guest.getByRole('link', { name: where === '/' ? 'Sign in' : 'Sign in with Google', exact: true })).toBeVisible();
 		await guest.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await fits(guest), where).toBe(true);
 	}
 	next.subject = 'phone-sub';
 	next.name = 'A person whose name is long enough to wrap at twice the size';
-	await guest.getByRole('link', { name: 'Sign in with Google' }).click();
-	await guest.goto(app.url + '/account');
-	await expect(guest.getByLabel('Name')).toBeVisible();
-	await guest.evaluate(() => (document.documentElement.style.fontSize = '32px'));
-	expect(await fits(guest)).toBe(true);
+	await signIn(guest, app, next.name);
+	for (const where of ['/', '/account']) {
+		await guest.goto(app.url + where);
+		await expect(guest.getByRole('link', { name: `${next.name}, your account` })).toBeVisible();
+		await guest.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+		expect(await fits(guest), where).toBe(true);
+	}
 });

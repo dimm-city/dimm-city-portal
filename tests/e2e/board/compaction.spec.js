@@ -13,7 +13,8 @@ import {
 	placeToken,
 	state,
 	toasts,
-	tokenScreenPoint
+	tokenScreenPoint,
+	chooseEntry
 } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { selectionBodySelector } from '../helpers/selectors.js';
@@ -408,7 +409,7 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [big(1), big(2), big(3)] }));
 	// Each answer comes a second and a half late, so the groups are well apart, and the hub passes 20 commands with the first.
 	const delay = delayPosts(app, (await state(host)).player.id, 1500);
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), host.getByRole('button', { name: 'Load scene' }).click()]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await hubState(host)).retained, { timeout: 10_000 }).toBeGreaterThan(19);
 	await expect.poll(() => inApp(host, ({ g, m }) => g(m.snapshotWanted))).toBe(true);

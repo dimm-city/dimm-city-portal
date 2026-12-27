@@ -12,6 +12,9 @@
 	import SheetForm from './SheetForm.svelte';
 	import { click } from './attach.js';
 
+	/** The panel's fold. @type {{ open?: boolean }} */
+	let { open = $bindable(false) } = $props();
+
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
 
@@ -87,26 +90,19 @@
 			actions: [{ action: list.actions.use, label: `Use ${textAt(a, list.actions.label)}` }]
 		};
 	};
-	/**
-	 * The forms a seat may use on a character: the rule set's, each with the actions the seat may take, then the owner's
-	 * Correct a value (the Portal's own `values.correct`).
-	 * @param {any} target
-	 */
-	const formsOf = (target) => {
-		const forms = (view?.forms ?? [])
+	/** The rule set's forms a seat may use on a character, each with the actions the seat may take. @param {any} target */
+	const formsOf = (target) =>
+		(view?.forms ?? [])
 			.map((/** @type {any} */ f) => ({ ...f, actions: f.actions.filter((/** @type {any} */ a) => may(a.action, target)) }))
 			.filter((/** @type {any} */ f) => f.actions.length);
-		if (target.mine) {
-			forms.push({
-				label: 'Correct a value',
-				about: 'Sets a value to the number you type, to put a mistake right.',
-				inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole' })),
-				actions: [{ action: 'correct', label: 'Correct' }],
-				correct: true
-			});
-		}
-		return forms;
-	};
+	/** The owner's Correct a value (the Portal's own `values.correct`). @param {any} target */
+	const correction = (target) => ({
+		label: 'Correct a value',
+		about: 'Sets a value to the number you type, to put a mistake right.',
+		inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole' })),
+		actions: [{ action: 'correct', label: 'Correct' }],
+		correct: true
+	});
 	/** The options of a form's choices and entries, from the character's sheet and the sitting's prepared gifts. @param {any} form @param {any} target */
 	const optionsFor = (form, target) => Object.fromEntries((form.inputs ?? []).map((/** @type {any} */ i) => [i.name, optionsOf(i, { sheet: target.sheet, gifts: $gifts, lists: view.lists })]));
 
@@ -149,7 +145,7 @@
 </script>
 
 {#if view && $targets.length}
-	<Fold title="Characters" data-panel="">
+	<Fold title="Characters" bind:open data-panel="">
 		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<ul>
 			{#each $targets as target (target.id)}
@@ -217,29 +213,39 @@
 						{@const forms = formsOf(target)}
 						{#if forms.length}
 							{@const form = forms.find((/** @type {any} */ f) => f.label === picked[target.id]) ?? forms[0]}
-							<div class="forms">
-								{#if forms.length > 1}
-									<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
-										{#each forms as f (f.label)}<option value={f.label}>{f.label}</option>{/each}
-									</Field>
-								{/if}
-								{#key `${target.id}|${form.label}`}
-									<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
-								{/key}
-							</div>
+							<Fold title="Actions ({forms.length})">
+								<div class="forms">
+									{#if forms.length > 1}
+										<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
+											{#each forms as f (f.label)}<option value={f.label}>{f.label}</option>{/each}
+										</Field>
+									{/if}
+									{#key `${target.id}|${form.label}`}
+										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
+									{/key}
+								</div>
+							</Fold>
+						{/if}
+						{#if target.mine}
+							{@const form = correction(target)}
+							<Fold title={form.label}>
+								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
+							</Fold>
 						{/if}
 
 						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
 						{#if target.mine}
-							{#if target.shownToTable}
-								<small role="status">Shown to the table: the seats here then see it as it was. A seat that joins later does not; show it again for them or after a change.</small>
-								<ButtonRow>
-									<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
-									<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
-								</ButtonRow>
-							{:else}
-								<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
-							{/if}
+							<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
+								{#if target.shownToTable}
+									<small role="status">Shown to the table: the seats here then see it as it was. A seat that joins later does not; show it again for them or after a change.</small>
+									<ButtonRow>
+										<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
+										<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
+									</ButtonRow>
+								{:else}
+									<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+								{/if}
+							</Fold>
 						{/if}
 					{/if}
 				</li>
@@ -263,15 +269,20 @@
 		overflow-wrap: anywhere;
 	}
 	.sheet-head {
-		position: sticky;
-		top: 0;
-		z-index: 1;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 		padding-block: var(--dc-space-xs);
 		/* The panel's own surface, so what scrolls under it does not show through */
 		background: var(--dcg-surface-panel);
+	}
+	/* In view as the sheet scrolls, where the panel is high enough to show more than this. In em: large text needs more. */
+	@media (min-height: 34em) {
+		.sheet-head {
+			position: sticky;
+			top: 0;
+			z-index: 1;
+		}
 	}
 	@media (forced-colors: active) {
 		.sheet-head {

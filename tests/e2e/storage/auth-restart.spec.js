@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts } from '../helpers/portal.js';
+import { createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts, chooseEntry } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -48,7 +48,7 @@ test('a signed-in user who left and joined again is put back in the seat on a re
 	const bo = await participant('bo');
 	await open(bo, app.url, 'bo', id);
 	await joinIn(bo, null);
-	await bo.getByRole('button', { name: 'Leave table' }).click();
+	await chooseEntry(bo, 'Leave table');
 	await expect(bo.getByLabel('Table name')).toBeVisible();
 	await bo.getByRole('button', { name: 'join a table' }).click();
 	await bo.getByLabel('Table ID').fill(id);

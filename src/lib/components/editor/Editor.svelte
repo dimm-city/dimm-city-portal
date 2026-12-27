@@ -7,7 +7,8 @@
 	import { beginCommandSync, chatAnnouncement, chatOpen, player } from '../PortalStore.js';
 	import { createPortalEditor } from './Editor.js';
 
-	let { backgroundImageUrl } = $props();
+	/** `children` stand on the board, under the toolbar. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
+	let { backgroundImageUrl, children } = $props();
 	/**
 	 * @type {HTMLElement}
 	 */
@@ -76,7 +77,7 @@
 		const toolbar = editorElement.querySelector('.toolbar-root');
 		if (!toolbar) return;
 		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
-		editorElement.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
+		editorElement.parentElement?.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
 		// The toasts are in the browser's top layer, so they stand against the window: the toolbar's bottom there
 		// (on the portal's root, which they hang from; it follows a scroll or a resize)
 		const inWindow = Math.max(0, Math.round(toolbar.getBoundingClientRect().bottom));
@@ -147,6 +148,7 @@
 
 <div class="editor-container">
 	<div bind:this={editorElement}></div>
+	<div class="on-board">{@render children?.()}</div>
 	{#if $chatOpen}<ChatPanel />{/if}
 	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
 </div>
@@ -156,12 +158,24 @@
 		display: grid;
 		/* The toolbar's width must not set the track's: the editor is as wide as the window. */
 		grid-template-columns: minmax(0, 1fr);
+		/* Nor the drawing's height the row's: the board shrinks with the window as it grows with it. */
+		grid-template-rows: minmax(0, 1fr);
 		/* js-draw's hover label of the last button hangs past the right edge; clip it, so the page does not widen. */
 		overflow-x: clip;
 		width: 100%;
 		height: 100%;
 		position: relative;
 		container-type: inline-size;
+	}
+	/* Centred under the toolbar, as wide as its words, and no wider than reads well */
+	.on-board {
+		position: absolute;
+		top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
+		inset-inline: var(--dc-space-sm);
+		z-index: 1;
+		width: fit-content;
+		max-width: min(40rem, 100% - 2 * var(--dc-space-sm));
+		margin-inline: auto;
 	}
 	/* Read out, never seen, and out of the layout. */
 	.chat-announcement {

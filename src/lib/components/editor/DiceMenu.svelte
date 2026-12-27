@@ -74,7 +74,7 @@
 		max-width: 100%;
 		/* With large text the menu can be taller than the room under the toolbar (its real height, so a
 		   button's name stays clear above the menu): it scrolls */
-		max-height: calc(100svh - var(--portal-toolbar-bottom, 150px) - 6rem);
+		max-height: var(--portal-dice-height, calc(100svh - var(--portal-toolbar-bottom, 150px) - 6rem));
 		overflow-y: auto;
 		touch-action: pan-y;
 		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */

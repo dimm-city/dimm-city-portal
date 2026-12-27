@@ -134,6 +134,8 @@ export const chatOpen = writable(false);
 export const sittingPaused = writable(false);
 /** Whether the table's sitting has ended, as the hub last said: every seat's table shows it until a new sitting starts. */
 export const sittingEnded = writable(false);
+/** Whether play stands still (the sitting is paused or has ended): the hub takes no drawing, message, roll or change until it goes on. */
+export const playStopped = derived([sittingPaused, sittingEnded], ([paused, ended]) => paused || ended);
 /** Whether this table was opened over the API (by a site or the operator: the session state's `apiTable`): its End keeps the table, where a table opened in the browser is deleted. */
 export const apiTable = writable(false);
 
