@@ -89,17 +89,29 @@ jobs:
       - run: node .github/scripts/session-survives-restart.mjs rejoin "$URL" "$RUNNER_TEMP/session.json"
       - run: docker logs portal
         if: always()
-  # The image people start with one line (docs/home.md), for PCs (amd64) and Apple and other ARM computers (arm64): only for a
-  # version's tag, such as v0.2.0, so they get what was released and not what was merged last.
+  # A version's tag on main, such as v0.2.0, publishes the image people start with one line (docs/home.md), for PCs (amd64) and
+  # Apple and other ARM computers (arm64), and a GitHub Release with the npm package other projects install (README, "Releasing").
   publish:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [test, e2e, docker]
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: The tag matches package.json's version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm pack
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       # The job above runs the image for PCs; this is the one place the ARM one runs before people start it.
@@ -118,3 +130,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/dimm-city/dimm-city-portal:latest,ghcr.io/dimm-city/dimm-city-portal:${{ github.ref_name }}
+      # Last, so a run that failed before it can be run again.
+      - run: gh release create "$GITHUB_REF_NAME" dimm-city-portal-*.tgz --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

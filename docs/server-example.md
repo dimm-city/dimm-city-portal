@@ -90,18 +90,10 @@ export default defineConfig({
 
 ## Your own Node server
 
-The package is not published to npm yet. It can be installed straight from git: npm builds the
-`dist` folder on install (the `prepare` script), so a site can depend on
-`git+https://github.com/dimm-city/dimm-city-portal.git`. Or build the tarball yourself and install that:
+Install the package from its [GitHub release](https://github.com/dimm-city/dimm-city-portal/releases):
 
 ```sh
-# in a checkout of this repository
-npm install
-npm run package          # builds dist/ and checks it with publint
-npm pack                 # creates dimm-city-portal-<version>.tgz
-
-# in your own project
-npm install /path/to/dimm-city-portal-<version>.tgz
+npm install https://github.com/dimm-city/dimm-city-portal/releases/download/v<version>/dimm-city-portal-<version>.tgz
 ```
 
 `npm audit` in a project that installs the package reports `ws` (GHSA-37g9-w4hg-h9qr), reached through
