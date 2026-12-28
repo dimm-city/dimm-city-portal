@@ -558,7 +558,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
-		await visitor.getByRole('button', { name: 'End session' }).click();
+		await visitor.getByRole('button', { name: 'End session', exact: true }).click();
 		await expect(dialog(visitor)).toContainText('Play at “Thursday Table” stops for everyone, and the table is deleted.');
 		await answer(visitor, 'End session');
 		await expect(visitor.getByRole('status').filter({ hasText: 'The session has ended and the table is deleted.' })).toBeVisible();
