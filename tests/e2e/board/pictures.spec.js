@@ -85,6 +85,33 @@ test('a picture the host puts on the board as its own (Insert image, a paste) is
 	expect(size).toBeLessThanOrEqual(5_000_000);
 });
 
+test('a request sent while a picture is being read keeps its own answer, and the picture its time limit', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Pictures');
+	const seen = await inApp(
+		host,
+		async ({ m }, png) => {
+			const blob = new Blob([new Uint8Array(png)], { type: 'image/png' });
+			let other;
+			blob.arrayBuffer = async () => {
+				other = new Promise((resolve) => m.socket.emit('commandsSince', 0, (...answer) => resolve(answer)));
+				await other;
+				return Blob.prototype.arrayBuffer.call(blob);
+			};
+			const own = m.socket.emitWithAck.bind(m.socket);
+			let limit;
+			m.socket.emitWithAck = (...args) => {
+				limit = m.socket.flags.timeout;
+				return own(...args);
+			};
+			const put = await m.putPicture(blob);
+			return { put: put.ok, limited: limit > 0, other: await other };
+		},
+		PNG_1PX
+	);
+	expect(seen).toEqual({ put: true, limited: true, other: [{ commands: [], hasMore: false }] });
+});
+
 test('a picture this seat could not read is asked for again when it comes back', async ({
 	participant,
 	app

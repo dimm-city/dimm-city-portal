@@ -978,7 +978,9 @@ export async function putPicture(blob) {
 	if (!fitted.ok) return fitted;
 	const file = randomId();
 	try {
-		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes: await fitted.blob.arrayBuffer() });
+		// Read first: `timeout` holds for whatever the socket sends next, so nothing may come between it and this
+		const bytes = await fitted.blob.arrayBuffer();
+		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes });
 		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ? inWords(result.error) : 'That picture could not be used.' };
 	} catch {
 		return { ok: false, error: 'The picture may not have been sent. Look at the board before you try again.' };
