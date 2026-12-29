@@ -121,11 +121,13 @@ main form > .dc-button {
 	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
 	margin-inline: auto;
 }
-h1 {
+main h1,
+h1.page-column {
 	margin-block-start: var(--dc-space-lg);
 }
 /* The brush face leans: its first letter is drawn a little inside its line, and starts on the column's edge with this */
-h1:not(.named),
+main h1:not(.named),
+h1.page-column,
 main [data-dc='card'] h2 {
 	text-indent: -0.1em;
 }

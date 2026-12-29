@@ -63,6 +63,8 @@
 		let n = $scenes.length + 1;
 		while (taken.has(`Scene ${n}`)) n++;
 		if (!(await done(addScene(`Scene ${n}`)))) return;
+		// An empty scene says how to start while nothing to draw with is in hand
+		board.controls.choose('select');
 		const scene = $scenes.find((s) => s.id === $sceneId);
 		if (scene) rename(scene, true);
 	}
@@ -146,17 +148,17 @@
 					</li>
 				{/each}
 			</ul>
-			{#if !$playStopped}
-				<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>
-				<div class="this">
+			{#if !$playStopped}<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>{/if}
+			<div class="this">
+				{#if !$playStopped}
 					<label data-dc-focus="within">
 						<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
 						Background colour
 					</label>
 					<button type="button" data-dc-focus onclick={() => (close(), openScene())}><SpriteIcon name="folder2-open" />Open a scene file</button>
-					<button type="button" data-dc-focus onclick={() => (close(), board.saveScene())}><SpriteIcon name="download" />Save this scene to a file</button>
-				</div>
-			{/if}
+				{/if}
+				<button type="button" data-dc-focus onclick={() => (close(), board.saveScene())}><SpriteIcon name="download" />Save this scene to a file</button>
+			</div>
 		</section>
 	{/if}
 </div>

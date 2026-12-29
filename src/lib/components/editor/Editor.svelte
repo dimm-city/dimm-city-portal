@@ -31,6 +31,7 @@
 	// The role is the seat's for as long as this stands
 	const hosting = get(isHost);
 	const settings = createToolSettings(!!hosting);
+	const { tool } = settings;
 	/** The scene this board is of. */
 	let shown = '';
 
@@ -162,7 +163,8 @@
 		{#if board}<ToolOptions {settings} controls={board.controls} tokens={board.tokens} {tokenOpen} ontoken={() => (tokenOpen = false)} />{/if}
 		<div class="notices">{@render children?.()}</div>
 	</div>
-	{#if empty && $isHost && !$playStopped}
+	<!-- With something to draw with in hand the board is left clear -->
+	{#if empty && $isHost && !$playStopped && ($tool === 'select' || $tool === 'pan')}
 		<div class="empty">
 			<p>Nothing is on this scene yet.</p>
 			<Button {...click(addPicture)}>Add a map</Button>
@@ -248,6 +250,12 @@
 	/* The names stand beside the buttons: under them is the window's edge */
 	.zoom :global(.name) {
 		inset: auto calc(100% + var(--dc-space-sm)) auto auto;
+	}
+	/* Large text on a phone: how to start has the room, and there is nothing yet to bring nearer */
+	@container portal (max-width: 18em) {
+		.empty ~ .zoom {
+			display: none;
+		}
 	}
 	/* Read out, never seen, and out of the layout. */
 	.chat-announcement {

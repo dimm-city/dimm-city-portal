@@ -167,10 +167,10 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
-	/* The rows run to the panel's edges, one line between them */
+	/* One line between the rows, the first right under the panel's head */
 	.folds {
 		gap: 0;
-		margin: calc(-1 * var(--dc-space-md)) calc(-1 * var(--dc-space-md)) 0;
+		margin-block-start: calc(-1 * var(--dc-space-md));
 	}
 	li {
 		overflow-wrap: anywhere;
@@ -184,7 +184,7 @@
 		align-items: center;
 		gap: var(--dc-space-xs) var(--dc-space-md);
 		/* The menu's words start where the text above does */
-		margin-inline-start: calc(-1 * var(--dc-space-sm));
+		margin-inline-start: calc(-1 * var(--dc-space-xs));
 	}
 	.empty,
 	dt {

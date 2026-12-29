@@ -1,4 +1,4 @@
-import { Color4, TextTool } from 'js-draw';
+import { Color4, TextTool, Vec2 } from 'js-draw';
 
 /** The least contrast ink has with the board under it (WCAG 1.4.11, graphics). */
 const READABLE = 3;
@@ -31,13 +31,16 @@ export function drawAsGiven(draw) {
 /**
  * Each person's board is light or dark, as their device asks, and a drawing keeps the colour it was made in: so ink that cannot be
  * seen on this board is drawn in a readable shade of its colour. Only the drawing on this screen: what is stored, sent and saved is
- * the ink as it was made. Pictures are drawn as they are.
+ * the ink as it was made. A picture is the same on every screen, so what is drawn on one is drawn as it was made.
  * js-draw has no option for this, so the editor's own renderers are wrapped.
- * @param {import('js-draw').Editor} editor @returns {() => void} Stops following the device's theme.
+ * @param {import('js-draw').Editor} editor @param {() => import('js-draw').Rect2[]} picturesOn - where the board's pictures lie
+ * @returns {() => void} Stops following the device's theme.
  */
-export function keepInkReadable(editor) {
+export function keepInkReadable(editor, picturesOn) {
 	/** The board's colour here, and the inks already worked out for it. */
 	let board = Color4.white;
+	/** Where the pictures lay when the board was last drawn. @type {import('js-draw').Rect2[]} */
+	let pictures = [];
 	/** @type {Map<string, Color4>} */
 	const inks = new Map();
 	/** @param {Color4} ink */
@@ -47,15 +50,23 @@ export function keepInkReadable(editor) {
 		inks.set(key, known);
 		return known;
 	}
-	/** @param {any} style */
-	const styled = (style) =>
-		asGiven ? style : { ...style, fill: shown(style.fill), ...(style.stroke ? { stroke: { ...style.stroke, color: shown(style.stroke.color) } } : {}) };
+	/** @param {import('js-draw').Point2} at */
+	const onPicture = (at) => pictures.some((box) => box.containsPoint(at));
+	/** @param {any} style @param {import('js-draw').Point2} at - where what is drawn starts */
+	const styled = (style, at) =>
+		asGiven || onPicture(at) ? style : { ...style, fill: shown(style.fill), ...(style.stroke ? { stroke: { ...style.stroke, color: shown(style.stroke.color) } } : {}) };
 	/** Every stroke and every text reaches a canvas through these two methods. @param {any} renderer */
 	function adapt(renderer) {
-		const { endPath, drawText } = renderer;
-		renderer.endPath = (/** @type {any} */ style) => endPath.call(renderer, styled(style));
+		const { startObject, drawPath, drawText } = renderer;
+		/** Where the text being drawn starts: its lines are placed within it. */
+		let start = Vec2.zero;
+		renderer.startObject = (/** @type {import('js-draw').Rect2} */ box, /** @type {any} */ clip) => {
+			start = Vec2.of(box.x, box.center.y);
+			startObject.call(renderer, box, clip);
+		};
+		renderer.drawPath = (/** @type {any} */ path) => drawPath.call(renderer, { ...path, style: styled(path.style, path.startPoint) });
 		renderer.drawText = (/** @type {string} */ text, /** @type {any} */ transform, /** @type {any} */ style) =>
-			drawText.call(renderer, text, transform, { ...style, renderingStyle: styled(style.renderingStyle) });
+			drawText.call(renderer, text, transform, { ...style, renderingStyle: styled(style.renderingStyle, start) });
 		return renderer;
 	}
 	adapt(editor.display.getDryInkRenderer());
@@ -71,22 +82,27 @@ export function keepInkReadable(editor) {
 		const { updateTextInput } = tool;
 		tool.updateTextInput = () => {
 			updateTextInput.call(tool);
-			if (tool.textInputElem) tool.textInputElem.style.color = shown(tool.textStyle.renderingStyle.fill).toHexString();
+			if (tool.textInputElem)
+				tool.textInputElem.style.color = styled(tool.textStyle.renderingStyle, tool.contentTransform.get().transformVec2(Vec2.zero)).fill.toHexString();
 		};
 	}
 
-	// The background is drawn first, every time: the board's colour is read then, a background colour the host chose included
+	// The background is drawn first, every time: the board's colour is read then, a background colour the host chose included, and
+	// where the pictures are
 	const { background } = /** @type {any} */ (editor.image);
 	const { render } = background;
 	background.render = (/** @type {any[]} */ ...args) => {
 		const page = Color4.fromString(getComputedStyle(editor.getRootElement()).backgroundColor);
 		const chosen = editor.estimateBackgroundColor();
 		const now = page.mix(Color4.ofRGB(chosen.r, chosen.g, chosen.b), chosen.a);
+		const boxes = picturesOn();
+		const moved = boxes.length !== pictures.length || boxes.some((box, i) => !box.eq(pictures[i]));
+		pictures = boxes;
 		if (!now.eq(board)) {
 			board = now;
 			inks.clear();
 			cache.rootNode = undefined;
-		}
+		} else if (moved) cache.rootNode = undefined;
 		drawAsGiven(() => render.apply(background, args));
 	};
 

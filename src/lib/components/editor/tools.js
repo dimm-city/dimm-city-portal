@@ -11,6 +11,7 @@ import {
 	Rect2,
 	SelectionTool,
 	TextTool,
+	Vec2,
 	Viewport,
 	isRestylableComponent,
 	makeArrowBuilder,
@@ -54,6 +55,9 @@ export const TEXT_SIZES = sizes(20, 36, 64);
 export const FOG_WIDTHS = sizes(40, 100, 250);
 /** One press of Zoom in. */
 const ZOOM = 1.25;
+/** How much of the window the board's contents fill when they are fitted to it, and how large they are drawn for that at most. */
+const FILLED = 0.9;
+const LARGEST = 2;
 
 /** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'} ToolName */
 
@@ -124,6 +128,11 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 		})
 	];
 
+	/** What the board's contents take up; none on an empty board. */
+	const contentsBox = () => {
+		const shown = contents();
+		return shown.length ? Rect2.union(...shown.map((comp) => comp.getBBox())) : null;
+	};
 	/** @param {number} scale */
 	function zoom(scale) {
 		const { center } = editor.viewport.visibleRect;
@@ -138,10 +147,20 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 		undo: () => void editor.history.undo(),
 		zoomIn: () => zoom(ZOOM),
 		zoomOut: () => zoom(1 / ZOOM),
-		/** The board's contents fill the window, centred. Only this seat's view moves (M27). */
+		/** The board's contents come into view; where they are already, the view stays as it is. */
+		bringIntoView() {
+			const box = contentsBox();
+			if (box) editor.dispatchNoAnnounce(editor.viewport.zoomTo(box, false));
+		},
+		/** The board's contents fill the window, centred and upright. Only this seat's view moves (M27). */
 		fit() {
-			const shown = contents();
-			if (shown.length) editor.dispatchNoAnnounce(editor.viewport.zoomTo(Rect2.union(...shown.map((comp) => comp.getBBox()))));
+			const box = contentsBox();
+			if (!box) return;
+			const { viewport } = editor;
+			const { x, y } = viewport.getScreenRectSize();
+			const scale = Math.min(LARGEST, (FILLED * x) / box.w, (FILLED * y) / box.h);
+			const view = Mat33.translation(Vec2.of(x / 2, y / 2)).rightMul(Mat33.scaling2D(scale)).rightMul(Mat33.translation(box.center.times(-1)));
+			editor.dispatchNoAnnounce(Viewport.transformBy(viewport.screenToCanvasTransform.rightMul(view)));
 		},
 		/** Put a picture in the middle of the view, selected, ready to be moved and sized. @param {File} file */
 		async addPicture(file) {
@@ -160,6 +179,8 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 				return void showError('That picture could not be used.');
 			}
 			await editor.addAndCenterComponents([await ImageComponent.fromImage(image, Mat33.identity)]);
+			// The arrows and Delete are the picture's now
+			editor.focus();
 		},
 		/** @param {string} colour */
 		colourSelection(colour) {
@@ -179,6 +200,8 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 			const all = selected();
 			select?.clearSelection();
 			if (all.length) editor.dispatch(new Erase(all));
+			// The button that was pressed goes with the selection
+			editor.focus();
 		},
 		stop: () => stops.forEach((stop) => stop())
 	};

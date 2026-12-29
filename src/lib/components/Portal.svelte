@@ -176,7 +176,7 @@
 	/* At a table: the bar, the board with a panel beside it, and on a phone the panels' tabs */
 	.portal-container.in-session {
 		display: grid;
-		grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto;
+		grid-template: auto minmax(0, 1fr) minmax(0, auto) auto / minmax(0, 1fr) auto;
 		width: 100%;
 		height: 100dvh;
 		container: portal / inline-size;
@@ -225,6 +225,9 @@
 			width: auto;
 			/* Half the screen, more of it with large text or in a short window */
 			height: max(45dvh, min(18rem, 60dvh));
+			/* and no more than the bar and the tabs leave */
+			max-height: 100%;
+			overflow: clip;
 		}
 	}
 </style>

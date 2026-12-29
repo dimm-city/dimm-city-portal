@@ -19,7 +19,7 @@
 			<li>Fog of war, which the host paints over the board and takes away again.</li>
 			<li>Dice, and the recent rolls for everyone to see.</li>
 			<li>Chat, and items the host shows to everyone or to one player.</li>
-			<li>Scenes: the host saves a board and loads it again for the next session.</li>
+			<li>Scenes: a board for each place, ready before play. The host puts one on the table, for everyone.</li>
 		</ul>
 
 		<h2>Made by</h2>

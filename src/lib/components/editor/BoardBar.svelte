@@ -100,7 +100,12 @@
 	.end {
 		justify-content: flex-end;
 	}
+	/* The last button's name ends where the button does, inside the window */
+	.end :global(> :last-child .name) {
+		justify-self: end;
+	}
 	.end > :global(.dc-button) {
+		flex: none;
 		margin-inline-end: var(--dc-space-sm);
 		--dc-button-face-height: var(--dc-target-min);
 		--dc-button-padding-block: 0;
@@ -126,11 +131,42 @@
 		.panels {
 			display: none;
 		}
-		/* Eight tools in a row on the narrowest phone */
+		.end > :global(.dc-button) {
+			margin-inline-end: 0;
+			--dc-button-padding-inline: var(--dc-space-sm);
+		}
+		/* Eight tools in a row, on the narrowest phone and with large text too */
 		.tools {
 			gap: 0;
 			justify-content: space-between;
 			margin-inline: calc(-1 * var(--dc-space-xs));
+			> :global(button) {
+				flex: 0 1 auto;
+				min-width: 0;
+			}
+			/* Their names too stay inside it */
+			> :global(:nth-child(-n + 4) > .name) {
+				justify-self: start;
+			}
+			> :global(:nth-child(n + 5) > .name) {
+				justify-self: end;
+			}
+		}
+	}
+	/* Large text on a phone: the scene has a line of its own */
+	@container portal (max-width: 18em) {
+		.bar {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.tools {
+			grid-area: 3 / 1;
+		}
+		.end {
+			justify-content: space-between;
+			> :global(button:not(.dc-button)) {
+				flex: 0 1 auto;
+				min-width: 0;
+			}
 		}
 	}
 </style>

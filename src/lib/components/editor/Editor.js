@@ -103,7 +103,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	labelLook.hidden = true;
 	editorElement.appendChild(labelLook);
 	const stopLabels = drawTokenLabelsAs(labelLook);
-	const stopInk = keepInkReadable(_editor);
+	const stopInk = keepInkReadable(_editor, () => [...chrome, ...sceneComponents(_editor, chrome)].filter((comp) => comp instanceof ImageComponent).map((comp) => comp.getBBox()));
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
 	/** While above zero, commands run by this code are not sent to the hub. */
@@ -524,14 +524,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const tokenOfPlayer = () => [tokens?.getToken()].filter((token) => !!token);
 	_editor.toolController.addTool(new PickTool(_editor, isHost ? { things: thingsOfHost } : { things: tokenOfPlayer, otherwise: pan }), { addToFront: true });
 
-	// A seat's view opens fitted to the board once its canvas has caught up with the hub; a rebuild keeps the view it had
+	// A seat's view opens on what the board holds once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
-		let fitted = false;
+		let opened = false;
 		listeners.push({
 			remove: canvasCurrent.subscribe((current) => {
-				if (!current || fitted || destroyed) return;
-				fitted = true;
-				controls.fit();
+				if (!current || opened || destroyed) return;
+				opened = true;
+				controls.bringIntoView();
 			})
 		});
 	}
@@ -541,7 +541,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		if (destroyed || !get(canvasCurrent)) return;
 		const nothing = !canvasComponents(_editor, chrome).length;
 		// The first thing somebody puts on an empty board comes into view, whatever part of it this seat was looking at
-		if (byOthers && bare && !nothing) controls.fit();
+		if (byOthers && bare && !nothing) controls.bringIntoView();
 		bare = nothing;
 		onempty(!backgroundImageUrl && nothing);
 		placeWanted();

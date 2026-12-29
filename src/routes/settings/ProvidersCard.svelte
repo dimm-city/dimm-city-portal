@@ -8,6 +8,7 @@
 	import Ask from '../manage/Ask.svelte';
 	import CopyField from '../manage/CopyField.svelte';
 	import { BASE, call } from '../manage/api.js';
+	import { sharing } from '../sharing.js';
 
 	/** `null` until read. @type {{ kept: boolean, why?: string, providers?: Record<string, { label: string, on: boolean, clientId: string, secretSet?: boolean }> }|null} */
 	let state = $state(null);
@@ -63,8 +64,8 @@
 		if (yes) await act(`off-${name}`, () => call('DELETE', `/accounts/providers/${name}`), `Sign-in with ${label} is off.`);
 	}
 
-	/** The address to register with the provider: where it sends the person back. @param {string} name */
-	const redirect = (name) => `${location.origin}${BASE}/accounts/${name}/callback`;
+	/** The address to register with the provider: where it sends the person back. @param {string} name @param {string} portal */
+	const redirect = (name, portal = location.origin) => `${portal}${BASE}/accounts/${name}/callback`;
 </script>
 
 <Ask bind:this={ask} />
@@ -92,7 +93,12 @@
 					</div>
 					{#if open === name}
 						<form onsubmit={(e) => save(name, p.label, e)}>
-							<CopyField label="Redirect address" hint="Register this address with {p.label}." value={redirect(name)} action="Copy address" />
+							{#if $sharing?.state === 'on'}
+								<CopyField label="Redirect address for your friends" hint="Register this address with {p.label}." value={redirect(name, $sharing.url)} action="Copy address" />
+								<CopyField label="Redirect address for this computer" hint="Register this one too, to sign in here yourself." value={redirect(name)} action="Copy address" />
+							{:else}
+								<CopyField label="Redirect address" hint="Register this address with {p.label}." value={redirect(name)} action="Copy address" />
+							{/if}
 							<Field label="Client ID" maxlength={512} autocomplete="off" bind:value={typed[name].clientId} required />
 							{#if name === 'google'}
 								<Field

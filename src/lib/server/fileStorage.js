@@ -234,7 +234,7 @@ export function createFileStorage(directory) {
 			// temporary file left behind by a crash is set again before it takes the key file's place.
 			await replaceFile(path.join(directory, 'admin.json'), JSON.stringify(admin), true, 0o600);
 		},
-		/** The operator's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
+		/** People's sign-ins (hashes and expiries, never a token), in a file of their own beside `admin.json`: `signins.js`. */
 		loadSignIns: (/** @type {number} */ now) => readSignIns(directory, now),
 		saveSignIns: (/** @type {import('./signins.js').SignInMap} */ map) => writeSignIns(directory, map),
 		browserTables

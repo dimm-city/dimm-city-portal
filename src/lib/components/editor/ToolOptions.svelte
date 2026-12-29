@@ -1,6 +1,6 @@
 <script>
 	// The options of the tool in hand, one row under the bar: each is one press. Nothing stands here for a tool that has none.
-	import { player, changeFog, playStopped } from '../PortalStore.js';
+	import { changeFog, editor, player, playStopped } from '../PortalStore.js';
 	import { ask } from '../confirm.js';
 	import BarButton from './BarButton.svelte';
 	import { COLOURS, ERASER_WIDTHS, FOG_WIDTHS, PEN_WIDTHS, SHAPES, TEXT_SIZES } from './tools.js';
@@ -21,12 +21,16 @@
 	async function clearFog() {
 		if (await ask({ title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' })) changeFog('fogClear');
 	}
+	// The token is selected then, and its keys (arrows, Delete) are the board's
 	async function placeToken() {
 		ontoken();
 		await tokens?.placeOrSelect();
+		$editor?.focus();
 	}
 	async function chooseToken() {
-		if (await tokens?.chooseImage()) ontoken();
+		if (!(await tokens?.chooseImage())) return;
+		ontoken();
+		$editor?.focus();
 	}
 </script>
 
@@ -140,7 +144,9 @@
 	.colours {
 		display: grid;
 		grid-template-columns: repeat(9, minmax(0, var(--bar-button)));
-		justify-items: center;
+		> :global(*) {
+			inline-size: 100%;
+		}
 	}
 	.words {
 		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
@@ -208,6 +214,24 @@
 		max-width: 60ch;
 		padding: var(--dc-space-xs) var(--dc-space-sm);
 		color: var(--dc-text-muted);
+	}
+	/* Large text on a phone: one line that moves sideways, so that the board is left to draw on */
+	@container portal (max-width: 18em) {
+		.options {
+			flex-wrap: nowrap;
+			max-width: calc(100% - 2 * var(--dc-space-sm));
+			overflow-x: auto;
+			scrollbar-width: thin;
+			> * {
+				flex: none;
+			}
+		}
+		.colours {
+			grid-template-columns: repeat(9, var(--bar-button));
+		}
+		p {
+			max-width: 80cqi;
+		}
 	}
 	@media (forced-colors: active) {
 		.swatch {

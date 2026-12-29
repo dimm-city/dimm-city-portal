@@ -85,6 +85,10 @@
 		gap: var(--dc-space-md);
 		margin-bottom: var(--dc-space-md);
 	}
+	/* The library takes nearly all of a narrow field's inner space away, for large text on a phone */
+	.fields :global(.dc-field__host) {
+		--dc-field-padding-inline: var(--dc-space-sm);
+	}
 	.choices {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));

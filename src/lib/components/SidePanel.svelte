@@ -23,13 +23,16 @@
 		if (shown && untrack(() => /** @type {HTMLElement | null} */ (document.activeElement)?.dataset.tab === name)) root?.focus();
 	});
 
-	async function close() {
-		$panel = '';
-		await tick();
-		// The keyboard goes back to the button that opened it: in the bar, or on a phone among the tabs
-		const buttons = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`[data-tab='${name}']`));
-		[...buttons].find((button) => button.checkVisibility())?.focus();
-	}
+	// Closed with the keyboard in it, whatever closes it: that goes back to the button that opened it, in the bar or on a phone among
+	// the tabs
+	$effect.pre(() => {
+		if (shown || !root?.contains(document.activeElement)) return;
+		tick().then(() => {
+			const buttons = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`[data-tab='${name}']`));
+			[...buttons].find((button) => button.checkVisibility())?.focus();
+		});
+	});
+	const close = () => ($panel = '');
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {
 		if (event.key !== 'Escape' || event.defaultPrevented) return;

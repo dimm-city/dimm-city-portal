@@ -1379,6 +1379,8 @@ let rebuildEditor = null;
 const RESTARTED = 'The Portal restarted. Check that your last change is there.';
 /** The sitting, generation and scene the hub is on: every command names them. They change when the table is resumed or the host shows another scene. */
 let fence = { sitting: '', generation: '', sceneId: '' };
+/** What a command made now names. */
+export const commandFence = () => fence;
 /**
  * The dice buttons: the embedding page's (`config.diceOptions`) when it names any, else the table's rule set's (`views.dice`), else a
  * plain d20. @param {any} ruleset - the table's rule set as the hub sent it, or null
