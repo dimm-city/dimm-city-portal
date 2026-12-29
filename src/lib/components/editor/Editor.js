@@ -1,14 +1,11 @@
 import Editor, {
-	HandToolWidget,
 	ImageComponent,
-	makeEdgeToolbar,
 	Mat33,
 	PanZoomTool,
+	PenTool,
 	SelectionTool,
-	SelectionToolWidget,
 	SelectAllShortcutHandler,
 	SerializableCommand,
-	ToolbarShortcutHandler,
 	ToolSwitcherShortcut,
 	UndoRedoShortcut,
 	invertCommand,
@@ -18,27 +15,18 @@ import Editor, {
 	Color4,
 	Viewport,
 	BackgroundComponentBackgroundType,
-	DocumentPropertiesWidget,
-	InsertImageWidget,
-	Rect2
+	Rect2,
+	getLocalizationTable
 } from 'js-draw';
-import { BootstrapIconProvider } from '../icons/BootstrapIconProvider.js';
+import { BoardIcons } from './boardIcons.js';
 import {
-	copySessionUrl,
-	hostPageLink,
-	endSession,
-	apiTable,
-	leaveSession,
-	tableLocked,
-	showPlayerList,
 	postSerializedCommand,
 	putPicture,
-	chatOpen,
-	chatUnread,
 	editor,
 	player,
 	departures,
 	canvasCurrent,
+	othersChanges,
 	snapshotWanted,
 	tokenWanted,
 	sendSnapshot,
@@ -49,28 +37,18 @@ import {
 import { showWarning } from '../StoreUtils.js';
 import { inWords } from '../refusals.js';
 import { toast, toasts } from '../toast.js';
-import {
-	ChatIcon,
-	DiceIcon,
-	FitIcon,
-	PlayerIcon
-} from '../icons/DCIconProvider.js';
 import { derived, get } from 'svelte/store';
 import { keepInkReadable } from './ink.js';
 import { drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
 import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
-import { FogTool, FogWidget } from './FogTool.js';
-import { MENU_WORDS, tendColourPicker } from './menus.js';
-import { SvelteWidget } from './SvelteWidget.js';
+import { FogTool } from './FogTool.js';
+import { PickTool } from './PickTool.js';
+import { createBoardControls } from './tools.js';
 import { TokenController } from './tokens.js';
-import { ask, cancelQuestions } from '../confirm.js';
-import { canvasComponents, loadScene, saveScene } from './scene.js';
-import TokenSelector from './TokenSelector.svelte';
-import DiceMenu from './DiceMenu.svelte';
-import ToolbarMenu from './ToolbarMenu.svelte';
-import { mount, unmount } from 'svelte';
+import { cancelQuestions } from '../confirm.js';
+import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
 
 /** A picture written into a command or an element, as js-draw's Insert image and paste make one. */
 const DATA_IMAGE = /^data:image\//;
@@ -88,27 +66,11 @@ const nameList = (names) =>
  */
 function restrictToolsForPlayer(_editor) {
 	const controller = _editor.toolController;
-	const allowed = [PanZoomTool, SelectionTool, SelectAllShortcutHandler, UndoRedoShortcut, ToolbarShortcutHandler, ToolSwitcherShortcut];
+	const allowed = [PanZoomTool, SelectionTool, SelectAllShortcutHandler, UndoRedoShortcut, ToolSwitcherShortcut];
 	// `tools` is not part of the public API; `getPrimaryTools` and `getMatchingTools` only see part of it.
 	// @ts-ignore
 	const all = /** @type {import('js-draw').BaseTool[]} */ ([...controller.tools]);
 	controller.removeAndDestroyTools(all.filter((tool) => !allowed.some((kind) => tool instanceof kind)));
-}
-
-/**
- * js-draw's page menu without two lines that were not true of the table: its Grid box, never ticked, since the grid
- * is the table's own layer and always drawn, and About, the drawing library's credits.
- */
-class PageWidget extends DocumentPropertiesWidget {
-	/** @param {HTMLElement} dropdown @param {any} helpDisplay */
-	fillDropdown(dropdown, helpDisplay) {
-		const filled = super.fillDropdown(dropdown, helpDisplay);
-		dropdown.querySelector('.about-button')?.remove();
-		for (const label of dropdown.querySelectorAll('label')) {
-			if (label.textContent === this.localizationTable.useGridOption) label.parentElement?.remove();
-		}
-		return filled;
-	}
 }
 
 /**
@@ -118,6 +80,7 @@ class PageWidget extends DocumentPropertiesWidget {
  * @param {{
  *   backgroundImageUrl?: string,
  *   isHost: boolean,
+ *   settings: import('./tools.js').ToolSettings,
  *   viewport?: import('js-draw').Mat33,
  *   rebuild: (viewport: import('js-draw').Mat33) => void,
  *   onempty: (empty: boolean) => void
@@ -125,11 +88,11 @@ class PageWidget extends DocumentPropertiesWidget {
  * destroys this instance and creates a fresh one, which it is given this one's view to restore. `onempty` is told whether the
  * board holds nothing, once the canvas has caught up with the hub and after each change to it.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, viewport, rebuild, onempty }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, rebuild, onempty }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
-		iconProvider: new BootstrapIconProvider(),
-		localization: MENU_WORDS
+		iconProvider: new BoardIcons(),
+		localization: getLocalizationTable(['en'])
 	});
 
 	let destroyed = false;
@@ -149,12 +112,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const listeners = [];
 	/** Components that exist only on this client: the optional backdrop. Never synced or saved. @type {Set<import('js-draw').AbstractComponent>} */
 	const chrome = new Set();
-	/** @type {import('js-draw').AbstractToolbar | null} */
-	let toolbar = null;
 	/** @type {TokenController | null} */
 	let tokens = null;
 	/** Changes of this editor whose answer has not been dealt with yet (a refused one is put right after it arrives). */
 	let unsettled = 0;
+	/** Place this seat's token, if the hub asks for it and the board is ready. */
+	let placeWanted = () => {};
 	/** Scene loads under way: the hub has groups of elements that this canvas does not hold yet. */
 	let loading = 0;
 
@@ -362,25 +325,22 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		rebuild(_editor.viewport.transform);
 	}
 
-	// --- Toolbar
+	// --- Tools
 
-	/** @type {import('js-draw').SelectionTool | undefined} */
-	const selectionTool = _editor.toolController.getMatchingTools(SelectionTool).at(0);
 	tokens = isHost ? null : new TokenController(_editor);
 
 	if (!isHost) {
 		restrictToolsForPlayer(_editor);
 
-		// The hub asks for this seat's token on the scene the host loaded (M16): placed once the canvas has caught up
-		const wanted = derived([tokenWanted, canvasCurrent], ([want, current]) => want && current);
-		listeners.push({
-			remove: wanted.subscribe((now) => {
-				if (!now || !tokens || destroyed) return;
-				tokenWanted.set(false);
-				const shown = canvasComponents(_editor, chrome);
-				if (shown.length) tokens.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox())));
-			})
-		});
+		// The hub asks for this seat's token on the scene (M16): placed once the canvas has caught up and there is something to stand on
+		placeWanted = () => {
+			if (destroyed || !get(tokenWanted) || !get(canvasCurrent)) return;
+			const shown = canvasComponents(_editor, chrome);
+			if (!shown.length) return;
+			tokenWanted.set(false);
+			tokens?.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox())));
+		};
+		listeners.push({ remove: tokenWanted.subscribe(placeWanted) });
 
 		// A player may select only their own token, however they got there (tap, band, select all).
 		let filtering = false;
@@ -451,7 +411,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	listeners.push({
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
-			showWarning(message ?? 'The board was updated while you were away.');
+			if (message) showWarning(message);
 			rebuild(_editor.viewport.transform);
 		})
 	});
@@ -526,7 +486,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			});
 
 		const compact = () => {
-			if (quiet()) sendSnapshot(() => canvasComponents(_editor, chrome).map((comp) => comp.serialize()));
+			if (quiet()) sendSnapshot(() => sharedComponents(_editor, chrome).map((comp) => comp.serialize()));
 		};
 		/** @type {ReturnType<typeof setInterval> | null} */
 		let timer = null;
@@ -545,194 +505,97 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		});
 	}
 
-	/** The host's fog brush: a primary tool, so choosing it switches the pen off. */
+	/** The host's fog brush: a primary tool, so choosing it puts the pen down. */
 	const fogTool = isHost ? new FogTool(_editor, fogLayer) : null;
 	if (fogTool) {
 		fogTool.setEnabled(false);
 		_editor.toolController.addPrimaryTool(fogTool);
+		// js-draw comes with three pens: the table has one, set in its options
+		_editor.toolController.removeAndDestroyTools(_editor.toolController.getMatchingTools(PenTool).slice(1));
 	}
+	const controls = createBoardControls(_editor, { settings, fogTool, fogLayer, contents: () => canvasComponents(_editor, chrome) });
+	// A player has no tools to choose from: their token moves where they drag it, and a drag anywhere else moves their view. The
+	// host's selection tool picks up what it presses, but for the scene's lowest picture, the map: that is taken by its edge
+	const pan = _editor.toolController.getPrimaryTools().find((tool) => tool instanceof PanZoomTool);
+	const thingsOfHost = () => {
+		const [lowest] = sceneComponents(_editor, chrome);
+		return canvasComponents(_editor, chrome).filter((comp) => comp !== lowest || !(comp instanceof ImageComponent));
+	};
+	const tokenOfPlayer = () => [tokens?.getToken()].filter((token) => !!token);
+	_editor.toolController.addTool(new PickTool(_editor, isHost ? { things: thingsOfHost } : { things: tokenOfPlayer, otherwise: pan }), { addToFront: true });
 
-	toolbar = makeEdgeToolbar(_editor);
-	listeners.push({ remove: tendColourPicker(_editor) });
-	/**
-	 * The session's own entries, in one menu (Editor.css shows it on a wide window): what ends the session or leaves it is last.
-	 * `board`: off while play stands still. @type {{ label: string, onselect: () => void, board?: boolean }[]}
-	 */
-	const session = [{ label: 'Players', onselect: () => showPlayerList.set(true) }];
-	if (isHost) {
-		session.push({ label: 'Invite', onselect: copySessionUrl });
-		// The host's page for this table, in a tab of its own, where the site serves it
-		const manage = hostPageLink();
-		if (manage) session.push({ label: 'Manage table (new tab)', onselect: () => window.open(manage, '_blank', 'noopener') });
-		session.push({ label: 'Save scene', onselect: () => saveScene(_editor, chrome) });
-		// A loaded scene is shown whole
-		session.push({
-			label: 'Load scene',
-			board: true,
-			onselect: () =>
-				loadScene(_editor, chrome, {
-					fit: () => fitBoard(),
-					isDestroyed: () => destroyed,
-					hold: () => {
-						loading++;
-						return () => {
-							loading--;
-						};
-					},
-					applyPosted: (command) => {
-						suppress++;
-						try {
-							_editor.dispatch(command);
-						} finally {
-							suppress--;
-						}
-					}
-				})
-		});
-		// What ending loses, said before it is lost: Save scene keeps the board
-		session.push({
-			label: 'End session',
-			onselect: async () => {
-				// A table opened in the browser is deleted when it ends: Save and end downloads its board first. A table a site or
-				// the operator made is kept by them.
-				if (get(apiTable)) {
-					if (await ask({ title: 'End session?', message: 'Play stops for everyone. The table is kept.', yes: 'End session' })) endSession();
-					return;
-				}
-				const said = await ask({ title: 'End session?', message: 'Play stops for everyone, and the table is deleted. You can save the board first.', yes: 'End session', also: 'Save and end' });
-				if (said === 'also') {
-					try {
-						await saveScene(_editor, chrome);
-					} catch (e) {
-						console.error('The scene could not be saved', e);
-						return void showWarning('The board could not be saved, so the session goes on. Try Save scene in the Session menu.');
-					}
-				}
-				if (said) endSession();
-			}
-		});
-		const page = new PageWidget(_editor, _editor.localization);
-		page.addCSSClassToContainer('portal-secondary');
-		toolbar.addWidget(page);
-		toolbar.addWidget(new InsertImageWidget(_editor, _editor.localization));
-		toolbar.addWidgetsForPrimaryTools();
-		_editor.getRootElement().querySelector('.toolbar-internalWidgetId--text-tool-widget')?.classList.add('portal-secondary');
-		if (fogTool) {
-			const fogWidget = new FogWidget(_editor, fogTool, fogLayer);
-			fogWidget.addCSSClassToContainer('portal-secondary');
-			toolbar.addWidget(fogWidget);
-		}
-		toolbar.addSpacer();
-		toolbar.addActionButton(
-			{ label: _editor.localization.undo, icon: _editor.icons.makeUndoIcon() },
-			() => {
-				_editor.history.undo();
-			}
-		);
-	} else {
-		session.push({
-			label: 'Leave table',
-			onselect: () => {
-				// Whoever has left is new to the table: a locked one lets them in no more
-				const message = get(tableLocked) ? 'The table is locked, so you can’t come back by the invite link.' : 'Your invite link brings you back.';
-				ask({ title: 'Leave table?', message, yes: 'Leave table', undoable: true }).then((yes) => yes && leaveSession());
-			}
-		});
-		toolbar.addWidget(
-			new SvelteWidget(_editor, 'Player token', PlayerIcon, 'TokenSelector', TokenSelector, { tokens })
-		);
-		if (!selectionTool) throw new Error('No selection tool found');
-		toolbar.addWidget(new SelectionToolWidget(_editor, selectionTool, _editor.localization));
-		const primaryPanZoomTool = _editor.toolController
-			.getPrimaryTools()
-			.find((tool) => tool instanceof PanZoomTool);
-		if (!primaryPanZoomTool) throw new Error('No primary pan-zoom tool found');
-		toolbar.addWidget(new HandToolWidget(_editor, primaryPanZoomTool, _editor.localization));
-		primaryPanZoomTool.setEnabled(true);
-	}
-	// Fit to window, for both roles: the board's contents fill the window, centred (M27). Only this seat's view moves.
-	function fitBoard() {
-		const shown = canvasComponents(_editor, chrome);
-		if (!shown.length || destroyed) return;
-		_editor.dispatchNoAnnounce(_editor.viewport.zoomTo(Rect2.union(...shown.map((comp) => comp.getBBox()))));
-	}
-	const fit = { label: 'Fit to window', onselect: fitBoard };
-	toolbar.addActionButton({ label: fit.label, icon: FitIcon }, fit.onselect, { autoDisableInReadOnlyEditors: false }).addCSSClassToContainer('portal-secondary');
 	// A seat's view opens fitted to the board once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
 		let fitted = false;
 		listeners.push({
 			remove: canvasCurrent.subscribe((current) => {
-				if (!current || fitted) return;
+				if (!current || fitted || destroyed) return;
 				fitted = true;
-				fitBoard();
+				controls.fit();
 			})
 		});
 	}
-	// Chat, for both roles: the button opens the panel and shows when messages came in while it was closed. On a phone it and
-	// Roll dice are tabs under the board (PanelTabs.svelte).
-	const chatButton = toolbar.addActionButton({ label: 'Chat', icon: ChatIcon }, () => chatOpen.update((open) => !open), {
-		mustBeToplevel: false,
-		autoDisableInReadOnlyEditors: false
-	});
-	chatButton.addCSSClassToContainer('portal-secondary');
-	const chatElement = [..._editor.getRootElement().querySelectorAll('.toolbar-button')].find((b) => b.querySelector('label')?.textContent === 'Chat');
-	let chatWasOpen = false;
-	listeners.push(
-		{
-			remove: chatUnread.subscribe((unread) => {
-				if (unread > 0) chatButton.addCSSClassToContainer('has-unread');
-				else chatButton.removeCSSClassFromContainer('has-unread');
-				// The mark is a dot; the accessible name says it too.
-				if (unread > 0) chatElement?.setAttribute('aria-label', `Chat, ${unread} unread`);
-				else chatElement?.removeAttribute('aria-label');
-			})
-		},
-		{
-			// The button shows that its panel is open, as a menu's does. Closing the panel puts the keyboard back on it.
-			remove: chatOpen.subscribe((open) => {
-				chatElement?.setAttribute('aria-expanded', String(open));
-				if (chatWasOpen && !open && !destroyed) chatButton.focus();
-				chatWasOpen = open;
-			})
-		}
-	);
-	const dice = new SvelteWidget(_editor, 'Roll dice', DiceIcon, 'DiceMenu', DiceMenu, {});
-	dice.addCSSClassToContainer('portal-secondary');
-	toolbar.addWidget(dice);
-	// The host's tools a phone's row has no room for, by the name on their button: More presses it. A chosen one shows in the row.
-	const tools = ['Page', 'Text', 'Fog of war']
-		.map((label) => ({
-			label,
-			board: true,
-			button: [..._editor.getRootElement().querySelectorAll('.portal-secondary > .toolbar-button')].find((b) => b.querySelector('label')?.textContent === label)
-		}))
-		.filter((tool) => tool.button)
-		.map(({ button, ...tool }) => ({ ...tool, onselect: () => /** @type {HTMLElement} */ (button).click() }));
-	// The menu stands first in the action row: Session on a wide window, More, with those tools and the view's entry too, on a
-	// phone (Editor.css)
-	for (const [className, props] of /** @type {const} */ ([
-		['portal-more', { label: 'More', items: [...tools, fit, ...session] }],
-		['portal-session', { label: 'Session', items: session, named: true }]
-	])) {
-		const target = document.createElement('div');
-		target.className = className;
-		_editor.getRootElement().querySelector('.toolbar-action-row')?.prepend(target);
-		const menu = mount(ToolbarMenu, { target, props });
-		listeners.push({ remove: () => unmount(menu) });
-	}
-	const tellEmpty = () => {
-		if (!destroyed && get(canvasCurrent)) onempty(!backgroundImageUrl && !canvasComponents(_editor, chrome).length);
+	let bare = false;
+	/** @param {boolean} [byOthers] */
+	const boardChanged = (byOthers = false) => {
+		if (destroyed || !get(canvasCurrent)) return;
+		const nothing = !canvasComponents(_editor, chrome).length;
+		// The first thing somebody puts on an empty board comes into view, whatever part of it this seat was looking at
+		if (byOthers && bare && !nothing) controls.fit();
+		bare = nothing;
+		onempty(!backgroundImageUrl && nothing);
+		placeWanted();
 	};
-	listeners.push({ remove: canvasCurrent.subscribe(tellEmpty) });
-	for (const change of [EditorEventType.ObjectAdded, EditorEventType.CommandDone, EditorEventType.CommandUndone]) listeners.push(_editor.notifier.on(change, tellEmpty));
+	listeners.push({ remove: canvasCurrent.subscribe(() => boardChanged()) }, { remove: othersChanges.subscribe(() => boardChanged(true)) });
+	for (const change of [EditorEventType.CommandDone, EditorEventType.CommandUndone]) listeners.push(_editor.notifier.on(change, () => boardChanged()));
 	// While play stands still the hub takes no change: js-draw's read-only mode switches off the tools that make one, and
 	// leaves the view free to move
-	listeners.push({ remove: playStopped.subscribe((stopped) => void _editor.setReadOnly(stopped)) });
+	listeners.push({
+		remove: playStopped.subscribe((stopped) => {
+			if (stopped && !isHost) controls.choose('pan');
+			_editor.setReadOnly(stopped);
+		})
+	});
 
 	editor.set(_editor);
 
+	/** @param {string} colour */
+	const setBackground = (colour) =>
+		void _editor.dispatch(_editor.setBackgroundStyle({ color: Color4.fromHex(colour), type: BackgroundComponentBackgroundType.SolidColor, autoresize: true }));
+
+	/** What loading a scene needs of this editor (scene.js). */
+	const loader = {
+		fit: () => !destroyed && controls.fit(),
+		setBackground,
+		isDestroyed: () => destroyed,
+		hold: () => {
+			loading++;
+			return () => {
+				loading--;
+			};
+		},
+		/** @param {import('js-draw').Command} command */
+		applyPosted: (command) => {
+			suppress++;
+			try {
+				_editor.dispatch(command);
+			} finally {
+				suppress--;
+			}
+		}
+	};
+
 	return {
+		controls,
+		tokens,
+		/** Download the scene on the table as a file. */
+		saveScene: () => saveScene(_editor, chrome),
+		/** The colour the host gave the board; null when it has the page's. */
+		background: () => backgroundOf(_editor),
+		/** Add what a scene file holds to the board. @param {import('./scene.js').SceneFile} scene */
+		loadScene: (scene) => loadScene(_editor, chrome, scene, loader),
+		/** Give the board a colour of its own. @param {string} colour */
+		setBackground,
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
@@ -745,7 +608,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			grid.remove();
 			fogLayer.remove();
 			listeners.forEach((listener) => listener.remove());
-			toolbar?.remove(); // unmounts the Svelte widgets with it
+			controls.stop();
 			_editor.remove();
 			if (get(editor) === _editor) editor.set(null);
 		}

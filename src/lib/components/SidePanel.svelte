@@ -1,0 +1,105 @@
+<script>
+	// A panel beside the board: one stands open at a time, at the right of the board, or on a phone under it. It is kept while
+	// another one is open, so a form half filled in is still there.
+	import { tick, untrack } from 'svelte';
+	import { X } from '@dimm-city/ui/icons';
+	import { IconButton } from '@dimm-city/ui/game';
+	import { click } from './attach.js';
+	import { panel } from './PortalStore.js';
+
+	/**
+	 * `log`: what it holds is a log, whose lines are read out as they come, and which the keyboard can scroll; `foot` stays in view
+	 * under what scrolls.
+	 * @type {{ name: 'items' | 'characters' | 'chat' | 'dice', title: string, log?: boolean, children: import('svelte').Snippet, foot?: import('svelte').Snippet }}
+	 */
+	let { name, title, log = false, children, foot } = $props();
+
+	/** @type {HTMLElement | undefined} */
+	let root = $state();
+	const shown = $derived($panel === name);
+
+	// Opened with a press the panel takes the keyboard; one the table opened by itself does not
+	$effect(() => {
+		if (shown && untrack(() => /** @type {HTMLElement | null} */ (document.activeElement)?.dataset.tab === name)) root?.focus();
+	});
+
+	async function close() {
+		$panel = '';
+		await tick();
+		// The keyboard goes back to the button that opened it: in the bar, or on a phone among the tabs
+		const buttons = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`[data-tab='${name}']`));
+		[...buttons].find((button) => button.checkVisibility())?.focus();
+	}
+	/** @param {KeyboardEvent} event */
+	function keydown(event) {
+		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		event.stopPropagation();
+		close();
+	}
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="side-panel" aria-label={title} tabindex="-1" hidden={!shown} onkeydown={keydown} bind:this={root}>
+	<header>
+		<h2>{title}</h2>
+		<IconButton label="Close {title.toLowerCase()}" {...click(close)}><X /></IconButton>
+	</header>
+	{#if log}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div class="body" role="log" aria-label="{title} messages" tabindex="0" data-dc-focus>{@render children()}</div>
+	{:else}
+		<div class="body" data-dc-focus-room>{@render children()}</div>
+	{/if}
+	{#if foot}<footer>{@render foot()}</footer>{/if}
+</section>
+
+<style>
+	.side-panel {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		height: 100%;
+		background: var(--portal-panel);
+		border-inline-start: var(--dc-hairline-width) solid var(--dc-border-strong);
+		color: var(--dc-text-body);
+		outline: none;
+		/* What stands on the panel's own surface (a sheet's head) */
+		--dcg-surface-panel: var(--dc-surface-raised);
+		/* A fold's name and arrow, and what it holds, on the same edges as the rest of the panel */
+		--dcg-row-padding-inline: 0px;
+		--dcg-panel-padding: var(--dc-space-sm) 0 var(--dc-space-md);
+	}
+	.side-panel[hidden] {
+		display: none;
+	}
+	header {
+		display: flex;
+		flex: none;
+		justify-content: space-between;
+		align-items: center;
+		padding-inline: var(--dc-space-md) var(--dc-space-xs);
+		border-block-end: var(--dc-hairline-width) solid var(--dc-border);
+	}
+	h2 {
+		font: var(--dc-type-subheading);
+	}
+	.body {
+		flex: 1;
+		min-height: 0;
+		padding: var(--dc-space-md);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+	}
+	footer {
+		flex: none;
+		padding: var(--dc-space-sm) var(--dc-space-md);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+	}
+	@container portal (max-width: 37.5em) {
+		.side-panel {
+			border-inline-start: 0;
+			border-block-start: var(--dc-hairline-width) solid var(--dc-border-strong);
+		}
+	}
+</style>

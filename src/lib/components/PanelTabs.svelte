@@ -1,34 +1,63 @@
 <script>
-	// The phone's bar of panels, at the bottom of the screen (Portal.svelte shows it there alone): one is open at a time, over
-	// the board and above the bar, and pressing its tab again closes it.
+	// The table's panels, one open at a time: icons in the bar, or on a phone tabs with their names at the bottom of the screen.
 	import { assetUrl } from './assets.js';
-	import { chatUnread, playStopped } from './PortalStore.js';
+	import { chatUnread, isHost, items, panel, playStopped, ruleSet, targets } from './PortalStore.js';
+	import BarButton from './editor/BarButton.svelte';
 
-	/** @type {{ names: ('items' | 'characters' | 'chat' | 'dice')[], current: string, onpress: (name: any) => void }} */
-	let { names, current, onpress } = $props();
-	const LABELS = { items: 'Items', characters: 'Characters', chat: 'Chat', dice: 'Dice' };
-	const ICONS = { items: 'box', characters: 'person', chat: 'chat-dots', dice: 'dice-5' };
+	/** `named`: the phone's tabs. @type {{ named?: boolean }} */
+	let { named = false } = $props();
+
+	const PANELS = [
+		{ name: 'items', label: 'Items', icon: 'box' },
+		{ name: 'characters', label: 'Characters', icon: 'person' },
+		{ name: 'chat', label: 'Chat', icon: 'chat-dots' },
+		{ name: 'dice', label: 'Roll dice', icon: 'dice-5' }
+	];
+	const here = $derived(
+		PANELS.filter(({ name }) => (name === 'items' ? $isHost || $items.length : name === 'characters' ? $ruleSet?.views?.participation && $targets.length : true))
+	);
+	/** @param {string} name */
+	const press = (name) => ($panel = $panel === name ? '' : name);
+	// A panel that has gone (the last item was taken back) is not left open on nothing
+	$effect(() => {
+		if ($panel && !here.some((p) => p.name === $panel)) $panel = '';
+	});
 </script>
 
-<div class="tabs" role="group" aria-label="Panels" data-dc-focus-bar>
-	{#each names as name (name)}
-		<button
-			type="button"
-			data-tab={name}
-			data-dc-focus
-			class:unread={name === 'chat' && $chatUnread > 0}
-			aria-expanded={current === name}
-			aria-label={name === 'chat' && $chatUnread ? `Chat, ${$chatUnread} unread` : undefined}
+{#if named}
+	<div class="tabs" role="group" aria-label="Panels" data-dc-focus-bar>
+		{#each here as { name, label, icon } (name)}
+			{@const unread = name === 'chat' ? $chatUnread : 0}
+			<button
+				type="button"
+				data-tab={name}
+				data-dc-focus
+				class:unread={unread > 0}
+				aria-expanded={$panel === name}
+				aria-label={unread ? `${label}, ${unread} unread` : undefined}
+				disabled={name === 'dice' && $playStopped}
+				onclick={() => press(name)}
+			>
+				<span class="icon" aria-hidden="true">
+					<svg width="100%" height="100%" fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#{icon}" /></svg>
+				</span>
+				{label}
+			</button>
+		{/each}
+	</div>
+{:else}
+	{#each here as { name, label, icon } (name)}
+		<BarButton
+			name={label}
+			{icon}
+			tab={name}
+			expanded={$panel === name}
+			unread={name === 'chat' ? $chatUnread : 0}
 			disabled={name === 'dice' && $playStopped}
-			onclick={() => onpress(name)}
-		>
-			<span class="icon" aria-hidden="true">
-				<svg width="100%" height="100%" fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#{ICONS[name]}" /></svg>
-			</span>
-			{LABELS[name]}
-		</button>
+			onclick={() => press(name)}
+		/>
 	{/each}
-</div>
+{/if}
 
 <style>
 	.tabs {

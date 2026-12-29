@@ -7,6 +7,9 @@
     --color-bg-transparent: color-mix(in srgb, var(--dc-surface-page) 20%, transparent);
     --color-bg-secondary-transparent: color-mix(in srgb, var(--dc-text-body) 8%, transparent);
 
+    /* The bar, the panels and what lies over the board: the library's raised surface, which lets a little through, made solid */
+    --portal-panel: linear-gradient(var(--dc-surface-raised) 0 0), var(--dc-surface-page);
+
     /* Borders */
     --border-width: 1px;
 }

@@ -72,79 +72,72 @@
 	}
 </script>
 
-<div class="session-manager-container">
-	<div class="session-form-container">
-		<Card title={invitedView || $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={2}>
-			{#if invitedName}<p class="invited">{invitedName}</p>
-			{:else if !invitedView}<ModeTabs />{/if}
-			{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
-			{#if $connectionStatus === 'refused'}
-				<Notice tone="danger" role="status">The Portal refused the connection{$refusal ? `: ${$refusal}` : ''}.</Notice>
-			{:else if !$notice && $connectionStatus === 'offline'}
-				<Notice tone="warning" role="status">Can’t reach the Portal. Trying again…</Notice>
+<div class="session-form-container">
+	<Card title={invitedView || $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={2}>
+		{#if invitedName}<p class="invited">{invitedName}</p>
+		{:else if !invitedView}<ModeTabs />{/if}
+		{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
+		{#if $connectionStatus === 'refused'}
+			<Notice tone="danger" role="status">The Portal refused the connection{$refusal ? `: ${$refusal}` : ''}.</Notice>
+		{:else if !$notice && $connectionStatus === 'offline'}
+			<Notice tone="warning" role="status">Can’t reach the Portal. Trying again…</Notice>
+		{/if}
+		{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}
+		<form novalidate onsubmit={submit} bind:this={form}>
+			{#if !$signedIn}
+				<Field
+					label="Your name"
+					name="player-name"
+					bind:value={$player.name}
+					hint={nameHint($player?.name)}
+					error={nameError || $nameRefusal}
+					oninput={() => {
+						nameError = '';
+						$nameRefusal = '';
+					}}
+					maxlength={NAME_MAX}
+					required
+				/>
 			{/if}
-			{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}
-			<form novalidate onsubmit={submit} bind:this={form}>
-				{#if !$signedIn}
-					<Field
-						label="Your name"
-						name="player-name"
-						bind:value={$player.name}
-						hint={nameHint($player?.name)}
-						error={nameError || $nameRefusal}
-						oninput={() => {
-							nameError = '';
-							$nameRefusal = '';
-						}}
-						maxlength={NAME_MAX}
-						required
-					/>
+			{#if $sessionMode !== 'join'}
+				<Field
+					label="Table name"
+					name="portal-name"
+					bind:value={portalName}
+					hint={nameHint(portalName)}
+					error={tableError}
+					oninput={() => (tableError = '')}
+					maxlength={NAME_MAX}
+					required
+				/>
+				{#if ruleSets.length}
+					<Field control="select" label="Rule set" hint="Sets the dice and rolls of the new table." bind:value={ruleSet}>
+						<option value="">No rule set (plain dice)</option>
+						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
+					</Field>
 				{/if}
-				{#if $sessionMode !== 'join'}
-					<Field
-						label="Table name"
-						name="portal-name"
-						bind:value={portalName}
-						hint={nameHint(portalName)}
-						error={tableError}
-						oninput={() => (tableError = '')}
-						maxlength={NAME_MAX}
-						required
-					/>
-					{#if ruleSets.length}
-						<Field control="select" label="Rule set" hint="Sets the dice and rolls of the new table." bind:value={ruleSet}>
-							<option value="">No rule set (plain dice)</option>
-							{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
-						</Field>
-					{/if}
-				{:else if !invitedView}
-					<Field
-						label="Table ID"
-						name="portal-id"
-						bind:value={portalId}
-						error={idError || $joinRefusal}
-						oninput={() => {
-							idError = '';
-							$joinRefusal = '';
-						}}
-						required
-					/>
-				{/if}
-				<Button type="submit" busy={$entering} --dc-button-min-width="100%">{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>
-			</form>
-		</Card>
-	</div>
+			{:else if !invitedView}
+				<Field
+					label="Table ID"
+					name="portal-id"
+					bind:value={portalId}
+					error={idError || $joinRefusal}
+					oninput={() => {
+						idError = '';
+						$joinRefusal = '';
+					}}
+					required
+				/>
+			{/if}
+			<Button type="submit" busy={$entering}>{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>
+		</form>
+	</Card>
 </div>
 
 <style>
-	.session-manager-container {
-		padding-inline: var(--dc-space-md);
-	}
-	/* One width in both modes, and no wider than the screen */
+	/* One width in both modes, that of the page it stands on (page.css), and no wider than the screen */
 	.session-form-container {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		width: min(100%, 34rem);
+		inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
 		margin-inline: auto;
 		/* The fields run the card's width: they are not held at the measure of running text */
 		--dc-measure: none;
@@ -152,14 +145,25 @@
 	/* A narrow window with large text (up to 312 px at the browser's default text size, 624 px at twice
 	   it): the page's side room goes to the card */
 	@media (max-width: 19.5em) {
-		.session-manager-container {
-			padding-inline: var(--dc-space-xs);
+		.session-form-container {
+			inline-size: min(100% - 2 * var(--dc-space-xs), 46rem);
 		}
 	}
+	/* Two fields to a line where there is room, and the button under them */
 	form {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+		align-items: start;
 		gap: var(--dc-space-md);
+	}
+	form > :global(.dc-button) {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+	@media (max-width: 30rem) {
+		form > :global(.dc-button) {
+			justify-self: stretch;
+		}
 	}
 	/* The table's name, as its host typed it */
 	.invited {

@@ -123,8 +123,8 @@
 							<strong id="remove-question">Remove {p.name}?</strong>
 							<p id="remove-consequence">{consequence(p)}</p>
 							<div class="answers">
-								<Button variant="outline" back data-cancel="" {...click(cancel)}>Cancel</Button>
-								{#if !$apiTable && !$tableLocked}<Button variant="secondary" {busy} {...click(() => remove(p, true))}>Remove and lock</Button>{/if}
+								<Button variant="outline" data-cancel="" {...click(cancel)}>Cancel</Button>
+								{#if !$apiTable && !$tableLocked}<Button variant="outline" {busy} {...click(() => remove(p, true))}>Remove and lock</Button>{/if}
 								<Button tone="danger" {busy} {...click(() => remove(p, false))}>Remove</Button>
 							</div>
 						</div>

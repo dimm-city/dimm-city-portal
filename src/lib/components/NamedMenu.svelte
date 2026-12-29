@@ -17,7 +17,8 @@
 	/* The library's menu button is a square for one glyph: this one is as wide as its words */
 	.named-menu :global([data-dc='icon-button']) {
 		inline-size: auto;
-		padding-inline: var(--dc-space-sm);
+		padding-inline: var(--dc-space-xs);
+		margin-inline-end: calc(-1 * var(--dc-space-xs));
 	}
 	.text {
 		display: flex;

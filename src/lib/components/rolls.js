@@ -27,6 +27,20 @@ export function rollParts(roll) {
 }
 
 /**
+ * A result as the 3D dice throw it. Their `d100` is the die that counts tens (00 to 90), so a hundred-sided roll is that die and a
+ * d10 for its ones, thrown together: `2d100@57,100` is `2d100+2d10@50,0,7,0`, and 00 with 0 is 100. Any other die is as it was.
+ * @param {string} result
+ */
+export function thrown(result) {
+	const [, count, values] = /^(\d+)d100(?:\{[a-z]+\})*@([\d,]+)$/i.exec(result) ?? [];
+	if (!count) return result;
+	const rolled = values.split(',').map(Number);
+	const ones = rolled.map((v) => v % 10);
+	const tens = rolled.map((v, i) => (v - ones[i]) % 100);
+	return `${count}d100+${count}d10@${[...tens, ...ones].join(',')}`;
+}
+
+/**
  * The one line a roll is told in: `Morgan rolled 2d20: 4 + 13 = 17.`, `Morgan rolled 2d6+3: 4 + 5 + 3 = 12.`, or
  * `Ari rolled Lucid (Lucid carried over): 6, 15, kept 15. Success. You do it.` What the next roll will be is told only on
  * a roll that has an outcome.

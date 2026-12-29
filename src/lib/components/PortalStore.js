@@ -3,12 +3,11 @@ import { toast } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
-import { nameOf } from './participationView.js';
+import { itemParts, nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
 import { inWords } from './refusals.js';
 import { rollParts, rollText } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
-import { getSessionValue, setSessionValue } from './StoreUtils.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -56,8 +55,6 @@ export let sessionMode = writable('create');
 export const invitedPortalId = writable('');
 
 /** The session whose invite link this tab has copied, by its id: the host is asked to invite people only until then. */
-const INVITE_COPIED = 'dc-portal-invite-copied';
-export const inviteCopied = writable(getSessionValue(INVITE_COPIED));
 
 /** The origin invite links carry where it is not this page's own (a host at home plays on localhost, their friends do not); '' for this page's. Set by the page. */
 export const inviteOrigin = writable('');
@@ -140,8 +137,16 @@ export const gifts = writable([]);
  */
 export const ruleSet = writable(null);
 
-/** Whether the chat panel is open. */
-export const chatOpen = writable(false);
+/** The panel open beside the board, one at a time; '' when none is. @type {import('svelte/store').Writable<'' | 'items' | 'characters' | 'chat' | 'dice'>} */
+export const panel = writable('');
+
+/** The scene on the table: every seat knows its id, and the board a page draws is that scene's. */
+export const sceneId = writable('');
+/**
+ * The table's scenes in the order they were made, for the host alone.
+ * @type {import('svelte/store').Writable<{ id: string, name: string }[]>}
+ */
+export const scenes = writable([]);
 /** Whether the table's sitting is paused, as the hub last said: every seat's table shows it. */
 export const sittingPaused = writable(false);
 /** Whether the table's sitting has ended, as the hub last said: every seat's table shows it until a new sitting starts. */
@@ -150,6 +155,9 @@ export const sittingEnded = writable(false);
 export const playStopped = derived([sittingPaused, sittingEnded], ([paused, ended]) => paused || ended);
 /** Whether this table was opened over the API (by a site or the operator: the session state's `apiTable`): its End keeps the table, where a table opened in the browser is deleted. */
 export const apiTable = writable(false);
+
+/** Whether a site runs this table (the session state's `managed`): the site starts and resumes its sessions, its host does not. */
+export const managed = writable(false);
 
 /** Whether the host has locked this table (a browser's): nobody new joins by its link. Every seat is told. */
 export const tableLocked = writable(false);
@@ -191,6 +199,9 @@ export const departures = writable([]);
  * while a snapshot is loading and the catch-up after it.
  */
 export const canvasCurrent = writable(false);
+
+/** Goes up with each change somebody else made to the board, once it is on this canvas: js-draw tells only of this page's own. */
+export const othersChanges = writable(0);
 
 /** Host only: the hub wants a snapshot of the canvas, to drop the commands it covers. */
 export const snapshotWanted = writable(false);
@@ -424,10 +435,14 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('tokenWanted', () => tokenWanted.set(true));
 	s.on('fogChanged', onFogChanged);
+	s.on('scenesUpdated', (/** @type {{ sessionId?: string, scenes?: any[] }} */ data) => {
+		if (data?.sessionId === get(sessionId) && Array.isArray(data.scenes)) scenes.set([...data.scenes]);
+	});
+	s.on('sceneChanged', onSceneChanged);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('sittingStarted', onSittingStarted);
 	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string, paused?: boolean, ended?: boolean }} */ data) => {
-		fence = { sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
+		fence = { ...fence, sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
 		tellSitting(data);
 	});
 	s.on('error', onPortalError);
@@ -605,7 +620,7 @@ function onDisconnect(reason) {
  */
 function onSittingStarted(data) {
 	if (!data || data.sessionId !== get(sessionId)) return;
-	fence = { sitting: data.sitting ?? '', generation: data.generation ?? '' };
+	fence = { ...fence, sitting: data.sitting ?? '', generation: data.generation ?? '' };
 	tellSitting(data);
 	newSittingPictures();
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
@@ -656,12 +671,15 @@ function resetSession() {
 	gifts.set([]);
 	ruleSet.set(null);
 	diceOptions.set(diceOptionsFor(null));
-	chatOpen.set(false);
+	panel.set('');
+	scenes.set([]);
+	sceneId.set('');
 	chatUnread.set(0);
 	chatAnnouncement.set('');
 	sittingPaused.set(false);
 	sittingEnded.set(false);
 	apiTable.set(false);
+	managed.set(false);
 	tableLocked.set(false);
 	removedPeople.set([]);
 	diceNext.set('');
@@ -741,10 +759,14 @@ function onSessionStarted(data) {
 	if (data.sessionId === get(sessionId) && fence.sitting && data.sitting !== fence.sitting) newSittingPictures();
 	fence = {
 		sitting: typeof data.sitting === 'string' ? data.sitting : '',
-		generation: typeof data.generation === 'string' ? data.generation : ''
+		generation: typeof data.generation === 'string' ? data.generation : '',
+		sceneId: typeof data.sceneId === 'string' ? data.sceneId : ''
 	};
+	// The host went to another scene while this page was away: its board is built again (Editor.svelte), and nothing more is for this one
+	if (data.sessionId === get(sessionId) && fence.sceneId !== get(sceneId)) stopSync();
 	tellSitting(data);
 	apiTable.set(data.apiTable === true);
+	managed.set(data.managed === true);
 	maxCommandBytes = Number.isFinite(data.limits?.maxCommandBytes)
 		? data.limits.maxCommandBytes
 		: Infinity;
@@ -753,7 +775,7 @@ function onSessionStarted(data) {
 	const left = data.rejoined && data.sessionId === get(sessionId) && get(isHost) ? departed(data.players ?? []) : [];
 	// Messages that came while the connection was down are unread; the history of a join is not.
 	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
-	if (data.sessionId === get(sessionId) && !get(chatOpen)) {
+	if (data.sessionId === get(sessionId) && get(panel) !== 'chat') {
 		// By place, not by id: a private message's id is an opaque string, so ids do not compare.
 		const last = get(chatMessages).at(-1)?.id;
 		const at = last === undefined ? -1 : chat.findIndex((m) => m.id === last);
@@ -773,6 +795,8 @@ function onSessionStarted(data) {
 	host.set({ ...data.host });
 	players.set([...(data.players ?? [])]);
 	fog.set(Array.isArray(data.fog) ? [...data.fog] : []);
+	scenes.set(Array.isArray(data.scenes) ? [...data.scenes] : []);
+	sceneId.set(fence.sceneId);
 	// Server fields are merged in; the page's own (its token) survive.
 	player.update((p) => ({ ...p, ...data.player }));
 	const seeded = [...(data.diceRolls ?? [])]
@@ -838,7 +862,7 @@ function onSessionStarted(data) {
 function onChatMessage(message) {
 	if (!message || typeof message.text !== 'string' || !get(sessionId)) return;
 	chatMessages.update((all) => [...all, message].slice(-MAX_CHAT_MESSAGES));
-	if (get(chatOpen)) return;
+	if (get(panel) === 'chat') return;
 	chatUnread.update((n) => n + 1);
 	if (message.playerId !== get(player)?.id) {
 		chatAnnouncement.set(`New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
@@ -849,11 +873,21 @@ function onChatMessage(message) {
 function onItemChanged(item) {
 	if (!get(sessionId) || typeof item?.id !== 'string') return;
 	accessChanged();
-	items.update((all) => (all.some((i) => i.id === item.id) ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
+	const known = get(items).some((i) => i.id === item.id);
+	items.update((all) => (known ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
+	if (known || get(isHost)) return;
+	// What the host shows a player is news: its panel opens, unless they are in another one
+	toast.push(`${itemTitle(item)} was shown to you: it is under Items.`, {});
+	panel.update((open) => open || 'items');
 }
+
+/** @param {any} item */
+const itemTitle = (item) => itemParts(get(ruleSet)?.views?.items?.[item.type], item).title;
 
 /** @param {{ id: string }} gone */
 function onItemRemoved(gone) {
+	const item = get(items).find((i) => i.id === gone?.id);
+	if (item && !get(isHost)) toast.push(`${itemTitle(item)} is no longer shown to you.`, {});
 	items.update((all) => all.filter((i) => i.id !== gone?.id));
 }
 
@@ -949,7 +983,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
+ * @param {'sceneAdd'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>}
  */
@@ -1263,12 +1297,22 @@ export function endSession() {
 	else sendEnd();
 }
 
-/** Send End and show what refused it: the hub answers only through the acknowledgement. */
-async function sendEnd() {
+const sendEnd = () => changeSitting('endSession', 'The session could not be ended.', 'No answer. The session may still be running.');
+
+/** Host only: play goes on after a pause. */
+export const resumeSession = () => changeSitting('resumeSitting', 'The session could not be resumed.', 'No answer. The session may still be paused.');
+
+/**
+ * Send a change of the sitting and show what refused it: the hub answers only through the acknowledgement.
+ * @param {'endSession' | 'resumeSitting'} event
+ * @param {string} refused - what is said when the hub gives no reason
+ * @param {string} silent - what is said when it does not answer
+ */
+async function changeSitting(event, refused, silent) {
 	const s = socket;
 	if (!s) return;
-	const answer = await s.timeout(ANSWER_MS).emitWithAck('endSession').catch(() => ({ ok: false, error: 'No answer. The session may still be running.' }));
-	if (answer?.ok === false) toast.push(answer.error ?? 'The session could not be ended.', { classes: ['error'] });
+	const answer = await s.timeout(ANSWER_MS).emitWithAck(event).catch(() => ({ ok: false, error: silent }));
+	if (answer?.ok === false) toast.push(answer.error ?? refused, { classes: ['error'] });
 }
 
 /** @param {string | null} [id] */
@@ -1281,8 +1325,6 @@ export function copySessionUrl() {
 	const blocked = get(inviteBlocked);
 	if (blocked) return blocked();
 	const sessionUrl = getInviteUrl();
-	inviteCopied.set(get(sessionId));
-	setSessionValue(INVITE_COPIED, get(sessionId));
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
 	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
 		() => {
@@ -1335,8 +1377,8 @@ export function ownZ() {
 let rebuildEditor = null;
 /** What the user is told when the hub loaded the session again (it restarted, or it unloaded the session and loaded it back). */
 const RESTARTED = 'The Portal restarted. Check that your last change is there.';
-/** The sitting and generation the hub is on: every command names them. They change when the table is resumed. */
-let fence = { sitting: '', generation: '' };
+/** The sitting, generation and scene the hub is on: every command names them. They change when the table is resumed or the host shows another scene. */
+let fence = { sitting: '', generation: '', sceneId: '' };
 /**
  * The dice buttons: the embedding page's (`config.diceOptions`) when it names any, else the table's rule set's (`views.dice`), else a
  * plain d20. @param {any} ruleset - the table's rule set as the hub sent it, or null
@@ -1345,9 +1387,6 @@ function diceOptionsFor(ruleset) {
 	const options = (portalConfig.diceOptions ?? []).filter((o) => o && typeof o.value === 'string' && o.value);
 	return options.length ? options : (ruleset?.views?.dice ?? DEFAULT_DICE_OPTIONS);
 }
-
-/** The sitting and generation a command made now names. */
-export const commandFence = () => fence;
 
 /**
  * Tell the embedding page where the table's sitting stands, as the hub said it (`config.onSitting`): on joining, at a Start and
@@ -1369,7 +1408,7 @@ let epoch = '';
 /**
  * The editor registers how it is rebuilt from the hub's log, for the store to ask for when the editor
  * is behind a snapshot. Returns a function that takes the registration back.
- * @param {(message?: string) => void} rebuild - `message` says why; the editor has its own for a compaction
+ * @param {(message?: string) => void} rebuild - `message` says what was lost by it; none after a compaction, where nothing was
  */
 export function setRebuildHandler(rebuild) {
 	rebuildEditor = rebuild;
@@ -1521,8 +1560,10 @@ function onNewCommand(command) {
 		return;
 	}
 	if (command.id <= lastCommandId) return;
-	if (command.clientId !== clientId) applyCommand(command);
 	lastCommandId = command.id;
+	if (command.clientId === clientId) return;
+	applyCommand(command);
+	othersChanges.update((n) => n + 1);
 }
 
 /**
@@ -1816,6 +1857,36 @@ function onFogChanged(change) {
 	else if (change?.type === 'clear') fog.set([]);
 	else if (change?.type === 'load' && Array.isArray(change.ops)) fog.set(change.ops);
 }
+
+// ---------------------------------------------------------------------------
+// Scenes. The hub keeps them; one is on the table, and the host says which.
+
+/**
+ * Another scene is on the table: its fog, and this seat's token on it if it has one. The editor builds its board from the hub
+ * (Editor.svelte), and nothing the hub says until then is for the board that went.
+ * @param {{ sessionId?: string, sceneId?: string, fog?: Record<string, any>[], tokenComponentId?: string | null, tokenWanted?: boolean, snapshotWanted?: boolean }} data
+ */
+function onSceneChanged(data) {
+	if (data?.sessionId !== get(sessionId) || typeof data.sceneId !== 'string') return;
+	stopSync();
+	fence = { ...fence, sceneId: data.sceneId };
+	fog.set(Array.isArray(data.fog) ? data.fog : []);
+	player.update((p) => ({ ...p, tokenComponentId: data.tokenComponentId ?? null }));
+	tokenWanted.set(data.tokenWanted === true);
+	snapshotWanted.set(data.snapshotWanted === true);
+	departures.set([]);
+	sceneId.set(data.sceneId);
+	if (!get(isHost)) toast.push('The host moved the table to another scene.', {});
+}
+
+/** Host only: make an empty scene and put it on the table. @param {string} name */
+export const addScene = (name) => changeItem('sceneAdd', { name });
+/** Host only: put a scene on the table, for everyone. @param {string} id */
+export const showScene = (id) => changeItem('sceneShow', { id });
+/** Host only. @param {string} id @param {string} name */
+export const renameScene = (id, name) => changeItem('sceneRename', { id, name });
+/** Host only: a scene that is not on the table goes for good. @param {string} id */
+export const deleteScene = (id) => changeItem('sceneDelete', { id });
 
 /** The host has loaded a scene: the hub counts it and asks the seats with no token to place one (M16). */
 export function sceneLoaded() {

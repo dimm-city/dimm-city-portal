@@ -1,7 +1,8 @@
 import { Erase, ImageComponent, Mat33, Rect2, SelectionTool, Vec2, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { assetUrl } from '../assets.js';
-import { player, players, putPicture } from '../PortalStore.js';
+import { fog, player, players, putPicture } from '../PortalStore.js';
+import { hiddenAt } from './fogAt.js';
 import { SafeImageComponent, TOKEN_LABEL_PREFIX } from './SafeImageComponent.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 
@@ -13,6 +14,8 @@ const TOKEN_STORAGE_KEY = 'dc-portal-token';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 /** Neither side of a token image is made smaller than this, so a very thin source is still usable. */
 const MIN_TOKEN_SIDE = 16;
+/** A target a finger can press, in pixels on the screen. */
+const FINGER = 44;
 /** A placed token is at least this many canvas units on its shorter side. */
 const MIN_PLACED_SIDE = 24;
 /** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
@@ -200,7 +203,8 @@ export class TokenController {
 
 	/**
 	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot along the top of the
-	 * board's contents, from its left edge, unless the seat has one already.
+	 * board's contents, from its left edge, unless the seat has one already. Where fog hides those, it stands in what the host has
+	 * revealed, the latest first: a player sees the token they are given.
 	 * @param {import('js-draw').Rect2} board - what the board holds, the tokens included
 	 */
 	async placeOnScene(board) {
@@ -212,8 +216,13 @@ export class TokenController {
 			const others = this.#others();
 			const bbox = comp.getBBox();
 			const side = Math.max(bbox.width, bbox.height) * this.#scaleOf(comp);
-			let at = board.topLeft.plus(Vec2.of(side / 2, side / 2));
-			for (let tries = 0; tries < MAX_SPOTS && others.some((box) => box.containsPoint(at)); tries++) at = at.plus(Vec2.of(side * 1.25, 0));
+			const ops = get(fog);
+			// Everyone at the table is asked at once when a scene comes: each starts from the spot that is their place in the list of players
+			const place = Math.max(0, get(players).findIndex((p) => p.id === get(player).id));
+			const along = Array.from({ length: MAX_SPOTS }, (_, i) => board.topLeft.plus(Vec2.of(side * (0.5 + ((place + i) % MAX_SPOTS) * 1.25), side / 2)));
+			const revealed = ops.filter((op) => op.op === 'erase').reverse().flatMap((op) => op.points.map((/** @type {[number, number]} */ [x, y]) => Vec2.of(x, y)));
+			const free = [...along, ...revealed].filter((spot) => !others.some((box) => box.containsPoint(spot)));
+			const at = free.find((spot) => !hiddenAt(ops, spot.x, spot.y)) ?? free[0] ?? along[0];
 			this.pendingId = comp.getId();
 			await this.editor.dispatch(this.#placement(comp, at));
 		} finally {
@@ -223,9 +232,13 @@ export class TokenController {
 
 	/** Where the other players' tokens stand: a new one is put beside them. */
 	#others() {
+		return this.#otherTokens().map((token) => token.getBBox());
+	}
+
+	#otherTokens() {
 		return get(players).flatMap((p) => {
 			const token = typeof p.tokenComponentId === 'string' ? this.editor.image.lookupElement(p.tokenComponentId) : null;
-			return token ? [token.getBBox()] : [];
+			return token instanceof SafeImageComponent ? [token] : [];
 		});
 	}
 
@@ -323,11 +336,16 @@ export class TokenController {
 		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
 	}
 
-	/** How much a token is scaled when placed: its picture a sixth of the view's shorter side, never under MIN_PLACED_SIDE. @param {SafeImageComponent} comp */
+	/**
+	 * How much a token is scaled when placed: as large as the others on the board, whatever the zoom each player sees it at; the
+	 * first one a tenth of the view's shorter side, and no smaller than a finger. Never under MIN_PLACED_SIDE.
+	 * @param {SafeImageComponent} comp
+	 */
 	#scaleOf(comp) {
 		const bbox = comp.getPictureBBox();
 		const visible = this.editor.viewport.visibleRect;
-		const wanted = Math.min(visible.width, visible.height) / 6;
+		const others = this.#otherTokens().map((token) => Math.max(token.getPictureBBox().width, token.getPictureBBox().height));
+		const wanted = others.length ? Math.min(...others) : Math.max(Math.min(visible.width, visible.height) / 10, FINGER / this.editor.viewport.getScaleFactor());
 		const longest = Math.max(bbox.width, bbox.height);
 		const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
 		const scale = wanted > 0 && longest > 0 ? wanted / longest : 1;

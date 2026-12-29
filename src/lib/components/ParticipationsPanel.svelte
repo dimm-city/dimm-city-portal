@@ -13,9 +13,6 @@
 	import { timeOf } from './time.js';
 	import { click } from './attach.js';
 
-	/** The panel's fold. @type {{ open?: boolean }} */
-	let { open = $bindable(false) } = $props();
-
 	const view = $derived($ruleSet?.views?.participation);
 	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
 
@@ -148,108 +145,106 @@
 </script>
 
 {#if view && $targets.length}
-	<Fold title="Characters" bind:open data-panel="">
-		<ul>
-			{#each $targets as target (target.id)}
-				{@const reads = !!target.values}
-				<li data-target={target.id}>
-					<!-- The character's name and values stay in view while its sheet scrolls under them -->
-					<div class="sheet-head">
-						<strong data-name tabindex="-1">{nameOf(target)}</strong>
-						{#each (view.basics ?? []).slice(1) as field (field.field)}
-							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
-						{/each}
-						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
-						{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
-						{#if reads}
-							<dl class="values" aria-label="Values of {nameOf(target)}">
-								{#each view.values as v (v.field)}
-									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-								{/each}
-							</dl>
-						{/if}
-						{#if notice.target === target.id}<Notice tone="success" role="status">{notice.text}</Notice>{/if}
-					</div>
+	<ul>
+		{#each $targets as target (target.id)}
+			{@const reads = !!target.values}
+			<li data-target={target.id}>
+				<!-- The character's name and values stay in view while its sheet scrolls under them -->
+				<div class="sheet-head">
+					<strong data-name tabindex="-1">{nameOf(target)}</strong>
+					{#each (view.basics ?? []).slice(1) as field (field.field)}
+						{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
+					{/each}
+					<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
+					{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
 					{#if reads}
-						{#if target.shown}<small>Shown by {target.shown.by} at {timeOf(target.shown.at)}.</small>{/if}
-						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
+						<dl class="values" aria-label="Values of {nameOf(target)}">
+							{#each view.values as v (v.field)}
+								<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+							{/each}
+						</dl>
+					{/if}
+					{#if notice.target === target.id}<Notice tone="success" role="status">{notice.text}</Notice>{/if}
+				</div>
+				{#if reads}
+					{#if target.shown}<small>Shown by {target.shown.by} at {timeOf(target.shown.at)}.</small>{/if}
+					{#if sheetLink(target)}<a class="link" href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
 
-						{#each view.lists ?? [] as list (list.path)}
-							{@const entries = entriesAt(target.sheet?.data, list.path)}
-							{#if entries.length}
-								<div data-list={list.path}>
-									<Fold title="{list.title} ({entries.length})">
-										{#if removal.at === `${target.id}|${list.path}` && removal.error}<Notice tone="warning" role="alert">{removal.error}</Notice>{/if}
-										<ul class="entries">
-											{#each entries as entry, i (i)}
-												<li>
-													{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
-													<div class="entry-head">
-														<strong>{textAt(entry, list.label)}</strong>
-														{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
-															<QuietLink type="button" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</QuietLink>
+					{#each view.lists ?? [] as list (list.path)}
+						{@const entries = entriesAt(target.sheet?.data, list.path)}
+						{#if entries.length}
+							<div data-list={list.path}>
+								<Fold title="{list.title} ({entries.length})">
+									{#if removal.at === `${target.id}|${list.path}` && removal.error}<Notice tone="warning" role="alert">{removal.error}</Notice>{/if}
+									<ul class="entries">
+										{#each entries as entry, i (i)}
+											<li>
+												{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
+												<div class="entry-head">
+													<strong>{textAt(entry, list.label)}</strong>
+													{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
+														<QuietLink type="button" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</QuietLink>
+													{/if}
+												</div>
+												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
+													{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
+													<div class="action" data-action={textAt(a, list.actions.key)}>
+														<span>{textAt(a, list.actions.label)}</span>
+														{#if cost}<small>{cost}</small>{/if}
+														{#if may(list.actions.use, target)}
+															{@const form = useForm(list, entry, a)}
+															<SheetForm {form} send={sender(target, form)} />
 														{/if}
 													</div>
-													{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
-														{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
-														<div class="action" data-action={textAt(a, list.actions.key)}>
-															<span>{textAt(a, list.actions.label)}</span>
-															{#if cost}<small>{cost}</small>{/if}
-															{#if may(list.actions.use, target)}
-																{@const form = useForm(list, entry, a)}
-																<SheetForm {form} send={sender(target, form)} />
-															{/if}
-														</div>
-													{/each}
-												</li>
-											{/each}
-										</ul>
-									</Fold>
-								</div>
-							{/if}
-						{/each}
-
-						{@const forms = formsOf(target)}
-						{#if forms.length}
-							{@const form = forms.find((/** @type {any} */ f) => f.label === picked[target.id]) ?? forms[0]}
-							<Fold title="Actions ({forms.length})">
-								<div class="forms">
-									{#if forms.length > 1}
-										<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
-											{#each forms as f (f.label)}<option value={f.label}>{f.label}</option>{/each}
-										</Field>
-									{/if}
-									{#key `${target.id}|${form.label}`}
-										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} main />
-									{/key}
-								</div>
-							</Fold>
+												{/each}
+											</li>
+										{/each}
+									</ul>
+								</Fold>
+							</div>
 						{/if}
-						{#if target.mine}
-							{@const form = correction(target)}
-							<Fold title={form.label}>
-								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} />
-							</Fold>
-						{/if}
+					{/each}
 
-						{#if target.mine}
-							<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
-								{#if target.shownToTable}
-									<small role="status">Shown as it was at {timeOf(target.shownToTable)}. Show again after changes.</small>
-									<ButtonRow>
-										<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
-										<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
-									</ButtonRow>
-								{:else}
-									<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+					{@const forms = formsOf(target)}
+					{#if forms.length}
+						{@const form = forms.find((/** @type {any} */ f) => f.label === picked[target.id]) ?? forms[0]}
+						<Fold title="Actions ({forms.length})">
+							<div class="forms">
+								{#if forms.length > 1}
+									<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
+										{#each forms as f (f.label)}<option value={f.label}>{f.label}</option>{/each}
+									</Field>
 								{/if}
-							</Fold>
-						{/if}
+								{#key `${target.id}|${form.label}`}
+									<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} main />
+								{/key}
+							</div>
+						</Fold>
 					{/if}
-				</li>
-			{/each}
-		</ul>
-	</Fold>
+					{#if target.mine}
+						{@const form = correction(target)}
+						<Fold title={form.label}>
+							<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} />
+						</Fold>
+					{/if}
+
+					{#if target.mine}
+						<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
+							{#if target.shownToTable}
+								<small role="status">Shown as it was at {timeOf(target.shownToTable)}. Show again after changes.</small>
+								<ButtonRow>
+									<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
+									<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
+								</ButtonRow>
+							{:else}
+								<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
+							{/if}
+						</Fold>
+					{/if}
+				{/if}
+			</li>
+		{/each}
+	</ul>
 {/if}
 
 <style>
@@ -322,9 +317,7 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
-	a {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--dc-target-min);
+	.link {
+		justify-self: start;
 	}
 </style>

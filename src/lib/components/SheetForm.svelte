@@ -115,7 +115,7 @@
 			</div>
 		{/if}
 	{/each}
-	<Button type="submit" variant={main ? 'secondary' : 'outline'} {busy}>{chosenAction.label}</Button>
+	<Button type="submit" variant={main ? 'primary' : 'outline'} {busy}>{chosenAction.label}</Button>
 	{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}
 </form>
 

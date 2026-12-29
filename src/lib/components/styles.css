@@ -106,6 +106,28 @@
 }
 
 
+/* A link that stands alone: a whole target high, underlined under the pointer. One in a sentence is always underlined */
+.portal-container .link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-xs);
+    min-inline-size: var(--dc-target-min);
+    min-block-size: var(--dc-target-min);
+    /* Its focus mark stands round the words, which stay on the edge of what is above and below */
+    padding-inline: var(--dc-space-xs);
+    margin-inline: calc(-1 * var(--dc-space-xs));
+}
+.portal-container :is(.link, .dcg-quiet-link):not(:hover) {
+    text-decoration: none;
+}
+
+
+/* The panels are read, not used, while play stands still: what the library draws as if it could be pressed is dimmed */
+.portal-container fieldset:disabled :is(.dc-button, .dcg-quiet-link, .named-menu) {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
 /* js-draw's own inputs (its text tool); the Portal's form fields are the library's Field */
 :where(.portal-container) input,
 :where(.portal-container) textarea {
@@ -128,16 +150,10 @@
     opacity: 1;
 }
 
-/* A panel over the board (Portal.svelte's .table-panels: Items, Gifts, Characters) is the game kit's Fold on the
-   kit's panel surface. The kit has no Fold with a surface of its own, and its Panel has no way to open and shut. */
-.portal-container .table-panels [data-panel] {
-    background: var(--dcg-surface-panel);
-    border: var(--dc-hairline-width) solid var(--dcg-line);
-}
-@media (forced-colors: active) {
-    .portal-container .table-panels [data-panel] {
-        background: Canvas;
-    }
+/* The mark is the filled button's: a page's one main action. An outline button is its words alone */
+.portal-container .dc-button--outline:not(.dc-button--external) {
+    --dc-button-mark-display: none;
+    --dc-button-mark-gap: 0px;
 }
 
 /* A Fold in an open Fold keeps its own arrow: the library hides the shut mark of every Fold inside an open one */

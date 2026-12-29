@@ -2,6 +2,7 @@
 	import { createEventDispatcher, onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
+	import { thrown } from './rolls.js';
 	const dispatcher = createEventDispatcher();
 
 	// The dice box finds its element by selector, so the id is unique to this page.
@@ -100,7 +101,7 @@
 		let mine = () => {};
 		const landed = new Promise((/** @type {(v?: any) => void} */ resolve) => (land = mine = resolve));
 		try {
-			await Promise.race([diceBox.roll(result), landed]);
+			await Promise.race([diceBox.roll(thrown(result)), landed]);
 		} finally {
 			if (land === mine) {
 				land = null;
@@ -135,10 +136,10 @@
 <div id={containerId} class="dice-container" class:on-board={onBoard && shown} bind:this={container}></div>
 
 <style>
-	/* Over the board while there are dice on it, clear of the toolbar and of the roll's toast under it. Hidden otherwise, not
-	   removed: the box measures it when a roll starts. */
+	/* Over the board (Portal.svelte places it) while there are dice on it. Hidden otherwise, not removed: the box measures it when a
+	   roll starts. */
 	.dice-container {
-		inset: 9rem 0 0;
+		inset: 0;
 		position: absolute;
 		overflow: hidden;
 		opacity: 0;
@@ -146,6 +147,8 @@
 		transition:
 			opacity var(--dc-dur-enter) ease-out,
 			visibility 0s var(--dc-dur-enter);
+		/* Over the tool options too: a die that lands there is read */
+		z-index: 2;
 		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
 		pointer-events: none;
 	}

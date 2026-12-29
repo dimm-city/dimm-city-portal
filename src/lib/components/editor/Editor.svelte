@@ -1,74 +1,93 @@
 <script>
 	import 'js-draw/bundledStyles';
 	import './Editor.css';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
-	import ChatPanel from '../ChatPanel.svelte';
-	import { Notice } from '@dimm-city/ui/game';
-	import { beginCommandSync, chatAnnouncement, chatOpen, isHost, player, playStopped } from '../PortalStore.js';
+	import { Button } from '@dimm-city/ui';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, isHost, playStopped, renameScene, sceneId, scenes } from '../PortalStore.js';
+	import { click } from '../attach.js';
+	import { toast } from '../toast.js';
+	import BarButton from './BarButton.svelte';
+	import BoardBar from './BoardBar.svelte';
+	import ToolOptions from './ToolOptions.svelte';
 	import { createPortalEditor } from './Editor.js';
-	import { finishMenus } from './menus.js';
+	import { pickScene } from './scene.js';
+	import { pickFile } from './tokens.js';
+	import { createToolSettings } from './tools.js';
 
-	/** `children` stand on the board, under the toolbar. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
+	/** `children` stand on the board, under the bar: what the table says on it. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
 	let { backgroundImageUrl, children } = $props();
-	/**
-	 * @type {HTMLElement}
-	 */
+	/** @type {HTMLElement} */
 	let editorElement = $state();
 	/** @type {HTMLElement} */
 	let onBoard = $state();
 
-	/** @type {{ destroy: () => void } | null} */
-	let instance = null;
+	/** @type {ReturnType<typeof createPortalEditor> | null} */
+	let board = $state.raw(null);
 	/** The board holds nothing yet. */
 	let empty = $state(false);
+	/** A player's token has its options open. */
+	let tokenOpen = $state(false);
+	// The role is the seat's for as long as this stands
+	const hosting = get(isHost);
+	const settings = createToolSettings(!!hosting);
+	/** The scene this board is of. */
+	let shown = '';
 
-	// One editor per mount: it is built here and taken down when the session ends, so a later
-	// session starts from nothing. The toolbar is built once, for the role the player has now.
-	// When the canvas has to be rebuilt from the hub's log the editor asks for a fresh one and the
-	// old one is simply destroyed.
+	// One editor per scene: it is built here, from the hub's log, and taken down when another scene is on the table or the session
+	// ends. When the canvas has to be rebuilt the editor asks for a fresh one, with the view it had.
 	/** @param {import('js-draw').Mat33} [viewport] */
 	function start(viewport) {
-		instance = createPortalEditor(editorElement, {
+		board?.destroy();
+		empty = false;
+		shown = $sceneId;
+		board = createPortalEditor(editorElement, {
 			backgroundImageUrl,
-			isHost: get(player)?.host === true,
+			isHost: !!hosting,
+			settings,
 			viewport,
 			onempty: (nothing) => (empty = nothing),
-			rebuild: (view) => {
-				instance?.destroy();
-				start(view);
-			}
+			rebuild: start
 		});
+		markBoard();
 		beginCommandSync();
 	}
 
-	// js-draw builds its own controls, some only when a menu first opens: each one takes the library's
-	// focus marks (focus.css) in place of the browser's outline (a field is marked round its parent, its
-	// label or row)
-	const CONTROL = 'button, [role="button"], [role="switch"], [role="menuitem"]';
-	const FIELD = '.toolbar-edgemenu-container :is(input, select, textarea)';
-	function markControls() {
-		finishMenus(editorElement);
+	async function addPicture() {
+		const file = await pickFile('image/*');
+		if (file) board?.controls.addPicture(file);
+	}
+
+	/** Open a scene file: on the board when nothing is on it, else in a new scene of its own. */
+	async function openScene() {
+		const scene = await pickScene();
+		if (!scene) return;
+		if (!empty) {
+			const answer = await addScene(scene.name);
+			if (!answer.ok) return void toast.push(answer.error ?? '', { classes: ['warning'] });
+			await tick();
+		} else if (/^Scene \d+$/.test($scenes.find((s) => s.id === $sceneId)?.name ?? '')) renameScene($sceneId, scene.name);
+		const on = board;
+		await new Promise((/** @type {(v?: any) => void} */ resolve) => {
+			const stop = canvasCurrent.subscribe((current) => current && resolve(queueMicrotask(() => stop())));
+		});
+		await on?.loadScene(scene);
+	}
+
+	// js-draw's own controls (a selection's handles, the text box) take the library's focus marks (focus.css) in place of the
+	// browser's outline
+	function markBoard() {
 		// The canvas was two Tab stops: itself, then its hidden keyboard field (which a screen reader
 		// announces with js-draw's instructions). The field is the one stop; its keys reach the canvas's
 		// listeners all the same, and the canvas shows the marks round it. A click still focuses the canvas.
 		const canvas = editorElement.querySelector('.imageEditorRenderArea:not([data-dc-focus])');
-		if (canvas) {
+		if (canvas instanceof HTMLElement) {
 			canvas.setAttribute('data-dc-focus', 'within');
 			canvas.setAttribute('data-dc-focus-backing', '');
 			canvas.tabIndex = -1;
 		}
-		// The toolbar ends at a rule, and a tool's menu is a scroller of controls (focus.css)
-		for (const bar of editorElement.querySelectorAll('.toolbar-edge-toolbar:not([data-dc-focus-bar])'))
-			bar.setAttribute('data-dc-focus-bar', '');
-		for (const menu of editorElement.querySelectorAll('.toolbar-edgemenu:not([data-dc-focus-room])'))
-			menu.setAttribute('data-dc-focus-room', '');
-		for (const control of editorElement.querySelectorAll(`:is(${CONTROL}):not([data-dc-focus], [aria-hidden])`)) {
+		for (const control of editorElement.querySelectorAll(':is(button, [role="button"], [role="menuitem"]):not([data-dc-focus], [aria-hidden])')) {
 			control.setAttribute('data-dc-focus', '');
-		}
-		for (const field of editorElement.querySelectorAll(FIELD)) {
-			const frame = field.parentElement;
-			if (frame && !frame.hasAttribute('data-dc-focus')) frame.setAttribute('data-dc-focus', 'within');
 		}
 		// The text tool's "Text to insert" box sits in its own overlay, outside the canvas: the overlay
 		// is its host
@@ -77,28 +96,6 @@
 			textBox.setAttribute('data-dc-focus', 'within');
 			textBox.setAttribute('data-dc-focus-backing', '');
 		}
-	}
-
-	// A toolbar button's name (js-draw's label, shown on hover and for a moment on focus) opens under
-	// the whole toolbar, clear of its icons at any text size: Editor.css places it at this line
-	function placeLabels() {
-		const toolbar = editorElement.querySelector('.toolbar-root');
-		if (!toolbar) return;
-		const bottom = toolbar.getBoundingClientRect().bottom - editorElement.getBoundingClientRect().top;
-		editorElement.parentElement?.style.setProperty('--portal-toolbar-bottom', `${Math.round(bottom)}px`);
-		// The toasts are in the browser's top layer, so they stand against the window: under the toolbar there, and the notices
-		// on the board (on the portal's root, which they hang from; it follows a scroll or a resize)
-		const notices = onBoard.getBoundingClientRect();
-		const inWindow = Math.max(0, Math.round(notices.height ? notices.bottom : toolbar.getBoundingClientRect().bottom));
-		editorElement.closest('.portal-container')?.style.setProperty('--portal-toolbar-window-bottom', `${inWindow}px`);
-	}
-
-	// A pressed toolbar button's name goes until the pointer comes back, instead of lying on the board
-	/** @param {Event} event */
-	function hideName(event) {
-		const button = event.target instanceof Element ? event.target.closest('.toolbar-edge-toolbar .toolbar-button') : null;
-		button?.setAttribute('data-pressed', '');
-		button?.addEventListener('pointerleave', () => button.removeAttribute('data-pressed'), { once: true });
 	}
 
 	// js-draw lifts the "Text to insert" box by the font's ascent (a transform), so the box's overlay,
@@ -119,94 +116,138 @@
 		});
 	}
 
-	// Escape closes every tool menu: js-draw closes one on Escape unless a tool took the key first, and the selection tool
-	// takes it (to clear the selection) while its own menu is open. The menu's close button does what js-draw's Escape does.
-	/** @param {KeyboardEvent} event */
-	function escapeCloses(event) {
-		if (event.key !== 'Escape' || !(event.target instanceof Element)) return;
-		const menu = event.target.closest('.toolbar-edgemenu');
-		const close = menu?.querySelector(':scope > button.drag-elem');
-		if (!(close instanceof HTMLElement)) return;
-		event.stopPropagation();
-		close.click();
+	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
+	function placeToasts() {
+		const bottom = Math.max(0, Math.round(onBoard.getBoundingClientRect().bottom));
+		/** @type {HTMLElement | null} */ (editorElement.closest('.portal-container'))?.style.setProperty('--portal-toast-top', `${bottom}px`);
 	}
 
 	onMount(() => {
 		start();
-		editorElement.addEventListener('keyup', escapeCloses, { capture: true });
-		editorElement.addEventListener('pointerdown', hideName);
+		// The host put another scene on the table
+		const stopScenes = sceneId.subscribe((id) => {
+			if (id && id !== shown) start();
+		});
 		// js-draw sets the box's size and lift when it opens and as it is typed in
 		editorElement.addEventListener('focusin', frameTextBox);
 		editorElement.addEventListener('input', frameTextBox);
-		markControls();
-		placeLabels();
-		const observer = new MutationObserver(() => {
-			markControls();
-			placeLabels();
-		});
+		const observer = new MutationObserver(markBoard);
 		observer.observe(editorElement, { childList: true, subtree: true });
-		const sizes = new ResizeObserver(placeLabels);
+		placeToasts();
+		const sizes = new ResizeObserver(placeToasts);
 		sizes.observe(editorElement);
 		sizes.observe(onBoard);
-		// Any scroll that moves the toolbar in the window (the page around the portal, or a scroller in it)
-		addEventListener('scroll', placeLabels, { capture: true, passive: true });
-		addEventListener('resize', placeLabels);
+		// Any scroll that moves the board in the window (the page around the portal, or a scroller in it)
+		addEventListener('scroll', placeToasts, { capture: true, passive: true });
+		addEventListener('resize', placeToasts);
+		const root = /** @type {HTMLElement | null} */ (editorElement.closest('.portal-container'));
 		return () => {
+			stopScenes();
 			observer.disconnect();
 			sizes.disconnect();
-			removeEventListener('scroll', placeLabels, { capture: true });
-			removeEventListener('resize', placeLabels);
-			editorElement.removeEventListener('focusin', frameTextBox);
-			editorElement.removeEventListener('input', frameTextBox);
-			editorElement.removeEventListener('keyup', escapeCloses, { capture: true });
-			editorElement.removeEventListener('pointerdown', hideName);
-			instance?.destroy();
-			editorElement.closest('.portal-container')?.style.removeProperty('--portal-toolbar-window-bottom');
+			removeEventListener('scroll', placeToasts, { capture: true });
+			removeEventListener('resize', placeToasts);
+			board?.destroy();
+			root?.style.removeProperty('--portal-toast-top');
 		};
 	});
 </script>
 
+{#if board}
+	<BoardBar {settings} {board} {openScene} {addPicture} {tokenOpen} ontoken={() => (tokenOpen = !tokenOpen)} />
+{/if}
 <div class="editor-container">
-	<div bind:this={editorElement}></div>
+	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard}>
-		{@render children?.()}
-		{#if empty && $isHost && !$playStopped}<Notice>Start with a map: add a picture with Image, draw one, or load a saved scene.</Notice>{/if}
+		{#if board}<ToolOptions {settings} controls={board.controls} tokens={board.tokens} {tokenOpen} ontoken={() => (tokenOpen = false)} />{/if}
+		<div class="notices">{@render children?.()}</div>
 	</div>
-	{#if $chatOpen}<ChatPanel />{/if}
+	{#if empty && $isHost && !$playStopped}
+		<div class="empty">
+			<p>Nothing is on this scene yet.</p>
+			<Button {...click(addPicture)}>Add a map</Button>
+			<Button variant="outline" {...click(openScene)}>Open a scene file</Button>
+		</div>
+	{/if}
+	{#if board}
+		{@const { controls } = board}
+		<div class="zoom" role="group" aria-label="View">
+			<BarButton name="Zoom in" icon="plus-lg" onclick={controls.zoomIn} />
+			<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
+			<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
+		</div>
+	{/if}
 	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
 </div>
 
 <style>
 	.editor-container {
-		display: grid;
-		/* The toolbar's width must not set the track's: the editor is as wide as the window. */
-		grid-template-columns: minmax(0, 1fr);
-		/* Nor the drawing's height the row's: the board shrinks with the window as it grows with it. */
-		grid-template-rows: minmax(0, 1fr);
-		/* js-draw's hover label of the last button hangs past the right edge; clip it, so the page does not widen. */
-		overflow-x: clip;
-		width: 100%;
-		height: 100%;
 		position: relative;
-		container-type: inline-size;
+		min-width: 0;
+		min-height: 0;
+		overflow: clip;
 	}
-	/* The notices, centred under the toolbar, as wide as their words, and no wider than reads well */
+	.canvas {
+		height: 100%;
+	}
+	/* The tool's options under the tools, and below them what the table says, centred on the board */
 	.on-board {
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline: 0;
+		z-index: 1;
 		display: grid;
 		justify-items: center;
-		gap: var(--dc-space-sm);
-		position: absolute;
-		top: calc(var(--portal-toolbar-bottom, 0px) + var(--dc-space-sm));
-		inset-inline: var(--dc-space-sm);
-		z-index: 0;
-		width: fit-content;
-		max-width: min(40rem, 100% - 2 * var(--dc-space-sm));
-		margin-inline: auto;
 		/* Words over the board: what is drawn under them is not lost */
 		pointer-events: none;
 	}
-	.on-board :global(a) {
+	.on-board > :global(.options) {
+		justify-self: start;
+		margin-inline-start: var(--portal-tools-start);
+	}
+	/* A player's own token: its button is at the bar's other end */
+	.on-board > :global(.token) {
+		justify-self: end;
+		padding-inline-start: var(--dc-space-sm);
+	}
+	/* As wide as the words, and no wider than reads well */
+	.notices {
+		display: grid;
+		gap: var(--dc-space-sm);
+		max-width: min(40rem, 100% - 2 * var(--dc-space-sm));
+		margin-block-start: var(--dc-space-sm);
+	}
+	.notices:empty {
+		margin: 0;
+	}
+	.notices :global(:is(a, button)) {
 		pointer-events: auto;
+	}
+	/* A button in the words is a whole target high, and its line no higher than the others */
+	.notices :global(button) {
+		margin-block: calc((1lh - var(--dc-target-min)) / 2);
+	}
+	.empty {
+		position: absolute;
+		inset: 50% auto auto 50%;
+		translate: -50% -50%;
+		display: grid;
+		gap: var(--dc-space-md);
+		width: max-content;
+		max-width: calc(100% - 2 * var(--dc-space-md));
+		text-align: center;
+	}
+	.zoom {
+		position: absolute;
+		inset: auto var(--dc-space-sm) var(--dc-space-sm) auto;
+		z-index: 1;
+		display: grid;
+		border: var(--dc-hairline-width) solid var(--dc-border-strong);
+		background: var(--portal-panel);
+	}
+	/* The names stand beside the buttons: under them is the window's edge */
+	.zoom :global(.name) {
+		inset: auto calc(100% + var(--dc-space-sm)) auto auto;
 	}
 	/* Read out, never seen, and out of the layout. */
 	.chat-announcement {

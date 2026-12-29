@@ -13,9 +13,6 @@
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
 
-	/** `open`: the panel's fold. `onshown`: the host has just shown this player something. @type {{ open?: boolean, onshown?: () => void }} */
-	let { open = $bindable(false), onshown } = $props();
-
 	/** The host's rows that are open, by item id. @type {Record<string, boolean>} */
 	let opened = $state({});
 	let adding = $state(false);
@@ -65,22 +62,6 @@
 	// gives one (labels and fields by path, a picture by file id, a safe link) and as a plain entry when it does not.
 	/** @param {any} item */
 	const partsOf = (item) => itemParts($ruleSet?.views?.items?.[item.type], item);
-	// A player is told when the host shows them an item or takes one back, and the fold opens on a new one. What is there when
-	// the panel is drawn (a reload, a rejoin) is not news.
-	/** @type {Map<string, string> | null} */
-	let seen = null;
-	$effect(() => {
-		const now = new Map($items.map((item) => [item.id, partsOf(item).title]));
-		const before = seen;
-		seen = now;
-		if (!before || $isHost) return;
-		const added = [...now].filter(([id]) => !before.has(id));
-		for (const [, title] of added) toast.push(`${title} was shown to you: it is under Items.`, {});
-		for (const [id, title] of before) if (!now.has(id)) toast.push(`${title} is no longer shown to you.`, {});
-		if (!added.length) return;
-		open = true;
-		onshown?.();
-	});
 	/** Deleting cannot be undone: ask first. @param {any} item */
 	async function remove(item) {
 		if (!(await ask({ title: 'Delete item?', message: `“${partsOf(item).title}” goes for everyone it was shown to. This can’t be undone.`, yes: 'Delete item' }))) return;
@@ -116,65 +97,61 @@
 		</dl>
 	{/if}
 	{#if parts.text}<p>{parts.text}</p>{/if}
-	{#if parts.link}<a href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
+	{#if parts.link}<a class="link" href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
 {/snippet}
 
-{#if $isHost || $items.length}
-	<Fold title="Items ({$items.length})" bind:open data-panel="">
-		<div class="items" bind:this={root}>
-			{#if $isHost}
-				{#if $items.length}
-					<ul class="folds">
-						{#each $items as item (item.id)}
-							{@const parts = partsOf(item)}
-							<li data-item={item.id}>
-								<Fold title={parts.title} meta={seenBy(item)} bind:open={() => opened[item.id] ?? false, (v) => (opened[item.id] = v)}>
-									{@render content(parts)}
-									{#if seatsOf(item).length}<small>Shown to {names(seatsOf(item))}.</small>{/if}
-									<div class="actions">
-										<NamedMenu text="Show to" label="Show to: {parts.title}" items={showTo(item)} />
-										{#if item.audience === 'everyone' || seatsOf(item).length}
-											<QuietLink type="button" aria-label="Hide {parts.title}" {...click(() => done(hideItem(item.id)))}>Hide</QuietLink>
-										{/if}
-										<QuietLink type="button" tone="danger" aria-label="Delete {parts.title}" {...click(() => remove(item))}>Delete</QuietLink>
-									</div>
-								</Fold>
-							</li>
-						{/each}
-					</ul>
-				{:else if !adding}<p class="empty">No items yet. Players see an item when you show it to them.</p>{/if}
-				{#if adding}
-					<form novalidate onsubmit={add}>
-						<Field
-							label="Title"
-							id="item-title"
-							autocomplete="off"
-							maxlength={100}
-							required
-							bind:value={title}
-							error={titleError}
-							oninput={() => (titleError = '')}
-						/>
-						<Field label="Text" control="textarea" rows={4} maxlength={2000} bind:value={text} />
-						<ButtonRow>
-							<Button type="submit" variant="secondary" {busy}>Add item</Button>
-							<Button variant="outline" back {...click(() => form(false))}>Cancel</Button>
-						</ButtonRow>
-					</form>
-				{:else}
-					<div><Button variant="secondary" data-add="" {...click(() => form(true))}>Add item</Button></div>
-				{/if}
-			{:else}
-				<ul>
-					{#each $items as item (item.id)}
-						{@const parts = partsOf(item)}
-						<li data-item={item.id}><strong>{parts.title}</strong>{@render content(parts)}</li>
-					{/each}
-				</ul>
-			{/if}
-		</div>
-	</Fold>
-{/if}
+<div class="items" bind:this={root}>
+	{#if $isHost}
+		{#if $items.length}
+			<ul class="folds">
+				{#each $items as item (item.id)}
+					{@const parts = partsOf(item)}
+					<li data-item={item.id}>
+						<Fold title={parts.title} meta={seenBy(item)} bind:open={() => opened[item.id] ?? false, (v) => (opened[item.id] = v)}>
+							{@render content(parts)}
+							{#if seatsOf(item).length}<small>Shown to {names(seatsOf(item))}.</small>{/if}
+							<div class="actions">
+								<NamedMenu text="Show to" label="Show to: {parts.title}" items={showTo(item)} />
+								{#if item.audience === 'everyone' || seatsOf(item).length}
+									<QuietLink type="button" aria-label="Hide {parts.title}" {...click(() => done(hideItem(item.id)))}>Hide</QuietLink>
+								{/if}
+								<QuietLink type="button" tone="danger" aria-label="Delete {parts.title}" {...click(() => remove(item))}>Delete</QuietLink>
+							</div>
+						</Fold>
+					</li>
+				{/each}
+			</ul>
+		{:else if !adding}<p class="empty">No items yet. Players see an item when you show it to them.</p>{/if}
+		{#if adding}
+			<form novalidate onsubmit={add}>
+				<Field
+					label="Title"
+					id="item-title"
+					autocomplete="off"
+					maxlength={100}
+					required
+					bind:value={title}
+					error={titleError}
+					oninput={() => (titleError = '')}
+				/>
+				<Field label="Text" control="textarea" rows={4} maxlength={2000} bind:value={text} />
+				<ButtonRow>
+					<Button type="submit" {busy}>Add item</Button>
+					<Button variant="outline" {...click(() => form(false))}>Cancel</Button>
+				</ButtonRow>
+			</form>
+		{:else}
+			<div><Button variant="outline" data-add="" {...click(() => form(true))}>Add item</Button></div>
+		{/if}
+	{:else}
+		<ul>
+			{#each $items as item (item.id)}
+				{@const parts = partsOf(item)}
+				<li data-item={item.id}><strong>{parts.title}</strong>{@render content(parts)}</li>
+			{/each}
+		</ul>
+	{/if}
+</div>
 
 <style>
 	.items,
@@ -193,7 +170,7 @@
 	/* The rows run to the panel's edges, one line between them */
 	.folds {
 		gap: 0;
-		margin: calc(-1 * var(--dcg-panel-padding)) calc(-1 * var(--dcg-panel-padding)) 0;
+		margin: calc(-1 * var(--dc-space-md)) calc(-1 * var(--dc-space-md)) 0;
 	}
 	li {
 		overflow-wrap: anywhere;

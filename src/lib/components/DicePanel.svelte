@@ -1,9 +1,10 @@
 <script>
 	import { Button, Field } from '@dimm-city/ui';
-	import { click } from '../attach.js';
-	import { PLAIN_DICE, diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from '../PortalStore.js';
-	import { rollText } from '../rolls.js';
-	let { hideDropdown } = $props();
+	import { click } from './attach.js';
+	import { PLAIN_DICE, diceNext, diceOptions, diceRolls, requestDiceRoll, rollBusy } from './PortalStore.js';
+	import { rollText } from './rolls.js';
+	/** `onroll`: a roll was asked for. @type {{ onroll: () => void }} */
+	let { onroll } = $props();
 
 	// The common dice, with how many of them and a whole number added to the total, in the hub's limits; a rule set's rolls take neither
 	const MAX_COUNT = 50;
@@ -31,11 +32,11 @@
 			if (countError || modifierError) return;
 		}
 		requestDiceRoll(value);
-		hideDropdown?.();
+		onroll();
 	}
 </script>
 
-<div class="dice-menu" data-dc-focus-room>
+<div class="dice-menu">
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
@@ -45,7 +46,7 @@
 			<Field label="Modifier" hint="Added to the total" type="number" autocomplete="off" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} error={modifierError} oninput={() => (modifierError = '')} />
 		</div>
 	{/if}
-	<ul class="choices">
+	<ul class="choices" class:named={!plain}>
 		{#each $diceOptions as option (option.value)}
 			<li>
 				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(expressionOf(option.value)))}>{plain ? expressionOf(option.value) : option.label}</Button>
@@ -66,18 +67,6 @@
 </div>
 
 <style>
-	.dice-menu {
-		/* No wider than js-draw's menu panel, at any text size */
-		min-width: min(14rem, 100%);
-		max-width: 100%;
-		/* With large text the menu can be taller than the room under the toolbar (its real height, so a
-		   button's name stays clear above the menu): it scrolls */
-		max-height: var(--portal-dice-height, calc(100svh - var(--portal-toolbar-bottom, 150px) - 6rem));
-		overflow-y: auto;
-		touch-action: pan-y;
-		/* Room beside the controls for their focus marks (above and below: data-dc-focus-room) */
-		padding-inline: max(var(--dc-space-xs), var(--dc-focus-room));
-	}
 	ul,
 	ol {
 		list-style: none;
@@ -97,11 +86,15 @@
 		margin-bottom: var(--dc-space-md);
 	}
 	.choices {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-button-row-gap);
-		/* The library's own knob for a narrow row */
-		--dc-button-padding-inline: var(--dc-space-md);
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+		gap: var(--dc-space-sm);
+		--dc-button-min-width: 100%;
+		--dc-button-padding-inline: var(--dc-space-xs);
+	}
+	/* A rule set's rolls have names, not numbers */
+	.choices.named {
+		grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
 	}
 	.recent {
 		display: flex;
@@ -116,8 +109,6 @@
 		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
 	}
-	/* No scroll box of its own: a list cut off inside the menu, which scrolls as a whole, hid its last
-	   lines */
 	.rolls {
 		font: var(--dc-type-small);
 		border-top: var(--dc-hairline-width) solid var(--dc-border);

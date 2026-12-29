@@ -30,9 +30,10 @@ export function onPictureLoaded(again) {
 /** Marks an image component as a player's token (tokens.js). It travels in the image's label, which every client keeps; such an
  * image keeps a band under its picture for its seat's name. */
 export const TOKEN_LABEL_PREFIX = 'Token: ';
-/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is twice the picture's
- * width, centred under it, so a name of a few words fits before it is cut. */
-const LABEL_BAND = 0.36;
+/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is half as
+ * wide again as the picture, centred under it, so a name fits before it is cut and the token's box stays near its picture. */
+const LABEL_BAND = 0.32;
+const LABEL_WIDTH = 1.5;
 const LABEL_SIZE = 0.72;
 /** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
 let labelLook = null;
@@ -55,7 +56,7 @@ export function drawTokenLabelsAs(element) {
 function bandOf(image) {
 	if (!image.label?.startsWith(TOKEN_LABEL_PREFIX)) return null;
 	const { width, height } = image.image;
-	return new Rect2(-width / 2, height, width * 2, Math.max(width, height) * LABEL_BAND);
+	return new Rect2((width * (1 - LABEL_WIDTH)) / 2, height, width * LABEL_WIDTH, Math.max(width, height) * LABEL_BAND);
 }
 
 /** The name of the seat whose token `id` is, by the roster; '' when it is no seat's. @param {string} id */
