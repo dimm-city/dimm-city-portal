@@ -18,13 +18,13 @@ The portal configuration defines various settings that control its behavior and 
 
 - **onSitting**: A function the Portal calls with `{ sitting, generation, paused, ended }`, where the table's sitting stands as the hub says it: when the page joins or rejoins, at a Start and at each Pause, Resume and End. A lost connection does not call it, so a page that embeds the Portal can show a Pause as a Pause and a dropped connection as one. It is the same for any game; the Portal keeps no state for it.
 
-- **hostPage**: A function from a table's id to the address of the host's page for that table, where your site serves the Portal's own host page. The Session menu in the host's toolbar then has Manage table, which opens that address, signed in by the host's seat (`<address>#<seat>:<secret>`), in a new tab. Missing: no Manage table. The standalone app passes `(table) => '/tables/' + encodeURIComponent(table)`.
+- **hostPage**: A function from a table's id to the address of the host's page for that table, where your site serves the Portal's own host page. The host's Table menu then has Manage table, which opens that address, signed in by the host's seat (`<address>#<seat>:<secret>`), in the same tab. Missing: no Manage table. The standalone app passes `(table) => '/tables/' + encodeURIComponent(table)`.
 
 - **backgroundImageUrl**: A URL of an image placed behind the canvas. Empty or missing means no image.
 
 - **assetsBase**: Where the files the portal needs are served (the icon sprite, the token placeholder image and the dice textures and sounds), as a path or URL without a trailing slash. It is put in front of every asset path the portal uses: `/assets/...` and `/dice/...`. The default, an empty string, is the root of the site, which is where the standalone app serves them. The icon sprite is loaded with an SVG `<use>`, which browsers only allow from the page's own origin, so `assetsBase` should point at your own site. See [Embedding the client in another site](#embedding-the-client-in-another-site).
 
-- **diceOptions**: An array of `{ label, value }` objects listed in the toolbar's dice control. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and where it has none the common dice, d4, d6, d8, d10, d12, d20 and d100, with how many of them (1 to 50) and a whole-number modifier, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
+- **diceOptions**: An array of `{ label, value }` objects listed in the Dice panel. `label` is shown to the user. `value` is the dice expression requested from the hub. If the array is empty or missing, the table's rule set's dice buttons are offered (its `views.dice`, [rulesets.md](rulesets.md)), and where it has none the common dice, d4, d6, d8, d10, d12, d20 and d100, with how many of them (1 to 50) and a whole-number modifier, and the exported `requestDiceRoll(expression)` defaults to `1d20` and returns `true` when the request was sent and `false` when it was not (the player is offline, or one of their own rolls is still in progress). The standalone page passes none: a table there has its rule set's dice, the Dimm City rule set's being `1d20{success}` labelled `1d20`, a plain `2d20`, Lucid and Surreal. A page may still pass its own `diceOptions`, which win (for example `[{ label: 'd20', value: '1d20' }, { label: '2d6', value: '2d6' }]`). See [Dice expressions](#dice-expressions).
 
 Here is an example configuration:
 
@@ -140,17 +140,19 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `/tables/<table>` (the host's page for their own table) and the front page's "Your tables" (the tables this browser hosts) call the API above,
   the same commands a site sends. They need the API reachable
   at `/portal-api` on the page's own address (`server.js` and `npm run dev` do so; behind a proxy forward `/portal-api` with the `Host` header
-  and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`). The operator signs in with the operator key (above); a
-  host with a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
+  and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`).
+  **The operator** is whoever opens the Portal on the computer it runs on: with `HOME_SHARING=on`, and in `npm run dev`, a page opened as
+  `localhost` (or `127.0.0.1`) needs no key, and `/admin` and `/settings` open there. Everywhere else those pages say that they open on the
+  Portal's own computer, and the operator of a server uses the API with the operator key (above). A server of your own that can tell the
+  operator's browser from others says so per request: `handler(request, { base, operator: true })`.
+  **A host** has a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
   before the first Start and between sittings): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
-  which the page takes out of the address at once and which no browser sends to a server. Signing in posts it to `POST /portal-api/session`,
-  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token; the operator key stays in the Portal and is checked again at every request. An operator's
-  sign-in lasts twelve hours and survives a restart: the Portal's data folder keeps `signins.json` (only a hash of each token and its expiry,
-  mode 0600) beside `admin.json`; with no data folder, or for a host link's sign-in, it is in memory and ends with a restart, and a request that signs on by cookie must
-  carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
+  which the page takes out of the address at once and which no browser sends to a server. The page posts it to `POST /portal-api/session`,
+  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token. It is in memory, ends with a restart, and a request
+  that signs on by it must carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
   (`limits.joinSession`, the address from `limits.address`, which `ADDRESS_HEADER` sets in `server.js`); a SvelteKit mount passes it as
-  `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage and the key is in no
-  address. There are no accounts: a visitor's "Your tables" lists the tables opened on the front page whose host seat this browser keeps
+  `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage.
+  A visitor's "Your tables" lists the tables opened on the front page whose host seat this browser keeps
   (the same seat the Portal page rejoins with), asks the API about each as that seat, and ends one with the API's End.
 - **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
   Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
@@ -183,7 +185,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
 ## Sign-in on a standalone Portal
 
 A Portal that runs alone can let people sign in with Google or itch.io, so a host finds their tables and a player their seat on any device. It is
-off until the operator turns a provider on at `/admin`, which needs a data folder (`DATA_DIR`); the settings are never environment variables. A
+off until the operator turns a provider on, on the Settings page or by the API, which needs a data folder (`DATA_DIR`); the settings are never environment variables. A
 Portal whose people a site signs in (`authenticate`, `PORTAL_AUTH_SECRET`) keeps no accounts of its own. `createPortalServer(io, { storage:
 createFileStorage(dir) })` has them; its `accounts: { clients }` option replaces a provider's module (for tests). See [accounts.md](accounts.md).
 
@@ -196,7 +198,7 @@ The portal reads the roles of the Dimm City core, `@dimm-city/ui/tokens.css`, di
 - **Borders:** `--border-width`. Times are the library's: `--dc-dur-state` for hovers.
 - **Toasts:** the library's `--dcg-toast-*` properties (`game/theme.css`).
 
-The editor's own colours (`--background-color-1` and so on, from js-draw) are set from these in `src/lib/components/editor/Editor.css`, so changing the `--dc-*` roles themes the toolbar too.
+The editor's own colours (`--background-color-1` and so on, from js-draw) are set from these in `src/lib/components/editor/Editor.css`, so changing the `--dc-*` roles themes what it draws over the board too.
 
 To create your own theme, override the `--dc-*` roles with your preferred values. For example, in Svelte:
 
@@ -300,7 +302,7 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
 ### 3. What the portal does and does not do to your page
 
 - **Server-side rendering is safe.** Importing the package and rendering `Portal` on the server does not throw. On the server `Portal` renders the line "Opening the table…"; the canvas and the 3D dice are loaded in the browser when it mounts. You do not need `ssr = false` for the page.
-- **Toasts do not collide with yours.** The portal shows its own toasts with the library's `ToastRegion`, from a queue of its own, so a toast library or `ToastRegion` of your own never shows the portal's toasts and the portal's region never shows yours. The region is a popover in the browser's top layer, centred at the top of the window under the portal's toolbar (the portal reads the toolbar's bottom in the window, also when the page around it scrolls, and sets the library's `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue. It is above your page's fixed headers. It reads the library's `--dcg-toast-*` properties, which the portal's `Portal.svelte` imports from `@dimm-city/ui/game/theme.css`, and takes the portal's `data-dc-theme` look.
+- **Toasts do not collide with yours.** The portal shows its own toasts with the library's `ToastRegion`, from a queue of its own, so a toast library or `ToastRegion` of your own never shows the portal's toasts and the portal's region never shows yours. The region is a popover in the browser's top layer, centred at the top of the window under the table's bar and what is said on the board (the portal reads where that ends in the window, also when the page around it scrolls, and sets the library's `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue. It is above your page's fixed headers. It reads the library's `--dcg-toast-*` properties, which the portal's `Portal.svelte` imports from `@dimm-city/ui/game/theme.css`, and takes the portal's `data-dc-theme` look.
 - **No global styles.** Everything the portal's stylesheet does applies inside `.portal-container`, the portal's root element. It does not reset `html`, `body` or elements outside it. The portal's text takes the colours and font of its theme (see Portal Styling), not of your page, and the portal paints its own background from that theme inside its own box. A `.portal-container` inside another one paints nothing, so a wrapper of yours that carries the class (as the standalone app's `<body>` does) is painted once and can set its own background. The portal sets its text colour on its root and paints its own background, so it is readable on a host page of any colour. A host rule that names an element type (`label { color: ... }`) also applies inside the portal, because the portal's own element rules do not outrank it.
 - **No third-party requests.** Icons come from the bundled sprite, and the fonts are the library's own files, served by your bundler from the package (`@dimm-city/ui/fonts.css`); the portal shows them without your page loading anything. The portal fetches nothing from a CDN. (The standalone app's own layout loads an icon font for its footer; that is not part of the package.)
 - **One `Portal` per page.** Its state lives in module-level stores, so a second `Portal` on the same page would share the first one's session. Several portals on one page are not supported.

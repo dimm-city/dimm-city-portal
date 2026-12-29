@@ -27,7 +27,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
 | --- | --- | --- | --- |
 | `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 74 tests, 8 s | 21 tests, 50 s |
-| `board` | the command log, permissions, compaction and snapshots, fog, the canvas kept in step | 87 tests, 9 s | 62 tests, 2.5 min |
+| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 87 tests, 9 s | 62 tests, 2.5 min |
 | `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 76 tests, 8 s | 17 tests, 55 s |
 | `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
 | `dice` | rolls, dice rules of a rule set | 50 tests, 6 s | 14 tests, 60 s |
@@ -36,7 +36,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
 | `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 77 tests, 4 s | |
 | `records` | the lasting record of a sitting, acknowledgement and forced close, export and import, files, sheets, gifts, values and rule-set actions: the step 4 fixtures of `docs/fixtures.md` | 95 tests, 2 s | |
-| `admin` | the built-in screens: the sign-in cookie for the operator key and a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 15 tests, 2 s | 11 tests, 25 s |
+| `admin` | the built-in screens: the operator in their own browser and nowhere else, the sign-in cookie for a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 15 tests, 2 s | 11 tests, 25 s |
 | `pictures` | pictures as files: the board names a file by id, a data URL or an address is refused (board, items, targets), reads by seat and the protection of a file the board names, a player's token pictures (replaced, at most 3 held, the players' half of the table's files) and what a player may place, a table from before (data URLs replay, erase, are not added again) and a board stored over the bound; the client's fitting of a picture (`pictureFit.test.js`); the board's pictures end-to-end are in `board`, item views in `rulesets` | 14 tests, 1 s | |
 | `sharing` | hub tests only: sharing a Portal from home (`sharing.js`) with stand-ins for `cloudflared` and Tailscale: each step, a restart, a lost connection, who is the host and who a visitor; the page is in `production` | 8 tests, 7 s | |
 | `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |

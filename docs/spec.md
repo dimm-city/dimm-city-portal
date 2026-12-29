@@ -259,15 +259,16 @@ PublicPlayer = { id, name, connected, tokenComponentId, guest? }
                                                   // tokenComponentId = the player's token element, null when none (always null for the host);
                                                   // guest = the seat has no user (not signed in, no site's user), in the host's roster only
                                                   // (join payload and playersUpdated): the host's Remove question needs it; nobody else is told
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], fog: FogOp[] }
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], sceneId, scenes?, fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
+                                                  // sceneId = the scene on the table; scenes = [{ id, name }], all of them (host only, 4.8.1);
                                                   // fog = the whole fog list in order (4.8); locked = the host has locked the table;
                                                   // removed = [{ seat, name }], the people the host removed (host only, 4.4)
 JoinPayload  = SessionState & {
                  player: { id, name, host, tokenComponentId },   // the recipient
                  secret?,                                         // the recipient's rejoin secret: only when the seat was just made
-                 tokenWanted?,                                    // true: a player seat with no token on the scene the host last loaded (4.7a)
+                 tokenWanted?,                                    // true: a player seat with no token on the scene on the table (4.7a)
                  epoch,                                           // random; new each time the session is created or loaded into memory
                  now,                                             // the hub's clock (ms) when the payload was built; a roll's age is now - roll.at
                  rejoined: boolean,
@@ -302,9 +303,9 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `tableName` | `{ sessionId }`, ack | The name of the table an invite link names, before joining, and nothing else: `{ ok: true, name }`; an id no table has, or an API table's: `{ ok: false, error: 'No table has that ID.' }`; a browser's table that has ended: `{ ok: false, error: 'That table has ended.' }`. Counted against the address's `joinSession` rate (over it: `{ ok: false, error, retryAfterMs }`). The form of an invite link asks it once connected and is titled "Join <name>"; a refusal is shown at the Table ID field at once. |
 | `joinSession` | `{ sessionId, player: { name } }` | caller gets `sessionJoined(JoinPayload)`; other sockets in the room get `playersUpdated`. An id no table has (or an API table's: its seats are the site's): `error({ message: 'No table has that ID.' })`; a browser's table that has ended (the hub keeps the ids of the newest 10,000 that ended, in the admin state, across restarts): `error({ message: 'That table has ended.' })`; the table already has 64 players: `error({ message: 'This table is full.' })`; a typed name (a guest's: a signed-in person's and a site's user's name are not typed) that a seat at the table already has, case and surrounding spaces aside: `error({ message: 'Someone at this table already has that name. Choose another.', field: 'name' })`, which the form shows at the name field. A user the host removed from a browser's table, asking for a new seat: `error({ message: 'The host removed you from this table.' })`; anyone asking for a new seat at a browser's table its host has locked: `error({ message: 'This table is locked. Ask the host to let you in.' })`. A seat taken back (the handshake, or the user's own seat) is never refused for its name. A managed table's seats are the site's, with the site's names. The two answers tell apart only ids that someone already holds: a browser table's id is 96 random bits, and a join is counted against the address's rate before the id is looked up. Over the address's rate: `error({ message, action: 'joinSession', retryAfterMs })` (4), before the session is looked up. With `authenticate`: a user who already has a seat in that session is bound to it (`sessionJoined` with `rejoined: true`, even when the session is full), otherwise a seat is created; the name is the hook's. |
 | `leaveSession` | none | Player: record removed for good, secret dead, others get `playersUpdated`. The leaver's entries in the element ownership map stay, so their ids stay taken: no other player can place a token under one, and the host can still erase and restore the element. Any other sockets bound to that same player get `rejoinFailed({ sessionId })` before they are unbound, so a second tab returns to the form instead of sitting on a dead canvas. Host: same effect as `endSession`. With `authenticate`: every socket of that user in the session is unbound (other tabs get `rejoinFailed`) but the seat stays, with its token and dice state, as not connected; `joinSession` returns the user to it. |
-| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("Play stops for everyone, and the table is deleted. You can save the board first.") and offers Save and end, which downloads the board as a scene file and then ends, beside End session and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept by whoever runs it. |
+| `endSession` | none | Host only. Every socket in the room including the host gets `sessionEnded({ sessionId })`; session deleted; sockets leave the room; their `socket.data` session fields are cleared. Ignored from non-hosts. The host's End question says so on a table opened in the browser ("Play stops for everyone, and the table is deleted. You can save the scene first.") and offers Save and end, which downloads the scene to a file and then ends (at a table with more than one scene there is no such offer: the question says how many go with the table, and that one is kept by saving it to a file), beside End session and Cancel; on a table opened over the API (the session state's `apiTable: true`, a site's or the operator's) it says the table and its record are kept by whoever runs it. |
 | `pauseSitting`, `resumeSitting` | none, ack | Host only. Pause freezes the generation: `postCommand`, `sendChat`, `requestDiceRoll` and the fog events are refused (`The session is paused.`) until Resume. Resume keeps the sitting id and makes a new generation. Both are stored, then every socket in the room gets `sittingChanged({ sitting, generation, paused })` and the ack is `{ ok: true, sitting, generation, paused }`. Pausing a paused sitting, resuming one that is not paused, a Resume on a table a site runs (the site resumes it), and any non-host get `{ ok: false, error }`. |
-| `postCommand` | `{ data, clientId, seq, sitting, generation }`, ack | ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
+| `postCommand` | `{ data, clientId, seq, sitting, generation, sceneId }`, ack | `sceneId` is the scene the change was made on: one that is no longer on the table is refused, so a stroke under way while the host goes to another scene is not drawn on that one. ack `{ ok: true, id }` or `{ ok: false, error }` (`resync: true` too when out of sequence, see below; `retryAfterMs` too when over the seat's rate). For a non-host sender in a session the ack also carries `tokenComponentId`: that player's token id after this command was accepted or refused (`null` when they have none), so the client always learns its token from the server. On success append `Command` and emit `newCommand(Command)` to the room **except the sender**. When the accepted command changed some player's `tokenComponentId` (a player places, removes or undoes the removal of their token; the host erases a player's token or undoes that), the whole room, sender included, then gets `playersUpdated`. Moving a token sends nothing. |
 | `commandsSince` | `sinceId`, ack | ack `{ commands: Command[], hasMore }`: commands with `id > sinceId`, in order, as one page. A page stops once its commands total more than 8 MB of JSON (always at least one command); `hasMore` says whether later commands remain. Not in a session or bad input: `{ commands: [], hasMore: false }`. Over the seat's read rate: `{ ok: false, error, retryAfterMs }` and no `commands`: it is not the end of the log, the client asks again after the wait (5.3). When `sinceId` is below the snapshot's `uptoId` the commands it covers are gone: the answer is `{ commands: [], hasMore: false, snapshot: { uptoId } }` and the client reads the snapshot (below), then asks again from `uptoId`. |
 | `snapshotPage` | `{ offset }`, ack | Members only. ack `{ uptoId, elements, nextOffset }`: the snapshot's elements from index `offset`, as one page of at most 8 MB of JSON (always at least one element); `nextOffset` is the next index or `null` at the end. `uptoId` is the same on every page of one snapshot (0 and no elements when there is none or the input is bad). Over the seat's read rate, the same `{ ok: false, error, retryAfterMs }`, with no `elements`: not a compaction (5.3). The two reads share one bucket per seat. |
 | `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
@@ -316,7 +317,8 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `seatDelete` | `{ op, sitting, generation, seat }`, ack | Host only: Remove, see 4.4. |
 | `seatReadmit` | `{ op, seat }`, ack | Host only, a browser's table only: Let back in, the person who held `seat` when the host removed them. ack `{ ok: true, seat }`; nobody removed by that seat: `{ ok: false, error }`; an API table: `{ ok: false, error: 'This table’s seats are given by the site that runs it.' }`. Counted as the host's other commands (`hostCommands`). |
 | `tableLock` | `{ op, locked }`, ack | Host only, a browser's table only: lock (`true`) or unlock (`false`) the table. ack `{ ok: true, locked }`; an API table as `seatReadmit`. Counted as the host's other commands. |
-| `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a Load scene that put something on the board: the table's scene number (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
+| `sceneAdd`, `sceneShow`, `sceneRename`, `sceneDelete` | `{ name }`; `{ id }`; `{ id, name }`; `{ id }`; each with an ack | Host only, see 4.8.1. ack `{ ok: true }` (`sceneId` too for the first two) or `{ ok: false, error }`. Refused while the sitting is paused or has ended. Counted as the host's other commands. |
+| `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a scene file has put something on the board: the number of the board's showing (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
 | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
 
 A socket already in a session that sends `createSession` or `joinSession` gets `error` and nothing
@@ -589,15 +591,15 @@ loop forever.
   `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
   host's command re-adds an id owned by a player who currently has no token, it becomes that
   player's `tokenComponentId` again.
-- **A token on joining (4.7a, M16).** A player seat is asked for its token (`wantsToken`, seats.js) when a scene has been loaded
-  (`scene > 0`), it has no token on the board, and it has not placed one on this scene: the hub keeps on each seat the scene it
-  last placed its token on (`tokenScene`, stored with the seats), set when a token the seat adds is accepted. The join payload
-  says `tokenWanted: true`, at every join and reconnect until a token is placed, and `sceneLoaded` tells the seats seated
-  then (`tokenWanted`). The page then places the token itself once its canvas has caught up, with the same placement as Player
-  token (`TokenController.placeOnScene`): from the top left of the board's contents, at the first spot along the top that no
-  other seat's token stands on. Its picture is the person's chosen or configured token, else the core's neutral token. The host
-  moves or removes it as any token; a removed one is not asked for again on that scene. A table with no scene loaded asks for
-  none. An imported room starts at scene 0.
+- **A token on every scene (4.7a, M16).** A player seat is asked for its token (`wantsToken`, seats.js) when it has no token on the board
+  and has not placed one on this showing of the scene: the hub counts the showings (`scene`, one more at every `sceneShow`, `sceneAdd` and
+  `sceneLoaded`) and keeps on each seat the one it last placed its token on (`tokenScene`, stored with the seats), set when a token the
+  seat adds is accepted. The join payload says `tokenWanted: true`, at every join and reconnect until a token is placed, and
+  `sceneChanged` and `sceneLoaded` tell the seats seated then. The page then places the token itself once its canvas has caught up and there
+  is something on the board, with the same placement as Player token (`TokenController.placeOnScene`): from the top left of the board's
+  contents, at the first spot along the top that no other seat's token stands on. Its picture is the person's chosen or configured token,
+  else the core's neutral token. The host moves or removes it as any token; a removed one is not asked for again on that showing. An empty
+  board has no tokens: they come with the first thing the host puts on it. A scene shown again has the tokens that stood on it.
 - A compaction never forgets or changes an entry (not for an erased element, not for a player who
   left): the ids stay taken, so nobody can address a snapshot element they do not own. Ids in a
   snapshot the hub had no entry for are recorded as the host's and live. The snapshot has no
@@ -725,7 +727,7 @@ others is accepted without them. Anything else is refused: not a plain object, a
 entry that is not a pair of finite numbers.
 
 - **Who.** `fogAdd(op)`, `fogUndo()` (removes the last operation), `fogClear()` and `fogLoad({ ops })` (the list in place of the
-  session's, in one write: a scene load) are host-only.
+  session's, in one write: opening a scene file) are host-only.
   From a non-host, or a socket that is not in a session, the answer is `{ ok: false, error }` and
   nothing changes or is sent. The host is the seat's host: a host who rejoins (4.5) still controls
   the fog. `fogUndo` on an empty list is refused with an error. `fogClear` on an empty list succeeds.
@@ -743,9 +745,28 @@ entry that is not a pair of finite numbers.
 - **Limit.** Fog hides things on screen. Every client still receives the whole canvas, so a player who
   opens developer tools can see under the fog. This is stated in the host's fog control and in the README.
 - **Rate.** The four events share one bucket per host seat (`limits.fog`, 4): a burst of 2,002, then 100 a
-  second. A scene load is one `fogLoad`. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
+  second. Opening a scene file is one `fogLoad`. `fogAdd` is one event per brush stroke, not per pointer move. Over it:
   `{ ok: false, error, retryAfterMs }`, nothing changes or is sent. A non-host is refused for that reason first
   and uses nothing.
+
+### 4.8.1 Scenes
+
+A table keeps up to 30 boards, its scenes, each `{ id, name }` with what is drawn on it, its fog and the tokens on it. One is on the table, for
+everyone (`sceneId`); a new table has the one, "Scene 1". The other names are the host's alone: they tell of what is to come.
+
+- **Who.** The host's `sceneAdd({ name })` makes an empty scene and puts it on the table; `sceneShow({ id })` puts one there; `sceneRename({ id, name })`
+  and `sceneDelete({ id })` do what they say. The scene on the table is not deleted. A name is a string of 1 to 60 characters.
+- **Showing one.** The board on the table is set aside as a document in its scene (the snapshot's elements, the retained commands, who owns
+  each element, the seats' tokens, the fog: `boardOf`, scenes.js), and the other's document is laid out as the session's board under new command
+  ids, past every id the table has given, so every page reads it afresh. Each socket in the room gets `sceneChanged({ sessionId, sceneId, fog,
+  tokenComponentId, tokenWanted, snapshotWanted? })`: the page builds a new editor and catches up with the log as after a join. A token whose
+  seat has left since, or was given to somebody else, is not on the scene's board as a token any more: it is a picture of the host's.
+- **The list.** `scenesUpdated({ sessionId, scenes })` goes to the host's sockets after every change of it.
+- **Bounds.** The scenes set aside may cost together what one board may (4.4); a change that would pass that is refused, and says to delete a scene.
+- **Storage.** The scenes are a part of the table's metadata. A scene is shown in two writes, the list with the scene's own document still in
+  it and then its board; a stop between them is put right when the table is read. They are in a table's export and come back with an import. A
+  table stored or exported before tables kept scenes has its board as "Scene 1".
+- **Pictures.** A picture only a deleted scene names goes with it (6).
 
 ### 4.9 Chat
 
@@ -954,21 +975,22 @@ its record and is deleted all the same.
 **The built-in screens** (step 5; `src/routes/admin`, `src/routes/settings`, `src/routes/tables`, `src/routes/YourTables.svelte`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
-- `POST /session { credential }` signs a screen in: the operator key, or a host link's `table:seat:secret`, is checked by `identify`
-  and answered with a token of 192 random bits (twelve hours, at most 200 operator sign-ins at once, the oldest of them dropped for a new one; people's sign-ins are counted apart, at most 5000, so neither kind pushes the other out). The operator's sign-ins
-  are kept as the SHA-256 hash of the token and the expiry in `signins.json` beside `admin.json` (mode 0600 set at every write, written by
-  a temporary file and a rename; `signins.js`, which keeps sessions of a `kind` and an opaque `subject` so another kind can use it, as people's sessions do), read
-  at start with the expired ones dropped, so a restart does not sign the operator out; sign-out and expiry remove the entry, and a sign-in
-  that cannot be written is answered 503 with no cookie. With no data folder (memory storage) they are in memory. A host link's sign-in is
-  kept in memory only, since it holds a credential, and ends with a restart;
-  the answer is `{ role: 'operator' }` or `{ role: 'host', room }` and a cookie `portal_session=<token>; HttpOnly; SameSite=Strict;
+- **The operator** is whoever opens the Portal on the computer it runs on. The mount says so per request (`handler(request, { base, operator: true })`):
+  `server.js` does with `HOME_SHARING=on`, for a request to `localhost`, `127.0.0.1` or `[::1]` that did not come over the shared address
+  (`isHost`, `sharing.js`), and the dev server for the same. Such a request with no `Authorization` header is the operator's; one that is not a GET or HEAD must
+  carry an `Origin` equal to the request's own, as below. There is no key to enter: on any other address `/admin` and `/settings` say that they open on
+  the Portal's own computer, and the operator of a server uses the API with the operator key.
+- `POST /session { credential }` signs a host in: their host link's `table:seat:secret` is checked by `identify`
+  and answered with a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one), kept in
+  memory only, since it holds a credential, so it ends with a restart;
+  the answer is `{ role: 'host', room }` and a cookie `portal_session=<token>; HttpOnly; SameSite=Strict;
   Path=<base>` (`Secure` on https or `X-Forwarded-Proto: https`). A sign-in ends the one the request's cookie named, so no token outlives
   a sign-in. Sign-ins are limited by client address with the `joinSession` rule (429 with `Retry-After`); the address is the one the
   mount passes (`handler(request, { base, address })`, `mountApi` gives the socket's) read through `limits.address`, and with none no
   limit applies.
-  A site key, a ticket and a player's link are refused (401). `GET /session` says who the cookie is (401 if no one); `DELETE /session`
-  ends it. A request with no `Authorization` header and a good cookie is that credential, checked again by `identify` every time, so a
-  revoked seat or a changed operator key ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
+  Any other credential is refused (401), the operator key too. `GET /session` says who the browser is, `{ role: 'operator' }` in the operator's own and
+  the host otherwise (401 if no one); `DELETE /session` ends the sign-in. A request with no `Authorization` header and a good cookie is that credential, checked again by `identify` every time, so a
+  revoked seat ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
 - `/admin` (operator): the tables (name, id, state, owner site), open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
@@ -982,13 +1004,12 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   session`, `Mark as read`, and its header and operations under `Details`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End, Revoke and Turn off (a sign-in provider) open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and Cancel change nothing.
-- `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`): "Playing online", for the host of a
-  Portal at home (`HOME_SHARING`, below; the front page links here only for them), and the sign-in providers (4.12), for the operator, who is asked for the key on a press.
-- **The pages' frame.** Every page but the front page is one centred column (`.page-column` in `page.css`, 46rem) under a centred title. In the corners
-  (`+layout.svelte`; above the title in a narrow window) stand the way home, the signed-in person's name, which leads to `/account` (on the front page
-  "Sign in" for a guest where a provider is on), and Settings for the host of a Portal at home. The operator, and a host signed in by their link, have
-  Sign out beside the title; a person signs out on `/account`.
-- **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page beside the form (above it in a narrow window),
+- `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`), for its operator: "Playing online", on a
+  Portal at home (`HOME_SHARING`, below), and the sign-in providers (4.12). The pages link here only on the operator's own computer.
+- **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 46rem): the line above the title, the title, the cards and the
+  footer start and end on its edges. In the line above (`Nav.svelte`) stand the way back at the start, and at the end the signed-in person's name, which leads to `/account`
+  ("Sign in" for a guest where a provider is on), and Settings for the operator. A host signed in by their link has Sign out beside the title; a person signs out on `/account`.
+- **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
   where there are any: the tables this browser holds the host seat of, and, for a signed-in person (4.12), their tables on any device. `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
@@ -1245,7 +1266,7 @@ Code: `src/lib/server/accounts/`.
   mounted, and while a session has no editor loaded yet, `Portal` renders a placeholder (`.portal-loading`, "Opening the table…").
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
-  with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the editor's toolbar (the portal reads the toolbar's bottom in the window and sets `--dcg-toast-inset` from it), two at a time with the rest waiting in the queue, so host chrome
+  with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the table's bar and what is said on the board (the editor measures where that ends and sets `--portal-toast-top`), two at a time with the rest waiting in the queue, so host chrome
   cannot cover it and a host's own toasts never show in it. A message is shown as text. A toast's words let a press
   through to the board under them (the library's `ToastRegion` does it); only its buttons take presses. An error toast belongs to the
   screen it was shown on: going from the form to the table, or back, dismisses the error toasts (`clearErrors`).
@@ -1259,7 +1280,7 @@ Code: `src/lib/server/accounts/`.
   input at any time: a stroke started while dice roll reaches the canvas under them.
 - Theme variables: the muted text colour is `--dc-text-muted` in both themes (light `#5a5a5a`, dark
   `#c4c0c0`); there is no other name for it, and every use reads that one.
-  Nothing the library draws needs a stylesheet from the page. The player list, the session details and the questions are the library's `Dialog`, which plays its own entrance and exit.
+  Nothing the library draws needs a stylesheet from the page. The player list and the questions are the library's `Dialog`, which plays its own entrance and exit.
 - Layout rules that hold at phone widths. A player's name is up to 60 characters and may have no space: it
   wraps (`overflow-wrap`) in the roll message, the player list, the recent rolls and the chat panel, so none of them is wider than
   its box or the window at 375 px. The create and join form is a library `Card` with `Field`s and a `Button`, no wider than the window
@@ -1397,7 +1418,7 @@ Code: `src/lib/server/accounts/`.
      active). These are js-draw internals read by name, and the editor checks at start that they
      are there; if not it logs an error and never takes a snapshot. A test (`js-draw state`) fails
      when an upgrade moves them.
-  5. No scene load (5.6) is running.
+  5. No scene file is being opened (5.6).
   In one synchronous step the client then serializes the canvas, computes `uptoId =
   max(lastCommandId, the id of its own last accepted command)` and emits `snapshotBegin`, so
   nothing can change in between. It sends the elements in `snapshotPart`s that each fit the command limit (at most 8 MB)
@@ -1449,11 +1470,12 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.5 Dice
 
-- The toolbar dice control lists `diceOptions`; choosing one requests that expression.
+- The Dice panel lists `diceOptions`; choosing one requests that expression. A plain `d100` is thrown as two dice, one of tens and one of ones, and
+  the two show the number that is told (`thrown`, `rolls.js`).
 - Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
   and what a Dimm City check adds.
 - A short list of recent rolls (seeded from `JoinPayload.diceRolls`, newest first, max 50) is
-  visible from the same dice control. A roll in the join payload whose age (`JoinPayload.now`
+  in the same panel. A roll in the join payload whose age (`JoinPayload.now`
   minus its `at`) is under the reveal time (6 seconds) is held back from the list until that time
   has passed, so a tab that reloads while dice are rolling does not show the result before the
   dice have landed for the others. Older rolls are listed at once, and so is a roll the page already
@@ -1514,11 +1536,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   others, so it exists for the whole connection; the panel adds and removes no socket listener.
   The store is emptied, and the panel closed, whenever the session is forgotten (it ended, the
   user left, the seat was lost).
-- Both roles have a "chat" button in the toolbar's tool row. It opens and closes the panel
-  (`ChatPanel.svelte`, drawn inside the editor's box): a column at the right of the canvas, at
-  most 22rem wide and at most 28rem high, and never higher than the canvas less 4rem, so the toolbar above it stays clear; when
-  the editor is 37.5em wide or less, the full width over the lower part (at most 45% of the
-  height), opened by the Chat tab in place of the toolbar's button. The dice menu and dialogs are drawn over it.
+- Chat is one of the table's panels (5.6), for everyone (`ChatPanel.svelte`).
 - While the panel is closed, a message that arrives, or one that came in while the connection was
   down and is in the rejoin payload, puts a mark on the button (`has-unread`). Opening the panel
   clears it; nothing is marked while it is open. The mark is a dot, and the button's accessible name
@@ -1532,7 +1550,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML.
 - The text box has the visible label "Message", allows 500 characters, and Enter or the Send
   button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
-  box; Escape or the close button closes it and the focus goes back to the toolbar button (on a phone, the tab).
+  box; Escape or the close button closes it and the focus goes back to the button that opened it (on a phone, the tab).
   The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
 - While the connection is down (`connectionStatus` is not `connected`) the box and the Send
   button are disabled; the notice on the board says "You are offline. Reconnecting…". Nothing is queued. A message the hub refuses
@@ -1541,13 +1559,26 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 ### 5.6 Editor
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
-  must give a working canvas and toolbar without a page reload.
-- **Session (the toolbar's first menu).** The host's has Players, Invite, Manage table, Save scene, Load scene and, last and set apart, "End session"
-  (asks, then `endSession()`). A player's has Players and "Leave table" (asks, then `leaveSession()`). It is the library's `Menu`, its name shown.
-- **Manage table (host).** Where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
-  id to its address; the standalone app passes `/tables/<table>`'s), the host's Session menu has Manage table, which opens that address
-  with `#<seat>:<secret>` in a new tab (`hostPageLink`): the
-  host's own seat signs that page in. A player's menu has none, and neither has a host's on a site that does not set it.
+  must give a working canvas and bar without a page reload.
+- **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is 64em wide or more: the scene, the host's tools, and at the end Player token
+  (a player's), Invite (the host's: it copies the invite link), Players, the panels (Items, Characters, Chat, Roll dice) and the Table menu. A player has the
+  table's name in the scene's place and no tools. Icons alone, each with its name as a tooltip on hover and on keyboard focus and to a screen reader; Invite, the
+  scene and the Table menu have words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
+- **Tools (host).** Select, Pan, Pen, Eraser, Text and Fog of war are chosen, the one in hand filled with the accent; Add a picture and Undo do their work at once. The
+  options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
+  colour, the eraser's width, the text's size and colour, the fog's (below), and for what is selected its colour, Duplicate, Send to back and Delete. A
+  tool with no options has no row. The number keys choose the tools as js-draw has them, and the bar keeps in step.
+- **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene on the table and opens the list of them: a press on another puts it
+  on the table, and each can be renamed or, but for the one there, deleted (asked first). Under the list are New scene, which makes an empty one and asks for its
+  name at once, and what is done with the one on the table: its background colour, Open a scene file and Save this scene to a file.
+- **An empty scene** says so to the host in the middle of the board, with the two ways to start: Add a map and Open a scene file. With something to draw with in hand the board is clear.
+- **The Table menu** (`TableMenu.svelte`). The host's has Manage table and "End session" (asks, then `endSession()`), a player's "Leave table" (asks, then `leaveSession()`). Manage table is
+  there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
+  id to its address; the standalone app passes `/tables/<table>`'s): it opens that address in the same tab
+  with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
+- **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Items (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
+  them and there are any), Chat and Dice. One is open at a time, in a column at the right of the board, which makes room for it; its button closes it again, as do Escape and its
+  close button, and the keyboard goes back to that button. A panel that is not open keeps what was typed in it. An item the host shows a player opens Items when no other panel is open.
 - **Questions.** The yes-or-no questions (clear the fog, end the session, leave, delete an item, remove an entry of a sheet) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. Its title is the question ("End session?"), its message what follows from a yes, and its two buttons are Cancel and the yes by its name
@@ -1563,15 +1594,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   place in the toasts and the table's other toasts are still shown. The toast stays until it is answered or dismissed;
   dismissing it keeps the tokens. Each leaver is offered once, once the host's canvas has caught up with the hub. Remove
   tokens takes off those still on the board, if the editor is the live one; the toast goes with the editor.
-- **Fit to window.** A toolbar button for every seat fits the board's contents (every shared element, tokens too) to the
-  window and centres them (js-draw's `zoomTo`, dispatched locally: only this seat's view moves, nothing is sent). A seat's
-  view opens fitted once its canvas has caught up with the hub (a rebuild keeps the view it had), and the host's view is
-  fitted after Load scene has added anything.
-- **Tool menus.** A tool's menu (js-draw's edge menu) takes presses on itself only: a press beside it reaches the
-  toolbar or the board, so one press on another tool chooses that tool (and closes the open menu). Escape, the menu's
-  close button or its tool's button closes it. The menus are js-draw's own, in the library's look and the application's words (`menus.js`,
-  Editor.css). js-draw takes a picked colour only when its picker closes: a pen and the text tool take it here as it is picked, a press on a
-  ready colour or Enter closes the picker, and Escape closes it with the old colour. The handle that drags a menu away is shown on touch screens only.
+- **The view** (`tools.js`). Three buttons at the board's lower right, for every seat: Zoom in, Zoom out and Fit to window, which draws the board's contents (every shared
+  element, tokens too) in the middle of the window and as large as it takes them, up to twice their size. Only this seat's view moves and nothing is sent. A seat's
+  view is brought to the board's contents, where they are not in it already, once its canvas has caught up with the hub (a rebuild keeps the view it had) and when
+  somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1602,15 +1628,14 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
   DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
 - **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
-  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, Load scene in the menu, the token and the dice are
+  page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, the scenes but for Save this scene to a file, the token and the dice are
   off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
-  the Items, Gifts and Characters panels are disabled. One notice under the toolbar says why, with a link to the table's page for
-  the host. A message the hub refuses because the Pause was on its way comes back to the box.
+  the Items, Gifts and Characters panels are disabled. One notice under the bar says why, and offers the host Resume (after an End, the table's page) where no site runs the table. A message the hub refuses because the Pause was on its way comes back to the box.
 - **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
   the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
   included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The
-  drawing itself is never changed: what is posted, stored, exported and saved is the ink as it was made. Pictures and the
-  names under tokens are drawn as they are. js-draw has no option for this: the editor's own renderers are wrapped.
+  drawing itself is never changed: what is posted, stored, exported and saved is the ink as it was made. A picture is
+  the same on every screen, so it, the names under tokens, and ink that starts on a picture are drawn as they are. js-draw has no option for this: the editor's own renderers are wrapped.
 - **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
   on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
   of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,
@@ -1620,26 +1645,14 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **A phone.** Where the portal is 37.5em wide or less (600 px at the usual text size, wider with larger text):
-  - The toolbar is one row from 360 px up: More, Undo, Image, Pen, Eraser, Select and Pan (a player's: More, Player token, Select and
-    Pan). More, one menu in place of Session and Fit to window, has the host's Page, Text and Fog of war, then Fit to window and
-    the session's entries in the same order. Text and Fog of war show in the row while they are the chosen tool. Choosing an
-    entry gives the focus back to the menu's button first. Wider, More is not shown.
-  - A bar of tabs stands under the board (`PanelTabs.svelte`): Items (the Gifts under it; for a player only while something is shown
-    to them), Characters (while there are any), Chat and Dice. One panel is open at a time, over at most the lower half of the
-    board (more of it with large text or in a short window), so the board stays in view above it; pressing its tab again closes it, and pressing a tab closes an open tool's menu,
-    in whose place the panels stand. A roll closes the dice panel, which makes way for the dice. An item the host shows a
-    player opens Items when no other panel is open. The first step (the invite link, until it was first copied) stands above
-    the bar at all times. Wider, there is no bar: Items, Gifts and Characters are folds over the board's lower left.
-- **Notices.** What stands between a seat and the board is said on the board, under the toolbar, for as long as it is so: the connection is
-  out, the session is paused or has ended, the host has hidden the map (a player's), and, to a host whose board is empty, how to start with a map.
-  Toasts stand under them.
-- **Names.** Where the editor is 48em wide or more the toolbar's buttons show their names under their icons. Narrower, a name
-  opens under the toolbar on hover and on keyboard focus, and goes with the press.
-- The CSS rules that hide toolbar buttons on narrow screens apply to the host's toolbar only
-  (`.host`): at 800 px and narrower they hide Pen 2 and Pen 3. Eraser is never hidden. A button
-  row that does not fit takes a second line, so every toolbar button is inside the window from 375 px up and the
-  page never scrolls sideways. A player's toolbar is short and keeps every button at every width.
+- **A narrow window.** Under 64em the bar has two lines, the tools on the second. Under 37.5em (600 px at the usual text size, wider with larger text), a phone's:
+  - the eight tools share the line's width, from 320 px up; with large text the scene has a line of its own, and a tool's options are one
+    line that moves sideways;
+  - the panels' buttons stand in a bar of tabs with their names under the board, and a panel opens over at most the lower half of the
+    board (more of it with large text or in a short window), so the board stays in view above it. A roll closes the dice panel, which makes way for the dice.
+  The page never scrolls sideways from 320 px up, at twice the text size too.
+- **Notices.** What stands between a seat and the board is said on the board, under the bar and the tool's options, for as long as it is so: the connection is
+  out, the session is paused or has ended, the host has hidden the map (a player's). Toasts stand under them.
 - **Fog (4.8).** The client keeps the hub's list in a store (`fog`), filled from the join payload (replacing
   what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
   the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
@@ -1664,22 +1677,20 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and
     sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
-  - The toolbar control (host only; the cloud icon, "Fog of war") selects the tool and opens a menu: brush "Hide"
-    (`paint`) or "Reveal" (`erase`), brush width (10 to 400 canvas units, default 60), "Cover all" (`fogAdd` of
-    `cover`), "Undo fog", "Clear fog" (asks in the question dialog), "Hide fog on my screen", and the limit stated in a sentence.
-    The three buttons close the menu. "Hide fog on my screen" only hides the host's own layer for as long as that editor
-    lives; it sends nothing. Like js-draw's own menus, an open fog menu takes the next press anywhere to close itself.
+  - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Cover all (`fogAdd` of
+    `cover`), Clear fog (asks in the question dialog), Undo fog, "Hide fog on my screen", and a button that tells the limit in a sentence.
+    "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.
   - Scene files carry the fog (below).
-- **Scene files (host).** "Save scene" downloads a file. "Load scene" reads one and its contents
-  appear for everyone connected and for anyone who joins later. This replaces the write-only
-  `localStorage` save. Commands reach the hub one at a time (5.3), so imported components are
+- **Scene files (host).** "Save this scene to a file" downloads the scene on the table. "Open a scene file" reads one: on an empty scene its contents fill that one,
+  which takes the file's name if it still has the one it was given ("Scene 2"); on one in use the file becomes a new scene, which goes on the table. Either way they
+  appear for everyone connected and for anyone who joins later. Commands reach the hub one at a time (5.3), so imported components are
   posted together in `union` commands of `add-element`s under 256 KB of JSON each, and a component
   that is larger by itself is posted alone: one large image cannot sink the rest. What the hub
   refuses is skipped and the host is told how many.
-  The file also carries `fog`: the host's list as the store has it. Loading a file that has a `fog` array replaces
-  the session's fog with it, whole or not at all, in one `fogLoad`. This is
+  The file also carries `fog`: the host's list as the store has it. Opening a file that has a `fog` array replaces
+  the scene's fog with it, whole or not at all, in one `fogLoad`. This is
   done before the canvas elements are posted, so a connected player has the file's fog before the first element of its
   map arrives. When it could not be loaded the toast says so and why, and for an answer lost to a
   dropped connection that some of the fog may be missing; a file without `fog` leaves the

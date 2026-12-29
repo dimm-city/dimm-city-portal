@@ -16,7 +16,7 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
 ## 2. Open a table and invite your friends
 
 1. Type your name and a name for the table, and press **Create table**.
-2. Press **Copy invite link**. The first time, the Portal asks how your friends reach it. Pick one:
+2. Press **Invite**. The first time, the Portal asks how your friends reach it. Pick one:
 
    | | Quick link | Permanent address |
    | --- | --- | --- |
@@ -26,13 +26,13 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
    | The address | changes when the Portal restarts | stays the same |
    | Run by | [Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/), which does not promise it is always up | [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) |
 
-3. Press **Copy invite link** and send it (not the address in your own browser's bar: `localhost` leads your friends nowhere). They open it, type their
+3. Press **Invite** again: it copies the invite link. Send that (not the address in your own browser's bar: `localhost` leads your friends nowhere). They open it, type their
    name, and are at your table.
 
 Keep playing at `http://localhost:3000` yourself. To change or stop how friends reach you, open **Settings** on the front page.
 
 With a quick link, a restart gives a new address, where your friends' browsers do not know their seats: send the new invite link, or give a player their
-old seat with a link of their own (**Your tables** on the front page, **Manage**, **Seats**).
+old seat with a link of their own (**Table** in the bar over the board, **Manage table**, **Seats**).
 
 ## Is it safe?
 
