@@ -313,7 +313,7 @@
 						<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The session is running again.'))}>Resume</Button>
 					{/if}
 					<!-- The host's way back to the table, as Your tables opens it -->
-					{#if !operator}<Button variant={sitting === 'active' ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open the table</Button>{/if}
+					{#if !operator}<Button variant={sitting === 'active' ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Go to the table</Button>{/if}
 					{#if sitting === 'active'}
 						<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
 					{/if}
@@ -370,8 +370,9 @@
 										error={renameError}
 										oninput={() => (renameError = '')}
 										required
-									/>
-									<Button type="submit" variant="outline" aria-label="Save the new name of {seat.name}" busy={busy === 'rename'}>Save name</Button>
+									>
+										{#snippet beside()}<Button type="submit" variant="outline" aria-label="Save the new name of {seat.name}" busy={busy === 'rename'}>Save name</Button>{/snippet}
+									</Field>
 									{#if operator}<p><small>Seat ID: <code>{seat.id}</code></small></p>{/if}
 								</form>
 							{/if}
@@ -380,8 +381,9 @@
 				</ul>
 				{#if canSeat}
 					<form novalidate onsubmit={addSeat}>
-						<Field label="Seat name" hint={nameHint(seatName)} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required />
-						<Button type="submit" variant="outline" busy={busy === 'seat'}>Add seat</Button>
+						<Field label="Seat name" hint={nameHint(seatName)} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
+							{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add seat</Button>{/snippet}
+						</Field>
 					</form>
 				{/if}
 			</Card>

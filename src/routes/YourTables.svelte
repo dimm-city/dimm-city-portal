@@ -4,7 +4,7 @@
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list or to say it is not there.
 	import { Button, ButtonRow, Card } from '@dimm-city/ui';
-	import { Notice, QuietLink } from '@dimm-city/ui/game';
+	import { Notice } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import Ask from './manage/Ask.svelte';
@@ -84,7 +84,7 @@
 
 <Ask bind:this={ask} />
 {#if tables.length || notice || error}
-	<div class="your-tables">
+	<div class="page-column">
 		<Card title="Your tables" headingLevel={2}>
 			{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 			{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
@@ -100,17 +100,15 @@
 							 table to join when the page loads, and this is that page already. -->
 						<div class="do">
 							{#if over && table.manage && !table.managed}
-								<Button variant="secondary" aria-label="Start a session at {table.name}" busy={busy === `start${table.room}`} {...click(() => start(table))}>Start a session</Button>
+								<Button variant="outline" aria-label="Start a session at {table.name}" busy={busy === `start${table.room}`} {...click(() => start(table))}>Start a session</Button>
 							{:else}
-								<Button variant={over ? 'outline' : 'secondary'} aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}" data-sveltekit-reload="">Open</Button>
+								<Button variant="outline" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}" data-sveltekit-reload="">Open</Button>
+							{/if}
+							{#if table.manage}
+								<Button variant="outline" aria-label="Manage {table.name}" href={table.manage}>Manage</Button>
+								{#if !over}<Button variant="outline" tone="danger" aria-label="End session at {table.name}" busy={busy === `end${table.room}`} {...click(() => end(table))}>End session</Button>{/if}
 							{/if}
 						</div>
-						{#if table.manage}
-							<div class="more">
-								<QuietLink href={table.manage} aria-label="Manage {table.name}">Manage</QuietLink>
-								{#if !over}<QuietLink type="button" tone="danger" aria-label="End session at {table.name}" {...click(() => end(table))}>End session</QuietLink>{/if}
-							</div>
-						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -118,23 +116,3 @@
 		</Card>
 	</div>
 {/if}
-
-<style>
-	/* As wide as the form beside it, or above it in a narrower window */
-	.your-tables {
-		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
-		margin-inline: auto;
-	}
-	@media (max-width: 19.5em) {
-		.your-tables {
-			inline-size: min(100% - 2 * var(--dc-space-xs), 34rem);
-		}
-	}
-	/* Under the table's name: what is done less often */
-	.more {
-		display: flex;
-		flex-wrap: wrap;
-		flex-basis: 100%;
-		gap: 0 var(--dc-space-lg);
-	}
-</style>

@@ -4,6 +4,7 @@
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import ModeTabs from '../lib/components/ModeTabs.svelte';
 	import { acceptInvite, connectionStatus, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import Nav from './manage/Nav.svelte';
 	import SignInLinks from './manage/SignInLinks.svelte';
 	import YourTables from './YourTables.svelte';
 	import Sharing from './settings/Sharing.svelte';
@@ -90,67 +91,49 @@
 	<!-- At a table, the tab is named by the table -->
 	<title>{inSession && $sessionName ? `${$sessionName} · Dimm City Portal` : 'Dimm City Portal'}</title>
 </svelte:head>
+{#if !inSession}<Nav />{/if}
 <main class:in-session={inSession}>
 	{#if inSession}
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
 		<h1 class="table-name">{$sessionName}</h1>
 	{:else}
-		<h1>Dimm City Portal</h1>
+		<h1 class="page-column">Dimm City Portal</h1>
 	{/if}
-	<div class:home={!inSession}>
-		{#if ready && !inSession && !$rejoining}<YourTables />{/if}
-		<div>
-			{#if !inSession}
-				{#if turnedAway}
-					<div class="turned-away">
-						<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
-					</div>
-				{/if}
-				{#if mayNotCreate}
-					<div class="turned-away">
-						<Card title="Create a table" headingLevel={2}>
-							<ModeTabs />
-							{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
-							{#if whoMayOpen === 'sites'}
-								<p>Tables here are created by sites and the operator.</p>
-							{:else}
-								<p>Sign in to create a table.</p>
-								<SignInLinks providers={$providers} next="/" />
-							{/if}
-						</Card>
-					</div>
-				{/if}
-				{#if waiting}<p class="loading" role="status">Loading…</p>{/if}
+	{#if ready && !inSession && !$rejoining}<YourTables />{/if}
+	{#if turnedAway || mayNotCreate || waiting}
+		<div class="page-column">
+			{#if turnedAway}
+				<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
+			{:else if mayNotCreate}
+				<Card title="Create a table" headingLevel={2}>
+					<ModeTabs />
+					{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
+					{#if whoMayOpen === 'sites'}
+						<p>You can’t create a table here. To join one, open its invite link.</p>
+					{:else}
+						<p>Sign in to create a table.</p>
+						<SignInLinks providers={$providers} next="/" />
+					{/if}
+				</Card>
+			{:else}
+				<p class="loading" role="status">Loading…</p>
 			{/if}
-			<div hidden={turnedAway || mayNotCreate || waiting}>
-				<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
-			</div>
 		</div>
+	{/if}
+	<div hidden={turnedAway || mayNotCreate || waiting}>
+		<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
 	</div>
 </main>
 {#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends" closeLabel="Close"><Sharing /></Dialog>{/if}
 
 <style>
-	h1 {
-		text-align: center;
-		margin-block: var(--dc-space-lg);
-	}
-
-	/* Your tables beside the form, where there are any and there is room; above it in a narrower window. The form alone is centred. */
-	.home {
+	/* The space between the title, your tables and the form */
+	main:not(.in-session) {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
-		align-items: start;
-		gap: var(--dc-space-md) 0;
-		inline-size: min(100%, 64rem);
-		margin-inline: auto;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-lg);
+		--dc-gap-card: 0px;
 	}
-
-	.turned-away {
-		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
-		margin: 0 auto var(--dc-space-md);
-	}
-
 	main {
 		position: relative;
 	}

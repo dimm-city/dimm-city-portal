@@ -38,7 +38,6 @@
 	section {
 		display: grid;
 		grid-template-columns: minmax(0, 70ch);
-		justify-content: center;
 		gap: var(--dc-space-md);
 		overflow-wrap: break-word;
 	}

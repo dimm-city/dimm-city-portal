@@ -21,8 +21,9 @@
 </script>
 
 <div class="copy">
-	<Field {label} aria-label={name} {hint} {value} readonly autocomplete="off" />
-	<Button variant="secondary" {...click(copy)}>{action}</Button>
+	<Field {label} aria-label={name} {hint} {value} readonly autocomplete="off">
+		{#snippet beside()}<Button variant="outline" {...click(copy)}>{action}</Button>{/snippet}
+	</Field>
 	<small role="status">{told.value === value ? told.text : ''}</small>
 </div>
 

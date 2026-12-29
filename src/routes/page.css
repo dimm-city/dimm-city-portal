@@ -16,7 +16,6 @@ body {
 
 /* What a page says while it waits for the Portal's answer: nothing at first, as most answers come at once */
 .loading {
-	text-align: center;
 	opacity: 0;
 	animation: loading-shown 0s 0.4s forwards;
 }
@@ -38,6 +37,12 @@ body {
 	gap: var(--dc-space-xs) var(--dc-space-md);
 	padding-block: var(--dc-space-sm);
 	overflow-wrap: anywhere;
+}
+.rows > li:first-child {
+	padding-block-start: 0;
+}
+.rows > li:last-child {
+	padding-block-end: 0;
 }
 .rows > li + li {
 	border-block-start: var(--dc-hairline-width) solid var(--dc-border);
@@ -78,11 +83,14 @@ body {
 	gap: var(--dc-space-sm);
 }
 /* An outline button beside a filled one keeps the room of that one's plate under it: their faces start and end on one line */
-.do:has(> .dc-button--primary, > .dc-button--secondary) > .dc-button--outline {
+.do:has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
 	margin-block-end: var(--dc-button-plate-offset);
 }
-main form > .dc-button,
-.copy > .dc-button {
+/* With no filled button beside them they need none: the room would only be a gap under the row */
+main .dc-button-row:not(:has(> .dc-button:not(.dc-button--outline))) > .dc-button--outline {
+	margin-block-end: 0;
+}
+main form > .dc-button {
 	justify-self: start;
 }
 /* On a phone the buttons fill the line, as they do in a row of buttons, and leave out their mark to share it */
@@ -92,24 +100,47 @@ main form > .dc-button,
 		--dc-button-mark-display: none;
 		--dc-button-mark-gap: 0px;
 	}
-	main form > .dc-button,
-	.copy > .dc-button {
+	main form > .dc-button {
 		justify-self: stretch;
+	}
+	main .dc-field__line > .dc-field__beside {
+		flex-grow: 1;
+	}
+	main .dc-field__beside > .dc-button {
+		inline-size: 100%;
+	}
+	/* What can be done with one table or seat stays on one line */
+	.rows .do {
+		--dc-button-padding-inline: var(--dc-space-sm);
 	}
 }
 
-/* The one column of every page but the front page, under a centred title */
+/* The one column of every page but the board: the way back, the title, the cards and the footer start and end on its edges.
+   The form of the front page is the Portal's own and keeps to the same measures (SessionManager.svelte). */
 .page-column {
 	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
 	margin-inline: auto;
 }
-.page-column h1 {
-	text-align: center;
+h1 {
+	margin-block-start: var(--dc-space-lg);
+}
+/* The brush face leans: its first letter is drawn a little inside its line, and starts on the column's edge with this */
+h1:not(.named),
+main [data-dc='card'] h2 {
+	text-indent: -0.1em;
 }
 /* In a card, rows and forms run its whole width; only running text is held to a line that reads well */
 main {
 	--dc-measure: none;
 	--dc-gap-actions: var(--dc-space-md);
+	--dc-button-row-gap: var(--dc-space-sm);
+}
+/* The browser's own button in a file field is drawn as every other outline button */
+main input.dc-field__control--file[type='file']::file-selector-button {
+	border: var(--dc-button-outline-border);
+	background: none;
+	clip-path: none;
+	color: var(--dc-link);
 }
 main [data-dc='card'] p {
 	max-width: 70ch;

@@ -1,20 +1,22 @@
 <script>
-	// The frame of a built-in screen: a title, and Sign out for the operator and for a host by their link (a person signs out on their account page).
+	// The frame of a built-in screen: the way back, a title, and Sign out for a host by their link (a person signs out on their account page).
 	import { Button } from '@dimm-city/ui';
 	import '@dimm-city/ui/game/theme.css';
 	import { click } from '../../lib/components/attach.js';
+	import Nav from './Nav.svelte';
 
-	/** `named`: the title is a name somebody typed, and is set as they typed it; `note` stands under it. @type {{ title: string, named?: boolean, note?: string, signedIn?: boolean, onsignout?: () => void, children: import('svelte').Snippet }} */
-	let { title, named = false, note = '', signedIn = false, onsignout = () => {}, children } = $props();
+	/** `named`: the title is a name somebody typed, and is set as they typed it; `note` stands under it. @type {{ title: string, named?: boolean, note?: string, back?: { href: string, text: string }, onsignout?: () => void, children: import('svelte').Snippet }} */
+	let { title, named = false, note = '', back = { href: '/', text: 'Home' }, onsignout, children } = $props();
 </script>
 
+<Nav {back} />
 <main class="page-column">
 	<header>
 		<div class="title">
 			<h1 class:named>{title}</h1>
 			{#if note}<p>{note}</p>{/if}
 		</div>
-		{#if signedIn}<div class="out"><Button variant="outline" {...click(onsignout)}>Sign out</Button></div>{/if}
+		{#if onsignout}<Button variant="outline" {...click(onsignout)}>Sign out</Button>{/if}
 	</header>
 	{@render children()}
 </main>
@@ -24,20 +26,18 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
-		padding-block-end: var(--dc-space-md);
 		/* The grid's gap alone stands between two cards */
 		--dc-gap-card: 0px;
 	}
-	/* The title in the middle, Sign out at the end; under the title in a narrow window */
+	/* The title at the start, Sign out at the end; under the title in a narrow window */
 	header {
-		display: grid;
-		justify-items: center;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
 		align-items: center;
-		gap: var(--dc-space-md);
-		margin-block-start: var(--dc-space-lg);
+		gap: var(--dc-space-sm) var(--dc-space-md);
 	}
 	.title {
-		text-align: center;
 		overflow-wrap: anywhere;
 	}
 	.title p {
@@ -50,16 +50,5 @@
 		letter-spacing: normal;
 		word-spacing: normal;
 		text-transform: none;
-	}
-	@container (min-width: 37.5em) {
-		header {
-			grid-template-columns: 1fr auto 1fr;
-		}
-		.title {
-			grid-column: 2;
-		}
-		.out {
-			justify-self: end;
-		}
 	}
 </style>

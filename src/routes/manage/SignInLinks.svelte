@@ -14,6 +14,6 @@
 {#if providers.length > 0}
 	<ButtonRow>
 		{#if providers.includes('google')}<GoogleSignIn href={start('google')} data-sveltekit-reload="" />{/if}
-		{#if providers.includes('itch')}<Button variant="secondary" href={start('itch')} data-sveltekit-reload=""><Mark of="itch" /> Sign in with {PROVIDERS.itch}</Button>{/if}
+		{#if providers.includes('itch')}<Button variant="outline" href={start('itch')} data-sveltekit-reload=""><Mark of="itch" /> Sign in with {PROVIDERS.itch}</Button>{/if}
 	</ButtonRow>
 {/if}

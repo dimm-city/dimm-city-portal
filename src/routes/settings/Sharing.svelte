@@ -43,20 +43,20 @@
 				<h3>Quick link</h3>
 				<p>Ready in seconds. The address changes when the Portal restarts.</p>
 				<p class="by"><Mark of="cloudflare" /> By Cloudflare</p>
-				<Button variant="secondary" busy={busy === 'cloudflare'} --dc-button-min-width="100%" {...click(() => pick('cloudflare'))}>Use a quick link</Button>
+				<Button variant="outline" busy={busy === 'cloudflare'} {...click(() => pick('cloudflare'))}>Use a quick link</Button>
 			</li>
 			<li>
 				<h3>Permanent address</h3>
 				<p>The same address every time. Needs a free account.</p>
 				<p class="by"><Mark of="tailscale" /> By Tailscale</p>
-				<Button variant="secondary" busy={busy === 'tailscale'} --dc-button-min-width="100%" {...click(() => pick('tailscale'))}>Get an address</Button>
+				<Button variant="outline" busy={busy === 'tailscale'} {...click(() => pick('tailscale'))}>Get an address</Button>
 			</li>
 		</ul>
 	{:else if now === 'on' && stopping}
 		<div class="sharing" role="group" aria-labelledby="stop-sharing">
 			<p id="stop-sharing">Stop sharing? Everyone who came by your address loses the connection.</p>
 			<ButtonRow>
-				<Button variant="outline" back data-stop="" {...click(() => askToStop(false))}>Cancel</Button>
+				<Button variant="outline" data-stop="" {...click(() => askToStop(false))}>Cancel</Button>
 				<Button tone="danger" busy={busy === 'off'} {...click(() => pick(null))}>Stop sharing</Button>
 			</ButtonRow>
 		</div>
@@ -88,7 +88,7 @@
 		{/if}
 		<ButtonRow>
 			{#if $sharing?.link}<Button variant="primary" href={$sharing.link} external>{now === 'sign-in' ? 'Sign in to Tailscale' : 'Allow it at Tailscale'}</Button>{/if}
-			<Button variant="outline" back busy={busy === 'off'} {...click(() => pick(null))}>Cancel</Button>
+			<Button variant="outline" busy={busy === 'off'} {...click(() => pick(null))}>Cancel</Button>
 		</ButtonRow>
 	{/if}
 </div>
@@ -119,7 +119,13 @@
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: subgrid;
 		grid-row: span 4;
+		justify-items: start;
 		gap: var(--dc-space-sm);
+	}
+	@media (max-width: 30rem) {
+		li {
+			justify-items: stretch;
+		}
 	}
 	.by {
 		font: var(--dc-type-small);

@@ -8,8 +8,8 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import Ask from '../manage/Ask.svelte';
 	import CopyField from '../manage/CopyField.svelte';
+	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
-	import SignIn from '../manage/SignIn.svelte';
 	import { call } from '../manage/api.js';
 	import { STATE_WORDS } from '../manage/words.js';
 
@@ -19,8 +19,8 @@
 	const ID = '[A-Za-z0-9_\\-]{1,64}';
 	const PAGE = 20;
 
-	/** `null` while it is not known whether the operator is signed in. @type {boolean|null} */
-	let signedIn = $state(null);
+	/** `null` while it is not known. @type {boolean|null} */
+	let operator = $state(null);
 	/** @type {{ room: string, name: string, state?: string, owner: string|null }[]} */
 	let tables = $state([]);
 	/** @type {{ site: string, name: string, revoked: boolean, createdAt: string }[]} */
@@ -52,40 +52,20 @@
 
 	async function load() {
 		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
-		if (rooms.status === 401) {
-			signedIn = false;
-			return;
-		}
 		portal = about;
 		sites = siteList.sites ?? [];
 		tables = rooms.rooms ?? [];
 	}
 
 	onMount(async () => {
-		const answer = await call('GET', '/session');
-		signedIn = answer.ok && answer.role === 'operator';
-		if (signedIn) await load();
+		operator = (await call('GET', '/session')).role === 'operator';
+		if (operator) await load();
 	});
-
-	/** @param {{ role: string }} who */
-	async function signedInAs(who) {
-		signedIn = who.role === 'operator';
-		if (signedIn) await load();
-	}
-
-	async function signOut() {
-		await call('DELETE', '/session');
-		signedIn = false;
-		tables = [];
-		sites = [];
-		issued = null;
-	}
 
 	/** @param {Record<string, any>} answer @param {string} done */
 	async function finish(answer, done) {
 		error = answer.ok ? '' : answer.error;
 		notice = answer.ok ? done : '';
-		if (answer.status === 401) signedIn = false;
 		if (answer.ok) await load();
 		return answer.ok;
 	}
@@ -156,11 +136,11 @@
 </svelte:head>
 
 <Ask bind:this={ask} />
-<Shell title="Portal admin" signedIn={signedIn === true} onsignout={signOut}>
-	{#if signedIn === null || (signedIn && !portal)}
+<Shell title="Portal admin">
+	{#if operator === null || (operator && !portal)}
 		<p class="loading" role="status">Loading…</p>
-	{:else if !signedIn}
-		<SignIn title="Operator sign-in" label="Operator key" hint="The key the Portal made on its first start, kept in its data folder." onsignin={signedInAs} />
+	{:else if !operator}
+		<OperatorOnly />
 	{:else}
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
@@ -194,7 +174,7 @@
 				<form onsubmit={importTable}>
 					<Field label="Exported table file" type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
 					<Field label="Table ID" aria-label="Table ID for the import" hint="Letters, digits, - and _, up to 64." pattern={ID} maxlength={64} autocomplete="off" bind:value={importId} required />
-					<Button type="submit" variant="secondary" busy={sending === 'import'}>{sending === 'import' ? 'Importing…' : 'Import the table'}</Button>
+					<Button type="submit" busy={sending === 'import'}>{sending === 'import' ? 'Importing…' : 'Import the table'}</Button>
 				</form>
 			{/if}
 		</Card>
@@ -225,12 +205,12 @@
 			{#if issuing}
 				<form onsubmit={issueSite}>
 					<Field label="Site name" hint={nameHint(siteName)} maxlength={NAME_MAX} autocomplete="off" bind:value={siteName} required />
-					<Button type="submit" variant="secondary" busy={sending === 'site'}>{sending === 'site' ? 'Making the key…' : 'Make a site key'}</Button>
+					<Button type="submit" busy={sending === 'site'}>{sending === 'site' ? 'Making the key…' : 'Make a site key'}</Button>
 				</form>
 			{/if}
 		</Card>
 
-		<p class="settings"><a href="/settings">Sign-in settings</a></p>
+		<p><a class="link" href="/settings">Sign-in settings</a></p>
 	{/if}
 </Shell>
 
@@ -253,8 +233,5 @@
 	/* The new table's fields apart from the list above them */
 	:global(.rows) ~ form {
 		margin-block-start: var(--dc-space-lg);
-	}
-	.settings {
-		text-align: center;
 	}
 </style>
