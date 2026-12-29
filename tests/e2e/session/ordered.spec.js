@@ -8,13 +8,13 @@ import {
 	expectSameCanvas,
 	hubLog,
 	inApp,
-	joinSession,
+	inScenes,
+	joinWithoutToken,
 	placeToken,
 	rawPost,
 	state,
 	toasts,
-	tokenScreenPoint,
-	chooseEntry
+	tokenScreenPoint
 } from '../helpers/portal.js';
 
 const stroke = (n) => [
@@ -26,7 +26,7 @@ async function table(participant, app) {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	return { host, ari, id };
 }
 
@@ -229,11 +229,9 @@ test('loading a scene: one element the hub refuses inside a union does not take 
 	fs.writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [...strokes.slice(0, 5), deep, ...strokes.slice(5)] }));
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		chooseEntry(host, 'Load scene')
+		inScenes(host, 'Open a scene file')
 	]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await toasts(host)).some((t) => /^Scene loaded/.test(t)), { timeout: 30_000 }).toBe(true);
-	expect((await toasts(host)).filter((t) => /^Scene loaded/.test(t))).toEqual(['Scene loaded.']);
-	// The scene's 11 and Ari's token, placed on the loaded scene (M16)
-	await expectSameCanvas([host, ari], 12);
+	await expectSameCanvas([host, ari], 11);
+	await expect.poll(() => toasts(host)).toEqual(['Ari joined.', 'Scene opened.']);
 });

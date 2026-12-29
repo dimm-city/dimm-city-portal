@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, createSession, joinSession, toasts, chooseEntry } from '../helpers/portal.js';
+import { barButton, chooseEntry, createIn, createSession, joinSession, openPanel, toasts } from '../helpers/portal.js';
 
 // The standalone layout loads the icon font from a CDN for its own footer, so an icon font element left
 // in the library would still work here. These look at what the library itself puts on the page.
@@ -11,7 +11,7 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 	const id = await createSession(host, app.url, 'Dana', 'Icons');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await chooseEntry(host, 'Players');
+	await barButton(host, 'Players').click();
 	await expect(host.getByRole('button', { name: /^Close/ }).first()).toBeVisible();
 
 	for (const [page, who] of [
@@ -25,17 +25,17 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 			.evaluateAll((els) => els.map((e) => e.getAttribute('xlink:href') ?? e.getAttribute('href')));
 		expect(hrefs.length, who).toBeGreaterThan(8);
 		expect(hrefs.filter((h) => !h.startsWith('/assets/bootstrap-icons.svg#')), who).toEqual([]);
-		// The toolbar's icons are drawn: every action button of the toolbar has an icon with a size.
+		// The bar's icons are drawn: every one has a size.
 		const boxes = await page
-			.locator('.toolbar-edge-toolbar svg.bi')
+			.locator('.bar svg:visible')
 			.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-		expect(boxes.length, who).toBeGreaterThan(5);
+		expect(boxes.length, who).toBeGreaterThan(4);
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The component library draws its own marks; the chat panel's Send is from the sprite
 	await host.getByRole('button', { name: 'Close', exact: true }).first().click();
-	await host.getByRole('button', { name: /^Chat/ }).click();
-	await expect(host.locator('.chat-panel use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#send');
+	await openPanel(host, 'chat');
+	await expect(host.getByRole('region', { name: 'Chat', exact: true }).locator('use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#send');
 });
 
 /** A portal toast, pushed as the Portal's own code pushes one (the form's errors are told at its fields). @param {import('@playwright/test').Page} page */
@@ -117,10 +117,10 @@ test('the portal paints its own background, so its text is readable on any host 
 });
 
 for (const width of [1100, 375]) {
-	test(`the 3D dice have the whole portal under the toolbar, at ${width} px`, async ({ participant, app }) => {
+	test(`the 3D dice have the whole board, at ${width} px`, async ({ participant, app }) => {
 		const host = await participant('host', { viewport: { width, height: 800 } });
 		await createSession(host, app.url, 'Dana', 'Dice size');
-		await host.getByRole('button', { name: width < 600 ? 'Dice' : 'Roll dice', exact: true }).click();
+		await openPanel(host, 'dice');
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		const boxes = () =>
 			host.evaluate(() => {
@@ -134,14 +134,12 @@ for (const width of [1100, 375]) {
 					// The box is sized from its container when the roll starts.
 					fits: !!canvas && Math.abs(canvas.width - (layer.right - layer.left)) < 3 && Math.abs(canvas.height - (layer.bottom - layer.top)) < 3,
 					layer,
-					portal: edges('.portal-container:not(body)'),
-					toolbar: edges('.toolbar-root')
+					board: edges('.editor-container')
 				};
 			});
 		await expect.poll(async () => (await boxes()).fits).toBe(true);
-		const { layer, portal, toolbar } = await boxes();
-		expect({ left: layer.left, right: layer.right, bottom: layer.bottom }).toEqual({ left: portal.left, right: portal.right, bottom: portal.bottom });
-		expect(layer.top).toBeGreaterThanOrEqual(toolbar.bottom);
+		const { layer, board } = await boxes();
+		expect(layer).toEqual(board);
 		expect(layer.bottom - layer.top).toBeGreaterThan(600);
 	});
 }

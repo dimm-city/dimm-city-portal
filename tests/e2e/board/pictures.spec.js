@@ -1,16 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	PNG_1PX,
 	createSession,
 	hubLog,
 	inApp,
-	joinSession,
+	inScenes,
+	joinWithoutToken,
 	placeImage,
 	putTestPicture,
-	PNG_1PX,
 	rawPost,
-	toasts,
-	chooseEntry
+	toasts
 } from '../helpers/portal.js';
 
 // Pictures are files of the table (docs/spec.md, "Pictures"): what the host puts on the board as a picture of its own (js-draw's
@@ -47,7 +47,7 @@ test('a picture the host puts on the board as its own (Insert image, a paste) is
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Pictures');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 
 	// What js-draw's Insert image does: an image component of the picture as a data URL, added to the canvas. This one is a
 	// photograph-like noise of 1600 pixels a side, several megabytes as a PNG.
@@ -119,7 +119,7 @@ test('a picture this seat could not read is asked for again when it comes back',
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Pictures');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await failReads(ari);
 	expect(
 		(await rawPost(host, placeImage('map', await putTestPicture(host, PNG_1PX), 100, 100))).ok
@@ -155,12 +155,12 @@ test('a saved scene says how many pictures it could not write into the file', as
 	});
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		chooseEntry(host, 'Save scene')
+		inScenes(host, 'Save this scene to a file')
 	]);
 	const path = testInfo.outputPath('scene.json');
 	await download.saveAs(path);
 	expect(JSON.parse(await readFile(path, 'utf8')).elements).toEqual([]);
 	await expect
 		.poll(async () => (await toasts(host)).map((t) => t.text ?? t).join('\n'))
-		.toMatch(/^Board saved, but 1 picture is missing from the file\.$/m);
+		.toMatch(/^Scene saved, but 1 picture is missing from the file\.$/m);
 });

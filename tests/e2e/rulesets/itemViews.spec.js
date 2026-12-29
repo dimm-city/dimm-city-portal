@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { state } from '../helpers/portal.js';
+import { openPanel, state } from '../helpers/portal.js';
 import { testRuleSet } from '../../server/testRuleSet.js';
 
 // An item of a type the rule set gives a view for is drawn through it (docs/rulesets.md, "Views"): its fields by path, its picture as a
@@ -65,7 +65,7 @@ test('an item with a view shows its fields and its picture to a seat in its audi
 	const ana = await enter('ana');
 	const bo = await enter('bo');
 
-	await ana.getByText('Items (1)', { exact: true }).click();
+	await openPanel(ana, 'items');
 	const item = ana.locator('[data-item="h1"]');
 	await expect(item.locator('strong')).toHaveText('The Key');
 	await expect(item.getByText('Kind')).toBeVisible();
@@ -113,7 +113,7 @@ test.describe('a view whose fields share a label', () => {
 			`${app.url}/?mode=join&session=${room}#seat=ana&secret=${encodeURIComponent(invite.secret)}`
 		);
 		await expect.poll(async () => (await state(ana)).inSession).toBe(true);
-		await ana.getByText('Items (1)', { exact: true }).click();
+		await openPanel(ana, 'items');
 		const shown = ana.locator('[data-item="n1"]');
 		await expect(shown.locator('dd')).toHaveText(['First', 'Second']);
 	});

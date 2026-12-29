@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, drawStroke, elements, expectSameCanvas, inApp, joinSession, state, toasts, chooseEntry } from '../helpers/portal.js';
+import { chooseEntry, createSession, drawStroke, elements, expectSameCanvas, inApp, joinWithoutToken, state, toasts } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -32,7 +32,7 @@ async function table(participant, app) {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await expect.poll(async () => (await state(host)).players.length).toBe(1);
 	await built(host);
 	await built(ari);

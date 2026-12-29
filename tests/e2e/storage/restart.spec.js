@@ -8,7 +8,7 @@ import {
 	elements,
 	expectSameCanvas,
 	inApp,
-	joinSession,
+	joinWithoutToken,
 	placeToken,
 	state,
 	toasts
@@ -29,8 +29,8 @@ async function table(participant, app) {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, 'Bo');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, 'Bo');
 	return { host, ari, bo, id };
 }
 

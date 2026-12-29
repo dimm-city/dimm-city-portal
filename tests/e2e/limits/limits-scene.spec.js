@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elementsOfKind, inApp, joinSession, toasts, chooseEntry } from '../helpers/portal.js';
+import { createSession, elementsOfKind, inApp, joinSession, toasts, inScenes } from '../helpers/portal.js';
 
 // The scene's strokes: each player's own token is placed on the scene too (M16).
 const strokesOf = async (page) => (await elementsOfKind(page, 'Stroke')).length;
@@ -27,26 +27,26 @@ test('a scene of 500 elements and 1,000 fog operations loads in full, for the ho
 	const load = async () => {
 		const [chooser] = await Promise.all([
 			host.waitForEvent('filechooser'),
-			chooseEntry(host, 'Load scene')
+			inScenes(host, 'Open a scene file')
 		]);
 		await chooser.setFiles(file);
 	};
 	const fogList = (page) => inApp(page, ({ m, g }) => g(m.fog));
-	const loaded = async (page, text) => (await toasts(page)).filter((t) => t === text).length;
-	const done = 'Scene loaded.';
+	const scenes = () => inApp(host, ({ m, g }) => g(m.scenes).map((s) => s.name));
 	await load();
 	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(500);
 	await expect.poll(async () => (await fogList(ari)).length).toBe(1000);
 	expect(await fogList(ari)).toEqual(fog);
-	await expect.poll(() => loaded(host, done)).toBe(1);
-	// The host picked the wrong scene, or loads it again at once: two loads in a row are normal use.
+	expect(await scenes()).toEqual(['Big map']);
+	// The host picked the wrong scene, or opens it again at once: two in a row are normal use. The second is a scene of its own.
 	await load();
-	await expect.poll(() => loaded(host, done), { timeout: 60_000 }).toBe(2);
-	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(1000);
-	expect(await fogList(ari)).toEqual(fog);
+	await expect.poll(scenes).toEqual(['Big map', 'Big map']);
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.canvasCurrent))).toBe(true);
+	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(500);
+	await expect.poll(() => fogList(ari)).toEqual(fog);
 	expect((await toasts(host)).filter((t) => /too many/i.test(t))).toEqual([]);
 	const late = await participant('late');
 	await joinSession(late, app.url, id, 'Cy');
-	await expect.poll(async () => await strokesOf(late), { timeout: 30_000 }).toBe(1000);
+	await expect.poll(async () => await strokesOf(late), { timeout: 30_000 }).toBe(500);
 	expect(await toasts(late)).toEqual([]);
 });

@@ -9,7 +9,8 @@ import {
 	state,
 	toasts,
 	chooseEntry,
-	openCharacters
+	openPanel,
+	barButton
 } from '../helpers/portal.js';
 import { renderAreaSelector } from '../helpers/selectors.js';
 
@@ -18,15 +19,13 @@ const TEXT = "don't <b>x</b> & more";
 const chatButton = (page) => page.getByRole('button', { name: /^Chat(, \d+ unread)?$/ });
 const textbox = (page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const log = (page) => page.getByRole('log', { name: 'Chat messages' });
-const unread = (page) => page.locator('.toolbar-edge-toolbar .has-unread');
+const unread = (page) => page.locator('.bar .unread');
 /** Whether the dot of the unread mark is painted (the class alone is not the mark). */
 const dotPainted = (page) =>
-	unread(page)
-		.locator('.toolbar-icon')
-		.evaluate((el) => {
-			const after = getComputedStyle(el, '::after');
-			return after.content !== 'none' && parseFloat(after.width) > 0 && after.backgroundColor !== 'rgba(0, 0, 0, 0)';
-		});
+	unread(page).evaluate((el) => {
+		const after = getComputedStyle(el, '::after');
+		return after.content !== 'none' && parseFloat(after.width) > 0 && after.backgroundColor !== 'rgba(0, 0, 0, 0)';
+	});
 
 async function openChat(page) {
 	await chatButton(page).click();
@@ -228,7 +227,7 @@ test('after the session ends, a new one in the same page has an empty chat that 
 
 for (const role of ['host', 'player']) {
 	for (const width of [1100, 375]) {
-		test(`with the panel open at ${width} px, every ${role} toolbar button and the dice menu still work`, async ({
+		test(`with the panel open at ${width} px, every button of the ${role}’s bar and the dice still work`, async ({
 			participant,
 			app
 		}) => {
@@ -244,29 +243,25 @@ for (const role of ['host', 'player']) {
 			await expect(log(page).locator('p')).toHaveText(['hello']);
 
 			// A trial click stops before pressing, after checking that nothing else is on top of the button.
-			const buttons = page.locator('.toolbar-edge-toolbar [role="button"], [data-tab]');
-			const visible = [];
-			for (let i = 0; i < (await buttons.count()); i++) if (await buttons.nth(i).isVisible()) visible.push(i);
-			expect(visible.length).toBeGreaterThanOrEqual(4);
-			for (const i of visible) await buttons.nth(i).click({ trial: true });
-			// On a phone the secondary entries stand in More
-			const more = page.getByRole('button', { name: 'More', exact: true });
-			if (width < 600) await more.click({ trial: true });
+			const buttons = page.locator('.bar button:enabled, [data-tab]').filter({ visible: true });
+			const count = await buttons.count();
+			expect(count).toBeGreaterThanOrEqual(4);
+			for (let i = 0; i < count; i++) await buttons.nth(i).click({ trial: true });
 
-			// The dice menu opens above the panel (on a phone in its place) and its choices can be pressed.
+			// The dice open in the panel's place and can be rolled.
+			await openPanel(page, 'dice');
 			await recordDiceButtons(page);
-			await page.getByRole('button', { name: width < 600 ? 'Dice' : 'Roll dice', exact: true }).click();
 			await page.getByRole('button', { name: '1d20', exact: true }).click();
 			if (width < 600) {
-				// The panel makes way for the dice: opened again it lists the roll
-				await expect(page.locator('.dice-menu')).toHaveCount(0);
-				await page.getByRole('button', { name: 'Dice', exact: true }).click();
+				// On a phone the panel makes way for the dice: opened again it lists the roll
+				await expect(page.locator('.dice-menu')).toBeHidden();
+				await openPanel(page, 'dice');
 				await expect(page.getByRole('list', { name: 'Recent rolls' }).locator('.empty')).toHaveCount(0, { timeout: 45_000 });
 			} else await expect.poll(async () => (await diceButtonChanges(page)).some((c) => c.disabled)).toBe(true);
 
 			if (role === 'host') {
 				// A dialog is over the panel.
-				await chooseEntry(page, 'Players');
+				await barButton(page, 'Players').click();
 				await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).first().click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}
@@ -286,7 +281,7 @@ test('keyboard only: open the panel, type, send, close; the canvas shortcuts sta
 	await host.locator(renderAreaSelector).focus();
 	await host.keyboard.press('4');
 	await expect.poll(tool).not.toBe(first);
-	await host.keyboard.press('1');
+	await host.keyboard.press('3');
 	await expect.poll(tool).toBe(first);
 
 	await chatButton(host).focus();
@@ -301,7 +296,7 @@ test('keyboard only: open the panel, type, send, close; the canvas shortcuts sta
 	expect(await tool()).toBe(first);
 
 	await host.keyboard.press('Escape');
-	await expect(textbox(host)).toHaveCount(0);
+	await expect(textbox(host)).toBeHidden();
 	await expect(chatButton(host)).toBeFocused();
 });
 
@@ -332,24 +327,24 @@ test('in the light scheme the chat\'s time and its empty note have the muted col
 	const colour = (selector) => host.locator(selector).first().evaluate((e) => getComputedStyle(e).color);
 	// Light look (the core's paper): --dc-text-body is #1e1d1c, --dc-text-muted is #534940.
 	await expect(log(host).locator('.empty')).toHaveText('No messages yet.');
-	expect(await colour('.chat-panel .empty')).toBe('rgb(83, 73, 64)');
+	expect(await colour('.side-panel:visible .empty')).toBe('rgb(83, 73, 64)');
 	await say(host, 'hello');
 	await expect(log(host).locator('time')).toHaveCount(1);
-	expect(await colour('.chat-panel time')).toBe('rgb(83, 73, 64)');
-	expect(await colour('.chat-panel p')).toBe('rgb(30, 29, 28)');
+	expect(await colour('.side-panel:visible time')).toBe('rgb(83, 73, 64)');
+	expect(await colour('.side-panel:visible p')).toBe('rgb(30, 29, 28)');
 });
 
 test('in the dark scheme the muted text of the dice menu and of the chat is the core neon muted text, #a0a0a0', async ({ participant, app }) => {
 	const host = await participant('host', { colorScheme: 'dark' });
 	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(host, 'dice');
 	await expect(host.locator('.dice-menu .rolls .empty')).toHaveText('No rolls yet.');
 	expect(await host.locator('.dice-menu .rolls .empty').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
 	await host.keyboard.press('Escape');
 	await chatButton(host).click();
 	await say(host, 'hello');
 	await expect(log(host).locator('time')).toHaveCount(1);
-	expect(await host.locator('.chat-panel time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
+	expect(await log(host).locator('time').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(160, 160, 160)');
 });
 
 test('a message while the panel is closed is announced, as text, and only then', async ({ participant, app }) => {
@@ -430,13 +425,13 @@ test('on a phone the chat opened over an open Characters panel can be typed in a
 	await page.goto(`${app.url}/?mode=join&session=${room}#seat=ana&secret=${encodeURIComponent(invite.secret)}`);
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
 
-	await openCharacters(page);
+	await openPanel(page, 'characters');
 	await openChat(page);
 	// Nothing stands over the chat: the box takes a click and the text, and Close chat closes it.
 	await textbox(page).click({ timeout: 5000 });
 	await say(page, 'hello from a phone');
 	await expect(log(page).locator('p')).toHaveText(['hello from a phone']);
 	await page.getByRole('button', { name: 'Close chat' }).click({ timeout: 5000 });
-	await expect(textbox(page)).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Characters' })).toBeVisible();
+	await expect(textbox(page)).toBeHidden();
+	await expect(page.locator('.tab-bar').getByRole('button', { name: 'Characters' })).toBeVisible();
 });

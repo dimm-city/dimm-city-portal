@@ -2,19 +2,19 @@ import { writeFileSync } from 'node:fs';
 import { io as connectClient } from 'socket.io-client';
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	PNG_1PX,
 	createSession,
 	drag,
 	drawStroke,
 	expectSameCanvas,
 	inApp,
-	PNG_1PX,
-	putTestPicture,
-	joinSession,
+	inScenes,
+	joinWithoutToken,
 	placeToken,
+	putTestPicture,
 	state,
 	toasts,
-	tokenScreenPoint,
-	chooseEntry
+	tokenScreenPoint
 } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import { selectionBodySelector } from '../helpers/selectors.js';
@@ -77,8 +77,8 @@ async function table(participant, app) {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, 'Bo');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, 'Bo');
 	return { host, ari, bo, id };
 }
 
@@ -106,13 +106,13 @@ test('after a compaction a late joiner and a reloading player have exactly the h
 	expect(retained).toBeLessThan(total - 15);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await bo.reload();
 	await expect.poll(async () => (await state(bo)).inSession).toBe(true);
 	const same = await expectSameStack([host, ari, bo, late]);
 	expect(same).toHaveLength(32);
 	expect(await toasts(late)).toEqual([]);
-	expect((await toasts(bo)).filter((t) => /updated while you were away|undone/.test(t))).toEqual([]);
+	expect((await toasts(bo)).filter((t) => /undone/.test(t))).toEqual([]);
 });
 
 
@@ -129,10 +129,10 @@ async function bareHost(app, page) {
 		transports: ['websocket'],
 		auth: { sessionId, playerId: player.id, secret: credentials.secret }
 	});
-	const { sitting, generation } = await new Promise((resolve) => socket.once('sessionJoined', resolve));
+	const { sitting, generation, sceneId } = await new Promise((resolve) => socket.once('sessionJoined', resolve));
 	let seq = 0;
 	return {
-		post: (data) => socket.emitWithAck('postCommand', { data, clientId: 'bare', seq: ++seq, sitting, generation }),
+		post: (data) => socket.emitWithAck('postCommand', { data, clientId: 'bare', seq: ++seq, sitting, generation, sceneId }),
 		/** `n` strokes, each its own command; ids are `${prefix}-${i}`. */
 		async strokes(prefix, n) {
 			for (let i = 0; i < n; i++) {
@@ -166,8 +166,8 @@ const textElement = (id, text) => ({
 
 /** A tool by what only it has; `ed.toolController.getPrimaryTools()` is in the order of the number keys. */
 const useTool = (page, key) => inApp(page, ({ ed }) => ed.focus()).then(() => page.keyboard.press(key));
-const SELECT = '5';
-const TEXT = '6';
+const SELECT = '3';
+const TEXT = '4';
 
 /** The hub has a snapshot (or still has none) for this long, to tell "not yet" from "never". */
 async function staysWithout(page, ms = 2500) {
@@ -217,7 +217,7 @@ test('a compaction that falls due while the host has a text open waits; when the
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	const same = await expectSameStack([host, ari, late]);
 	expect(same.filter((e) => e.data.includes('hello there'))).toHaveLength(1);
 	bare.close();
@@ -241,7 +241,7 @@ test('a compaction that falls due while a text is open does not take the text fr
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	const same = await expectSameStack([host, ari, late]);
 	expect(same.map((e) => e.id)).toContain('words');
 	bare.close();
@@ -267,7 +267,7 @@ test('emptying an existing text removes it for everyone, and a compaction after 
 	await bare.strokes('b', 21);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	const same = await expectSameStack([host, ari, late]);
 	expect(same).toHaveLength(21);
 	expect(same.map((e) => e.id)).not.toContain('words');
@@ -306,8 +306,7 @@ test('a compaction that falls due while the host drags a selection waits for the
 	await expect.poll(async () => (await stack(host)).length).toBe(22);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
-	// No scene is loaded, so nobody is given a token (M16): the 22 strokes alone
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	const same = await expectSameStack([host, ari, late]);
 	expect(same).toHaveLength(22);
 	bare.close();
@@ -339,7 +338,7 @@ test('the host undoes strokes drawn before a compaction, and a second compaction
 	// The thirty undos are thirty more commands: a second compaction.
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 20_000 }).toBeGreaterThan(first);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	expect(await expectSameStack([host, ari, bo, late])).toHaveLength(2);
 	// ...and redo brings them back for everyone, ids and all.
 	for (let n = 0; n < 30; n++) await host.keyboard.press('Control+Shift+z');
@@ -355,6 +354,7 @@ test('a player who was offline across a compaction comes back, is rebuilt and ma
 	await expectSameStack([host, ari, bo]);
 	const connectedOf = async (page, name) => (await state(page)).players.find((p) => p.name === name)?.connected;
 
+	for (const page of [ari, bo]) await inApp(page, ({ ed }) => (ed.__marker = 'same editor'));
 	await ari.context().setOffline(true);
 	await inApp(ari, ({ m }) => m.socket.io.engine.close());
 	await expect.poll(() => connectedOf(host, 'Ari')).toBe(false);
@@ -366,8 +366,9 @@ test('a player who was offline across a compaction comes back, is rebuilt and ma
 	await ari.context().setOffline(false);
 	await expect.poll(() => connectedOf(host, 'Ari'), { timeout: 20_000 }).toBe(true);
 	await expectSameStack([host, ari, bo]);
-	expect(await toasts(ari)).toContain('The board was updated while you were away.');
-	expect(await toasts(bo)).not.toContain('The board was updated while you were away.');
+	// Ari's board was built again from the snapshot, which is nothing to tell them; Bo's was not
+	expect(await inApp(ari, ({ ed }) => ed.__marker ?? null)).toBeNull();
+	expect(await inApp(bo, ({ ed }) => ed.__marker ?? null)).toBe('same editor');
 	expect(await stack(ari)).toHaveLength(29);
 	// The seat still works: Ari moves their token and everyone sees it.
 	await nudge(ari, 40, 20);
@@ -392,9 +393,13 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	app
 }, testInfo) => {
 	const { host, ari, id } = await table(participant, app);
+	// Drawn and wiped away again: 20 commands, and an empty board, which is what a scene file is opened on
 	const bare = await bareHost(app, host);
-	await bare.strokes('b', 19);
-	await expect.poll(async () => (await hubState(host)).retained).toBe(19);
+	await bare.strokes('b', 10);
+	for (const elem of await inApp(host, ({ ed }) => ed.image.getAllElements().map((e) => e.serialize())))
+		expect((await bare.post({ commandType: 'erase', data: [elem] })).ok).toBe(true);
+	await expect.poll(async () => (await stack(host)).length).toBe(0);
+	await expect.poll(async () => (await hubState(host)).retained).toBe(20);
 
 	// Three elements of about 160 KB each: every one is its own group on the way to the hub.
 	const big = (n) => ({
@@ -408,17 +413,17 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [big(1), big(2), big(3)] }));
 	// Each answer comes a second and a half late, so the groups are well apart, and the hub passes 20 commands with the first.
 	const delay = delayPosts(app, (await state(host)).player.id, 1500);
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), inScenes(host, 'Open a scene file')]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await hubState(host)).retained, { timeout: 10_000 }).toBeGreaterThan(19);
+	await expect.poll(async () => (await hubState(host)).retained, { timeout: 10_000 }).toBeGreaterThan(20);
 	await expect.poll(() => inApp(host, ({ g, m }) => g(m.snapshotWanted))).toBe(true);
 	// Half way: the hub has the first group, this canvas not the last.
-	expect((await stack(host)).length).toBeLessThan(19 + 3);
+	expect((await stack(host)).length).toBeLessThan(3);
 	// Until the load has finished no snapshot is taken (the snapshot is read first: if it exists, the load is over by now).
 	let looks = 0;
 	for (;;) {
 		const { uptoId } = await hubState(host);
-		const loaded = (await toasts(host)).includes('Scene loaded.');
+		const loaded = (await stack(host)).length === 3;
 		if (uptoId > 0) expect(loaded).toBe(true);
 		if (loaded) break;
 		looks++;
@@ -428,11 +433,9 @@ test('a compaction that falls due while a scene loads in several groups waits fo
 	delay.ms = 0;
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
-	// 19 strokes and the scene's 3, with Ari's, Bo's and Cy's tokens, which each places on the loaded scene (M16)
-	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(25);
-	const same = await expectSameStack([host, ari, late]);
-	expect(same).toHaveLength(25);
+	await joinWithoutToken(late, app.url, id, 'Cy');
+	await expect.poll(async () => (await stack(late)).length, { timeout: 30_000 }).toBe(3);
+	await expectSameStack([host, ari, late]);
 	bare.close();
 });
 
@@ -474,7 +477,7 @@ test('a compaction that falls due while js-draw is still applying a chunked comm
 	expect(looks).toBeGreaterThan(3);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(20);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	expect(await expectSameStack([host, ari, late])).toHaveLength(320);
 	bare.close();
 });
@@ -512,7 +515,7 @@ test('a change the hub refused and the editor has not taken back yet is not part
 	await expect.poll(async () => (await toasts(host)).some((t) => / undone\.$/.test(t)), { timeout: 15_000 }).toBe(true);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 15_000 }).toBeGreaterThan(19);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	const same = await expectSameStack([host, ari, late]);
 	expect(same.map((e) => e.id)).toContain('after');
 	expect(same.map((e) => e.id)).not.toContain('deep');
@@ -545,7 +548,7 @@ test('the state of js-draw that decides whether the canvas is quiet is where thi
 	await host.mouse.move(300, 300);
 	await host.mouse.down();
 	await host.mouse.move(350, 340, { steps: 4 });
-	expect(await read()).toMatchObject({ pointers: 1, activeTool: expect.stringMatching(/Pen/) });
+	expect(await read()).toMatchObject({ pointers: 1, activeTool: 'Selection' });
 	await host.mouse.up();
 	await expect.poll(read).toMatchObject({ pointers: 0, activeTool: null });
 
@@ -581,7 +584,7 @@ test('two host tabs both want the snapshot: one wins, nobody is told anything, a
 	await expect.poll(() => inApp(tab, ({ g, m }) => g(m.snapshotWanted)), { timeout: 45_000 }).toBe(false);
 	await expect.poll(() => inApp(host, ({ g, m }) => g(m.snapshotWanted)), { timeout: 45_000 }).toBe(false);
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	expect(await expectSameStack([host, tab, ari, late])).toHaveLength(24);
 	// Only the joins are told, and the first tab that its seat is open in the second (Minor 17): nothing of the snapshot
 	expect((await toasts(host)).filter((t) => !/ joined\.$/.test(t))).toEqual([
@@ -732,7 +735,6 @@ test('a player connected throughout a compaction whose own move is the last comm
 	await expectSameCanvas([host, ari], 20);
 	await inApp(ari, ({ ed }) => (ed.__marker = 'same editor'));
 	await blip(ari, host);
-	expect((await toasts(ari)).filter((t) => /updated while you were away/.test(t))).toEqual([]);
 	expect(await inApp(ari, ({ ed }) => ed.__marker ?? null)).toBe('same editor');
 	bare.close();
 });
@@ -773,7 +775,7 @@ test('a snapshot of more than one page is read page by page', async ({ participa
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 30_000 }).toBeGreaterThan(20);
 	const pages = countRequests(app, 'snapshotPage');
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expect.poll(() => inApp(late, ({ g, m }) => g(m.canvasCurrent)), { timeout: 30_000 }).toBe(true);
 	expect(pages.n).toBeGreaterThanOrEqual(2);
 	await expectSameCanvas([host, ari, late], 21);
@@ -799,14 +801,13 @@ test('a compaction between two pages of the snapshot a late joiner reads: the jo
 		})
 	);
 	const late = await participant('late');
-	const joining = joinSession(late, app.url, id, 'Cy');
+	const joining = joinWithoutToken(late, app.url, id, 'Cy');
 	await expect.poll(() => held.n, { timeout: 20_000 }).toBe(1);
 	await bare.strokes('c', 22);
 	await expect.poll(async () => (await hubState(host)).uptoId, { timeout: 30_000 }).toBeGreaterThan(first);
 	await joining;
 	await expect.poll(() => inApp(late, ({ g, m }) => g(m.canvasCurrent)), { timeout: 30_000 }).toBe(true);
 	await expectSameCanvas([host, ari, late], 43);
-	expect((await toasts(late)).filter((t) => /updated while you were away/.test(t))).toHaveLength(1);
 	// The first read, which went on with the mixed pages, would have asked for what comes after the first snapshot. A
 	// reconnect cannot add to this: it asks from the watermark, which is never the first snapshot's id here.
 	expect(held.stale).toBe(0);

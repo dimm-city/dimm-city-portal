@@ -1,15 +1,13 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems, chooseEntry } from '../helpers/portal.js';
+import { barButton, chooseEntry, chooseTool, createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems, openPanel } from '../helpers/portal.js';
 
 test('at 375 px wide a player still has the dice, as a tab', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await expect(ari.getByRole('button', { name: 'Dice', exact: true })).toBeVisible();
-	// Leave table stands in More on a phone (toolbar-phone.spec.js)
-	await expect(ari.getByRole('button', { name: 'More', exact: true })).toBeVisible();
-	await expect(ari.getByRole('button', { name: 'Player token' })).toBeVisible();
+	await expect(ari.locator('.tab-bar').getByRole('button', { name: 'Roll dice' })).toBeVisible();
+	for (const name of ['Player token', 'Players', 'Table']) await expect(barButton(ari, name)).toBeVisible();
 });
 
 /** The form is on the page, and nothing runs past the window. */
@@ -18,14 +16,14 @@ async function expectFormFits(page, heading) {
 	expect((await layoutProblems(page)).problems).toEqual([]);
 }
 
-/** In a session: nothing runs past the window, and every toolbar button is in it and uncovered. */
+/** In a session: nothing runs past the window, and every button of the bar is in it and uncovered. */
 async function expectFits(page) {
 	const { problems, buttons } = await layoutProblems(page);
 	expect(problems).toEqual([]);
 	expect(buttons).toBeGreaterThanOrEqual(4);
 }
 
-for (const width of [375, 700, 1100, 1280]) {
+for (const width of [320, 375, 700, 1030, 1280]) {
 	test(`at ${width} px nothing runs past the window, on the form and in a session, host and player`, async ({
 		participant,
 		app
@@ -56,8 +54,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await joinSession(ari, app.url, id, name);
 
 	// The player list: the entry is inside its box, and the whole name is in it.
-	// The toolbar button has no name at this width, so the store opens the list.
-	await inApp(ari, ({ m }) => m.showPlayerList.set(true));
+	await barButton(ari, 'Players').click();
 	const entry = ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem').filter({ hasText: name });
 	await expect(entry).toBeVisible();
 	const listed = await entry.evaluate((li) => ({
@@ -70,7 +67,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await ari.keyboard.press('Escape');
 
 	// A roll: the message is inside the window and carries the whole name, and so does the list of rolls.
-	await ari.getByRole('button', { name: 'Dice', exact: true }).click();
+	await openPanel(ari, 'dice');
 	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
 	const toastFit = () =>
 		ari.evaluate((n) => {
@@ -97,7 +94,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 		)
 		.toBe('fits');
 
-	await ari.getByRole('button', { name: 'Dice', exact: true }).click();
+	await openPanel(ari, 'dice');
 	const rolls = ari.getByRole('list', { name: 'Recent rolls' });
 	const row = rolls.locator('li', { hasText: name });
 	await expect(row).toBeVisible();
@@ -128,7 +125,7 @@ test('the dialog opens with the library\'s own entrance, and the page asks for n
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
-	await chooseEntry(host, 'Players');
+	await barButton(host, 'Players').click();
 	await expect(host.locator('dialog[open]')).toBeVisible();
 	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
@@ -165,14 +162,14 @@ test('a name of 60 characters without a space wraps in the chat panel', async ({
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, name);
-	await ari.getByRole('button', { name: /^Chat/ }).click();
+	await openPanel(ari, 'chat');
 	await ari.getByRole('textbox', { name: 'Message', exact: true }).fill('hello');
 	await ari.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
 	const who = ari.getByRole('log', { name: 'Chat messages' }).locator('.who');
 	await expect(who).toHaveText(name);
 	const fit = await who.evaluate((e) => {
 		const list = e.closest('ol');
-		const panel = e.closest('.chat-panel');
+		const panel = e.closest('.side-panel');
 		return {
 			right: Math.round(e.getBoundingClientRect().right),
 			panel: Math.round(panel.getBoundingClientRect().right),
@@ -233,14 +230,15 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 
 	await createSession(page, app.url, 'Dana', 'Friday Game');
 	expect(await pageWidth(page)).toBe(375);
-	await page.getByRole('button', { name: 'Dice', exact: true }).click();
+	await openPanel(page, 'dice');
 	await expect(page.locator('.dice-menu')).toBeVisible();
 	expect(await pageWidth(page)).toBe(375);
 	const menu = await page.locator('.dice-menu').boundingBox();
 	expect(menu.x).toBeGreaterThanOrEqual(0);
 	expect(menu.x + menu.width).toBeLessThanOrEqual(375);
 
-	await inApp(page, ({ m }) => m.showPlayerList.set(true));
+	await page.keyboard.press('Escape');
+	await barButton(page, 'Players').click();
 	const dialog = page.locator('dialog[open]');
 	await expect(dialog).toBeVisible();
 	const box = await dialog.boundingBox();
@@ -260,9 +258,11 @@ const focusState = (page) =>
 		const s = getComputedStyle(el);
 		const outline = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0;
 		const marks = !!host && getComputedStyle(host, '::after').content !== 'none';
-		const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dc-focus-room'));
 		const r = (host ?? el).getBoundingClientRect();
-		const box = { l: r.left - room, t: r.top - room, r: r.right + room, b: r.bottom + room };
+		// How far the marks stand out of the box: in the bar they are inside it
+		const frame = getComputedStyle(host ?? el, '::after');
+		const out = Math.max(...[frame.top, frame.right, frame.bottom, frame.left].map((edge) => -parseFloat(edge)));
+		const box = { l: r.left - out, t: r.top - out, r: r.right + out, b: r.bottom + out };
 		const clipped = [];
 		if (box.l < 0 || box.t < 0 || box.r > innerWidth) clipped.push('window');
 		for (let a = (host ?? el).parentElement; a; a = a.parentElement) {
@@ -279,7 +279,7 @@ const focusState = (page) =>
 	});
 
 for (const width of [375, 1440]) {
-	test(`at ${width} px keyboard focus shows the target marks, unclipped, and never an outline: the form and the toolbar`, async ({
+	test(`at ${width} px keyboard focus shows the target marks, unclipped, and never an outline: the form and the bar`, async ({
 		participant,
 		app
 	}) => {
@@ -295,8 +295,7 @@ for (const width of [375, 1440]) {
 			await page.keyboard.press('Tab');
 		}
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		// The first button shown: on a phone the first ones stand in More
-		await page.locator('.toolbar-button:visible').first().focus();
+		await page.locator('.bar button').first().focus();
 		await page.keyboard.press('Tab');
 		await page.keyboard.press('Shift+Tab');
 		for (let i = 0; i < 10; i++) {
@@ -357,8 +356,7 @@ test('the canvas is one Tab stop with the marks, and its keys still reach the ed
 	expect((await stop()).inCanvas).toBe(false);
 
 	// The text tool: choose it, click the canvas, type, Enter
-	await page.locator('.toolbar-internalWidgetId--text-tool-widget .toolbar-button').click();
-	await expect(page.getByRole('switch', { name: 'Text' })).toHaveAttribute('aria-checked', 'true');
+	await chooseTool(page, 'Text');
 	await page.mouse.click(box.x + 400, box.y + 300);
 	await expect(page.getByRole('textbox', { name: 'Text to insert' })).toBeFocused();
 	await page.keyboard.type('Hello table');
@@ -367,24 +365,18 @@ test('the canvas is one Tab stop with the marks, and its keys still reach the ed
 });
 
 for (const width of [375, 1440]) {
-	test(`at ${width} px and twice the text size a toolbar button's name opens under the toolbar, inside the window`, async ({
-		participant,
-		app
-	}) => {
+	test(`at ${width} px and twice the text size a button's name opens under the bar's line, inside the window`, async ({ participant, app }) => {
 		const page = await participant('names', { viewport: { width, height: 800 } });
 		await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		// js-draw thinks a row that runs past its box scrolls, and then moves the names and the buttons
-		await expect(page.locator('.toolbar-tool-row')).not.toHaveClass(/has-scroll/);
-		const toolbarBottom = (await page.locator('.toolbar-root').boundingBox()).y + (await page.locator('.toolbar-root').boundingBox()).height;
-		// On a phone Fit to window stands in More
-		for (const name of [width > 600 ? 'Fit to window' : 'Undo', 'Eraser']) {
-			const button = page.getByRole('button', { name, exact: true });
+		// The first and the last of the bar, where a name could run out of the window
+		for (const name of ['Pan', 'Eraser', 'Players']) {
+			const button = barButton(page, name);
 			await button.hover();
-			const label = button.locator('label');
-			await expect.poll(() => label.evaluate((l) => parseFloat(getComputedStyle(l).opacity))).toBeGreaterThan(0.5);
-			const box = await label.boundingBox();
-			expect(box.y, name).toBeGreaterThanOrEqual(toolbarBottom);
+			const label = button.getByText(name, { exact: true });
+			await expect(label).toBeVisible();
+			const [box, square] = [await label.boundingBox(), await button.boundingBox()];
+			expect(box.y, name).toBeGreaterThanOrEqual(square.y + square.height);
 			expect(box.x, name).toBeGreaterThanOrEqual(0);
 			expect(box.x + box.width, name).toBeLessThanOrEqual(width);
 		}
@@ -397,9 +389,7 @@ for (const text of [1, 2]) {
 		const page = await participant('ask', { viewport: { width: 375, height: 700 }, manualConfirm: true });
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		// At 375 px End session stands in More
-		await page.getByRole('button', { name: 'More', exact: true }).click();
-		await page.getByRole('menuitem', { name: 'End session' }).click();
+		await chooseEntry(page, 'End session');
 		const body = page.locator('dialog[open] .dcg-dialog__body');
 		await expect(body).toBeVisible();
 		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));
@@ -416,72 +406,38 @@ for (const [width, text] of [[320, 1], [320, 2], [360, 1], [360, 2]]) {
 		const page = await participant('undo', { viewport: { width, height: 700 } });
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		const undo = page.getByRole('button', { name: 'Undo' });
-		await undo.focus();
+		// Undo is there to be pressed once something is drawn
+		await drawStroke(page, [[60, 450], [180, 480]]);
+		await barButton(page, 'Undo').focus();
 		await page.keyboard.press('Shift+Tab');
 		await page.keyboard.press('Tab');
 		expect(await focusState(page)).toMatchObject({ outline: false, marks: true, clipped: [] });
 	});
 }
 
-test('at 1440 px and twice the text size the dice and fog menus fit js-draw\'s panel', async ({ participant, app }) => {
-	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
-	await largeText(page);
-	await createSession(page, app.url, 'Dana', 'Friday Game');
-	for (const [button, menu] of [['Roll dice', '.dice-menu'], ['Fog of war', '.fog-menu']]) {
-		await page.getByRole('button', { name: button, exact: true }).click();
-		await expect(page.locator(menu)).toBeVisible();
-		const fits = await page.locator(menu).evaluate((m) => {
-			const panel = m.closest('.toolbar-edgemenu').getBoundingClientRect();
-			const r = m.getBoundingClientRect();
-			return r.left >= panel.left && r.right <= panel.right;
-		});
-		expect(fits, menu).toBe(true);
+test('at twice the text size a panel and a tool’s options fit: at 1440 px, and on a 320 px phone', async ({ participant, app }) => {
+	for (const width of [1440, 320]) {
+		const page = await participant(`options-${width}`, { viewport: { width, height: 800 } });
+		await largeText(page);
+		await createSession(page, app.url, 'Dana', 'Friday Game');
+		await openPanel(page, 'dice');
+		const outside = (selector) =>
+			page.locator(selector).filter({ visible: true }).evaluateAll((all) =>
+				all.flatMap((box) => [...box.querySelectorAll('button, input')]).filter((e) => {
+					// The options are one line that moves sideways on the phone
+					e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+					const r = e.getBoundingClientRect();
+					return r.width && (r.left < 0 || r.right > innerWidth);
+				}).length
+			);
+		expect(await outside('.side-panel'), `${width}: dice`).toBe(0);
 		await page.keyboard.press('Escape');
-		await expect(page.locator(menu)).toBeHidden();
+		for (const name of ['Pen', 'Text', 'Fog of war']) {
+			await chooseTool(page, name);
+			await expect(page.getByRole('group', { name, exact: true })).toBeVisible();
+			expect(await outside('.options'), `${width}: ${name}`).toBe(0);
+		}
 	}
-});
-
-test('on a 320 px phone at twice the text size the Pen menu opens under the toolbar and inside the window', async ({ participant, app }) => {
-	const page = await participant('pen', { viewport: { width: 320, height: 640 } });
-	await largeText(page);
-	await createSession(page, app.url, 'Dana', 'Friday Game');
-	await page.locator('.toolbar-button.has-dropdown').filter({ hasText: 'Pen 1' }).click();
-	const menu = page.locator('.toolbar-edgemenu');
-	await expect(menu).toBeVisible();
-	await page.waitForTimeout(500); // js-draw slides the menu in
-	const toolbarBottom = await page.locator('.toolbar-root').evaluate((t) => t.getBoundingClientRect().bottom);
-	const box = await menu.boundingBox();
-	expect(box.y).toBeGreaterThanOrEqual(toolbarBottom);
-	const outside = await menu.evaluate((m) =>
-		[...m.querySelectorAll('button, input, select')].filter((e) => e.offsetParent).filter((e) => {
-			const r = e.getBoundingClientRect();
-			return r.left < 0 || r.right > innerWidth;
-		}).length
-	);
-	expect(outside).toBe(0);
-	// It scrolls to its last control
-	await menu.evaluate((m) => (m.scrollTop = m.scrollHeight));
-	await expect(menu.locator('button').last()).toBeInViewport();
-});
-
-test('on a 1440 px window a tool’s menu opens under the toolbar, at the end where the tools are', async ({ participant, app }) => {
-	const page = await participant('menus', { viewport: { width: 1440, height: 900 } });
-	await createSession(page, app.url, 'Dana', 'Friday Game');
-	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
-	const menu = page.locator('.toolbar-edgemenu');
-	await expect(page.locator('.dice-menu')).toBeVisible();
-	const toolbarBottom = await page.locator('.toolbar-root').evaluate((t) => t.getBoundingClientRect().bottom);
-	await expect
-		.poll(async () => {
-			const box = await menu.boundingBox();
-			return box.y >= toolbarBottom && box.y < toolbarBottom + 40 && box.x + box.width > 1440 - 48;
-		})
-		.toBe(true);
-	// A mouse closes it with the tool's own button: the handle is for a finger
-	expect((await page.locator('.toolbar-edgemenu > button.drag-elem').boundingBox()).height).toBeLessThan(2);
-	await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
-	await expect(page.locator('.dice-menu')).toBeHidden();
 });
 
 test('the board fills the window after it was made larger, smaller, or turned', async ({ participant, app }) => {

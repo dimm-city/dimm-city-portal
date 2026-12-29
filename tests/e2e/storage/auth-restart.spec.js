@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts, chooseEntry } from '../helpers/portal.js';
+import { chooseEntry, createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts, withoutToken } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -16,6 +16,7 @@ const RESTARTED = 'The Portal restarted. Check that your last change is there.';
 
 /** The page as a signed-in site would open it: sign in, with the invite's id as `portalId`. */
 async function open(page, url, token, id) {
+	await withoutToken(page);
 	await page.goto(`${url}/?mode=join&session=${id}`);
 	await signIn(page, token, id);
 }

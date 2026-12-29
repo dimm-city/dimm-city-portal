@@ -1,19 +1,20 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 import {
+	chooseEntry,
 	createIn,
 	drawStroke,
 	expectSameCanvas,
 	inApp,
+	invited,
 	joinIn,
 	placeToken,
 	signIn,
 	state,
+	tableEntry,
 	toasts,
 	tokenInfo,
-	invited,
-	chooseEntry,
-	sessionEntry
+	withoutToken
 } from '../helpers/portal.js';
 
 const STROKE = [
@@ -63,6 +64,7 @@ test('the same token in two browsers is one seat, another token is another playe
 
 	const join = async (name, token) => {
 		const page = await participant(name);
+		await withoutToken(page);
 		await page.goto(`${app.url}/?mode=join&session=${id}`);
 		await signIn(page, token, id);
 		await expect.poll(() => invited(page)).toBe(id);
@@ -116,7 +118,7 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	await chooseEntry(bo, 'Leave table');
 	await expect(bo.getByLabel('Table name')).toBeVisible();
 	// the other browser of the same user goes back to the form too
-	await expect(sessionEntry(phone, 'Leave table')).toHaveCount(0);
+	await expect(tableEntry(phone, 'Leave table')).toHaveCount(0);
 	await expect(phone.getByLabel('Table name')).toBeVisible();
 	// the seat is still on the roster, not connected
 	await expect

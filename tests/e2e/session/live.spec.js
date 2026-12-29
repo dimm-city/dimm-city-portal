@@ -4,7 +4,7 @@ import {
 	drawStroke,
 	elements,
 	expectSameCanvas,
-	joinSession,
+	joinWithoutToken,
 	state,
 	toasts
 } from '../helpers/portal.js';
@@ -25,7 +25,7 @@ test('a player who goes offline catches up, and the roster follows', { tag: '@sm
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await drawStroke(host, [
 		[450, 250],
 		[550, 300]

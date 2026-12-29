@@ -1,6 +1,6 @@
 import { test, expect, APP_ORIGIN } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createSession, drawStroke, expectSameCanvas, inApp, joinSession } from '../helpers/portal.js';
+import { createSession, drawStroke, expectSameCanvas, inApp, joinWithoutToken } from '../helpers/portal.js';
 
 const STROKE = [
 	[450, 250],
@@ -30,7 +30,7 @@ test('the same app opened at the listed origin works, with the hub URL set', asy
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await drawStroke(host, STROKE);
 	await expectSameCanvas([host, ari], 1);
 });

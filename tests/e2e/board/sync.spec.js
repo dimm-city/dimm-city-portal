@@ -1,26 +1,26 @@
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	PNG_1PX,
+	UNDECODABLE_PNG,
+	chooseEntry,
 	createSession,
+	drag,
 	drawStroke,
 	drawnPixels,
-	drag,
 	elements,
 	elementsOfKind,
 	expectSameCanvas,
 	hubLog,
 	inApp,
-	joinSession,
+	joinWithoutToken,
 	placeImage,
-	putTestPicture,
-	PNG_1PX,
-	UNDECODABLE_PNG,
 	placeToken,
+	putTestPicture,
 	rawPost,
 	state,
+	tableEntry,
 	toasts,
-	tokenInfo,
-	chooseEntry,
-	sessionEntry
+	tokenInfo
 } from '../helpers/portal.js';
 import { gridSelector, selectionBodySelector } from '../helpers/selectors.js';
 
@@ -35,8 +35,8 @@ async function table(participant, app) {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, 'Bo');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, 'Bo');
 	return { host, ari, bo, id };
 }
 
@@ -162,7 +162,7 @@ test('the host duplicates a selection; undo and redo take the copies away and br
 	expect((await elements(bo)).map((e) => e.id)).toEqual(withCopies);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expectSameCanvas([host, late], 4);
 	expect((await elements(late)).map((e) => e.id)).toEqual(withCopies);
 });
@@ -195,7 +195,7 @@ test('the host redoes a duplicate of a token the player has deleted meanwhile: e
 	expect(await elements(bo)).toEqual([copy]);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expectSameCanvas([host, ari, bo, late], 1);
 	expect(await elements(late)).toEqual([copy]);
 });
@@ -247,7 +247,7 @@ test('a player moves their token while the host duplicates it: the copy is where
 	expect(copy.x).toBe(before.x);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expectSameCanvas([host, ari, bo, late], 2);
 	expect(await elements(late)).toEqual(all);
 });
@@ -270,7 +270,7 @@ test('an image that cannot be decoded blanks nobody and a late joiner draws norm
 	await expect.poll(() => drawnPixels(bo)).toBeGreaterThanOrEqual(drawn * 0.9);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expectSameCanvas([host, late], 2);
 	await expect.poll(() => drawnPixels(late)).toBeGreaterThanOrEqual(drawn * 0.9);
 	expect((await state(late)).players.length).toBe(3);
@@ -302,7 +302,7 @@ test('two tabs of one player share a seat, and leaving in one returns the other 
 	await chooseEntry(second, 'Leave table');
 	await expect(second.getByLabel('Your name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
-	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(0);
+	await expect(tableEntry(ari, 'Leave table')).toHaveCount(0);
 	await expect
 		.poll(async () => (await state(host)).players.map((p) => p.name))
 		.toEqual(['Bo']);
@@ -329,7 +329,7 @@ test('a seat opens with the board fitted to its window, and Fit to window brings
 	const src = await putTestPicture(host, PNG_1PX);
 	expect((await rawPost(host, placeImage('far-map', src, 2400, 1200, 5, 600, 400))).ok).toBe(true);
 	const ari = await participant('ari', { viewport: { width: 375, height: 812 } });
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await expect.poll(() => onScreen(ari, 'far-map')).toBe(true);
 	// Panned away, one press shows it whole again
 	await inApp(ari, ({ ed }) => {
@@ -338,8 +338,6 @@ test('a seat opens with the board fitted to its window, and Fit to window brings
 		ed.queueRerender();
 	});
 	expect(await onScreen(ari, 'far-map')).toBe(false);
-	// At 375 px Fit to window stands in More
-	await ari.getByRole('button', { name: 'More', exact: true }).click();
-	await ari.getByRole('menuitem', { name: 'Fit to window' }).click();
+	await ari.getByRole('button', { name: 'Fit to window' }).click();
 	await expect.poll(() => onScreen(ari, 'far-map')).toBe(true);
 });

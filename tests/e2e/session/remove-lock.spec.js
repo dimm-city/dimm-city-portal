@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts, chooseEntry } from '../helpers/portal.js';
+import { barButton, createIn, createSession, inApp, joinIn, joinSession, signIn, state, toasts } from '../helpers/portal.js';
 
 // A guest the host removes can come back by the link unless the table is locked: the Remove question offers the lock, and the
 // lock keeps out everyone new until the host unlocks it. A signed-in person's account stays out until let back in, but the same
@@ -17,7 +17,7 @@ test('Remove and lock keeps the guest out by the link; unlocking lets a new gues
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
-	await chooseEntry(host, 'Players');
+	await barButton(host, 'Players').click();
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	const lock = roster.getByRole('switch', { name: 'Lock the table' });
 	await expect(lock).not.toBeChecked();
@@ -51,7 +51,7 @@ test('the question stands in the player\u2019s row: Cancel and Escape answer no,
 	const host = await participant('host', { manualConfirm: true });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	await joinSession(await participant('ari'), app.url, id, 'Ari');
-	await chooseEntry(host, 'Players');
+	await barButton(host, 'Players').click();
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	const remove = roster.getByRole('button', { name: 'Remove Ari' });
 	const question = roster.getByRole('group', { name: 'Remove Ari?' });
@@ -73,7 +73,7 @@ test('Remove and lock locks the table only once the Remove is done: a refused Re
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 
-	await chooseEntry(host, 'Players');
+	await barButton(host, 'Players').click();
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
 	const question = roster.getByRole('group', { name: 'Remove Ari?' });
@@ -97,8 +97,7 @@ test('the Players dialog at 375 px with the text doubled: nothing scrolls sidewa
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	await joinSession(await participant('ari'), app.url, id, 'Ari Long-Named Player');
 	await host.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-	// On a phone Players is under More: the dialog is opened as that entry opens it.
-	await inApp(host, ({ m }) => m.showPlayerList.set(true));
+	await barButton(host, 'Players').click();
 	const roster = host.getByRole('dialog', { name: 'Players' });
 	await expect(roster.getByRole('switch', { name: 'Lock the table' })).toBeVisible();
 	const sizes = await roster.evaluate((dialog) => ({
@@ -125,7 +124,7 @@ test.describe('a signed-in person', () => {
 		await joinIn(bo, null);
 		await joinSession(await participant('gus'), app.url, id, 'Gus');
 
-		await chooseEntry(host, 'Players');
+		await barButton(host, 'Players').click();
 		const roster = host.getByRole('dialog', { name: 'Players' });
 		await roster.getByRole('button', { name: 'Remove Bo' }).click();
 		const question = roster.getByRole('group', { name: 'Remove Bo?' });

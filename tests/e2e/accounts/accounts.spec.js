@@ -26,10 +26,7 @@ const SECRET = 'e2e-client-secret-value';
 
 async function operatorOpensSettings(page, app) {
 	await app.hub.ready;
-	await page.goto(app.url + '/settings');
-	await page.getByRole('button', { name: 'Set up sign-in' }).click();
-	await page.getByLabel('Operator key').fill(app.hub.operatorKey);
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.goto(app.operatorUrl + '/settings');
 	await expect(page.locator('[data-provider="google"]')).toBeVisible();
 }
 
@@ -38,8 +35,8 @@ async function signIn(page, app, name) {
 	await page.goto(app.url + '/account');
 	await page.getByRole('link', { name: 'Sign in with Google' }).click();
 	await expect(page).toHaveURL(app.url + '/account');
-	await expect(page.getByRole('link', { name: `${name}, your account` })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Signed in with Google' })).toBeVisible();
+	await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
 }
 
 /** A visitor with no provider on sees no sign-in anywhere. */
@@ -57,7 +54,7 @@ test('the operator turns a provider on; the redirect address is shown, the secre
 	await operatorOpensSettings(operator, app);
 	const google = operator.locator('[data-provider=google]');
 	await google.getByRole('button', { name: 'Set up Google' }).click();
-	await expect(google.getByLabel('Redirect address')).toHaveValue(`${app.url}/portal-api/accounts/google/callback`);
+	await expect(google.getByLabel('Redirect address')).toHaveValue(`${app.operatorUrl}/portal-api/accounts/google/callback`);
 	await google.getByLabel('Client ID').fill('the-client-id');
 	await google.getByLabel('Client secret').fill(SECRET);
 	await google.getByRole('button', { name: 'Turn on', exact: true }).click();
@@ -69,9 +66,9 @@ test('the operator turns a provider on; the redirect address is shown, the secre
 	await expect(google.getByLabel('Client secret')).toHaveAccessibleDescription('Leave this empty to keep the secret you saved.');
 	expect(await operator.content()).not.toContain(SECRET);
 	expect(await operator.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(SECRET);
-	expect(JSON.stringify((await operator.request.get(`${app.url}/portal-api/accounts/providers`)).status())).toBe('200');
-	expect(await (await operator.request.get(`${app.url}/portal-api/accounts/providers`)).text()).not.toContain(SECRET);
-	expect(await (await operator.request.get(`${app.url}/portal-api/portal`)).text()).not.toContain(SECRET);
+	expect(JSON.stringify((await operator.request.get(`${app.operatorUrl}/portal-api/accounts/providers`)).status())).toBe('200');
+	expect(await (await operator.request.get(`${app.operatorUrl}/portal-api/accounts/providers`)).text()).not.toContain(SECRET);
+	expect(await (await operator.request.get(`${app.operatorUrl}/portal-api/portal`)).text()).not.toContain(SECRET);
 	// only a visitor is told that Google is on
 	const visitor = await participant('guest');
 	await visitor.goto(app.url);
@@ -120,12 +117,11 @@ test('signing in, changing the name and signing out', { tag: '@smoke' }, async (
 	await page.getByLabel('Name', { exact: true }).fill('Ana B');
 	await page.getByRole('button', { name: 'Save name' }).click();
 	await expect(page.getByText('Your name is saved.')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Name')).toHaveValue('Ana B');
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
-	await page.getByRole('link', { name: 'Portal', exact: true }).click();
+	await page.getByRole('link', { name: 'Home', exact: true }).click();
 	await expect(page.getByLabel('Your name')).toBeVisible();
 	await page.goto(app.url + '/account');
 	await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
@@ -176,8 +172,9 @@ test('a late answer to who is signed in brings no old name back', async ({ parti
 	await expect(page.getByText('Your name is saved.')).toBeVisible();
 	await frameAnswer();
 	await page.waitForTimeout(300);
-	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
 	await expect(page.getByLabel('Name')).toHaveValue('Ana B');
+	await page.getByRole('link', { name: 'Home', exact: true }).click();
+	await expect(page.getByRole('link', { name: 'Ana B, your account' })).toBeVisible();
 });
 
 test('a table a person opens is listed on another device and hosted there without a host link', async ({ participant, app }) => {
@@ -260,7 +257,7 @@ test('the screens fit 375px with the text doubled: the providers, the sign-in, t
 	await signIn(guest, app, next.name);
 	for (const where of ['/', '/account']) {
 		await guest.goto(app.url + where);
-		await expect(guest.getByRole('link', { name: `${next.name}, your account` })).toBeVisible();
+		await expect(where === '/' ? guest.getByRole('link', { name: `${next.name}, your account` }) : guest.getByLabel('Name', { exact: true })).toBeVisible();
 		await guest.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await fits(guest), where).toBe(true);
 	}

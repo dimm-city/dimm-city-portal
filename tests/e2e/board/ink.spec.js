@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, drawStroke, expectSameCanvas, inApp, joinSession } from '../helpers/portal.js';
+import { PNG_1PX, chooseTool, createSession, drawStroke, expectSameCanvas, inApp, joinWithoutToken, placeImage, putTestPicture, rawPost } from '../helpers/portal.js';
 import { canvasSelector } from '../helpers/selectors.js';
 
 // A board is light or dark as each person's device asks, and ink keeps the colour it was made in: each screen draws it in a shade
@@ -27,6 +27,18 @@ const seen = (page) =>
 		},
 		[canvasSelector, 500, 300]
 	);
+/** The lightest colour drawn along the middle of the stroke. */
+const lightest = (page) =>
+	page.evaluate(
+		([selector, x, y]) => {
+			const canvas = document.querySelector(selector);
+			const box = canvas.getBoundingClientRect();
+			const scale = canvas.width / box.width;
+			const strip = canvas.getContext('2d').getImageData((x - box.x) * scale, (y - box.y - 20) * scale, 1, 40 * scale).data;
+			return Math.max(...Array.from({ length: strip.length / 4 }, (_, i) => Math.min(...strip.slice(4 * i, 4 * i + 3))));
+		},
+		[canvasSelector, 500, 300]
+	);
 const stored = (page) => inApp(page, ({ ed }) => ed.image.getAllElements().filter((e) => e.constructor.name.includes('Stroke')).map((e) => e.getStyle().color.toHexString()));
 /** The first pen draws in this colour from now on. */
 const inkOf = (page, hex) =>
@@ -40,7 +52,7 @@ test('black and white ink can be read on a light and on a dark board, and stay b
 	const dark = await participant('dark', { colorScheme: 'dark' });
 	const id = await createSession(dark, app.url, 'Dana', 'Two boards');
 	const light = await participant('light', { colorScheme: 'light' });
-	await joinSession(light, app.url, id, 'Ari');
+	await joinWithoutToken(light, app.url, id, 'Ari');
 
 	for (const ink of ['#000000', '#ffffff']) {
 		await inkOf(dark, ink);
@@ -93,4 +105,34 @@ test('text can be read while it is typed and once it is placed', async ({ partic
 	expect(Math.min(r, g, b)).toBeGreaterThan(90);
 	await page.keyboard.press('Enter');
 	await expect.poll(() => seen(page)).toBeGreaterThan(2);
+});
+
+test('ink on a picture is the same on a light and on a dark board: the picture under it is', async ({ participant, app }) => {
+	const dark = await participant('dark', { colorScheme: 'dark' });
+	const id = await createSession(dark, app.url, 'Dana', 'A map');
+	const light = await participant('light', { colorScheme: 'light' });
+	await joinWithoutToken(light, app.url, id, 'Ari');
+	const src = await putTestPicture(dark, PNG_1PX);
+	expect((await rawPost(dark, placeImage('map', src, 400, 200, 0, 200, 200))).ok).toBe(true);
+	// A page is not sent its own commands: the host's has the picture after a reload
+	await dark.reload();
+	await expectSameCanvas([dark, light], 1);
+	await inkOf(dark, '#ffffff');
+	await drawStroke(dark, [from, to]);
+	await expectSameCanvas([dark, light], 2);
+	for (const page of [dark, light]) await expect.poll(() => lightest(page)).toBe(255);
+	// Text too, which js-draw places line by line
+	await inApp(dark, ({ ed }) => ed.history.undo());
+	await expectSameCanvas([dark, light], 1);
+	await chooseTool(dark, 'Text');
+	await dark.mouse.click(490, 300);
+	await dark.locator('.textEditorOverlay textarea').fill('MMMMMMMM');
+	await dark.keyboard.press('Enter');
+	await expectSameCanvas([dark, light], 2);
+	for (const page of [dark, light]) await expect.poll(() => lightest(page)).toBe(255);
+	// Without the picture it stands on the bare board, and the light one shows it darker
+	const map = await inApp(light, ({ ed }) => ed.image.lookupElement('map').serialize());
+	expect((await rawPost(dark, { commandType: 'erase', data: [map] }, { clientId: 'gone' })).ok).toBe(true);
+	await expect.poll(() => lightest(light)).toBeLessThan(255);
+	expect(await seen(light)).toBeGreaterThan(2.9);
 });

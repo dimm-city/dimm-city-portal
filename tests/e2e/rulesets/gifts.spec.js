@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { inApp, state, toasts, openCharacters } from '../helpers/portal.js';
+import { inApp, state, toasts, openPanel } from '../helpers/portal.js';
 
 // The managed sitting in a browser (docs/contract-design.md, "Gifts" and "Show"): the host gives a prepared gift from the Gifts
 // panel, the player shows the changed sheet a second time and a peer sees it, and the embedding page's `config.onSitting` is called
@@ -42,7 +42,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	const gear = (page) => inApp(page, ({ m, g }) => (g(m.targets).find((t) => t.id === 'rook')?.sheet?.data?.gear ?? null)?.map((x) => x.name) ?? null);
 
 	// The host gives the Lantern from the Gifts panel: it is on Ana's sheet; Bo sees the basics only.
-	await host.getByText('Gifts (2)', { exact: true }).click();
+	await openPanel(host, 'items');
 	const give = async (name) => {
 		await host.getByRole('button', { name: `Give to: ${name}` }).click();
 		await host.getByRole('menuitem', { name: 'Rook' }).click();
@@ -56,7 +56,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	expect(await inApp(bo, ({ m, g }) => g(m.gifts))).toEqual([]);
 
 	// Ana shows her sheet; Bo sees it. A second gift, a second Show: Bo sees the changed sheet.
-	await openCharacters(anaPage);
+	await openPanel(anaPage, 'characters');
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	const show = anaPage.getByRole('button', { name: 'Show my sheet to the table' });
 	await show.click();
@@ -65,7 +65,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	// The owner is told once, on the sheet, since when; the receiver by whom and when
 	await expect(anaPage.getByRole('status').filter({ hasText: /Shown as it was at .+\. Show again after changes\./ })).toBeVisible();
 	expect((await toasts(anaPage)).some((t) => /sheet was shown|Shown to the table/.test(t))).toBe(false);
-	await openCharacters(bo);
+	await openPanel(bo, 'characters');
 	await expect(bo.getByText(/^Shown by Ana at .+\.$/)).toBeVisible();
 	await give('Rope');
 	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
@@ -75,7 +75,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	// Who each gift was given to is the hub's: it is still said after the host's page is loaded again.
 	await host.reload();
 	await expect.poll(async () => (await state(host)).inSession).toBe(true);
-	await host.getByText('Gifts (2)', { exact: true }).click();
+	await openPanel(host, 'items');
 	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
 	await expect(host.locator('[data-gift="rope"]').getByRole('status')).toHaveText('Given to Rook.');
 	await anaPage.getByRole('button', { name: 'Show again' }).click();
@@ -83,7 +83,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	// The mark stands after the owner's reload; Hide takes the sheet from Bo at once, and stays hidden after a reload (M23)
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
-	await openCharacters(anaPage);
+	await openPanel(anaPage, 'characters');
 	// Said on the closed part too
 	await expect(anaPage.locator('summary').filter({ hasText: 'Share my sheet' })).toContainText('Shown to the table');
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
@@ -93,7 +93,7 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await expect(bo.getByText('Shown by Ana')).toHaveCount(0);
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
-	await openCharacters(anaPage);
+	await openPanel(anaPage, 'characters');
 	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
 	await expect(anaPage.getByRole('button', { name: 'Show my sheet to the table' })).toBeVisible();
 
@@ -151,7 +151,7 @@ test('Given to names a character by its name, else by its seat\'s, and never by 
 	};
 	const host = await enter('host');
 	await enter('ana');
-	await host.getByText('Gifts (2)', { exact: true }).click();
+	await openPanel(host, 'items');
 	await host.getByRole('button', { name: 'Give to: Lantern' }).click();
 	await expect(host.getByRole('menuitem')).toHaveText(['Ana']);
 	await host.getByRole('menuitem', { name: 'Ana' }).click();

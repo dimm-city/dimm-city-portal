@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, elements, joinSession, inApp, placeImage, PNG_1PX, putTestPicture, state } from '../helpers/portal.js';
+import { PNG_1PX, createSession, elements, inApp, joinWithoutToken, placeImage, putTestPicture, state } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 // What the hub holds for a page that does not read is bounded. The bound is 12 MB here: above one page of a
@@ -12,7 +12,7 @@ test('a page that stops reading is dropped, comes back in its seat by itself and
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	const before = await state(ari);
 	const socketId = await inApp(ari, ({ m }) => m.socket.id);
 

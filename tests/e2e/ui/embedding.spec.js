@@ -1,6 +1,6 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createIn, inApp, joinSession, state, invited, chooseEntry, sessionEntry } from '../helpers/portal.js';
+import { createIn, inApp, joinSession, state, invited, chooseEntry, tableEntry } from '../helpers/portal.js';
 
 // The standalone page imports the Portal only from the package entry (`src/lib/index.js`), as a
 // site that embeds the package does. These tests cover what that page does with `invitedPortalId`
@@ -44,7 +44,7 @@ test('a refusal in the middle of a session keeps the invite link in the address,
 	// connected again, then the session is ended: the bare path
 	refuse = false;
 	await page.getByRole('button', { name: 'Join table' }).click();
-	await expect(sessionEntry(page, 'End session')).toHaveCount(1);
+	await expect(tableEntry(page, 'End session')).toHaveCount(1);
 	await chooseEntry(page, 'End session');
 	await expect.poll(() => bare(page)).toBe('/');
 });

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { io as connectClient } from 'socket.io-client';
 import { test as base, expect } from '../helpers/fixtures.js';
-import { layoutProblems, toasts, sessionEntry } from '../helpers/portal.js';
+import { chooseTool, layoutProblems, openPanel, tableEntry, toasts } from '../helpers/portal.js';
 import { createPortalToken } from '../../../src/lib/server/token.js';
 import { pathWithFakes } from '../../server/sharing/fakes.js';
 
@@ -76,14 +76,14 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'End session')).toHaveCount(1);
 	await expect(host).toHaveURL(/\?mode=join&session=[\w-]{16}$/);
 
 	const ari = await participant('ari');
 	await ari.goto(host.url());
 	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join table' }).click();
-	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+	await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 
 	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
 	await ari.getByRole('button', { name: '1d20', exact: true }).click();
@@ -94,7 +94,7 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	}
 });
 
-test('the built app: shrinking the window from 1280 to 375 px keeps every toolbar button inside it and uncovered', async ({
+test('the built app: shrinking the window from 1280 to 375 px keeps every button of the bar inside it and uncovered', async ({
 	participant,
 	built
 }) => {
@@ -103,12 +103,12 @@ test('the built app: shrinking the window from 1280 to 375 px keeps every toolba
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'End session')).toHaveCount(1);
 	const ari = await participant('ari');
 	await ari.goto(host.url());
 	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join table' }).click();
-	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+	await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 
 	for (let width = 1280; width >= 375; width -= 10) {
 		for (const page of [host, ari]) {
@@ -166,9 +166,9 @@ for (const colorScheme of ['light', 'dark']) {
 		await host.getByLabel('Your name').fill('Dana');
 		await host.getByLabel('Table name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create table' }).click();
-		await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+		await expect(tableEntry(host, 'End session')).toHaveCount(1);
 
-		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await openPanel(host, 'dice');
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
 		const dice = await host.evaluate(contrasts, '.dice-menu .choices .dc-button__label');
 		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
@@ -176,10 +176,9 @@ for (const colorScheme of ['light', 'dark']) {
 		for (const { label, ratio } of dice) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
 		await host.keyboard.press('Escape');
 
-		await host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button').click();
-		await expect(host.locator('.fog-menu')).toBeVisible();
-		const fog = await host.evaluate(contrasts, '.fog-menu .actions .dc-button__label');
-		expect(fog.length).toBe(3);
+		await chooseTool(host, 'Fog of war');
+		const fog = await host.evaluate(contrasts, '.options .words');
+		expect(fog.map((f) => f.label)).toEqual(['Hide', 'Reveal', 'Cover all', 'Clear fog', 'Undo fog']);
 		for (const { label, ratio } of fog) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
 	});
 }
@@ -226,7 +225,7 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Far Hub');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'End session')).toHaveCount(1);
 	const invite = new URL(host.url());
 	expect(invite.origin).toBe(pageOrigin);
 
@@ -239,7 +238,7 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await ari.goto(`${hubUrl}${invite.pathname}${invite.search}`);
 	await ari.getByLabel('Your name').fill('Ari');
 	await ari.getByRole('button', { name: 'Join table' }).click();
-	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+	await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 });
 
 test('HOME_SHARING: the host picks a way in when they invite, and the link they copy lets a friend join and nobody open a table', async ({
@@ -272,7 +271,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		await ari.goto(door + invite.pathname + invite.search);
 		await ari.getByLabel('Your Name').fill('Ari');
 		await ari.getByRole('button', { name: 'Join table' }).click();
-		await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+		await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 
 		const stranger = await participant('stranger');
 		await stranger.goto(door);
@@ -437,7 +436,7 @@ test('PORTAL_AUTH_SECRET: a token makes a signed-in user, no token is a guest, a
 		await page.goto(`${built}/?mode=join&session=${host.sessionId}`);
 		await page.getByLabel('Your name').fill('Pia');
 		await page.getByRole('button', { name: 'Join table' }).click();
-		await expect(sessionEntry(page, 'Leave table')).toHaveCount(1);
+		await expect(tableEntry(page, 'Leave table')).toHaveCount(1);
 		const joinedFrame = received.find((f) => f.startsWith('42["sessionJoined"'));
 		const view = JSON.parse(joinedFrame.slice(2))[1];
 		expect(view.player.name).toBe('Pia');

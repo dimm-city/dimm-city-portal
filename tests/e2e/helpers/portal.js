@@ -136,6 +136,24 @@ export async function joinSession(page, url, sessionId, name) {
 	await joinIn(page, name);
 }
 
+/**
+ * From the next page it opens, this player is given no token by the table: for a test that counts what is on the board or what the
+ * hub keeps. They can still place it (`placeToken`), and the table's ask is `tokenWanted.ask()`.
+ * @param {import('@playwright/test').Page} page
+ */
+export const withoutToken = (page) =>
+	page.addInitScript(async (store) => {
+		const { tokenWanted } = await import(/* @vite-ignore */ store);
+		const { set } = tokenWanted;
+		Object.assign(tokenWanted, { ask: () => set(true), set: () => {} });
+	}, STORE);
+
+/** Join through the invite link, given no token (`withoutToken`). @param {import('@playwright/test').Page} page */
+export async function joinWithoutToken(page, url, sessionId, name) {
+	await withoutToken(page);
+	await joinSession(page, url, sessionId, name);
+}
+
 /** Join from the form already on the page. @param {import('@playwright/test').Page} page */
 export async function joinIn(page, name) {
 	await dialogsClosed(page);
@@ -173,25 +191,42 @@ export async function drag(page, points) {
 	await page.mouse.up();
 }
 
-/** Draw a stroke and wait until this page has one more. @param {import('@playwright/test').Page} page */
+/** The host draws a stroke with the pen; wait until this page has one more. @param {import('@playwright/test').Page} page */
 export async function drawStroke(page, points) {
+	await chooseTool(page, 'Pen');
 	const before = (await elementsOfKind(page, 'Stroke')).length;
 	await drag(page, points);
 	await expect.poll(async () => (await elementsOfKind(page, 'Stroke')).length).toBe(before + 1);
 }
 
-/** An entry of the toolbar's Session menu, open or not: a host's and a player's differ. @param {import('@playwright/test').Page} page @param {string} name */
-export const sessionEntry = (page, name) => page.locator('.portal-session').getByRole('menuitem', { name, exact: true, includeHidden: true });
+/** A button of the table's bar, by its name. @param {import('@playwright/test').Page} page @param {string} name */
+export const barButton = (page, name) => page.locator('.bar').getByRole('button', { name, exact: true });
 
-/** Choose an entry of the Session menu (More, on a phone). @param {import('@playwright/test').Page} page @param {string} name */
+/** Take one of the host's tools in hand, if it is not already. @param {import('@playwright/test').Page} page @param {string} name */
+export async function chooseTool(page, name) {
+	const button = barButton(page, name);
+	if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+	await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
+/** An entry of the bar's Table menu, open or not: a host's and a player's differ. @param {import('@playwright/test').Page} page @param {string} name */
+export const tableEntry = (page, name) => page.locator('.bar').getByRole('menuitem', { name, exact: true, includeHidden: true });
+
+/** Choose an entry of the Table menu. @param {import('@playwright/test').Page} page @param {string} name */
 export async function chooseEntry(page, name) {
-	await page.getByRole('button', { name: /^(Session|More)$/ }).click();
+	await barButton(page, 'Table').click();
 	await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-/** Open the Characters panel: its tab on a phone, its fold on a wider window. @param {import('@playwright/test').Page} page */
-export const openCharacters = (page) =>
-	page.locator('[data-tab="characters"], .table-panels [data-panel] > summary').filter({ hasText: /^\s*Characters\s*$/, visible: true }).click();
+/** Press a button in the host's list of scenes, opening it first. @param {import('@playwright/test').Page} page @param {string} name */
+export async function inScenes(page, name) {
+	const opener = page.locator('.bar').getByRole('button', { name: /^Scenes: / });
+	if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click();
+	await page.getByRole('region', { name: 'Scenes' }).getByRole('button', { name, exact: true }).click();
+}
+
+/** Open a panel, from the bar or from a phone's tabs. @param {import('@playwright/test').Page} page @param {'items' | 'characters' | 'chat' | 'dice'} name */
+export const openPanel = (page, name) => page.locator(`[data-tab="${name}"]`).filter({ visible: true }).click();
 
 /**
  * Every page shows the same elements (ids and positions), and there are `count` of them.
@@ -278,12 +313,12 @@ export const drawnPixels = (page) =>
 	}, canvasSelector);
 
 /**
- * A player places their token the way a user does: open the token menu, press "Place my token".
+ * A player places their token the way a user does: open the token's options, press "Place my token".
  * Returns when the hub has told the player the token's id and the canvas shows it.
  * @param {import('@playwright/test').Page} page
  */
 export async function placeToken(page) {
-	await page.getByRole('button', { name: 'Player token' }).first().click();
+	await barButton(page, 'Player token').click();
 	await page.getByRole('button', { name: 'Place my token' }).click();
 	await expect
 		.poll(async () => {
@@ -325,7 +360,7 @@ export const tokenScreenPoint = (page) =>
 	inApp(page, ({ ed, g, m }) => {
 		const token = ed.image.lookupElement(g(m.player).tokenComponentId);
 		const at = ed.viewport.canvasToScreen(token.getBBox().center);
-		// Screen points are the board's own: the board stands under the toolbar, inside the editor's root
+		// Screen points are the board's own: the board stands under the bar, inside the editor's root
 		const box = document.querySelector('.imageEditorContainer canvas.dryInkCanvas').getBoundingClientRect();
 		return [Math.round(box.x + at.x), Math.round(box.y + at.y)];
 	});
@@ -348,8 +383,8 @@ export async function signIn(page, token, portalId = '') {
 }
 
 /**
- * What is wrong with the page's layout right now: sideways scroll, a toolbar button (a tool, selected or not)
- * partly outside the window, or one covered by another element. `buttons` counts the visible toolbar buttons.
+ * What is wrong with the page's layout right now: sideways scroll, a button of the bar or of the phone's tabs
+ * partly outside the window, or one covered by another element. `buttons` counts the visible ones.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<{ problems: string[], buttons: number }>}
  */
@@ -360,7 +395,7 @@ export const layoutProblems = (page) =>
 		if (document.documentElement.scrollWidth !== width) {
 			problems.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} in ${width}`);
 		}
-		const buttons = [...document.querySelectorAll('.toolbar-edge-toolbar [role="button"], .toolbar-edge-toolbar [role="switch"], [data-tab]')].filter(
+		const buttons = [...document.querySelectorAll('.bar button, [data-tab]')].filter(
 			(e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'
 		);
 		for (const b of buttons) {

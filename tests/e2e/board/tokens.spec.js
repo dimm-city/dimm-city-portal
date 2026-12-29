@@ -2,21 +2,24 @@ import { readFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	chooseEntry,
 	createSession,
 	drag,
 	drawStroke,
 	elements,
+	elementsOfKind,
 	expectSameCanvas,
 	inApp,
+	inScenes,
 	joinSession,
+	joinWithoutToken,
 	placeImage,
-	putTestPicture,
 	placeToken,
+	putTestPicture,
 	rawPost,
 	state,
-	tokenInfo,
 	toasts,
-	chooseEntry
+	tokenInfo
 } from '../helpers/portal.js';
 import { selectionBodySelector } from '../helpers/selectors.js';
 
@@ -32,8 +35,8 @@ async function table(participant, app) {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, 'Bo');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, 'Bo');
 	return { host, ari, bo, id };
 }
 
@@ -61,7 +64,7 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 
 	const [download] = await Promise.all([
 		tab.waitForEvent('download'),
-		chooseEntry(tab, 'Save scene')
+		inScenes(tab, 'Save this scene to a file')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
@@ -124,7 +127,7 @@ test('a player leaves and the host dismisses the toast: the token stays on every
 test('every leaver is named in one toast, offered once, and the table\'s other toasts still show', async ({ participant, app }) => {
 	const { host, ari, bo, id } = await table(participant, app);
 	const cy = await participant('cy');
-	await joinSession(cy, app.url, id, 'Cy');
+	await joinWithoutToken(cy, app.url, id, 'Cy');
 	for (const page of [ari, bo, cy]) await placeToken(page);
 	await expectSameCanvas([host, ari, bo, cy], 3);
 	const ariToken = (await tokenInfo(ari)).tokenComponentId;
@@ -243,7 +246,7 @@ test('a leaver\'s name with markup is shown as text in the toast, and the toast 
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const name = '<b>Ari</b>';
-	await joinSession(ari, app.url, id, name);
+	await joinWithoutToken(ari, app.url, id, name);
 	await placeToken(ari);
 	await chooseEntry(ari, 'Leave table');
 	await expect(offer(host, name)).toBeVisible();
@@ -259,7 +262,7 @@ test('a player with no token image of their own gets the core\'s neutral token (
 	const ari = await participant('ari');
 	const asked = [];
 	ari.on('request', (r) => asked.push(new URL(r.url()).pathname));
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await placeToken(ari);
 	expect(asked).toContain('/assets/token.svg');
 	expect(asked.filter((p) => p.includes('missing-image'))).toEqual([]);
@@ -290,9 +293,9 @@ async function loadAScene(host, testInfo) {
 	const file = testInfo.outputPath('scene.json');
 	const stroke = { name: 'stroke', zIndex: 1, id: 'scene-1', loadSaveData: {}, data: [{ style: { fill: '#00000000', stroke: { color: '#803380', width: 4 } }, path: 'M0,0l200,100' }] };
 	writeFileSync(file, JSON.stringify({ format: 'dimm-city-scene', version: 1, name: 'x', elements: [stroke] }));
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), inScenes(host, 'Open a scene file')]);
 	await chooser.setFiles(file);
-	await expect.poll(async () => (await toasts(host)).includes('Scene loaded.')).toBe(true);
+	await expect.poll(async () => (await elementsOfKind(host, 'Stroke')).length).toBe(1);
 }
 
 /** Whether the player's token is on its canvas. */
@@ -306,7 +309,7 @@ test('a player seated when a scene loads, and one who joins it, each get a token
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	// No scene yet: no token
+	// Nothing on the board yet: no token
 	await expect.poll(() => inApp(ari, ({ g, m }) => g(m.canvasCurrent))).toBe(true);
 	expect(await hasToken(ari)).toBe(false);
 	await loadAScene(host, testInfo);
@@ -352,8 +355,8 @@ test('each seat\'s token has its seat\'s name under it, part of the token, cut w
 	const ari = await participant('ari');
 	const long = 'Bartholomew the Exceedingly Long-Named';
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, long);
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, long);
 	await placeToken(ari);
 	await placeToken(bo);
 	await expectSameCanvas([host, ari, bo], 2);
@@ -415,7 +418,7 @@ test('a player moves their own token by a press anywhere on its picture and by t
 	const ari = await participant('ari');
 	// A phone: a token is sized by the view, so a narrow view is where it is smallest
 	await ari.setViewportSize({ width: 375, height: 812 });
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await placeToken(ari);
 	await expectSameCanvas([host, ari], 1);
 	const first = await ownToken(ari, [0.5, 0.5]);
@@ -474,7 +477,7 @@ test('two players who add a token at the same moment, each before seeing the oth
 	// Neither sees the other's token until both have placed theirs: both are made from the same board.
 	await holdCommands(ari);
 	await holdCommands(bo);
-	await Promise.all([ari, bo].map((p) => inApp(p, ({ m }) => m.tokenWanted.set(true))));
+	await Promise.all([ari, bo].map((p) => inApp(p, ({ m }) => m.tokenWanted.ask())));
 	await expect.poll(async () => (await stack(ari)).length + (await stack(bo)).length).toBe(4);
 	const [[, a], [, b]] = [await stack(ari), await stack(bo)];
 	// Made from the same board, each the next whole number of its own page's class: the counter alone would have tied them.
@@ -491,7 +494,7 @@ test('two players who add a token at the same moment, each before seeing the oth
 		.toBe(true);
 	// A late joiner reads the same order.
 	const cy = await participant('cy');
-	await joinSession(cy, app.url, (await state(host)).sessionId, 'Cy');
+	await joinWithoutToken(cy, app.url, (await state(host)).sessionId, 'Cy');
 	const order = (await stack(host)).map((e) => e.id);
 	await expect.poll(async () => (await stack(cy)).map((e) => e.id).filter((id) => order.includes(id))).toEqual(order);
 });

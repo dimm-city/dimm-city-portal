@@ -13,7 +13,8 @@ import {
 	toasts,
 	invited,
 	chooseEntry,
-	sessionEntry
+	tableEntry,
+	inScenes
 } from '../helpers/portal.js';
 
 test('create and join: names, no password, address bar', { tag: '@smoke' }, async ({ participant, app }) => {
@@ -73,7 +74,7 @@ test('the host reloads and keeps the seat and the canvas', { tag: '@smoke' }, as
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
 	await expect.poll(async () => await elements(host)).toEqual(before);
-	await expect(sessionEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'End session')).toHaveCount(1);
 });
 
 test('save a scene, end the session, load it into a new one', async ({ participant, app }, testInfo) => {
@@ -94,7 +95,7 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		chooseEntry(host, 'Save scene')
+		inScenes(host, 'Save this scene to a file')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
@@ -112,14 +113,14 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		chooseEntry(host, 'Load scene')
+		inScenes(host, 'Open a scene file')
 	]);
 	await chooser.setFiles(scenePath);
 	await expect.poll(async () => (await elements(host)).filter((e) => e.kind.includes('Stroke')).length).toBe(2);
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, second, 'Bo');
-	// The two strokes and Bo's token, placed on the loaded scene (M16)
+	// The two strokes and Bo's token, given to them on the scene (M16)
 	await expectSameCanvas([host, bo], 3);
 	// A loaded scene gets new element ids, so compare positions.
 	const places = (list) =>
@@ -138,7 +139,7 @@ test('a loaded scene is shown whole on the host\'s window, wherever the view was
 		ed.viewport.resetTransform(new Mat33(1, 0, -5000, 0, 1, -5000, 0, 0, 1));
 		ed.queueRerender();
 	});
-	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), chooseEntry(host, 'Load scene')]);
+	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), inScenes(host, 'Open a scene file')]);
 	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
 	await expect.poll(async () => (await elements(host)).length).toBe(3);
 	await expect
@@ -163,15 +164,15 @@ test('a scene file saved by js-draw 1.23.1 still loads: stroke, text and image r
 	await createSession(host, app.url, 'Dana', 'Old scene');
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		chooseEntry(host, 'Load scene')
+		inScenes(host, 'Open a scene file')
 	]);
 	await chooser.setFiles(path.join(import.meta.dirname, '..', 'assets', 'scene-js-draw-1.23.1.dcscene.json'));
 	await expect.poll(async () => (await elements(host)).length).toBe(3);
-	expect((await toasts(host)).includes('Scene loaded.')).toBe(true);
+	await expect.poll(() => toasts(host)).toEqual(['Scene opened.']);
 
 	const bo = await participant('bo');
 	await joinSession(bo, app.url, (await state(host)).sessionId, 'Bo');
-	// The file's three and Bo's token, placed on the loaded scene (M16), which the rest leaves out
+	// The file's three and Bo's token, given to them on the scene (M16), which the rest leaves out
 	await expectSameCanvas([host, bo], 4);
 	const token = (await state(bo)).player.tokenComponentId;
 	const seen = (await elements(bo)).filter((e) => e.id !== token);

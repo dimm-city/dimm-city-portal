@@ -1,18 +1,21 @@
 import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	barButton,
+	chooseEntry,
+	chooseTool,
 	createSession,
 	drag,
 	drawStroke,
 	elements,
 	elementsOfKind,
 	inApp,
-	joinSession,
+	inScenes,
+	joinWithoutToken,
 	placeToken,
 	state,
 	toasts,
-	tokenInfo,
-	chooseEntry
+	tokenInfo
 } from '../helpers/portal.js';
 import { fogSelector, selectionBodySelector } from '../helpers/selectors.js';
 
@@ -22,8 +25,8 @@ async function table(participant, app, viewport) {
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	const bo = await participant('bo');
-	await joinSession(ari, app.url, id, 'Ari');
-	await joinSession(bo, app.url, id, 'Bo');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await joinWithoutToken(bo, app.url, id, 'Bo');
 	return { host, ari, bo, id };
 }
 
@@ -94,31 +97,21 @@ const changeView = (page, step) =>
 		step
 	);
 
-/** The toolbar button: its role is `button` until the tool is chosen and `switch` after, so it is found by its widget. */
-const fogButton = (host) => host.locator('.toolbar-internalWidgetId--FogMenu .toolbar-button');
-
-/** The fog menu opens over the map: tests close it before they paint. */
-const menu = (host) => host.locator('.fog-menu');
-async function openFog(host) {
-	if (!(await menu(host).isVisible())) await fogButton(host).click();
-	await expect(menu(host)).toBeVisible();
-}
-async function closeFog(host) {
-	// The fog's button opens and closes its menu.
-	if (await menu(host).isVisible()) await fogButton(host).click();
-	await expect(menu(host)).toBeHidden();
-}
-/** Press one of the menu's buttons; the menu closes by itself. */
+/** What the fog tool is set to, shown under the bar while it is the chosen tool. */
+const fogOptions = (page) => page.getByRole('group', { name: 'Fog of war' });
+const chooseFog = async (host) => {
+	await chooseTool(host, 'Fog of war');
+	await expect(fogOptions(host)).toBeVisible();
+};
+/** Press one of the fog's buttons. */
 async function fogAction(host, name) {
-	await openFog(host);
-	await host.getByRole('button', { name }).click();
-	await expect(menu(host)).toBeHidden();
+	await chooseFog(host);
+	await fogOptions(host).getByRole('button', { name }).click();
 }
 /** Choose the brush: 'Hide' or 'Reveal'. */
 async function brush(host, mode) {
-	await openFog(host);
-	await host.getByLabel(mode, { exact: true }).check();
-	await closeFog(host);
+	await chooseFog(host);
+	await fogOptions(host).getByRole('button', { name: mode, exact: true }).click();
 }
 
 /** Wait for the fog layer to show alpha `expected` at a canvas point. */
@@ -129,7 +122,7 @@ const MAP = [
 	[300, 300],
 	[500, 400]
 ];
-/** A straight reveal: two points. In canvas units; with the default brush of 60 it clears 30 either side. */
+/** A straight reveal: two points. In canvas units; with the default brush of 100 it clears 50 either side. */
 const REVEAL = [
 	[250, 150],
 	[450, 150]
@@ -181,15 +174,13 @@ test('a straight reveal stroke, and a tap, clear the same places for everyone', 
 		await expectAlpha(page, [FAR[0] + 80, FAR[1]], 255);
 	}
 	// The brush width reaches the hub: a wider stroke clears further out.
-	await openFog(host);
-	await host.locator('.fog-menu input[type=range]').fill('200');
-	await closeFog(host);
+	await fogOptions(host).getByRole('group', { name: 'Brush width' }).getByRole('button').last().click();
 	await dragOver(host, [
 		[250, 500],
 		[450, 500]
 	]);
 	await expectAlpha(ari, [350, 500 + 90], 0);
-	expect((await fogList(ari)).at(-1).width).toBe(200);
+	expect((await fogList(ari)).at(-1).width).toBe(250);
 });
 
 test('after the view is panned, zoomed and turned the cleared place is still over the same map', async ({
@@ -238,7 +229,7 @@ test('a late joiner and a reloading player see the same fog', async ({ participa
 	const list = await fogList(host);
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Late');
+	await joinWithoutToken(late, app.url, id, 'Late');
 	await ari.reload();
 	await expect.poll(() => inApp(ari, ({ ed }) => !!ed)).toBe(true);
 	await host.reload();
@@ -280,14 +271,15 @@ test('Hide fog on the host changes nothing for a player', async ({ participant, 
 	await fogAction(host, 'Cover all');
 	await expectAlpha(host, FAR, 255);
 
-	await openFog(host);
-	await host.getByLabel('Hide fog on my screen').check();
+	const mine = fogOptions(host).getByRole('button', { name: 'Hide fog on my screen' });
+	await mine.click();
+	await expect(mine).toHaveAttribute('aria-pressed', 'true');
 	await expect(host.locator(fogSelector)).toBeHidden();
 	await expectAlpha(ari, FAR, 255);
 	expect(await fogList(ari)).toEqual([{ op: 'cover' }]);
 	await expect(ari.locator(fogSelector)).toBeVisible();
 
-	await host.getByLabel('Hide fog on my screen').uncheck();
+	await mine.click();
 	await expect(host.locator(fogSelector)).toBeVisible();
 	await expectAlpha(host, FAR, 255);
 });
@@ -332,7 +324,6 @@ test('a player can select and move their token under fog and beside it, and the 
 	await expect.poll(async () => (await place()).x).toBeGreaterThan(moved.x + 40);
 
 	// The host draws with the pen under the fog and everyone gets the stroke.
-	await host.getByRole('button', { name: 'Pen' }).first().click();
 	await drawStroke(host, [
 		[300, 600],
 		[500, 650]
@@ -345,7 +336,7 @@ test('a stroke longer than the hub takes in one operation goes as several, end t
 	app
 }) => {
 	const { host, ari } = await table(participant, app);
-	await openFog(host);
+	await chooseFog(host);
 	// Drive the tool with 5,000 pointer moves, which a mouse drag cannot do in reasonable time.
 	await inApp(host, ({ ed }) => {
 		const tool = ed.toolController.getPrimaryTools().find((t) => t.description === 'Fog of war brush');
@@ -376,7 +367,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 
 	const [download] = await Promise.all([
 		host.waitForEvent('download'),
-		chooseEntry(host, 'Save scene')
+		inScenes(host, 'Save this scene to a file')
 	]);
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
@@ -395,15 +386,14 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	const load = async (file) => {
 		const [chooser] = await Promise.all([
 			host.waitForEvent('filechooser'),
-			chooseEntry(host, 'Load scene')
+			inScenes(host, 'Open a scene file')
 		]);
 		await chooser.setFiles(file);
 	};
 	await load(scenePath);
 	await expect.poll(() => fogList(host)).toEqual(list);
-	expect(await toasts(host)).toContain('Scene loaded.');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, (await state(host)).sessionId, 'Ari');
+	await joinWithoutToken(ari, app.url, (await state(host)).sessionId, 'Ari');
 	await expectAlpha(ari, FAR, 255);
 	await expectAlpha(ari, INSIDE, 0);
 
@@ -416,46 +406,29 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	// A file with no fog (the older kind) leaves what is there.
 	const old = JSON.parse(await fs.readFile(scenePath, 'utf8'));
 	delete old.fog;
+	old.name = 'Older';
 	const oldPath = testInfo.outputPath('old.json');
 	await fs.writeFile(oldPath, JSON.stringify(old));
 	await load(oldPath);
-	await expect.poll(async () => (await toasts(host)).filter((t) => t === 'Scene loaded.').length).toBe(3);
+	await expect(host.locator('.bar').getByRole('button', { name: 'Scenes: Older' })).toBeVisible();
 	expect(await fogList(ari)).toEqual(list);
 });
 
 test('at 375 px wide the host reaches every fog control', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app, { width: 375, height: 700 });
-	// Fog of war stands in More, and in the toolbar while it is the chosen tool
-	const button = fogButton(host);
-	await expect(button).toBeHidden();
-	await chooseEntry(host, 'Fog of war');
-	await expect(button).toBeVisible();
-	const inView = async (locator) => {
-		await expect(locator).toBeVisible();
-		// The menu scrolls where its controls are taller than the room under the toolbar: reach the control
-		await locator.scrollIntoViewIfNeeded();
-		// The menu slides up into place: wait for it to stop.
-		await expect
-			.poll(async () => {
-				const box = await locator.boundingBox();
-				return box.x >= 0 && box.x + box.width <= 375 && box.y >= 0 && box.y + box.height <= 700;
-			})
-			.toBe(true);
-	};
-	for (const name of ['Cover all', 'Undo fog', 'Clear fog']) await inView(host.getByRole('button', { name }));
-	// The tiles of the brush choice and the switch: their inputs are the library's hidden controls, so the labels are looked at
-	await inView(host.locator('.fog-menu label', { hasText: /^\s*Hide\s*$/ }));
-	await inView(host.locator('.fog-menu label', { hasText: /^\s*Reveal\s*$/ }));
-	await inView(host.locator('.fog-menu label', { hasText: 'Hide fog on my screen' }));
+	await chooseFog(host);
+	for (const name of ['Hide', 'Reveal', 'Cover all', 'Clear fog', 'Undo fog', 'Hide fog on my screen', 'How safe is fog?'])
+		await expect(fogOptions(host).getByRole('button', { name, exact: true }), name).toBeInViewport({ ratio: 1 });
 	await fogAction(host, 'Cover all');
 	await expect.poll(async () => (await fogList(ari)).length).toBe(1);
-	// The limit is stated where the controls are.
-	await expect(host.locator('.fog-menu .help')).toContainText('developer tools can see under the fog');
+	// What fog does not keep from a player is told where the controls are
+	await fogOptions(host).getByRole('button', { name: 'How safe is fog?' }).click();
+	await expect(fogOptions(host)).toContainText('A player who knows how can still find what is under it.');
 });
 
 test('a player has no fog tool and the hub refuses their fog events', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app);
-	await expect(fogButton(ari)).toHaveCount(0);
+	await expect(barButton(ari, 'Fog of war')).toHaveCount(0);
 	expect(await inApp(ari, ({ ed }) => ed.toolController.getPrimaryTools().some((t) => t.description === 'Fog of war brush'))).toBe(false);
 	const answers = await inApp(ari, async ({ m }) => [
 		await m.socket.emitWithAck('fogAdd', { op: 'cover' }),
@@ -473,7 +446,7 @@ test('a scene load gives a connected player the fog of the file before the first
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Prep');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await expect.poll(() => inApp(ari, ({ ed }) => !!ed)).toBe(true);
 	// Enough map, padded, that it goes to the hub in several commands.
 	const pad = 'x'.repeat(60000);
@@ -496,10 +469,9 @@ test('a scene load gives a connected player the fog of the file before the first
 	});
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		chooseEntry(host, 'Load scene')
+		inScenes(host, 'Open a scene file')
 	]);
 	await chooser.setFiles(file);
-	// The scene's strokes (Ari's own token is placed on the scene too, M16)
 	await expect.poll(async () => (await elementsOfKind(ari, 'Stroke')).length, { timeout: 60_000 }).toBe(12);
 	const order = await ari.evaluate(() => window.__order);
 	expect(order.filter((e) => e === 'map').length).toBeGreaterThan(0);
@@ -531,7 +503,7 @@ test('a fog change whose answer is lost to a dropped connection is reported as l
 	const before = (await toasts(host)).length;
 	const [chooser] = await Promise.all([
 		host.waitForEvent('filechooser'),
-		chooseEntry(host, 'Load scene')
+		inScenes(host, 'Open a scene file')
 	]);
 	await chooser.setFiles(file);
 	await expect.poll(async () => (await toasts(host)).slice(before).some((t) => /fog/.test(t)), { timeout: 30_000 }).toBe(true);
@@ -582,7 +554,7 @@ test('on a screen with twice the pixels a revealed point is clear and the one be
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Dense');
 	const ari = await participant('ari', { deviceScaleFactor: 2 });
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	expect(await ari.evaluate(() => devicePixelRatio)).toBe(2);
 	await fogAction(host, 'Cover all');
 	await brush(host, 'Reveal');

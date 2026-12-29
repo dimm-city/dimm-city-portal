@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, inApp, joinSession, state, chooseEntry, sessionEntry } from '../helpers/portal.js';
+import { barButton, chooseEntry, chooseTool, createSession, inApp, joinSession, state, tableEntry } from '../helpers/portal.js';
 
 const open = (page) => page.locator('dialog[open]');
 // The library's ConfirmDialog: the safe answer first, the confirming one last
@@ -8,7 +8,7 @@ const message = (page) => open(page).locator('.dcg-confirm__message');
 const yes = (page) => buttons(page).last();
 /** Each question as its dialog shows it: the title asks, the message says what follows from a yes. Ending a table opened in the browser deletes it (M29). */
 const FOG = { title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' };
-const END = { title: 'End session?', message: 'Play stops for everyone, and the table is deleted. You can save the board first.', yes: 'End session', also: 'Save and end' };
+const END = { title: 'End session?', message: 'Play stops for everyone, and the table is deleted. You can save the scene first.', yes: 'End session', also: 'Save and end' };
 const LEAVE = { title: 'Leave table?', message: 'Your invite link brings you back.', yes: 'Leave table' };
 const no = (page) => buttons(page).first();
 
@@ -45,17 +45,6 @@ async function table(participant, app, names = ['Ari'], manual = []) {
 	return { host, players, id };
 }
 
-async function openFog(host) {
-	// A no leaves the menu open. The fog's first press chooses its tool, the next opens its menu.
-	const widget = host.locator('.toolbar-internalWidgetId--FogMenu');
-	for (let i = 0; i < 2 && !(await widget.evaluate((w) => w.classList.contains('dropdownVisible'))); i++) {
-		await widget.locator('.toolbar-button').click();
-		await expect(widget).toHaveClass(/\bselected\b/);
-	}
-	await expect(widget).toHaveClass(/\bdropdownVisible\b/);
-	await expect(host.getByRole('button', { name: 'Clear fog' })).toBeInViewport();
-}
-
 const fogList = (page) => inApp(page, ({ m, g }) => g(m.fog));
 
 test('Clear fog asks in the Portal dialog: yes clears, every way of saying no keeps the fog', async ({ participant, app }) => {
@@ -64,7 +53,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 	await expect.poll(async () => (await fogList(host)).length).toBe(1);
 
 	for (const [way, say] of Object.entries(WAYS_TO_SAY_NO)) {
-		await openFog(host);
+		await chooseTool(host, 'Fog of war');
 		await host.getByRole('button', { name: 'Clear fog' }).click();
 		await expectAsking(host, FOG);
 		await say(host);
@@ -72,7 +61,7 @@ test('Clear fog asks in the Portal dialog: yes clears, every way of saying no ke
 		expect((await fogList(host)).length, way).toBe(1);
 	}
 
-	await openFog(host);
+	await chooseTool(host, 'Fog of war');
 	await host.getByRole('button', { name: 'Clear fog' }).click();
 	await expectAsking(host, FOG);
 	await yes(host).click();
@@ -152,7 +141,7 @@ test('window.confirm is never called by any of the three questions', async ({ pa
 	await watch(host);
 	await watch(ari);
 	await inApp(host, ({ m }) => m.changeFog('fogAdd', { op: 'cover' }));
-	await openFog(host);
+	await chooseTool(host, 'Fog of war');
 	await host.getByRole('button', { name: 'Clear fog' }).click();
 	await expect.poll(() => fogList(host)).toEqual([]);
 	await chooseEntry(ari, 'Leave table');
@@ -181,16 +170,16 @@ test('a question open on a player\'s page closes when the host ends the session,
 	// A new session on the same page: nothing is asked.
 	const second = await createSession(host, app.url, 'Dana', 'Second Game');
 	await joinSession(ari, app.url, second, 'Ari');
-	await expect(sessionEntry(ari, 'Leave table')).toHaveCount(1);
+	await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 	await expect(open(ari)).toHaveCount(0);
 	expect(id).not.toBe(second);
 });
 
-test('Cancel is focused when the question opens; focus returns to the Session menu', async ({ participant, app }) => {
+test('Cancel is focused when the question opens; focus returns to the Table menu', async ({ participant, app }) => {
 	const { players } = await table(participant, app, ['Ari'], ['Ari']);
 	const [ari] = players;
 	await ari.setViewportSize({ width: 1280, height: 800 });
-	const menu = ari.getByRole('button', { name: 'Session', exact: true });
+	const menu = barButton(ari, 'Table');
 	await menu.focus();
 	// Up opens the list on its last entry
 	await ari.keyboard.press('ArrowUp');
@@ -221,15 +210,12 @@ test('at 320 px the dialog and every answer are inside the window, the three of 
 			expect(b.y + b.height).toBeLessThanOrEqual(640);
 		}
 	};
-	// At 320 px Leave table and End session stand in More
-	await ari.getByRole('button', { name: 'More', exact: true }).click();
-	await ari.getByRole('menuitem', { name: 'Leave table' }).click();
+	await chooseEntry(ari, 'Leave table');
 	await expect(message(ari)).toHaveText(LEAVE.message);
 	await inside(ari);
 	await no(ari).click();
 
-	await host.getByRole('button', { name: 'More', exact: true }).click();
-	await host.getByRole('menuitem', { name: 'End session' }).click();
+	await chooseEntry(host, 'End session');
 	// The question first, then Cancel, Save and end, End session
 	await expectAsking(host, END);
 	expect(await open(host).evaluate((d) => d.querySelector('.dcg-confirm__message').compareDocumentPosition(d.querySelector('.dcg-dialog__footer')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();

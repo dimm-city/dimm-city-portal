@@ -1,10 +1,11 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { inApp, layoutProblems, state, toasts, openCharacters } from '../helpers/portal.js';
+import { inApp, layoutProblems, state, toasts, openPanel } from '../helpers/portal.js';
 
 // A table that plays by a rule set (docs/contract-design.md, section 10, step 6): the characters at the table are drawn from the
 // rule set's views, with their live values, and each seat runs the actions it may. The site's own part (registering the
 // participation) is done through the hub's functions, as a site would; everything else is a person in a browser.
 
+const panelOf = (page) => page.getByRole('region', { name: 'Characters', exact: true });
 const SHEET = {
 	type: 'dimm-city/citizen-file',
 	revision: 41,
@@ -70,7 +71,7 @@ async function enter(participant, name, url) {
 	const page = await participant(name);
 	await page.goto(url);
 	await expect.poll(async () => (await state(page)).inSession).toBe(true);
-	await openCharacters(page);
+	await openPanel(page, 'characters');
 	return page;
 }
 
@@ -159,18 +160,18 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await (await ana.context().newCDPSession(ana)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
-	await openCharacters(ana);
+	await openPanel(ana, 'characters');
 	await ana.getByText('Abilities (1)').click();
 	await openPart(ana, 'Correct a value');
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 	const small = await ana.evaluate(() =>
-		[...document.querySelectorAll('[data-panel] button, [data-panel] summary, [data-panel] input:not([type="radio"]), [data-panel] select, [data-panel] a')]
+		[...document.querySelectorAll('.side-panel :is(button, summary, input:not([type="radio"]), select, a)')]
 			.filter((e) => e.getBoundingClientRect().width > 0)
 			.map((e) => [e.textContent?.trim().slice(0, 30) || e.getAttribute('aria-label') || e.tagName, Math.round(e.getBoundingClientRect().height)])
 			.filter(([, h]) => h < 40)
 	);
 	expect(small).toEqual([]);
-	const box = await ana.locator('.table-panels').boundingBox();
+	const box = await panelOf(ana).boundingBox();
 	expect(box.x).toBeGreaterThanOrEqual(0);
 	expect(box.x + box.width).toBeLessThanOrEqual(375);
 	expect(await ana.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
@@ -190,7 +191,7 @@ test('a character opens on its values alone: lists, actions, a correction and sh
 	for (const part of await parts.all()) await expect(part).not.toHaveAttribute('open');
 	await expect(rook.getByRole('button')).toHaveCount(0);
 	// The values and the way to the actions are in the panel without scrolling
-	const [actions, panels] = [await parts.filter({ hasText: 'Actions' }).boundingBox(), await ana.locator('.table-panels').boundingBox()];
+	const [actions, panels] = [await parts.filter({ hasText: 'Actions' }).boundingBox(), await panelOf(ana).boundingBox()];
 	expect(actions.y + actions.height).toBeLessThanOrEqual(panels.y + panels.height);
 });
 
@@ -199,19 +200,19 @@ test('on a phone an open sheet leaves the board in view above it, and its name a
 	const ana = await participant('ana', { viewport: { width: 375, height: 812 } });
 	await ana.goto(links.ana);
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
-	await openCharacters(ana);
+	await openPanel(ana, 'characters');
 	await ana.getByText('Abilities (1)').click();
 	await openPart(ana, 'Correct a value');
-	const panels = ana.locator('.table-panels');
-	const [toolbar, sheet, tabs] = await Promise.all([ana.locator('.toolbar-root'), panels, ana.locator('.tab-bar')].map((l) => l.boundingBox()));
-	expect(sheet.y - (toolbar.y + toolbar.height)).toBeGreaterThan(250);
+	const [bar, sheet, tabs] = await Promise.all([ana.locator('.bar'), panelOf(ana), ana.locator('.tab-bar')].map((l) => l.boundingBox()));
+	expect(sheet.y - (bar.y + bar.height)).toBeGreaterThan(250);
 	expect(sheet.y + sheet.height).toBeLessThanOrEqual(tabs.y + 1);
 	expect(sheet.height).toBeGreaterThan(300);
-	await panels.evaluate((p) => (p.scrollTop = p.scrollHeight));
+	await panelOf(ana).locator('.body').evaluate((p) => (p.scrollTop = p.scrollHeight));
 	const inView = await ana.evaluate(() => {
-		const scroller = document.querySelector('.table-panels').getBoundingClientRect();
-		const values = document.querySelector('[data-target="rook"] .values').getBoundingClientRect();
-		return values.top >= scroller.top - 1 && values.bottom <= scroller.bottom + 1;
+		const values = document.querySelector('[data-target="rook"] .values');
+		const scroller = values.closest('.body').getBoundingClientRect();
+		const { top, bottom } = values.getBoundingClientRect();
+		return top >= scroller.top - 1 && bottom <= scroller.bottom + 1;
 	});
 	expect(inView).toBe(true);
 	await expect(value(ana, 'ap')).toBeVisible();
@@ -365,7 +366,7 @@ test('the host\u2019s open sheet fits a short window: one list of actions, one f
 	await (await host.context().newCDPSession(host)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
 	await host.goto(links.host);
 	await expect.poll(async () => (await state(host)).inSession).toBe(true);
-	await openCharacters(host);
+	await openPanel(host, 'characters');
 	const rook = host.locator('[data-target="rook"]');
 	await openPart(host, 'Actions');
 	for (const form of ['Damage', 'Change values', 'Add a card', 'Add an effect']) {

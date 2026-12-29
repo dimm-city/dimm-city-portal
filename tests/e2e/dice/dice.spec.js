@@ -9,6 +9,7 @@ import {
 	expectSameCanvas,
 	inApp,
 	joinSession,
+	openPanel,
 	recordDiceButtons,
 	state,
 	toasts
@@ -55,7 +56,7 @@ test('with no rule set the dice menu offers d4 to d100 and how many, and rolls t
 	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(host, 'dice');
 	const menu = host.locator('.dice-menu');
 	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
 	const count = menu.getByLabel('How many dice');
@@ -76,7 +77,7 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(host, 'dice');
 	const menu = host.locator('.dice-menu');
 	await menu.getByLabel('How many dice').fill('2');
 	const field = menu.getByLabel('Modifier');
@@ -94,7 +95,7 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 
 	const dc = await participant('dc');
 	await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
-	await dc.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(dc, 'dice');
 	await expect(dc.locator('.dice-menu').getByLabel('Modifier')).toHaveCount(0);
 });
 
@@ -111,7 +112,7 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 
 	// The menu's buttons exist in the page once the menu has been opened.
 	for (const page of [ari, bo]) {
-		await page.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await openPanel(page, 'dice');
 		await expect(page.getByRole('button', { name: 'Lucid', exact: true })).toBeVisible();
 		await recordDiceButtons(page);
 	}
@@ -169,7 +170,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 		};
 		find();
 	});
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(host, 'dice');
 	await host.getByRole('button', { name: 'Lucid', exact: true }).click();
 	await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBeGreaterThan(0);
 	await expect(host.locator('.dice-container.on-board')).toHaveCount(0, { timeout: 15_000 });
@@ -200,7 +201,7 @@ test('a roll shows the roller\'s name as text: a name with markup runs nothing',
 	await joinSession(mark, app.url, id, name);
 	await joinSession(bo, app.url, id, 'Bo');
 
-	await mark.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(mark, 'dice');
 	await mark.getByRole('button', { name: 'Lucid', exact: true }).click();
 
 	const rolled = async (page) => (await toasts(page)).filter((t) => /rolled/.test(t));
@@ -389,7 +390,7 @@ for (const how of ['reload', 'reconnect']) {
 		// Held back: the roll is not listed and the dice control has not been told what it made next.
 		expect((await state(ari)).diceRolls).toEqual([]);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
-		await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await openPanel(ari, 'dice');
 		await expect(ari.locator('.dice-menu .pending')).toHaveCount(0);
 
 		// Listed: it is what a revealed roll sets.
@@ -646,15 +647,42 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 	other.disconnect();
 });
 
-test('the open dice tray names its list of rolls once, with a solid surface and no loose button name', async ({ participant, app }) => {
-	// Narrower than the toolbar needs to show its names under the icons
-	const page = await participant('tray', { viewport: { width: 700, height: 800 } });
+test('the open dice panel names itself and its list of rolls once each, on a solid surface', async ({ participant, app }) => {
+	const page = await participant('panel', { viewport: { width: 700, height: 800 } });
 	await createSession(page, app.url, 'Dana', 'Tray');
-	await page.getByRole('button', { name: 'Roll dice' }).click();
-	const tray = page.locator('.toolbar-edgemenu', { has: page.locator('.dice-menu') });
-	await expect(tray.getByRole('heading')).toHaveText(['Recent rolls']);
-	await expect(tray).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-	await expect(page.locator('.toolbar-toolContainer.dropdownVisible > .toolbar-button > label')).toBeHidden();
+	await openPanel(page, 'dice');
+	const dice = page.getByRole('region', { name: 'Dice', exact: true });
+	await expect(dice.getByRole('heading')).toHaveText(['Dice', 'Recent rolls']);
+	await expect(dice).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
+test('a d100 is rolled with a tens die and a ones die, which show the number told', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// The dice box each page has already loaded keeps the dice that lie on its board: which die each is, and the face that is up
+	for (const page of [host, ari])
+		await page.evaluate(async () => {
+			const loaded = performance.getEntriesByType('resource').find((r) => /dice-box-threejs\.js/.test(r.name));
+			const { default: DiceBox } = await import(/* @vite-ignore */ loaded.name);
+			const roll = DiceBox.prototype.roll;
+			DiceBox.prototype.roll = async function (notation) {
+				const done = await roll.call(this, notation);
+				window.__dice = this.diceList.map((die) => ({ type: die.notation.type, up: die.result.at(-1).value }));
+				return done;
+			};
+		});
+	await openPanel(host, 'dice');
+	await host.getByRole('button', { name: '1d100', exact: true }).click();
+	for (const page of [host, ari]) {
+		const told = async () => (await toasts(page)).find((t) => t.startsWith('Dana rolled 1d100'));
+		await expect.poll(told, { timeout: 45_000 }).toMatch(/^Dana rolled 1d100: \d+/);
+		const dice = await page.evaluate(() => window.__dice);
+		expect(dice.map((d) => d.type)).toEqual(['d100', 'd10']);
+		// 00 and 0 are 100
+		expect((dice[0].up % 100) + (dice[1].up % 10) || 100).toBe(Number((await told()).match(/: (\d+)/)[1]));
+	}
 });
 
 test('the dice stay on the board to be read beside the result, then go; a press takes them off and tells the result at once', async ({ participant, app }) => {
@@ -663,7 +691,7 @@ test('the dice stay on the board to be read beside the result, then go; a press 
 	const dice = host.locator('.dice-container.on-board');
 	const rolled = async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length;
 	const roll = async () => {
-		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await openPanel(host, 'dice');
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 	};
 	await roll();
@@ -689,7 +717,7 @@ test('under reduced motion no dice tumble: the result is shown without them', as
 		const container = document.querySelector('.dice-container');
 		new MutationObserver(() => container.classList.contains('on-board') && (window.__tumbled = true)).observe(container, { attributes: true });
 	});
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await openPanel(host, 'dice');
 	await host.getByRole('button', { name: '1d20', exact: true }).click();
 	await expect.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length).toBe(1);
 	expect(await host.evaluate(() => window.__tumbled)).toBe(false);

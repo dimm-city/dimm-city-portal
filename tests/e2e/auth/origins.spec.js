@@ -1,6 +1,6 @@
 import { test, expect, APP_ORIGIN } from '../helpers/fixtures.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
-import { createSession, drawStroke, expectSameCanvas, joinSession } from '../helpers/portal.js';
+import { createSession, drawStroke, expectSameCanvas, joinWithoutToken } from '../helpers/portal.js';
 
 const STROKE = [
 	[450, 250],
@@ -22,7 +22,7 @@ test('the app at its own origin connects with the default transports: create, jo
 	});
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 	await drawStroke(host, STROKE);
 	await expectSameCanvas([host, ari], 1);
 	expect((await firstRequest.allHeaders()).origin).toBeUndefined();

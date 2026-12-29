@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { createSession, drawStroke, expectSameCanvas, joinSession, toasts } from '../helpers/portal.js';
+import { createSession, drawStroke, expectSameCanvas, joinWithoutToken, toasts } from '../helpers/portal.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
 const stroke = (n) => [
@@ -37,7 +37,7 @@ test('a read over the limit is asked for again after the wait, and the joiner en
 	for (let n = 12; n < 14; n++) await drawStroke(host, stroke(n));
 
 	const late = await participant('late');
-	await joinSession(late, app.url, id, 'Cy');
+	await joinWithoutToken(late, app.url, id, 'Cy');
 	await expectSameCanvas([host, late], 14);
 	// The log, the snapshot and the log again are three reads that were answered; any more were refused and asked again.
 	expect(reads.get(joiner)).toBeGreaterThan(3);
