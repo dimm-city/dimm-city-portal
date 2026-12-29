@@ -267,7 +267,7 @@ describe('settings', () => {
 		const socket = await api.connect();
 		socket.emit('createSession', { name: 'x', player: { name: 'Host' } });
 		await until(() => received(socket, 'error').length, 'a refusal');
-		assert.match(received(socket, 'error')[0][0].message, /sites and the operator/);
+		assert.match(received(socket, 'error')[0][0].message, /can\u2019t create a table here/);
 		const site = await newSite(api);
 		assert.equal((await api.call(site.key, 'PUT', '/rooms/ok', {})).status, 200);
 		await api.close();

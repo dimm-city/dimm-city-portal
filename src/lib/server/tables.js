@@ -4,6 +4,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { scenesCost } from './scenes.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 
@@ -30,8 +31,8 @@ export function createTables({ totalLogBytes, addressShare, maxLogBytes }) {
 		return n;
 	}
 
-	/** What a session counts for in the total: its log, and how far an upload under way would take it above that. @param {SessionRecord} s */
-	const logCost = (s) => s.logBytes + (s.upload ? Math.max(0, s.upload.cost - s.logBytes) : 0);
+	/** What a session counts for in the total: its log, its scenes set aside, and how far an upload under way would take the log above that. @param {SessionRecord} s */
+	const logCost = (s) => s.logBytes + scenesCost(s.scenes) + (s.upload ? Math.max(0, s.upload.cost - s.logBytes) : 0);
 
 	/**
 	 * Whether `extra` more bytes in `session` would take every session's log, or those of the address that

@@ -6,6 +6,7 @@
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { ruleSetFor } from './rulesets.js';
+import { scenesView } from './scenes.js';
 import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_PLAYERS } from './limits.js';
 import { fail } from './values.js';
 
@@ -126,6 +127,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		ended: session.sittingEnded,
 		name: session.name,
 		apiTable: !!session.api,
+		managed: session.owner !== null,
 		...playersView(session, seat),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
@@ -134,6 +136,9 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		// The sitting's prepared gifts are the host's alone.
 		...(seat.host ? { gifts: giftsView(session), removed: removedView(session) } : {}),
 		ruleset: ruleSetFor(pinned),
+		sceneId: session.sceneId,
+		// The names of the scenes to come are the host's alone.
+		...(seat.host ? { scenes: scenesView(session) } : {}),
 		fog: session.fog.map((entry) => entry.op)
 	};
 }

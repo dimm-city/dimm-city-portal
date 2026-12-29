@@ -461,7 +461,8 @@ describe('presence, rejoin and cleanup', () => {
 				clientId: 'early',
 				seq: 1,
 				sitting: created.sitting,
-				generation: created.generation
+				generation: created.generation,
+				sceneId: created.sceneId
 			});
 			assert.equal(ack.ok, true);
 			assert.equal(ack.id, 1);

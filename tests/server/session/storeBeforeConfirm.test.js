@@ -236,7 +236,7 @@ describe('sittings and generations', () => {
 		const created = await createSession(hostSocket);
 		const watcher = await t.connect();
 		const joined = await joinSession(watcher, created.sessionId);
-		const named = (generation) => ({ sitting: created.sitting, generation });
+		const named = (generation) => ({ sitting: created.sitting, generation, sceneId: created.sceneId });
 		assert.equal((await post(hostSocket, cmd('a'), 1, named(created.generation))).ok, true);
 
 		const paused = await emitAck(hostSocket, 'pauseSitting');

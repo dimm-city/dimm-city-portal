@@ -30,7 +30,7 @@ export const SHARED_CACHE = path.resolve('node_modules/.vite');
  * @param {string} [warmCacheDir]
  * @param {boolean} [publicHubUrl] Give the page `hubUrl` = the app's own 127.0.0.1 origin
  *   (PUBLIC_PORTAL_HUB_URL), so a page opened under another host name reaches the hub cross-origin.
- * @returns {Promise<{ url: string, hub: ReturnType<typeof createPortalServer>, restartHub: () => Promise<void>, close: () => Promise<void> }>}
+ * @returns {Promise<{ url: string, operatorUrl: string, hub: ReturnType<typeof createPortalServer>, restartHub: () => Promise<void>, close: () => Promise<void> }>}
  *   `restartHub()` stands for a server restart: what the old hub still has to write is written, every
  *   socket is dropped, and a new hub with the same options (so the same `storage`) takes its place as `hub`.
  */
@@ -43,7 +43,8 @@ export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheD
 	/** @type {import('vite').ViteDevServer} */
 	let vite;
 	// The API and the built-in screens' sign-in at /portal-api, as `server.js` serves them, on whichever hub is current.
-	const serveApi = mountApi((request, options) => app.hub.handler(request, options), '/portal-api');
+	// Its operator is whoever opens it as `localhost` (`operatorUrl`); under its own address everyone is a visitor.
+	const serveApi = mountApi((request, options) => app.hub.handler(request, options), '/portal-api', (headers) => !!headers.host?.startsWith('localhost'));
 	const server = http.createServer(async (req, res) => {
 		if (await serveApi(req, res)) return;
 		vite.middlewares(req, res, () => {
@@ -54,6 +55,7 @@ export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheD
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 	const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
 	const url = `http://127.0.0.1:${port}`;
+	const operatorUrl = `http://localhost:${port}`;
 	// SvelteKit reads PUBLIC_* from the process environment when Vite starts. Put it back after.
 	const priorHubUrl = process.env.PUBLIC_PORTAL_HUB_URL;
 	if (publicHubUrl) process.env.PUBLIC_PORTAL_HUB_URL = url;
@@ -102,6 +104,7 @@ export async function startApp(hubOptions = { ruleSets: [dimmCity] }, warmCacheD
 		});
 	const app = {
 		url,
+		operatorUrl,
 		hub: makeHub(),
 		async restartHub() {
 			await app.hub.flush();

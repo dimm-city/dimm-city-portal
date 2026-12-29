@@ -29,17 +29,11 @@ async function table(dir) {
 	return t;
 }
 
-test('no token is asked for on a table with no scene loaded', async () => {
-	const t = await table(await tmpDir());
-	const ari = await t.hub.connect();
-	assert.equal((await joinSession(ari, t.created.sessionId, 'Ari')).tokenWanted, undefined);
-});
-
-test('a scene load asks each seat with no token, a join on it is asked, and a token placed is not asked for again, also after its removal, a reload and a restart', async () => {
+test('a person who joins is asked for a token, a scene load asks each seat with none, and a token placed is not asked for again, also after its removal, a reload and a restart', async () => {
 	const t = await table(await tmpDir());
 	const ari = await t.hub.connect();
 	const seated = await joinSession(ari, t.created.sessionId, 'Ari');
-	assert.equal(seated.tokenWanted, undefined);
+	assert.equal(seated.tokenWanted, true);
 	assert.deepEqual(await emitAck(ari, 'sceneLoaded'), { ok: false, error: 'Only the host loads a scene.' });
 	assert.deepEqual(await emitAck(t.hostSocket, 'sceneLoaded'), { ok: true, scene: 1 });
 	await caughtUp(ari);

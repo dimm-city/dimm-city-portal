@@ -27,10 +27,10 @@ import { randomInt } from 'crypto';
  * @param {{
  *   ruleSetOf: (session: SessionRecord) => any,
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
- *   boardFiles: ReturnType<typeof import('./tableFiles.js').createTableFiles>['boardFiles']
+ *   boardsFiles: ReturnType<typeof import('./tableFiles.js').createTableFiles>['boardsFiles']
  * }} deps
  */
-export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
+export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
 	const { broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
 
 	/** The roles the table's rule set gives an action, or undefined when it has none by that name. @param {SessionRecord} session @param {unknown} action */
@@ -205,7 +205,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		const { before, after, answer } = decided;
 		// A file the board names (its log or its snapshot, erased or not) is board material: an item may not name it.
 		if (after && (kind === 'put' || kind === 'update')) {
-			const why = boardNamesRefusal(itemFiles(after), boardFiles(session));
+			const why = boardNamesRefusal(itemFiles(after), boardsFiles(session));
 			if (why) return { error: why, status: 409 };
 		}
 		const items = new Map(session.items);
@@ -255,7 +255,7 @@ export function createDecisions({ ruleSetOf, sockets, boardFiles }) {
 		if ('error' in decided) return decided;
 		const { before, after, also, answer } = decided;
 		if (kind === 'put' && !before) {
-			const why = boardNamesRefusal(targetFiles(after), boardFiles(session));
+			const why = boardNamesRefusal(targetFiles(after), boardsFiles(session));
 			if (why) return { error: why, status: 409 };
 		}
 		const targets = new Map(session.targets).set(after.id, after);

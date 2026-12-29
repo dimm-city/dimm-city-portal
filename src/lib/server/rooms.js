@@ -11,6 +11,7 @@ import { CONTRACT, MAX_AUTO_DAYS, MAX_FOG_OPS, RESERVE_MISSING, SETTING_NAMES } 
 import { freezeHeader, reserveMissing, sha256 } from './records.js';
 import { readExport } from './roomExport.js';
 import { newestPin } from './rulesets.js';
+import { FIRST_SCENE, firstScenes } from './scenes.js';
 import { newPlayer, newSecret } from './seats.js';
 import { targetFor } from './targets.js';
 import { cleanName, fail, hashSecret, isPlainObject } from './values.js';
@@ -104,6 +105,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			epoch: randomBytes(12).toString('base64url'),
 			name: settings.name ?? p.room,
 			scene: 0,
+			scenes: firstScenes(),
+			sceneId: FIRST_SCENE,
 			host,
 			players: new Map([[host.id, host]]),
 			diceRolls: [],
@@ -188,8 +191,13 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		const given = roomSettings({ name, settings });
 		if ('error' in given) return fail(given.status ?? 400, given.error);
 		const { doc } = read;
-		const fog = doc.fog.map(cleanFogOp);
-		if (fog.length > MAX_FOG_OPS || fog.includes(null)) return fail(400, 'That is not a room export: its fog.');
+		/** @type {{ fog: Record<string, any>[] }[]} */
+		const fogged = [doc, ...doc.scenes.flatMap((/** @type {import('./types.js').Scene} */ s) => s.board ?? [])];
+		for (const board of fogged) {
+			const fog = board.fog.map(cleanFogOp).filter((op) => op !== null);
+			if (fog.length !== board.fog.length || fog.length > MAX_FOG_OPS) return fail(400, 'That is not a room export: its fog.');
+			board.fog = fog;
+		}
 		const paused = doc.state === 'paused';
 		// A paused room is imported only with room in its record for every reduction it still needs (an ended one is never resumed).
 		if (paused && reserveMissing({ count: doc.record.lines.length, lines: doc.record.lines }, { targets: doc.targets, seats: doc.seats.length - 1, items: doc.items })) return fail(409, RESERVE_MISSING, { code: CODES.reserveMissing });
@@ -209,6 +217,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			activeAt: Date.now(),
 			// The board is the export's: it carries no scene number, so its seats are asked for a token at the next Load scene
 			scene: 0,
+			scenes: doc.scenes,
+			sceneId: doc.sceneId,
 			targets: doc.targets,
 			gifts: doc.gifts,
 			epochs: doc.epochs,
@@ -222,7 +232,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			items: doc.items,
 			itemsGone: doc.itemsGone,
 			itemOps: [],
-			fog,
+			fog: doc.fog,
 			seq: doc.seq,
 			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats, ...(doc.record.reductionsOnly ? { reductionsOnly: true } : {}) }]] : [],
 			ruleset: doc.ruleset,

@@ -23,61 +23,82 @@ const ORIGIN = 'http://portal.test';
 
 /**
  * One request as a browser makes it: a cookie and an Origin, or neither. `answer.cookie` is the cookie a response sets. `headers`
- * adds any other (a proxy's `x-forwarded-proto`); `address` is the client's, as the Node mount passes it.
+ * adds any other (a proxy's `x-forwarded-proto`); `address` is the client's, and `operator` whether it is the operator's own browser,
+ * as the Node mount passes them.
  */
-async function browser(api, method, path, { body, cookie, origin = ORIGIN, authorization, headers: more = {}, address } = {}) {
+async function browser(api, method, path, { body, cookie, origin = ORIGIN, authorization, headers: more = {}, address, operator } = {}) {
 	const headers = { 'content-type': 'application/json', ...more };
 	if (cookie) headers.cookie = cookie;
 	if (origin) headers.origin = origin;
 	if (authorization) headers.authorization = authorization;
-	const response = await api.hub.handler(new Request(`${ORIGIN}${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { base: BASE, address });
+	const response = await api.hub.handler(new Request(`${ORIGIN}${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { base: BASE, address, operator });
 	const set = response.headers.get('set-cookie');
 	return { status: response.status, body: await response.json(), set, cookie: set ? set.split(';')[0] : undefined };
 }
 
-describe('the screens\u2019 sign-in (a cookie for the operator key or a host link)', () => {
-	test('the operator key becomes an HttpOnly, SameSite=Strict cookie that holds nothing of the key', async () => {
+/** The host link of a table the operator opened, as its page sends it. */
+async function hostLink(api, room) {
+	await api.call(api.operator, 'PUT', `/rooms/${room}`, { name: 'A table' });
+	const made = await api.call(api.operator, 'POST', `/rooms/${room}/seats/host/invite`, { op: opId() });
+	return `${room}:host:${made.body.secret}`;
+}
+const signIn = (api, credential, more) => browser(api, 'POST', '/session', { body: { credential }, ...more });
+
+describe('who the screens\u2019 browser is: the operator in their own, a host by a cookie for their host link', () => {
+	test('the operator\u2019s own browser needs no credential and is given no cookie; any other one is nobody', async () => {
 		const api = await open();
-		const signedIn = await browser(api, 'POST', '/session', { body: { credential: api.operator }, cookie: undefined });
-		assert.equal(signedIn.status, 200);
-		assert.deepEqual(signedIn.body, { ok: true, role: 'operator' });
-		assert.match(signedIn.set, /HttpOnly/);
-		assert.match(signedIn.set, /SameSite=Strict/);
-		assert.match(signedIn.set, new RegExp(`Path=${BASE}(;|$)`));
-		assert.ok(!signedIn.set.includes(api.operator.slice(4)), 'the key is not in the cookie');
-		assert.ok(!JSON.stringify(signedIn.body).includes(api.operator));
-		const listed = await browser(api, 'GET', '/rooms', { cookie: signedIn.cookie });
-		assert.equal(listed.status, 200);
-		const who = await browser(api, 'GET', '/session', { cookie: signedIn.cookie });
-		assert.equal(who.body.role, 'operator');
-		await browser(api, 'DELETE', '/session', { cookie: signedIn.cookie });
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie: signedIn.cookie })).status, 401);
+		const who = await browser(api, 'GET', '/session', { operator: true });
+		assert.deepEqual([who.status, who.body, who.set], [200, { ok: true, role: 'operator' }, null]);
+		assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: { name: 'A table' }, operator: true })).status, 200);
+		assert.equal((await browser(api, 'GET', '/rooms', { operator: true })).body.rooms.length, 1);
+		assert.equal((await browser(api, 'GET', '/session')).status, 401);
+		assert.equal((await browser(api, 'GET', '/rooms')).status, 401);
 	});
 
-	test('a wrong key, a site key, a player\u2019s link and an unknown credential sign nobody in', async () => {
+	test('the operator key, a wrong one, a site key, a player\u2019s link and an unknown credential sign nobody in', async () => {
 		const api = await open();
 		const site = await newSite(api);
 		const table = await openTable(api, site, 'c12');
 		await table.seat('ana');
 		const player = await table.send('POST', '/seats/ana/invite', {});
-		for (const credential of ['dco_wrong', site.key, `c12:ana:${player.body.secret}`, 'nonsense', '']) {
-			const refused = await browser(api, 'POST', '/session', { body: { credential } });
+		for (const credential of [api.operator, 'dco_wrong', site.key, `c12:ana:${player.body.secret}`, 'nonsense', '']) {
+			const refused = await signIn(api, credential);
 			assert.equal(refused.status, 401, credential);
 			assert.equal(refused.set, null);
 		}
 		assert.equal((await browser(api, 'POST', '/session', { body: {} })).status, 401);
 	});
 
-	test('a cookie writes only from the Portal\u2019s own origin; an Authorization header does not need one', async () => {
+	test('a host link becomes an HttpOnly, SameSite=Strict cookie that holds nothing of it, and ends by signing out', async () => {
 		const api = await open();
-		const { cookie } = await browser(api, 'POST', '/session', { body: { credential: api.operator } });
+		const link = await hostLink(api, 't1');
+		const signedIn = await signIn(api, link);
+		assert.equal(signedIn.status, 200);
+		assert.match(signedIn.set, /HttpOnly/);
+		assert.match(signedIn.set, /SameSite=Strict/);
+		assert.match(signedIn.set, new RegExp(`Path=${BASE}(;|$)`));
+		assert.ok(!signedIn.set.includes(link.split(':')[2]), 'the secret is not in the cookie');
+		assert.ok(!JSON.stringify(signedIn.body).includes(link.split(':')[2]));
+		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie })).body, { ok: true, role: 'host', room: 't1' });
+		// The operator's own browser is the operator whatever else it holds, and is told the link's table.
+		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie, operator: true })).body, { ok: true, role: 'operator', room: 't1' });
+		await browser(api, 'DELETE', '/session', { cookie: signedIn.cookie });
+		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: signedIn.cookie })).status, 401);
+	});
+
+	test('a browser writes only from the Portal\u2019s own origin; an Authorization header does not need one', async () => {
+		const api = await open();
 		const put = { name: 'A table' };
-		assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: put, cookie, origin: 'https://evil.test' })).status, 403);
-		assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: put, cookie, origin: null })).status, 403);
-		assert.equal((await browser(api, 'POST', '/session', { body: { credential: api.operator }, origin: 'https://evil.test' })).status, 403);
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie, origin: null })).status, 200);
-		assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: put, cookie })).status, 200);
+		for (const origin of ['https://evil.test', null]) {
+			assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: put, operator: true, origin })).status, 403);
+			assert.equal((await signIn(api, 'c12:host:x', { origin })).status, 403);
+		}
+		assert.equal((await browser(api, 'GET', '/rooms', { operator: true, origin: null })).status, 200);
 		assert.equal((await browser(api, 'PUT', '/rooms/t2', { body: put, origin: null, authorization: `Bearer ${api.operator}` })).status, 200);
+		const { cookie } = await signIn(api, await hostLink(api, 't3'));
+		const start = (origin) => browser(api, 'POST', '/rooms/t3/sittings', { cookie, origin, body: { op: opId() } });
+		assert.equal((await start('https://evil.test')).status, 403);
+		assert.equal((await start(ORIGIN)).status, 200);
 	});
 
 	test('a host link signs in as that table\u2019s host and reaches nothing of the operator\u2019s', async () => {
@@ -240,35 +261,36 @@ describe('the sign-in, hardened', () => {
 	test('behind a proxy that ends TLS, the page\u2019s https origin signs in and writes, and the cookie is Secure', async () => {
 		const api = await open();
 		const proxied = { 'x-forwarded-proto': 'https' };
-		const signedIn = await browser(api, 'POST', '/session', { body: { credential: api.operator }, origin: 'https://portal.test', headers: proxied });
+		const signedIn = await signIn(api, await hostLink(api, 't1'), { origin: 'https://portal.test', headers: proxied });
 		assert.equal(signedIn.status, 200);
 		assert.match(signedIn.set, /; Secure/);
-		const put = await browser(api, 'PUT', '/rooms/t1', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://portal.test', headers: proxied });
-		assert.equal(put.status, 200);
+		const start = (origin, headers) => browser(api, 'POST', '/rooms/t1/sittings', { body: { op: opId() }, cookie: signedIn.cookie, origin, headers });
 		// Without the proxy's word the request is plain http, and an https origin is another one.
-		assert.equal((await browser(api, 'PUT', '/rooms/t2', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://portal.test' })).status, 403);
-		assert.equal((await browser(api, 'PUT', '/rooms/t2', { body: { name: 'T' }, cookie: signedIn.cookie, origin: 'https://evil.test', headers: proxied })).status, 403);
+		assert.equal((await start('https://portal.test')).status, 403);
+		assert.equal((await start('https://evil.test', proxied)).status, 403);
+		assert.equal((await start('https://portal.test', proxied)).status, 200);
 	});
 
 	test('a sign-in ends the one the browser had before: an old token never carries over', async () => {
 		const api = await open();
-		const first = await browser(api, 'POST', '/session', { body: { credential: api.operator } });
-		const second = await browser(api, 'POST', '/session', { body: { credential: api.operator }, cookie: first.cookie });
+		const link = await hostLink(api, 't1');
+		const first = await signIn(api, link);
+		const second = await signIn(api, link, { cookie: first.cookie });
 		assert.equal(second.status, 200);
 		assert.notEqual(second.cookie, first.cookie);
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie: first.cookie })).status, 401);
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie: second.cookie })).status, 200);
+		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: first.cookie })).status, 401);
+		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: second.cookie })).status, 200);
 	});
 
 	test('sign-ins are limited by address, as joins are', async () => {
 		const api = await open({ limits: { joinSession: { burst: 2, perSecond: 0.001 } } });
-		const signIn = (address) => browser(api, 'POST', '/session', { body: { credential: api.operator }, address });
-		assert.equal((await signIn('10.0.0.1')).status, 200);
-		assert.equal((await signIn('10.0.0.1')).status, 200);
-		const third = await signIn('10.0.0.1');
+		const link = await hostLink(api, 't1');
+		assert.equal((await signIn(api, link, { address: '10.0.0.1' })).status, 200);
+		assert.equal((await signIn(api, link, { address: '10.0.0.1' })).status, 200);
+		const third = await signIn(api, link, { address: '10.0.0.1' });
 		assert.equal(third.status, 429);
 		assert.equal(third.set, null);
-		assert.equal((await signIn('10.0.0.2')).status, 200);
+		assert.equal((await signIn(api, link, { address: '10.0.0.2' })).status, 200);
 	});
 
 	test('the operator hands a host link before the first Start, and between sittings', async () => {

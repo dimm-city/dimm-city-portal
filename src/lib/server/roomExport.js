@@ -15,6 +15,7 @@ import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, 
 import { namedFiles } from './pictures.js';
 import { targetFiles } from './targets.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS, sha256 } from './records.js';
+import { FIRST_SCENE, firstScenes, MAX_SCENES } from './scenes.js';
 
 export const FORMAT = 'dimm-city-portal-room/1';
 /** Every seat id a table has had (its `epochs`) and every generation of a sitting: the hub takes no more, an import no more. */
@@ -35,6 +36,7 @@ export const MAX_FOG_JSON = 1_000_000;
  *   - the board: its elements and commands cost their JSON's bytes against `maxLogBytes` and a charge for each node, and an
  *     owner entry ([id, seat, live]) is at most 1.25 times what the id it names was charged, so all of it is at most
  *     2.25 times `maxLogBytes`; the tokens, a seat id and an element id for each seat;
+ *   - the scenes set aside, which cost together what one board may (their fog included), each with its tokens and their seats;
  *   - everything else: seats, their incarnations, generations, the pause, the names of the parts.
  */
 export const EXPORT_BOUNDS = {
@@ -61,8 +63,9 @@ export function importLimit(maxLogBytes) {
 	const items = MAX_ITEMS * b.item + MAX_ITEM_IDS * b.goneItem;
 	const record = 2 * MAX_RECORD_BYTES + 3 * MAX_RECORD_OPS + MAX_GENERATIONS * b.generation;
 	const board = Math.ceil(2.25 * maxLogBytes) + 65 * b.token;
+	const scenes = Math.ceil(2.25 * maxLogBytes) + MAX_SCENES * 65 * (b.token + b.seatId);
 	const rest = MAX_FOG_JSON + 65 * b.seat + MAX_SEAT_IDS * b.seatId + b.fixed;
-	return files + targets + items + record + board + rest;
+	return files + targets + items + record + board + scenes + rest;
 }
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -96,6 +99,12 @@ function audienceOk(value, inc, seats, epochs) {
 	const at = /** @type {Record<string, unknown>} */ (inc);
 	return value.every((id) => typeof id === 'string' && ID.test(id) && !seats.get(id)?.host && whole(at[id], 1) && /** @type {number} */ (at[id]) <= (reached(id, seats, epochs) ?? 0));
 }
+/** Whether a board's elements, owners, tokens and commands are what the hub could hold. @param {Record<string, any>} b */
+const boardOk = (b) =>
+	b.elements.every((/** @type {any} */ e) => plain(e) && typeof e.id === 'string') &&
+	b.owners.every((/** @type {any} */ o) => Array.isArray(o) && typeof o[0] === 'string' && typeof o[1] === 'string' && typeof o[2] === 'boolean') &&
+	Object.values(b.tokens).every((t) => typeof t === 'string') &&
+	b.commands.every((/** @type {any} */ c) => plain(c) && typeof c.playerId === 'string' && typeof c.clientId === 'string' && whole(c.seq, 1));
 /** @param {unknown} v @param {number} max */
 const list = (v, max) => Array.isArray(v) && v.length <= max;
 
@@ -158,12 +167,22 @@ export function readExport(doc) {
 	if ([...d.items.map(itemFiles), ...d.targets.map(targetFiles)].flat().some((f) => !files.has(f))) return no('it names a file it does not hold');
 	const b = d.board;
 	if (!plain(b) || !whole(b.uptoId, 0) || !whole(b.ownersUptoId, 0) || !Array.isArray(b.elements) || !plain(b.tokens) || !Array.isArray(b.owners) || !Array.isArray(b.commands)) return no('its board');
-	if (b.elements.some((/** @type {unknown} */ e) => !plain(e) || typeof (/** @type {any} */ (e).id) !== 'string')) return no('its board');
-	if (b.owners.some((/** @type {any} */ o) => !Array.isArray(o) || typeof o[0] !== 'string' || typeof o[1] !== 'string' || typeof o[2] !== 'boolean')) return no('its board');
-	if (Object.values(b.tokens).some((t) => typeof t !== 'string')) return no('its board');
-	if (b.commands.some((/** @type {any} */ c, /** @type {number} */ i) => !plain(c) || c.id !== b.uptoId + i + 1 || typeof c.playerId !== 'string' || typeof c.clientId !== 'string' || !whole(c.seq, 1))) return no('its board\u2019s commands');
+	if (!boardOk(b)) return no('its board');
+	if (b.commands.some((/** @type {any} */ c, /** @type {number} */ i) => c.id !== b.uptoId + i + 1)) return no('its board\u2019s commands');
+	// An export made before tables kept scenes has the one board.
+	d.scenes ??= firstScenes();
+	d.sceneId ??= FIRST_SCENE;
+	if (!list(d.scenes, MAX_SCENES) || new Set(d.scenes.map((/** @type {any} */ s) => s?.id)).size !== d.scenes.length) return no('its scenes');
+	for (const s of d.scenes) {
+		if (!plain(s) || typeof s.id !== 'string' || !ID.test(s.id) || typeof s.name !== 'string' || s.name.length < 1 || s.name.length > 60) return no('a scene');
+		if (s.board === null) continue;
+		if (s.id === d.sceneId || !plain(s.board) || ![s.board.elements, s.board.owners, s.board.commands, s.board.fog].every(Array.isArray) || !plain(s.board.tokens) || !plain(s.board.seats)) return no('a scene');
+		if (!boardOk(s.board) || s.board.fog.some((/** @type {unknown} */ f) => !plain(f))) return no('a scene');
+	}
+	if (!d.scenes.some((/** @type {any} */ s) => s.id === d.sceneId)) return no('its scenes');
 	// The board's files and the protected files are disjoint: a board that names a file an item or a participation names is refused.
-	const onBoard = namedFiles(b.commands.map((/** @type {any} */ c) => c.data), namedFiles(b.elements, new Set()));
+	const boards = [b, ...d.scenes.flatMap((/** @type {any} */ s) => s.board ?? [])];
+	const onBoard = namedFiles(boards.map((one) => [one.elements, one.commands]), new Set());
 	if ([...protectedFiles(d.items, d.targets)].some((f) => onBoard.has(f))) return no('its board names a file an item or a participation names');
 	if (!Array.isArray(d.fog) || d.fog.some((/** @type {unknown} */ f) => !plain(f))) return no('its fog');
 

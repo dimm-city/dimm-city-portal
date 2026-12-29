@@ -87,10 +87,11 @@ function recorder(socket) {
 	const log = [];
 	socket.onAny((event, ...args) => {
 		log.push({ event, args });
-		// The sitting and generation the socket is in, as the client keeps them: every command names them.
+		// The sitting, the generation and the scene the socket is in, as the client keeps them: every command names them.
 		if (['sessionCreated', 'sessionJoined', 'sittingChanged'].includes(event)) {
-			/** @type {any} */ (socket).fence = { sitting: args[0]?.sitting, generation: args[0]?.generation };
+			/** @type {any} */ (socket).fence = { ...(/** @type {any} */ (socket).fence), sitting: args[0]?.sitting, generation: args[0]?.generation, ...(args[0]?.sceneId && { sceneId: args[0].sceneId }) };
 		}
+		if (event === 'sceneChanged') /** @type {any} */ (socket).fence = { .../** @type {any} */ (socket).fence, sceneId: args[0]?.sceneId };
 	});
 	/** @type {any} */ (socket).log = log;
 	// Every packet the socket receives, as the bytes the transport delivered: acks and events alike.

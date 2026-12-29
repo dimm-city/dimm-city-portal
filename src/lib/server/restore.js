@@ -7,6 +7,7 @@ import { randomBytes } from 'crypto';
 import { applyAccepted, interpret } from './boardCommands.js';
 import { MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH } from './limits.js';
 import { storedLines } from './records.js';
+import { boardCost, FIRST_SCENE, firstScenes, takeBoard, withBoard } from './scenes.js';
 import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').Command} Command */
@@ -25,7 +26,6 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
  * @returns {SessionRecord}
  */
 export function restoreSession(sessionId, { meta, snapshot: snap = null, commands = [], record = null }, { maxLogBytes }) {
-	const tokens = snap?.tokens ?? {};
 	/** @type {Map<string, PlayerRecord>} */
 	const players = new Map();
 	for (const p of meta.players) {
@@ -38,7 +38,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			userId: p.userId,
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
-			tokenComponentId: tokens[p.id] ?? null,
+			tokenComponentId: null,
 			tokenScene: p.tokenScene,
 			diceState: p.diceState,
 			connections: 0,
@@ -47,10 +47,9 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	}
 	const host = players.get(meta.hostId);
 	if (!host) throw new Error('The stored session has no host');
-	const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
-		const size = jsonBytes(op);
-		return { op, size };
-	});
+	const sceneId = meta.sceneId ?? FIRST_SCENE;
+	/** @type {import('./types.js').Scene[]} */
+	const scenes = (meta.scenes ?? firstScenes()).map((/** @type {import('./types.js').Scene} */ s) => ({ ...s, cost: s.id === sceneId ? 0 : boardCost(s.board) }));
 	/** @type {SessionRecord} */
 	const session = {
 		sessionId,
@@ -73,6 +72,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
 		scene: meta.scene,
+		scenes,
+		sceneId,
 		host,
 		players,
 		diceRolls: meta.diceRolls,
@@ -95,8 +96,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		snapshot: null,
 		upload: null,
 		elements: new Map(),
-		fog,
-		fogBytes: fog.reduce((/** @type {number} */ n, /** @type {{ size: number }} */ e) => n + fogCost(e.size), 0),
+		fog: [],
+		fogBytes: 0,
 		emptyTimer: null,
 		wanted: false
 	};
@@ -105,6 +106,33 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	if (current && current.state !== 'acknowledged') {
 		session.records.set(session.sittingId, { ...current, lines: Array.isArray(record) ? record : storedLines(record, current.count) });
 	}
+	// A scene is shown in two writes, the scenes and then its board (`storeScene`, writers.js): stopped between them, the stored board is
+	// still the one before, and the scene's own document is the board.
+	const shown = /** @type {import('./types.js').Scene} */ (scenes.find((s) => s.id === sceneId));
+	const laid = shown.board;
+	shown.board = null;
+	if (!laid || snap?.sceneId === sceneId) layBoard(session, snap, commands, meta.fog, maxLogBytes);
+	else {
+		session.lastId = Math.max(snap?.uptoId ?? 0, snap?.ownersUptoId ?? 0, ...commands.map((c) => c.id));
+		takeBoard(session, withBoard(session, sceneId, laid, maxLogBytes), scenes);
+		session.scene = meta.scene;
+		session.unstored = true;
+	}
+	return session;
+}
+
+/**
+ * Lay a board out as the session's: its snapshot and the commands after it, who owns what, the seats' tokens, the fog, and what it costs.
+ * @param {SessionRecord} session @param {Record<string, any>|null} snap @param {Command[]} commands @param {Record<string, any>[]} fog
+ * @param {number} maxLogBytes
+ */
+export function layBoard(session, snap, commands, fog, maxLogBytes) {
+	const { players } = session;
+	const tokens = snap?.tokens ?? {};
+	Object.assign(session, { commands: [], commandSizes: [], commandCosts: [], logBytes: 0, snapshot: null, elements: new Map(), wanted: false, bound: undefined });
+	for (const p of players.values()) p.tokenComponentId = tokens[p.id] ?? null;
+	session.fog = fog.map((op) => ({ op, size: jsonBytes(op) }));
+	session.fogBytes = session.fog.reduce((n, e) => n + fogCost(e.size), 0);
 	const base = snap?.uptoId ?? 0;
 	const ownersUptoId = snap?.ownersUptoId ?? 0;
 	if (snap) {
@@ -185,5 +213,4 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		session.bound = session.logBytes + maxLogBytes;
 		session.wanted = true;
 	}
-	return session;
 }

@@ -1,4 +1,4 @@
-// The operator's sign-in survives a restart: kept as a hash and an expiry in the data folder (src/lib/server/signins.js).
+// A sign-in that is kept survives a restart: a hash and an expiry in the data folder (src/lib/server/signins.js).
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, stat, chmod, writeFile, readdir } from 'node:fs/promises';
@@ -19,15 +19,12 @@ async function browser(api, method, path, { body, cookie } = {}) {
 	const set = response.headers.get('set-cookie');
 	return { status: response.status, body: await response.json(), set, cookie: set ? set.split(';')[0] : undefined };
 }
-const signIn = (api) => browser(api, 'POST', '/session', { body: { credential: api.operator } });
-const who = (api, cookie) => browser(api, 'GET', '/session', { cookie });
 const file = (dir) => path.join(dir, 'signins.json');
-
-/** A hub on `dir`, and the same hub again after a restart. */
-async function hubOn(dir, options = {}) {
-	const api = await startApi({ storage: createFileStorage(dir), ...options });
-	return api;
-}
+/** The sign-ins kept in `dir`, as a hub started on it has them. @param {string} dir */
+const signInsOn = (dir) => {
+	const { loadSignIns: load, saveSignIns: save } = createFileStorage(dir);
+	return createSignIns({ store: { load, save } });
+};
 
 describe('the pure functions', () => {
 	test('add, find, drop and prune work on a plain map by the token\u2019s hash', () => {
@@ -113,110 +110,56 @@ describe('the pure functions', () => {
 });
 
 describe('across a restart', () => {
-	test('the cookie still works on a hub started from the same data folder; the file holds a hash, never the token, and is mode 0600', async () => {
+	test('a sign-in still works from the same data folder; the file holds a hash, never the token, and is mode 0600', async () => {
 		const dir = await tmpDir();
-		let api = await hubOn(dir);
-		const first = await signIn(api);
-		assert.equal(first.status, 200);
-		const token = first.cookie.split('=')[1];
+		const token = await signInsOn(dir).add('person', 'u1');
 		const text = await readFile(file(dir), 'utf8');
 		assert.ok(!text.includes(token), 'the cookie\u2019s value is not in the file');
 		assert.ok(text.includes(hashToken(token)));
-		assert.ok(!text.includes(api.operator), 'nor is the operator key');
 		assert.equal((await stat(file(dir))).mode & 0o777, 0o600);
-		await api.close();
-
-		api = await hubOn(dir);
-		assert.equal((await who(api, first.cookie)).status, 200);
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie: first.cookie })).status, 200, 'it signs a request in');
-		assert.equal((await who(api, `portal_session=${token}x`)).status, 401);
-		await api.close();
+		assert.equal((await signInsOn(dir).find(token))?.subject, 'u1');
+		assert.equal(await signInsOn(dir).find(`${token}x`), null);
 	});
 
 	test('the mode is set again on every write, whatever the file had', async () => {
 		const dir = await tmpDir();
-		let api = await hubOn(dir);
-		await signIn(api);
+		const signIns = signInsOn(dir);
+		await signIns.add('person', 'u1');
 		await chmod(file(dir), 0o644);
-		await signIn(api);
+		await signIns.add('person', 'u2');
 		assert.equal((await stat(file(dir))).mode & 0o777, 0o600);
-		await api.close();
 		assert.deepEqual((await readdir(dir)).filter((n) => n.includes('signins')), ['signins.json'], 'no temporary file is left');
 	});
 
 	test('an entry that has expired does not sign in after a restart', async () => {
 		const dir = await tmpDir();
-		let api = await hubOn(dir);
-		const first = await signIn(api);
-		await api.close();
+		const token = await signInsOn(dir).add('person', 'u1');
 		const doc = JSON.parse(await readFile(file(dir), 'utf8'));
 		doc.signins[0].expires = Date.now() - 1;
 		await writeFile(file(dir), JSON.stringify(doc));
-		api = await hubOn(dir);
-		assert.equal((await who(api, first.cookie)).status, 401);
-		await api.close();
+		assert.equal(await signInsOn(dir).find(token), null);
 	});
 
-	test('a sign-in made with a key the Portal no longer has does not sign in', async () => {
+	test('signing out removes the entry from the file, and the token is dead after a restart', async () => {
 		const dir = await tmpDir();
-		let api = await hubOn(dir);
-		const first = await signIn(api);
-		await api.close();
-		const admin = path.join(dir, 'admin.json');
-		const doc = JSON.parse(await readFile(admin, 'utf8'));
-		doc.operatorKey = `dco_${'k'.repeat(32)}`;
-		await writeFile(admin, JSON.stringify(doc));
-		api = await hubOn(dir);
-		assert.equal((await who(api, first.cookie)).status, 401);
-		await api.close();
-	});
-
-	test('signing out removes the entry from the file, and the cookie is dead after a restart', async () => {
-		const dir = await tmpDir();
-		let api = await hubOn(dir);
-		const one = await signIn(api);
-		const two = await signIn(api);
-		assert.equal(JSON.parse(await readFile(file(dir), 'utf8')).signins.length, 2);
-		assert.equal((await browser(api, 'DELETE', '/session', { cookie: one.cookie })).status, 200);
-		const left = JSON.parse(await readFile(file(dir), 'utf8')).signins;
-		assert.deepEqual(left.map((s) => s.hash), [hashToken(two.cookie.split('=')[1])]);
-		await api.close();
-		api = await hubOn(dir);
-		assert.equal((await who(api, one.cookie)).status, 401);
-		assert.equal((await who(api, two.cookie)).status, 200);
-		await api.close();
-	});
-
-	test('a sign-in that cannot be kept answers an error and no cookie', async () => {
-		const dir = await tmpDir();
-		const storage = createFileStorage(dir);
-		const api = await startApi({ storage: { ...storage, saveSignIns: async () => Promise.reject(new Error('read-only')) } });
-		const refused = await signIn(api);
-		assert.equal(refused.status, 503);
-		assert.equal(refused.set, null);
-		await api.close();
+		const signIns = signInsOn(dir);
+		const one = await signIns.add('person', 'u1');
+		const two = await signIns.add('person', 'u2');
+		await signIns.drop(one);
+		assert.deepEqual(JSON.parse(await readFile(file(dir), 'utf8')).signins.map((s) => s.hash), [hashToken(two)]);
+		assert.equal(await signInsOn(dir).find(one), null);
+		assert.equal((await signInsOn(dir).find(two))?.subject, 'u2');
 	});
 
 	test('a host link\u2019s sign-in is not kept: it holds a credential, so it stays in memory', async () => {
 		const dir = await tmpDir();
-		const api = await hubOn(dir);
+		const api = await startApi({ storage: createFileStorage(dir) });
 		await api.call(api.operator, 'PUT', '/rooms/early', { name: 'Early' });
 		const made = await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: 'op-host-link' });
 		assert.equal(made.status, 200, JSON.stringify(made.body));
 		const login = await browser(api, 'POST', '/session', { body: { credential: `early:host:${made.body.secret}` } });
 		assert.equal(login.status, 200);
 		await assert.rejects(readFile(file(dir)), { code: 'ENOENT' });
-		await api.close();
-	});
-});
-
-describe('with no data folder', () => {
-	test('sign-ins are in memory: they work, end, and make no file', async () => {
-		const api = await startApi();
-		const first = await signIn(api);
-		assert.equal((await who(api, first.cookie)).status, 200);
-		await browser(api, 'DELETE', '/session', { cookie: first.cookie });
-		assert.equal((await who(api, first.cookie)).status, 401);
 		await api.close();
 	});
 });

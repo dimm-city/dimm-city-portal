@@ -82,6 +82,9 @@
  * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
  * @property {number} scene - each Load scene of the host's advances it; 0 before the first. A seat with no token for it is asked to place one (M16)
+ * @property {Scene[]} scenes - the table's scenes, in the order they were made (`scenes.js`)
+ * @property {string} sceneId - the id of the scene on the table: its elements, commands, tokens and fog are the session's own
+ * @property {boolean} [unstored] - read from storage in the middle of showing a scene (`restoreSession`): its board is still to be stored
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS
@@ -124,6 +127,18 @@
  * @property {ReturnType<typeof setTimeout>|null} emptyTimer
  * @property {boolean} wanted - a refused command made the session want a snapshot; the next snapshot clears it
  * @property {string} [address] - the client address that created the session (see `limits.address`); absent for a session made some other way, which counts for no address
+ */
+
+/**
+ * A board set aside (`boardOf`, scenes.js): the last snapshot's elements, who owns each element id seen, the seats' tokens with the
+ * incarnation each seat had, the commands after the snapshot, and the fog.
+ * @typedef {{ elements: Record<string, any>[], owners: [string, string, boolean][], tokens: Record<string, string>, seats: Record<string, number>, commands: Command[], fog: Record<string, any>[] }} SceneBoard
+ */
+
+/**
+ * A scene of a table.
+ * @typedef {{ id: string, name: string, board: SceneBoard|null, cost: number }} Scene - `board`: null for the one on the table (and for
+ *   one with nothing on it yet); `cost`: what `board` counts for, 0 without one
  */
 
 /**

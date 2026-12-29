@@ -261,6 +261,8 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 				commands: session.commands
 			},
 			fog: session.fog.map((entry) => entry.op),
+			sceneId: session.sceneId,
+			scenes: session.scenes.map(({ id, name, board }) => ({ id, name, board })),
 			pause,
 			record: pause ? { lines: rec.lines ?? [], generations: rec.generations, ...(rec.reductionsOnly ? { reductionsOnly: true } : {}) } : null
 		});

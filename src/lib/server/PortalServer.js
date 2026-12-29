@@ -36,6 +36,7 @@ import { openConnection } from './connection.js';
 import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
+import { createSceneHandlers } from './socketScenes.js';
 import { createIdentity } from './identity.js';
 import { createDispatch } from './dispatch.js';
 import { createFeedHandlers } from './socketFeed.js';
@@ -77,7 +78,7 @@ export function createPortalServer(io, options = {}) {
 	const { admin, opening, readAdmin, adminSettled } = adminState;
 	const roomStorage = createRoomStorage(options.storage, { isApiRoom: adminState.isApiRoom });
 	const { storage, fileBytes, keepsRecords } = roomStorage;
-	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
+	/** People's sign-ins, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	const allowedOrigins = options.allowedOrigins;
 	if (
@@ -152,9 +153,9 @@ export function createPortalServer(io, options = {}) {
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded: adminState.tableEnded });
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
-	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
+	const { boardFiles, boardsFiles, readFile, takenFiles, decideFile, named, dropBytes } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
-	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
+	const decisions = createDecisions({ ruleSetOf, sockets, boardsFiles });
 	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	const { isoNow, exportDoc } = sittings;
 	/** A table from what storage holds. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
@@ -162,7 +163,14 @@ export function createPortalServer(io, options = {}) {
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
 	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad: leaving.afterLoad });
+	/** @param {SessionRecord} session */
+	function afterLoad(session) {
+		// Its board is stored before anything is added to it
+		if (session.unstored) persistSnapshot(session);
+		delete session.unstored;
+		return leaving.afterLoad(session);
+	}
+	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
 	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
@@ -240,6 +248,7 @@ export function createPortalServer(io, options = {}) {
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
+	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {
 		const connection = openConnection(socket, { addressOf, seatCaller });
@@ -249,6 +258,7 @@ export function createPortalServer(io, options = {}) {
 		registerCommands(connection);
 		registerBoard(connection);
 		registerSnapshots(connection);
+		registerScenes(connection);
 		registerFeed(connection);
 
 		watchDisconnect(socket);
@@ -348,7 +358,7 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
 
 	return {
 		version: VERSION,

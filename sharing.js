@@ -22,6 +22,13 @@ const VISITOR = 'x-portal-visitor';
 const RETRY_MS = 10_000;
 
 /**
+ * Whether a request is the host's: from a browser on this computer, which is where the Portal's port is published. The name is
+ * checked too, so another site's page cannot reach the Portal under a name of its own that leads to this computer.
+ * @param {http.IncomingHttpHeaders} headers
+ */
+export const isHost = (headers) => headers[VISITOR] === undefined && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '');
+
+/**
  * Run a program until it ends. Rejects when it fails or cannot be started, and once it has ended when `signal` stops it.
  * @param {string} command @param {string[]} args
  * @param {{ signal: AbortSignal, heard?: (text: string) => void }} options - `heard` is given all it has printed so far
@@ -190,15 +197,7 @@ export async function createSharing({ server, dir }) {
 	const before = await readFile(file, 'utf8').then(JSON.parse, () => null);
 	if (Object.hasOwn(SERVICES, before?.service)) await choose(before.service);
 
-	/**
-	 * Whether a request is the host's: from a browser on this computer, which is where the Portal's port is published. The name is
-	 * checked too, so another site's page cannot reach the Portal under a name of its own that leads to this computer.
-	 * @param {http.IncomingHttpHeaders} headers
-	 */
-	const isHost = (headers) => headers[VISITOR] === undefined && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '');
-
 	return {
-		isHost,
 		/** The visitor's address, or undefined for what did not come through the door. @param {http.IncomingHttpHeaders} headers */
 		visitor: (headers) => /** @type {string|undefined} */ (headers[VISITOR]),
 		/**

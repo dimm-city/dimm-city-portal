@@ -57,8 +57,8 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 			if (!Number.isSafeInteger(seq) || seq < 1) {
 				return reply(ack, withToken({ ok: false, error: 'Invalid sequence number.' }));
 			}
-			if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string') {
-				return reply(ack, withToken({ ok: false, error: 'A command names its sitting and generation.' }));
+			if (typeof payload.sitting !== 'string' || typeof payload.generation !== 'string' || typeof payload.sceneId !== 'string') {
+				return reply(ack, withToken({ ok: false, error: 'A command names its sitting, generation and scene.' }));
 			}
 			// Each seat numbers its commands per client id. Client ids are public, so one table per
 			// session would let any member use up the host's next number.
@@ -105,6 +105,8 @@ export function createBoardHandlers({ io, tables, sockets, writing, storage, fil
 				if (payload.generation !== session.generationId) {
 					return answer({ ok: false, error: 'That generation is over: the table was resumed.', code: CODES.staleGeneration });
 				}
+				// One for a scene the host has since set aside is not this board's.
+				if (payload.sceneId !== session.sceneId) return answer({ ok: false, error: 'The table has moved to another scene.' });
 				const wait = seatWait(player, 'command', player.host ? rules.hostCommands : rules.playerCommands);
 				if (wait) return answer(refusal(wait));
 				if (!isPlainObject(data) || typeof data.commandType !== 'string') {

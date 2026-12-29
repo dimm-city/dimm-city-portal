@@ -57,13 +57,22 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
 	}
 
+	/** The files the scenes set aside name: no seat reads one through them, and they are kept for when the scene is shown. @param {SessionRecord} session */
+	const sceneFiles = (session) => namedFiles(session.scenes.flatMap((s) => (s.board ? [s.board.elements, s.board.commands] : [])), new Set());
+
+	/** Every file a board of the table names, the scenes set aside included. @param {SessionRecord} session */
+	const boardsFiles = (session) => new Set([...boardFiles(session), ...sceneFiles(session)]);
+
 	/** The protected files: those an item or a participation's copy or basics names (`files.js`). @param {SessionRecord} session */
 	const takenFiles = (session) => {
 		return protectedFiles(session.items.values(), session.targets.values());
 	};
 
-	/** Whether something at the table names a file: an item, a participation, or the board. @param {SessionRecord} session @param {string} id */
-	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id);
+	/** Take a file's bytes away: nothing at the table is told. @param {SessionRecord} session @param {string} id */
+	const dropBytes = (session, id) => void fileBytes?.drop(session.sessionId, id).catch((e) => console.error('Portal could not remove a file', e));
+
+	/** Whether something at the table names a file: an item, a participation, or a board, also one set aside. @param {SessionRecord} session @param {string} id */
+	const named = (session, id) => takenFiles(session).has(id) || boardFiles(session).has(id) || sceneFiles(session).has(id);
 
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
@@ -83,7 +92,7 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 				answer: { ok: true, file: id },
 				apply() {
 					session.files = files;
-					fileBytes?.drop(session.sessionId, id).catch((e) => console.error('Portal could not remove a file', e));
+					dropBytes(session, id);
 				}
 			};
 		}
@@ -113,10 +122,10 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
 			apply() {
 				session.files = files;
-				for (const f of freed) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
+				for (const f of freed) dropBytes(session, f);
 			}
 		};
 	}
 
-	return { boardFiles, readFile, takenFiles, decideFile };
+	return { boardFiles, boardsFiles, readFile, takenFiles, decideFile, named, dropBytes };
 }

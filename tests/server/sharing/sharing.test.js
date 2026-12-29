@@ -4,7 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { createSharing } from '../../../sharing.js';
+import { createSharing, isHost } from '../../../sharing.js';
 import { pathWithFakes } from './fakes.js';
 
 const PAGE = { host: 'localhost:3000', origin: 'http://localhost:3000' };
@@ -23,7 +23,7 @@ let cleanup;
 async function start() {
 	const server = http.createServer((req, res) => {
 		if (req.url?.startsWith('/sharing')) return void sharing.answer(req, res);
-		res.end(JSON.stringify({ host: sharing.isHost(req.headers), visitor: sharing.visitor(req.headers) }));
+		res.end(JSON.stringify({ host: isHost(req.headers), visitor: sharing.visitor(req.headers) }));
 	});
 	const sharing = await createSharing({ server, dir: path.join(folder, 'data') });
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));

@@ -9,6 +9,7 @@ import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { LIST_FULL, MAX_PLAYERS } from './limits.js';
 import { newestPin } from './rulesets.js';
+import { FIRST_SCENE, firstScenes } from './scenes.js';
 import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
 import { cleanName } from './values.js';
 import { randomBytes } from 'crypto';
@@ -74,7 +75,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			if (socket.data.sessionId) return sendError('Already at a table.');
 			const user = users.get(socket);
 			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a table.');
-			if (policy.whoMayOpen === 'sites') return sendError('Tables here are created by sites and the operator.');
+			if (policy.whoMayOpen === 'sites') return sendError('You can’t create a table here. To join one, open its invite link.');
 			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to create a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
@@ -113,6 +114,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				scene: 0,
+				scenes: firstScenes(),
+				sceneId: FIRST_SCENE,
 				host,
 				players: new Map([[host.id, host]]),
 				diceRolls: [],

@@ -19,7 +19,7 @@ import { kept } from './records.js';
  * changes it (every part in a whole write), and a storage keeps the last one it was given (`fileStorage.js`: a file of its own).
  * The rest of the metadata is small and is in every write.
  */
-export const META_PARTS = /** @type {const} */ (['targets', 'gifts', 'items', 'chat', 'diceRolls', 'fog', 'itemOps', 'ruleset']);
+export const META_PARTS = /** @type {const} */ (['targets', 'gifts', 'items', 'chat', 'diceRolls', 'fog', 'scenes', 'itemOps', 'ruleset']);
 
 export function createWriters({ storage }) {
 	/**
@@ -58,7 +58,7 @@ export function createWriters({ storage }) {
 	 * What is stored apart from the canvas: all of it with no `change`; with one, the small fields and only the parts
 	 * (`META_PARTS`) the change names.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, locked?: boolean, removed?: SessionRecord['removed'], generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, locked?: boolean, removed?: SessionRecord['removed'], generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], scenes?: SessionRecord['scenes'], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change) {
 		const whole = change === undefined;
@@ -66,6 +66,7 @@ export function createWriters({ storage }) {
 		const meta = {
 			name: change.name ?? session.name,
 			scene: session.scene,
+			sceneId: session.sceneId,
 			hostId: session.host.id,
 			sittingId: change.sittingId ?? session.sittingId,
 			sittingEnded: change.sittingEnded ?? session.sittingEnded,
@@ -108,7 +109,8 @@ export function createWriters({ storage }) {
 			ruleSetName: change.ruleSetName === undefined ? session.ruleSetName : change.ruleSetName,
 			files: [...(change.files ?? session.files)],
 			closed: change.closed ?? session.closed,
-			fog: (change.fog ?? session.fog).map((entry) => entry.op)
+			fog: (change.fog ?? session.fog).map((entry) => entry.op),
+			scenes: (change.scenes ?? session.scenes).map(({ id, name, board }) => ({ id, name, board }))
 		};
 		if (!whole) for (const part of META_PARTS) if (!(part in change)) delete meta[part];
 		return meta;
@@ -247,19 +249,18 @@ export function createWriters({ storage }) {
 	}
 
 	/**
-	 * A snapshot has just been installed: store it with the ownership as it stands now, and the
+	 * The board as `saveSnapshot` is given it: the snapshot with the ownership as it stands now, and the
 	 * retained commands that ownership reflects, so one call holds a map and everything it is made of.
 	 * @param {SessionRecord} session
 	 */
-	function persistSnapshot(session) {
-		const w = writers.get(session.sessionId);
-		if (!w || !session.snapshot) return;
+	function snapshotOf(session) {
 		/** @type {Record<string, string>} */
 		const tokens = {};
 		for (const p of session.players.values()) if (p.tokenComponentId !== null) tokens[p.id] = p.tokenComponentId;
-		w.snapshot = {
-			uptoId: session.snapshot.uptoId,
-			elements: session.snapshot.elements,
+		return {
+			uptoId: session.snapshot?.uptoId ?? 0,
+			elements: session.snapshot?.elements ?? [],
+			sceneId: session.sceneId,
 			owners: [...session.elements].map(([id, e]) => [id, e.owner, e.live]),
 			ownersUptoId: session.lastId,
 			tokens,
@@ -269,7 +270,33 @@ export function createWriters({ storage }) {
 				[...p.sequences].map(([clientId, seen]) => [p.id, clientId, seen.lastSeq, seen.lastAnswer, seen.lastCommandId, seen.digest])
 			)
 		};
+	}
+
+	/** A snapshot has just been installed: store it. @param {SessionRecord} session */
+	function persistSnapshot(session) {
+		const w = writers.get(session.sessionId);
+		if (!w || !session.snapshot) return;
+		w.snapshot = snapshotOf(session);
 		persist(session);
+	}
+
+	/**
+	 * Store the table with another scene on it (`withBoard`): the scenes first, the one it shows still with its own document, then its board.
+	 * A stop in between is put right when the table is read (`restoreSession`), and a failure puts the scenes back. Call it as `store`'s write.
+	 * @param {SessionRecord} session @param {SessionRecord} next @param {SessionRecord['scenes']} scenes
+	 */
+	async function storeScene(session, next, scenes) {
+		const id = session.sessionId;
+		await storage?.saveMeta(id, metaOf(next, { scenes, fog: next.fog }), true);
+		try {
+			await storage?.saveSnapshot(id, snapshotOf(next));
+		} catch (e) {
+			await storage?.saveMeta(id, metaOf(session, { scenes: session.scenes, fog: session.fog }), true);
+			throw e;
+		}
+		// One of the board before that still waits to be written is not this table's board any more.
+		const w = writers.get(id);
+		if (w) w.snapshot = null;
 	}
 
 	/** Resolves when everything pending has been written, or has failed. */
@@ -277,5 +304,5 @@ export function createWriters({ storage }) {
 		await Promise.all([...writers.values()].map((w) => w.tail));
 	}
 
-	return { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush };
+	return { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, storeScene, flush };
 }
