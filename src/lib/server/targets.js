@@ -160,7 +160,7 @@ export function writtenOf(view, p) {
 		const given = p.basics?.[field] ?? '';
 		const text = cleanName(given);
 		if (text) basics[field] = text;
-		else if (i === 0 || given !== '') return { ...bad(`${label}: enter 1 to ${MAX_NAME_LENGTH} characters.`), field: `basics.${field}` };
+		else if (i === 0 || given !== '') return { ...bad(String(given).trim() ? `${label}: ${MAX_NAME_LENGTH} characters at most.` : `Enter a ${label.toLowerCase()}.`), field: `basics.${field}` };
 	}
 	const values = Object.fromEntries((view.values ?? []).map((/** @type {{ field: string }} */ v) => [v.field, p.values?.[v.field] ?? 0]));
 	return valuesOk(values, null) ? { basics, values } : bad('A character\u2019s values are numbers.');

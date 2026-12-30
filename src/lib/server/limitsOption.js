@@ -59,6 +59,9 @@ export function resolveLimits(option) {
 }
 
 /** @param {number} ms */
-export const slowDown = (ms) => `Too many requests. Try again in ${Math.ceil(ms / 1000)} s.`;
+export const slowDown = (ms) => {
+	const seconds = Math.ceil(ms / 1000);
+	return `That was too fast. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`;
+};
 /** What an ack says to a request over a rate limit. @param {number} ms */
 export const refusal = (ms) => ({ ok: false, error: slowDown(ms), retryAfterMs: ms });

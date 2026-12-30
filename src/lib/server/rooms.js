@@ -287,7 +287,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 		// A browser's table has the one sitting: it plays by the rule set at once. Its characters are made for the one it has.
 		if (session.api) Object.assign(change, ruleSetName === undefined ? {} : { ruleSetName });
 		else if (ruleSetName !== undefined && ruleSetName !== (session.ruleset?.name ?? null)) {
-			if ([...session.targets.values()].some((t) => t.state === 'present')) return fail(409, 'The characters at this table are made for its rule set. Remove them first.');
+			if ([...session.targets.values()].some((t) => t.state === 'present')) return fail(409, 'The characters at this table are made for its rule set. Remove them first.', { field: 'ruleset' });
 			change.ruleset = ruleSetName === null ? null : newestPin(ruleSets, ruleSetName);
 		}
 		if (!(await commitMeta(session, change))) return fail(503, 'That change could not be saved. Try again.');

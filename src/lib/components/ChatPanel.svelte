@@ -429,6 +429,12 @@
 		form > :global(:last-child .dc-field__line) {
 			flex-wrap: nowrap;
 		}
+		form > :global(* .dc-field__host[class]) {
+			--dc-field-padding-inline: var(--dc-space-sm);
+		}
+		form > :global(* select[class]) {
+			text-overflow: ellipsis;
+		}
 		form > :global(.dc-field--row .dc-field__label) {
 			position: absolute;
 			inline-size: 1px;

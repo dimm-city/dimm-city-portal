@@ -298,7 +298,7 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxL
 				tellItem(session, before, after);
 			}
 		};
-		return noted(session, caller, done, now.length ? `showed a handout${title ? `: ${title}` : ''}.` : '', after?.audience === 'everyone' ? {} : { to: [session.host.id, ...now.map((q) => q.id)] });
+		return noted(session, caller, done, now.length ? `showed a handout${title ? `: ${title}` : ''}${/[.!?\u2026]$/.test(title) ? '' : '.'}` : '', after?.audience === 'everyone' ? {} : { to: [session.host.id, ...now.map((q) => q.id)] });
 	}
 
 	/**

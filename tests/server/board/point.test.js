@@ -40,7 +40,7 @@ describe('pointing at a place on the board', () => {
 		player.emit('point', { from: [1, 2], to: [1, 2] });
 		player.emit('point', { from: [1, 2], to: [1, 2] });
 		await until(() => errors(player).length === 4, 'the fourth');
-		assert.match(errors(player).at(-1), /^Too many requests/);
+		assert.match(errors(player).at(-1), /^That was too fast/);
 		assert.equal(pointed(host).length, 1);
 	});
 });

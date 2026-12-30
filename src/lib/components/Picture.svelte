@@ -45,7 +45,7 @@
 	img {
 		display: block;
 		max-width: 100%;
-		max-height: 12rem;
+		max-height: 20rem;
 		object-fit: contain;
 	}
 	/* All of it at once, between the head of the dialog and its foot, and a small one no larger than it is */

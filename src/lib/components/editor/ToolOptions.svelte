@@ -89,10 +89,10 @@
 	/** A map with a border: the squares are where the host drags a box round them, or all over the map again. */
 	async function setBorder() {
 		if ($squares?.part) return map.mark(null);
-		if (!(await controls.markSquares())) return;
-		// The tool that is taken up after it has closed the row
+		await controls.markSquares();
+		// The tool that is taken up after it has closed the row. Whoever gave it up is back at the map as well, unless they took another
 		await tick();
-		strip = 'map';
+		if ($tool === 'select') strip = 'map';
 	}
 	$effect(() => controls.previewSquares($tool === 'box' || (strip === 'map' && (counting || !$squares?.across))));
 	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
@@ -177,7 +177,7 @@
 			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
 			{#if $squares.across}<Switch label="Draw the squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
 			<div class="group wide">
-				{@render words($squares.part ? 'No border' : 'Border', setBorder, undefined, $squares.part ? 'No border: squares all over the map' : 'Leave out a border')}
+				{@render words($squares.part ? 'Keep border' : 'Skip border', setBorder, undefined, $squares.part ? 'Keep border: squares all over the map' : 'Skip border: no squares on the map’s border')}
 				{@render words('Resize', () => (map.take(), (strip = '')), undefined, 'Resize or move the map')}
 				{@render words('Replace', addMap)}
 				{@render words('Remove', map.remove)}
@@ -220,7 +220,7 @@
 			{@render words('Hide all', () => all('fogAdd'))}
 			{@render words('Reveal all', clearFog)}
 		</div>
-		<BarButton name="Hide fog on my screen" icon="eye-slash" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />
+		<BarButton name="Look under the fog (only you)" icon="eye" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />
 	</div>
 {:else if $tool === 'point'}
 	<div class="options plate" class:players={!hostTokens}>
@@ -356,6 +356,7 @@
 	}
 	/* What the row is for */
 	.words.do {
+		--dc-focus: var(--dc-text-on-accent);
 		padding-inline: var(--dc-space-md);
 		background: var(--dc-accent);
 		color: var(--dc-text-on-accent);

@@ -138,6 +138,7 @@
 	select {
 		appearance: none;
 		max-inline-size: 100%;
+		font: var(--dc-type-body);
 	}
 	.own select {
 		inline-size: 100%;

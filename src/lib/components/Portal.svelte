@@ -189,8 +189,13 @@
 		padding-inline-start: var(--dc-space-sm);
 	}
 	.portal-loading {
-		text-align: center;
-		margin-block: var(--dc-space-xl);
+		display: grid;
+		min-block-size: 60dvh;
+		place-items: center;
+		color: var(--dc-text-strong);
+		font: var(--dcg-type-panel-title);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 	}
 	/* At a table: the bar, the board with a panel beside it, and on a phone the panels' tabs */
 	.portal-container.in-session {

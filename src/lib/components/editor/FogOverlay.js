@@ -33,11 +33,12 @@ const SETTLE_MS = 150;
  *
  * A player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
  * @param {import('js-draw').Editor} editor
- * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined }} options `own`: this player's token
+ * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined, scene: () => import('js-draw').Rect2 | null }} options
+ *   `own`: this player's token; `scene`: what the board's contents take up
  * @returns {{ update: () => void, remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
  *   `update`: the player's token may have moved
  */
-export function addFogOverlay(editor, { translucent, own }) {
+export function addFogOverlay(editor, { translucent, own, scene }) {
 	const canvas = /** @type {HTMLElement | null} */ (
 		editor.getRootElement().querySelector('canvas.dryInkCanvas')
 	);
@@ -193,12 +194,23 @@ export function addFogOverlay(editor, { translucent, own }) {
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, w, h);
 		ctx.globalCompositeOperation = 'source-over';
+		const board = new DOMMatrix().scale(dpr).multiply(view);
+		ctx.save();
+		// What the host sees through is on the scene alone: round it there is nothing to hide
+		const box = translucent && scene();
+		if (box) {
+			ctx.setTransform(board);
+			ctx.beginPath();
+			ctx.rect(box.x, box.y, box.w, box.h);
+			ctx.clip();
+		}
 		if (blit) {
 			ctx.setTransform(blit);
 			ctx.drawImage(cache, 0, 0);
 		}
-		prepare(ctx, new DOMMatrix().scale(dpr).multiply(view));
+		prepare(ctx, board);
 		for (const op of pending) paintOp(ctx, op);
+		ctx.restore();
 		if (!translucent) paintVoid(w, h, dpr);
 		const token = own();
 		const at = token && /** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).getReach().middle;

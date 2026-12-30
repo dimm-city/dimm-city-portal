@@ -200,9 +200,9 @@
 								<div class="actions">
 									<WhilePlaying>
 										{@const everyone = item.audience === 'everyone'}
-										<Button variant="outline" {...click(() => done(everyone ? hideItem(item.id) : showItem(item.id, 'everyone')))}>{everyone ? 'Hide from everyone' : 'Show to everyone'}</Button>
-										{#if $players.length}<NamedMenu text="Choose who" label="Choose who sees {parts.title}" items={audienceOf(item)} />{/if}
+										<Button variant={item.audience === 'host' ? undefined : 'outline'} {...click(() => done(everyone ? hideItem(item.id) : showItem(item.id, 'everyone')))}>{everyone ? 'Hide from everyone' : 'Show to everyone'}</Button>
 										<span class="more"><Menu label={parts.title} items={actions(item)} /></span>
+										{#if $players.length}<NamedMenu text="Choose who" label="Choose who sees {parts.title}" items={audienceOf(item)} />{/if}
 									</WhilePlaying>
 								</div>
 							{/if}

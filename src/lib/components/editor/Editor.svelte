@@ -44,8 +44,9 @@
 	let strip = $state('');
 	// The role is the seat's for as long as this stands
 	const hosting = get(isHost);
-	/** A board this wide, in rem, has the host's options and a notice on one line (`--from`, below). */
-	const ONE_LINE = 79;
+	/** What the host's options take of a line, in rem: a tool's, and the map's. */
+	const OPTIONS = 45;
+	const OF_MAP = 55;
 	const PHONE = 37.5;
 	const settings = createToolSettings(!!hosting);
 	const { tool, fog: brush } = settings;
@@ -107,9 +108,10 @@
 	$effect(() => {
 		if ((strip || !['select', 'pan'].includes($tool)) && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
 	});
-	// The dice tray takes the foot of a narrow board, or gives it back: a board that is seen whole stays so
+	// The dice tray takes the foot of a narrow board, or gives it back, and the map's options a line of it: a board that is seen whole stays so
 	$effect(() => {
 		$diceTray;
+		strip;
 		tick().then(() => board?.refit());
 	});
 
@@ -177,14 +179,18 @@
 
 	/**
 	 * What stands over the board, in its own pixels: how far down the options and the notices reach, the lines that are theirs (the host's
-	 * options go under a notice where the board is too narrow for both, and are put away beside a panel on a phone), and the buttons in its corner.
+	 * options go under the notices where the board is too narrow for both, and none are kept on a phone beside a panel or the dice), how far
+	 * up the dice tray reaches where it lies across the board's foot, as on a phone, and the buttons in the board's corner.
 	 */
 	function over() {
-		const { top, left } = editorElement.getBoundingClientRect();
-		const wide = onBoard.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize);
-		const lines = wide <= PHONE && get(panel) ? 0 : hosting && notices.offsetHeight && wide < ONE_LINE ? 2 : 1;
+		const { top, left, bottom } = editorElement.getBoundingClientRect();
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const phone = onBoard.clientWidth <= PHONE * rem;
+		const tray = phone && editorElement.closest('.portal-container')?.querySelector('.dice-tray:not([hidden])')?.getBoundingClientRect();
+		const options = (strip === 'map' ? OF_MAP : OPTIONS) * rem;
+		const lines = phone && (get(panel) || tray) ? 0 : hosting && notices.offsetHeight && onBoard.clientWidth < options + notices.offsetWidth ? 2 : 1;
 		const { width, height, x, y } = editorElement.parentElement?.querySelector('.corner')?.getBoundingClientRect() ?? new DOMRect();
-		return { top: row.getBoundingClientRect().bottom - top, lines, corner: width ? new Rect2(x - left, y - top, width, height) : null };
+		return { top: row.getBoundingClientRect().bottom - top, lines, foot: tray ? bottom - tray.top : 0, corner: width ? new Rect2(x - left, y - top, width, height) : null };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
@@ -243,7 +249,7 @@
 				{@render children?.(hidden, empty)}
 				<!-- With the brush in hand its options say so -->
 				{#if $brush.hidden && $tool !== 'fog' && $fog.length}
-					<BoardNote label="Fog of war" actions={[{ label: 'Show fog', onpress: () => ($brush.hidden = false) }]}>The fog is hidden on your screen.</BoardNote>
+					<BoardNote label="Fog of war" actions={[{ label: 'Show fog', onpress: () => ($brush.hidden = false) }]}>You are looking under the fog.</BoardNote>
 				{/if}
 			</div>
 		</div>

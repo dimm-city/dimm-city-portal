@@ -153,7 +153,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		})
 	);
 	const grid = addGrid(_editor, () => mapOf(contents()));
-	const fogLayer = addFogOverlay(_editor, { translucent: isHost, own: () => tokens?.getToken() });
+	const fogLayer = addFogOverlay(_editor, { translucent: isHost, own: () => tokens?.getToken(), scene: () => view.contentsBox() });
 	const points = addPointOverlay(_editor, () => mapOf(contents()));
 	const stopPictures = onPictureLoaded(() => {
 		_editor.queueRerender();
@@ -371,7 +371,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	// --- Tools
 
-	const view = createView(_editor, { contents, over, fitted });
+	/** The one token the host has selected. */
+	const inHand = () => {
+		const [thing, ...more] = _editor.toolController.getMatchingTools(SelectionTool).flatMap((tool) => tool.getSelectedObjects());
+		return thing && !more.length && isToken(thing) ? thing : null;
+	};
+	const view = createView(_editor, { contents, held: () => /** @type {SafeImageComponent | null} */ (isHost ? inHand() : tokens?.getToken() ?? null), over, fitted });
 	tokens = isHost ? null : new TokenController(_editor, view);
 	const hostTokens = isHost ? new HostTokens(_editor, view) : null;
 	tableSelections(_editor, { contents, handles: isHost });

@@ -907,9 +907,13 @@ function onItemChanged(item) {
 	if (known || get(isHost)) return;
 	// What the host shows a player is news: its panel opens, unless they are in another one
 	itemsNew.update((ids) => [...ids, item.id]);
-	const elsewhere = !['', 'items'].includes(get(panel));
-	if (!elsewhere) panel.set('items');
-	itemToasts.set(item.id, toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {}));
+	const said = `${itemTitle(item)} was shown to you`;
+	const at = get(panel);
+	if (!at) {
+		panel.set('items');
+		chatAnnouncement.set(`${said}.`);
+	} else if (at === 'items') toast.push(`${said}.`);
+	else itemToasts.set(item.id, toast.push(`${said}: it is under Handouts.`, { action: { label: 'Open', onaction: () => panel.set('items') } }));
 }
 // Seen without its button, the offer is over
 panel.subscribe((name) => {

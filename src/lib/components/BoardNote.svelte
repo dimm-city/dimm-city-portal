@@ -77,6 +77,7 @@
 		text-decoration: none;
 	}
 	.do {
+		--dc-focus: var(--dc-text-on-accent);
 		background: var(--dc-accent);
 		color: var(--dc-text-on-accent);
 	}

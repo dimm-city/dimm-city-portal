@@ -22,10 +22,10 @@
 	const actions = $derived($isHost && !$playStopped && $turns?.order.length ? [{ label: $turns.round ? 'Next turn' : 'First turn', main: !$preparing && !empty, onpress: goOn }] : []);
 </script>
 
-<BoardNote label="Turn order" {actions} {busy} yours={mine(now)}>
+<BoardNote label="Turn order" {actions} {busy} yours={mine(now) && !$playStopped}>
 	{#if now}
 		{#if mine(now)}<strong class="mine">Your turn</strong>{:else}<strong>{now.name}’s turn</strong>{/if}
-		<small>Round {$turns?.round}{#if next}, then {mine(next) ? 'you' : next.name}{/if}</small>
+		<small>Round {$turns?.round}{#if next}. Next: {mine(next) ? 'you' : next.name}{/if}</small>
 	{:else}
 		{$isHost ? 'Set the turn order in Players.' : 'The host is setting the turn order.'}
 	{/if}

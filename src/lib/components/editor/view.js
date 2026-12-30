@@ -18,17 +18,19 @@ const EDGE = 16;
 /** A square, or a token where there are none, is too small to play by under so many pixels, and is made so many: a target a finger can press. */
 const SMALL = 28;
 const FINGER = 44;
+/** A board that is seen whole is made smaller as its room goes, down to this much of its size: under that its things could no longer be told, and part of it is shown instead, as large as it was. */
+const LEAST = 0.7;
 
 /** Where on a line the middle of something as long as `size` stands: at `wanted`, or the nearest place where it is all inside the room, or fills it when it is longer. @param {number} wanted @param {number} from @param {number} room @param {number} size */
 const within = (wanted, from, room, size) => Math.min(Math.max(wanted, from + Math.min(room - size / 2, size / 2)), from + Math.max(room - size / 2, size / 2));
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], over: () => { top: number, lines: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
- *   what is on the board; `over`: what stands over it, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for them, and the buttons in its corner; `fitted`: the view it starts
- *   with is the one that shows all of it
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, foot: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ *   what is on the board; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
+ *   them, how far up what lies across its foot reaches, and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
-export function createView(editor, { contents, over, fitted = false }) {
+export function createView(editor, { contents, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
 	const contentsBox = () => {
 		const shown = contents();
@@ -37,9 +39,9 @@ export function createView(editor, { contents, over, fitted = false }) {
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
-		const { top, lines, corner } = over();
+		const { top, lines, foot, corner } = over();
 		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
-		return { area: new Rect2(EDGE, from, x - 2 * EDGE, y - from - EDGE), corner: corner?.grownBy(GAP) ?? null };
+		return { area: new Rect2(EDGE, from, x - 2 * EDGE, Math.max(FINGER, y - from - (foot ? foot + GAP : EDGE))), corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
 	const show = (scale, place, at) =>
@@ -49,11 +51,11 @@ export function createView(editor, { contents, over, fitted = false }) {
 	let fittedView = fitted ? editor.viewport.transform : null;
 	const isFitted = () => !!fittedView?.eq(editor.viewport.transform);
 	let size = editor.viewport.getScreenRectSize();
+	/** The view before the board got the size it has, and what became of it: when the size is as it was, so is the view, where nobody moved it. @type {{ size: import('js-draw').Point2, view: Mat33, now: Mat33 } | null} */
+	let earlier = null;
 
-	/** The board's contents as large as the window takes them, and in its middle, or as near to it as nothing stands over them. */
-	function fit() {
-		const box = contentsBox();
-		if (!box) return;
+	/** How the board's contents stand as large as the window takes them, and in its middle, or as near to it as nothing stands over them. @param {Rect2} box */
+	function whole(box) {
 		const { area, corner } = free();
 		const laid = (/** @type {Rect2} */ room) => {
 			const scale = Math.min(LARGEST, room.w / box.w, room.h / box.h);
@@ -64,42 +66,73 @@ export function createView(editor, { contents, over, fitted = false }) {
 		let best = laid(area);
 		// Beside the corner's buttons, or above them
 		if (best.covered && corner) best = [new Rect2(area.x, area.y, corner.x - area.x, area.h), new Rect2(area.x, area.y, area.w, corner.y - area.y)].filter((room) => room.w > 0 && room.h > 0).map(laid).sort((a, b) => b.scale - a.scale)[0] ?? best;
-		show(best.scale, box.center, best.at);
+		return best;
+	}
+	function fit() {
+		const box = contentsBox();
+		if (!box) return;
+		const { scale, at } = whole(box);
+		show(scale, box.center, at);
+		fittedView = editor.viewport.transform;
+	}
+	/** Room was given or taken over a board that is seen whole. */
+	function refit() {
+		const box = isFitted() && contentsBox();
+		if (!box) return;
+		const now = editor.viewport.getScaleFactor();
+		if (whole(box).scale >= LEAST * now) return fit();
+		const token = held();
+		if (token) near(token, now);
+		else round(box.center, now);
 		fittedView = editor.viewport.transform;
 	}
 
 	/** What a token is to be seen by: a square of the map, else its own size. @param {SafeImageComponent} token */
 	const unit = (token) => squareSide(mapOf(contents())) || token.getPictureBBox().maxDimension;
 
-	/** A token and what is round it, no further than the board goes. @param {SafeImageComponent} token @param {number} scale */
-	function near(token, scale) {
+	/** A place and what is round it, no further than the board goes. @param {import('js-draw').Point2} place @param {number} scale */
+	function round(place, scale) {
 		const box = /** @type {Rect2} */ (contentsBox());
-		const { middle } = token.getReach();
 		const { area } = free();
-		const at = area.center.minus(middle.minus(box.center).times(scale));
+		const at = area.center.minus(place.minus(box.center).times(scale));
 		show(scale, box.center, Vec2.of(within(at.x, area.x, area.w, box.w * scale), within(at.y, area.y, area.h, box.h * scale)));
+	}
+	/** @param {SafeImageComponent} token @param {number} scale */
+	function near(token, scale) {
+		const { middle } = token.getReach();
+		round(middle, scale);
 		// At the board's end it may stand under the corner's buttons
-		if (!clear(token.getPictureBBox())) show(scale, middle, area.center);
+		if (!clear(token.getPictureBBox())) show(scale, middle, free().area.center);
 	}
 
-	/** A panel opened beside the board, or the window changed: what was in the middle stays there, and a fitted board is fitted again. */
+	/** A panel opened beside the board, or the window changed: what was in the middle stays there, with the token that was in view, and a fitted board is fitted again. */
 	const { remove } = editor.notifier.on(EditorEventType.DisplayResized, (/** @type {any} */ { newSize }) => {
 		const before = size;
 		// Told in the middle of a drawing, the viewport does not know of it yet
 		editor.viewport.updateScreenSize(newSize);
 		size = editor.viewport.getScreenRectSize();
-		if (isFitted()) fit();
-		else if (before.x && before.y) editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(editor.viewport.screenToCanvasTransform.transformVec3(size.minus(before).times(0.5)))));
+		if (isFitted()) return refit();
+		if (!before.x || !before.y) return;
+		const view = editor.viewport.transform;
+		if (earlier?.size.eq(size) && earlier.now.eq(view)) {
+			editor.dispatchNoAnnounce(Viewport.transformBy(editor.viewport.screenToCanvasTransform.rightMul(earlier.view)));
+			earlier = null;
+			return;
+		}
+		const token = held();
+		const seen = token && new Rect2(0, 0, before.x, before.y).intersects(onScreen(token.getPictureBBox()));
+		editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(editor.viewport.screenToCanvasTransform.transformVec3(size.minus(before).times(0.5)))));
+		if (seen && !clear(token.getPictureBBox())) near(token, editor.viewport.getScaleFactor());
+		earlier = { size: before, view, now: editor.viewport.transform };
 	});
 
-	/** @param {number} scale @param {import('js-draw').Point2} [round] */
-	const zoom = (scale, round = editor.viewport.visibleRect.center) => editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(scale, round)));
+	/** @param {number} scale */
+	const zoom = (scale) => editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(scale, editor.viewport.visibleRect.center)));
 
 	return {
 		contentsBox,
 		fit,
-		/** Room was given or taken over a board that is seen whole. */
-		refit: () => isFitted() && fit(),
+		refit,
 		isFitted,
 		zoomIn: () => zoom(ZOOM),
 		zoomOut: () => zoom(1 / ZOOM),
@@ -120,10 +153,14 @@ export function createView(editor, { contents, over, fitted = false }) {
 		stop: remove
 	};
 
+	/** @param {Rect2} box */
+	function onScreen(box) {
+		return box.transformedBoundingBox(editor.viewport.canvasToScreenTransform);
+	}
 	/** Whether a box on the board is in view, and nothing stands over it. @param {Rect2} box */
 	function clear(box) {
 		const { area, corner } = free();
-		const there = box.transformedBoundingBox(editor.viewport.canvasToScreenTransform);
+		const there = onScreen(box);
 		return area.grownBy(1).containsRect(there) && !corner?.intersects(there);
 	}
 }

@@ -120,7 +120,7 @@
 		display: flex;
 		width: 26rem;
 		max-width: calc(100% - 2 * var(--dc-space-sm));
-		max-height: calc(100% - 4rem);
+		max-height: calc(100% - 4.5rem);
 		margin: var(--dc-space-sm);
 		outline: none;
 	}
@@ -234,7 +234,6 @@
 	@container portal (max-width: 37.5em) {
 		.dice-tray {
 			width: auto;
-			max-height: calc(100% - 4.5rem);
 		}
 	}
 </style>

@@ -44,7 +44,7 @@
 	/** The settings as last read: a field that differs from them was edited, and is left as typed when the table is read again. @type {Record<string, string|boolean>} */
 	let settingsRead = $state.snapshot(settings);
 	/** What is wrong, at its field. */
-	let settingsErrors = $state({ name: '', autoEnd: '', autoDelete: '' });
+	let settingsErrors = $state({ name: '', ruleset: '', autoEnd: '', autoDelete: '' });
 	/** The rule sets this Portal has, one of each name. @type {{ name: string, title: string }[]} */
 	let ruleSets = $state([]);
 
@@ -187,13 +187,17 @@
 		// The host's table has a name and a rule set to change
 		const kept = operator ? { invites, privateForGuests: guestsPrivate, autoEndDays, autoDeleteDays } : {};
 		const wrong = 'Enter 1 or more, or leave it empty.';
-		settingsErrors = { name: name.trim() ? '' : 'Enter the table’s name.', autoEnd: Number.isNaN(autoEndDays) ? wrong : '', autoDelete: Number.isNaN(autoDeleteDays) ? wrong : '' };
+		settingsErrors = { name: name.trim() ? '' : 'Enter the table’s name.', ruleset: '', autoEnd: Number.isNaN(autoEndDays) ? wrong : '', autoDelete: Number.isNaN(autoDeleteDays) ? wrong : '' };
 		if (Object.values(settingsErrors).some(Boolean)) return;
 		// The table is read again as saved: nothing is being edited any more
-		await act('settings', () => call('PUT', base, { name, settings: { ...kept, ruleset: ruleset || null } }), 'The settings are saved.', () => {
+		const answer = await act('settings', () => call('PUT', base, { name, settings: { ...kept, ruleset: ruleset || null } }), 'The settings are saved.', () => {
 			settingsRead = $state.snapshot(settings);
 			return load();
 		});
+		if (answer?.field === 'ruleset') {
+			settingsErrors.ruleset = error;
+			error = '';
+		}
 	}
 
 	/** @param {SubmitEvent} event */
@@ -437,7 +441,7 @@
 					<Panel title="Table settings">
 						<form class="fields" novalidate onsubmit={saveSettings}>
 							<Field label="Table name" hint={nameHint(settings.name)} maxlength={NAME_MAX} autocomplete="off" bind:value={settings.name} error={settingsErrors.name} oninput={() => (settingsErrors.name = '')} required />
-							<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice and the characters.'} bind:value={settings.ruleset}>
+							<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice and the characters.'} bind:value={settings.ruleset} error={settingsErrors.ruleset} onchange={() => (settingsErrors.ruleset = '')}>
 								<option value="">No rule set (plain dice)</option>
 								{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 							</Field>

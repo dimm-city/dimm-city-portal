@@ -209,7 +209,7 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 
   Nothing is dropped silently. A request over a rate limit is refused with the wait in
   milliseconds, `retryAfterMs` (a positive integer: the time until the bucket holds a token), and the text
-  `Too many requests. Try again in N s.`: through the ack as `{ ok: false, error, retryAfterMs }` when the
+  `That was too fast. Try again in N seconds.`: through the ack as `{ ok: false, error, retryAfterMs }` when the
   event has one, otherwise as `error({ message, action, retryAfterMs })` with `action` the event's name.
   A refusal for a cap (`sessions`, `totalLogBytes`, `playerShare`) is not a rate: waiting does not
   free it, so it carries no `retryAfterMs`.
@@ -1635,8 +1635,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Resize. The host says how many
   squares it is across and whether they are drawn (`Grid.js`); a token then fills whole squares, one, two or more across, and stands on them, also when it is moved with the pointer or an arrow key, copied or pasted. While the host
   drags its corner it goes from one whole size to the next; one that has another size (from an older table, or from a scene with no squares) takes the nearest when it is next moved. With no squares any size and place is free. What the map is
-  goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Border and drags a box round the
-  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there. While the host sets them (their number, or the box) the squares are drawn on their own page, whether or not the table sees them.
+  goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Skip border and drags a box round the
+  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there; Keep border has them all over the map again. While the host sets them (their number, or the box) the squares are drawn on their own page, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
   players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
@@ -1656,7 +1656,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
   them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board (on a phone under it), which makes room
   for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options on the board are put away there while a panel is open, and what is asked for on the board closes the panel. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
-  other panel is open; else it is counted on the button and its toast has Open, until Handouts is opened. It is marked New until the player leaves the panel.
+  other panel is open; else it is counted on the button and a toast has Open, until Handouts is opened. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet, end the turn order) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. Its title is the question ("Delete handout?"), its message what follows from a yes (a player who is removed: which characters are deleted with them), and its two buttons are Cancel and the yes by its name
@@ -1674,7 +1674,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   view is brought to the board's contents once its canvas has caught up with the hub (a rebuild keeps the view it had) and, where they are not in it already, when
   somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything. Where a square of the map (or, with none, the token) would be under 28px that way, a player's first view is instead near
   their own token with a square 44px wide, no further than the board goes. Select my token brings the token into view where it is not or something stands over it, and makes a square 44px wide where it is smaller; else the view stays.
-  When the board's room changes (a panel opened beside it, the window resized) a view that Fit to window made is fitted again; any other keeps what was in the middle.
+  When the board's room changes (a panel opened beside it, the dice tray across a phone's foot, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had, as
+  behind a panel on a phone, it keeps its size and shows the part round the token this seat holds (a player's own, the one the host has selected), or with none the middle, until there is room for the whole again. Any other view
+  keeps what was in the middle, and that token in view; when the room is as it was, so is the view.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1760,8 +1762,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
   - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Hide all (`fogAdd` of
-    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one. After Hide all the brush is Reveal, and after Reveal all it is Hide.
-    "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing. While it is hidden and the brush is not in hand a notice says so, with Show fog.
+    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Look under the fog". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one. After Hide all the brush is Reveal, and after Reveal all it is Hide.
+    "Look under the fog" only hides the host's own layer for as long as that table is open; it sends nothing. While it is hidden and the brush is not in hand a notice says so, with Show fog.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.
   - Scene files carry the fog (below).

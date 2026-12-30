@@ -127,7 +127,7 @@
 					{:else}
 						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
 						{@render head(target)}
-						<small>Its sheet is not shown to you.</small>
+						<small>This sheet is not shown to you.</small>
 					{/if}
 				</li>
 			{/each}

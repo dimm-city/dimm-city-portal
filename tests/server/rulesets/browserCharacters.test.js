@@ -47,8 +47,8 @@ test('a player writes their own character and the host one for a player; its she
 	assert.equal(seen(ari, 'mo').mine, true);
 
 	for (const [fields, why] of [
-		[{ basics: {} }, 'Name: enter 1 to 60 characters.'],
-		[{ basics: { name: 'x'.repeat(61) } }, 'Name: enter 1 to 60 characters.'],
+		[{ basics: {} }, 'Enter a name.'],
+		[{ basics: { name: 'x'.repeat(61) } }, 'Name: 60 characters at most.'],
 		[{ basics: { name: 'X' }, values: { hp: 'lots' } }, 'A character’s values are numbers.']
 	]) assert.equal((await send(ari, 'targetPut', { target: 'bad', ...fields })).error, why);
 
