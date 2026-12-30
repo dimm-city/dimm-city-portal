@@ -42,26 +42,28 @@
 			</label>
 		{/each}
 	</div>
-	{#if own}
-		<label class="line">Dice colour <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></span></label>
-		<label class="line">Number colour <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></span></label>
+	<div class={['settings', { own }]}>
+		{#if own}
+			<label class="line">Dice <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></span></label>
+			<label class="line">Numbers <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></span></label>
+			<label class="line">
+				Finish
+				<span data-dc-focus="within"><span class="pick">
+					<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
+						{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
+					</select>
+				</span></span>
+			</label>
+		{/if}
 		<label class="line">
-			Finish
+			Size
 			<span data-dc-focus="within"><span class="pick">
-				<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
-					{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
+				<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
+					{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
 				</select>
 			</span></span>
 		</label>
-	{/if}
-	<label class="line">
-		Size
-		<span data-dc-focus="within"><span class="pick">
-			<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
-				{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
-			</select>
-		</span></span>
-	</label>
+	</div>
 </div>
 
 <style>
@@ -105,6 +107,18 @@
 		position: absolute;
 		opacity: 0;
 	}
+	.settings.own {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+		column-gap: var(--dc-space-lg);
+	}
+	.own .line {
+		flex-wrap: nowrap;
+	}
+	.own .line > :has(select) {
+		flex: 0 1 8rem;
+		min-inline-size: 0;
+	}
 	/* With the arrow of the library's own */
 	.pick {
 		position: relative;
@@ -123,6 +137,10 @@
 	}
 	select {
 		appearance: none;
+		max-inline-size: 100%;
+	}
+	.own select {
+		inline-size: 100%;
 	}
 	/* The picture has its room before it is there */
 	img {

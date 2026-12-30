@@ -288,6 +288,11 @@
 		text-transform: uppercase;
 		white-space: nowrap;
 	}
+	/* As high as what stands beside it, and on its line */
+	.options :global(.dc-switch__target) {
+		min-block-size: var(--bar-button);
+		padding-inline-start: var(--dc-space-sm);
+	}
 	/* What is done at a press, not a choice that stays, has the colour of what can be pressed */
 	.words:not([aria-pressed], .do) {
 		color: var(--dc-link);

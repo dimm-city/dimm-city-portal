@@ -178,7 +178,8 @@
 	li + li {
 		margin-block-start: var(--dc-space-md);
 	}
-	li + .more {
+	li + .more,
+	.note + .note {
 		margin-block-start: var(--dc-space-sm);
 	}
 	/* A disc for who it is, and beside it who, when and what */
