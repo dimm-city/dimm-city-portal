@@ -22,7 +22,7 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
    | --- | --- | --- |
    | Good for | one evening | a game that goes on |
    | Account | none | a free Tailscale account (the free plan is for personal use) |
-   | Set-up | one press, a few seconds | two pages to say yes on, a few minutes, once |
+   | Set-up | one press, up to a minute | two pages to say yes on, a few minutes, once |
    | The address | changes when the Portal restarts | stays the same |
    | Run by | [Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/), which does not promise it is always up | [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) |
 
@@ -31,7 +31,7 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
 
 Keep playing at `http://localhost:3000` yourself. To change or stop how friends reach you, open **Settings** on the front page.
 
-With a quick link, a restart gives a new address, where your friends' browsers do not know their seats: send the new invite link, or give a player their
+A quick link works until the Portal restarts. The restart gives a new address: the old links lead nowhere, and your friends' browsers do not know their seats at the new one. Send the new invite link, or give a player their
 old seat with a link of their own (**⋯** at the end of the bar over the board, **Manage table**, then **⋯** beside their name, **New link**).
 
 ## Is it safe?
@@ -45,6 +45,7 @@ old seat with a link of their own (**⋯** at the end of the bar over the board,
 ## If something does not work
 
 - **"Cannot be reached right now".** The Portal keeps trying. Check that the computer is online. Some work and school networks block these services.
+- **A friend's link opens somebody else's "not found" page.** The address in it leads nowhere: with a quick link, the Portal has restarted since you sent it. Copy the invite link again and send that.
 - **A permanent address that stays at "Getting your address…".** A new one can take a few minutes, sometimes ten, the first time.
 - **The Portal asks you to sign in to Tailscale again.** Tailscale asks for that every 180 days. To stop it, find `dimm-city-portal` on
   Tailscale's [Machines](https://login.tailscale.com/admin/machines) page and choose **Disable key expiry**.
@@ -54,7 +55,8 @@ old seat with a link of their own (**⋯** at the end of the bar over the board,
 ## How it works
 
 For people who run or change the Portal. `HOME_SHARING=on` turns this on, and it needs `DATA_DIR`. The image holds `cloudflared` and Tailscale; `sharing.js`
-runs the one that was picked and starts it again when it ends. The choice is kept in `sharing.json`, and Tailscale's sign-in in `tailscale/`, in the data folder.
+runs the one that was picked and starts it again when it ends. A quick link's address is shown, and put in
+invite links, once the internet's name servers know it, or after a minute. The choice is kept in `sharing.json`, and Tailscale's sign-in in `tailscale/`, in the data folder.
 
 What comes from the internet comes in by a listener of its own that only that program reaches. It marks each request as a visitor's, with the visitor's own
 address for the per-address limits. The host is whoever opens the Portal as `localhost`, so **publish the port on `127.0.0.1` only**, as above: do not set

@@ -122,12 +122,28 @@
 		const file = await pickFile('image/*');
 		if (file) board?.controls.addPicture(file);
 	}
+	/** A picture dropped anywhere over the board is put on it, whatever has the keyboard. @param {DragEvent} event */
+	function drop(event) {
+		const file = [...(event.dataTransfer?.files ?? [])].find(({ type }) => type.startsWith('image/'));
+		if (!file) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (hosting && !$playStopped) board?.controls.addPicture(file);
+	}
 	/** The first map of an empty board fills the view, and its squares are asked for. */
 	async function addMap() {
 		const file = await pickFile('image/*');
 		const bare = empty;
 		if (!file || !(await board?.controls.map.put(file))) return;
 		if (bare) board?.controls.fit();
+		strip = 'map';
+	}
+	/** What there is to set of the scene's map; a scene with no picture gets its map first. */
+	function openMap() {
+		if (!board) return;
+		const { map, clearSelection } = board.controls;
+		if (!get(map.squares) && !map.pictures().length) return addMap();
+		clearSelection();
 		strip = 'map';
 	}
 	// A tool that is taken up has its own options
@@ -297,9 +313,10 @@
 </script>
 
 {#if board}
-	<BoardBar {settings} {board} {openSceneFile} {addPicture} bind:strip />
+	<BoardBar {settings} {board} {openSceneFile} {openMap} {addPicture} bind:strip />
 {/if}
-<div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high} ondragover={(event) => event.preventDefault()} ondropcapture={drop}>
 	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard} onclickcapture={once} {...attach(keysToBoard)}>
 		<div class="row" class:hosting bind:this={row} bind:clientHeight={rowHigh}>

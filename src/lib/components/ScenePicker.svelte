@@ -14,10 +14,12 @@
 	import { toast } from './toast.js';
 
 	/**
-	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openSceneFile: () => void, onmap: () => void }}
-	 *   `board`: the scene this page shows; `openSceneFile`: open a scene file; `onmap`: open the map's options
+	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openSceneFile: () => void, openMap: () => void }}
+	 *   `board`: the scene this page shows; `openSceneFile`: open a scene file; `openMap`: open the map's options, or add a map
 	 */
-	let { board, openSceneFile, onmap } = $props();
+	let { board, openSceneFile, openMap } = $props();
+	const { map } = $derived(board.controls);
+	const { squares } = $derived(map);
 
 	let open = $state(false);
 	let busy = $state(false);
@@ -113,6 +115,8 @@
 	});
 	$effect(() => {
 		if (!open) renaming = '';
+		// The press that closes the list takes the colour's field away before the browser says what was picked
+		else return () => board.keepBackground();
 	});
 </script>
 
@@ -160,9 +164,9 @@
 				{#if !$playStopped}<div class="new"><Button variant="outline" {busy} {...click(add)}>New scene</Button></div>{/if}
 				<div class="this">
 					{#if !$playStopped}
-						<button type="button" data-dc-focus onclick={() => (close(), onmap())}><SpriteIcon name="grid-3x3" />Map and squares</button>
+						<button type="button" data-dc-focus onclick={() => ((open = false), openMap())}><SpriteIcon name="grid-3x3" />{$squares || map.pictures().length ? 'Map and squares' : 'Add a map'}</button>
 						<label data-dc-focus="within">
-							<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
+							<input type="color" value={board.background() ?? pageColour()} oninput={(event) => board.tryBackground(event.currentTarget.value)} onchange={board.keepBackground} />
 							Background colour
 						</label>
 						<button type="button" data-dc-focus onclick={() => (close(), openSceneFile())}><SpriteIcon name="folder2-open" />Open a scene file</button>

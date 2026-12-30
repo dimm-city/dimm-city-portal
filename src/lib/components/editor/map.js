@@ -1,8 +1,8 @@
 // The scene's map: a picture under everything, that lies fast until the host takes it up, with the number of squares across it.
-import { Erase, Mat33, Rect2, uniteCommands } from 'js-draw';
+import { Erase, ImageComponent, Mat33, Rect2, uniteCommands } from 'js-draw';
 import { writable } from 'svelte/store';
 import { bottomOf, mapOf, tokensOf } from './layers.js';
-import { SafeImageComponent } from './SafeImageComponent.js';
+import { SafeImageComponent, isToken } from './SafeImageComponent.js';
 import { squareSide, squaresOf, toSquares } from './squares.js';
 import { select } from './tokens.js';
 
@@ -43,6 +43,11 @@ export function createMapControls(editor, { contents, read, centred }) {
 			await editor.dispatch(uniteCommands(commands, { description: 'Map' }));
 			return true;
 		},
+		/** The pictures on the board that are no map and no token, the largest first. */
+		pictures: () =>
+			contents()
+				.filter((thing) => thing instanceof ImageComponent && !isToken(thing) && thing !== current())
+				.sort((a, b) => b.getBBox().area - a.getBBox().area),
 		/** Make the map of a picture that is on the board. @param {import('js-draw').AbstractComponent} picture */
 		make(picture) {
 			const { commands } = laid(/** @type {any} */ (picture).image, { across: null, lines: false });

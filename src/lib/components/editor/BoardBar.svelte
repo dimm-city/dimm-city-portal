@@ -13,10 +13,10 @@
 	/**
 	 * @type {{
 	 *   settings: import('./tools.js').ToolSettings, board: ReturnType<typeof import('./Editor.js').createPortalEditor>,
-	 *   openSceneFile: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
+	 *   openSceneFile: () => void, openMap: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
 	 * }} `strip`: the options that are open in place of the tool's
 	 */
-	let { settings, board, openSceneFile, addPicture, strip = $bindable() } = $props();
+	let { settings, board, openSceneFile, openMap, addPicture, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
 	async function toggleToken() {
@@ -41,7 +41,7 @@
 
 <div class="bar" data-dc-focus-bar>
 	<div class="start float">
-		{#if $isHost}<ScenePicker {board} {openSceneFile} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
+		{#if $isHost}<ScenePicker {board} {openSceneFile} {openMap} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
 		<div class="tools float" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>

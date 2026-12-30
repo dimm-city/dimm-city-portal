@@ -9,7 +9,7 @@ import { RESERVE_MISSING } from './limits.js';
 import { freezeHeader, kept, newRecord, operationsRefusal, operationsText, receiptOf, reserveMissing, resumed, sha256, storedLines } from './records.js';
 import { MAX_GENERATIONS, exportText } from './roomExport.js';
 import { newestPin, pinKey } from './rulesets.js';
-import { newOpaqueId, socketPerson } from './seats.js';
+import { newOpaqueId, seatsOf, socketPerson } from './seats.js';
 import { fail, isPlainObject } from './values.js';
 import { sessionState } from './views.js';
 
@@ -78,9 +78,6 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		};
 	}
 
-	/** The seats as an export names them: no secret, no person. @param {SessionRecord} session */
-	const seatsOf = (session) => [...session.players.values()].map((q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host }));
-
 	/**
 	 * Pause, resume (the same sitting, a new generation) or end. On an API table a Pause or an End freezes the sitting's record:
 	 * its header (with the digest of the operations and of the room export it pairs with) is made and stored with the change,
@@ -116,7 +113,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 			let next;
 			if (state === 'active') next = resumed(rec, generation);
 			else {
-				const frozen = { ...rec, seats: rec.seats ?? seatsOf(session) };
+				const frozen = { ...rec, seats: rec.seats ?? seatsOf(session.players.values()) };
 				const pause = state === 'paused' ? { op: p.op, at } : null;
 				const exportDigest = sha256(await exportDoc(session, state, frozen, pause));
 				const header = freezeHeader(frozen, { op: p.op, room: session.sessionId, sitting: session.sittingId, generation, state, at, finalSeq: session.seq, exportDigest, ruleset: session.ruleset, targets: session.targets.values() });
@@ -208,6 +205,21 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		);
 
 	/**
+	 * A frozen record's header. Seats may change after the freeze at a table no site runs (dispatch.js), which leaves a header with no
+	 * digest of the export (writeOp.js): the current sitting's is made here, of the record and the room as they stand.
+	 * @param {SessionRecord} session @param {SittingRecord} rec
+	 */
+	async function headerOf(session, rec) {
+		const header = /** @type {Record<string, any>} */ (rec.header);
+		if (header.export || rec !== session.records.get(session.sittingId)) return header;
+		const paused = header.state === 'paused';
+		const exportDigest = sha256(await exportDoc(session, header.state, rec, paused ? { op: header.op, at: header.at } : null));
+		return paused
+			? freezeHeader(rec, { .../** @type {any} */ (header), finalSeq: session.seq, exportDigest, targets: session.targets.values() })
+			: { ...header, export: { digest: exportDigest } };
+	}
+
+	/**
 	 * A frozen sitting's record: its header, or its operations as the bytes the digest was made over (from memory for the
 	 * current sitting, from storage for an earlier one).
 	 * @param {SessionRecord} session @param {'records.header'|'records.operations'} command @param {Record<string, any>} p
@@ -219,7 +231,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 			const rec = typeof p.sitting === 'string' ? session.records.get(p.sitting) : undefined;
 			if (!rec) return fail(404, 'No such sitting record.');
 			if (rec.state === 'active' || !rec.header) return fail(409, 'The sitting is not frozen: pause or end it to read its record.');
-			if (command === 'records.header') return { ...rec.header, state: rec.state === 'acknowledged' ? 'acknowledged' : rec.header.state };
+			if (command === 'records.header') return { ...(await headerOf(session, rec)), state: rec.state === 'acknowledged' ? 'acknowledged' : rec.header.state };
 			if (rec.state === 'acknowledged') return fail(410, 'That record was acknowledged; only its header is kept.');
 			const lines = rec.lines ?? storedLines((await storage?.loadRecord?.(session.sessionId, p.sitting)) ?? null, rec.count);
 			return { raw: { type: 'application/x-ndjson', body: operationsText(lines, p.after, p.limit) } };
@@ -245,7 +257,7 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 			state,
 			seq: session.seq,
 			ruleset: session.ruleset,
-			seats: rec.seats ?? seatsOf(session),
+			seats: rec.seats ?? seatsOf(session.players.values()),
 			epochs: [...session.epochs],
 			items: [...session.items.values()],
 			itemsGone: [...session.itemsGone],

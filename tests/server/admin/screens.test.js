@@ -333,11 +333,11 @@ describe('the sign-in, hardened', () => {
 		// The host starts the first sitting from the link.
 		const started = await browser(api, 'POST', '/rooms/early/sittings', { cookie: login.cookie, body: { op: opId() } });
 		assert.equal(started.status, 200);
-		// During a sitting a link names it, as before; paused, none is made.
+		// During a sitting a link names it, also while it is paused
 		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId() })).status, 400);
 		const fence = { sitting: started.body.sitting, generation: started.body.generation };
 		await api.call(api.operator, 'PATCH', `/rooms/early/sittings/${fence.sitting}`, { op: opId(), ...fence, state: 'paused' });
-		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId(), ...fence })).status, 409);
+		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId(), ...fence })).status, 200);
 		await api.call(api.operator, 'PATCH', `/rooms/early/sittings/${fence.sitting}`, { op: opId(), ...fence, state: 'ended' });
 		assert.equal((await api.call(api.operator, 'POST', '/rooms/early/seats/host/invite', { op: opId() })).status, 200);
 	});

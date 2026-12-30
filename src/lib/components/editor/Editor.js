@@ -658,8 +658,20 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	editor.set(_editor);
 
 	/** @param {string} colour */
-	const setBackground = (colour) =>
-		void _editor.dispatch(_editor.setBackgroundStyle({ color: Color4.fromHex(colour), type: BackgroundComponentBackgroundType.SolidColor, autoresize: true }));
+	const background = (colour) => _editor.setBackgroundStyle({ color: Color4.fromHex(colour), type: BackgroundComponentBackgroundType.SolidColor, autoresize: true });
+	/** The colour this page alone shows while the host picks one. @type {{ colour: string, command: ReturnType<typeof background> } | null} */
+	let tried = null;
+	/** Show a colour while it is picked; null for the board's own. @param {string | null} colour */
+	function tryBackground(colour) {
+		tried?.command.unapply(_editor);
+		tried = colour ? { colour, command: background(colour) } : null;
+		tried?.command.apply(_editor);
+	}
+	/** @param {string} colour */
+	function setBackground(colour) {
+		tryBackground(null);
+		if (colour !== backgroundOf(_editor)) _editor.dispatch(background(colour));
+	}
 
 	/** What loading a scene needs of this editor (scene.js). */
 	const loader = {
@@ -695,8 +707,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		background: () => backgroundOf(_editor),
 		/** Add what a scene file holds to the board. @param {import('./scene.js').SceneFile} scene */
 		loadScene: (scene) => loadScene(_editor, chrome, scene, loader),
-		/** Give the board a colour of its own. @param {string} colour */
-		setBackground,
+		tryBackground,
+		/** Give the board the colour that was tried. */
+		keepBackground: () => tried && setBackground(tried.colour),
 		/** What stands over the board takes more room, or less. */
 		refit: () => !destroyed && view.refit(),
 		destroy() {

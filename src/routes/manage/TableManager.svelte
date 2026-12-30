@@ -333,11 +333,13 @@
 	const sitting = $derived(view?.state);
 	const players = $derived(view?.seats.filter((/** @type {{ host: boolean }} */ s) => !s.host) ?? []);
 	const between = $derived(sitting === 'none' || sitting === 'ended');
-	const canSeat = $derived(sitting === 'active');
-	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
-	const canLink = $derived(sitting === 'active' || between);
+	// Who plays can be changed at any time; a table a site runs has its players from there, and takes no change while play stands still
+	const canSeat = $derived(sitting === 'active' || !view?.managed);
+	const canLink = $derived(canSeat || between);
 	// On the host's own computer, before their friends can reach it, no link leads here
 	const unreached = $derived(!!$sharing?.state && $sharing.state !== 'on');
+	/** What a link made at a quick link's address must be sent with. */
+	const until = $derived($sharing?.service === 'cloudflare' ? ' It works until the Portal restarts.' : '');
 
 	/** Whether somebody is there, and that they are the host where their name does not say so. @param {{ name: string, host: boolean, connected: boolean }} seat */
 	const standing = ({ name, host, connected }) => (host && name !== 'Host' ? `Host, ${connected ? 'at the table' : 'not connected'}` : connected ? 'At the table' : 'Not connected');
@@ -392,14 +394,14 @@
 				{#if view.settings.invites && !view.managed && (unreached || !view.kept)}
 					<Panel title="Invite players">
 						{#if unreached}
-							<p>Your friends can’t reach this computer yet. {#if operator}<a href="/settings">Set up playing online</a> first, then send them {view.kept ? 'their links' : 'the invite link'}.{/if}</p>
+							<p>Your friends can’t reach this computer yet. <a href="/settings">Set up playing online</a> first, then send them {view.kept ? 'their links' : 'the invite link'}.</p>
 						{:else}
-							<CopyField label="Invite link" hint={view.locked ? 'The table is locked: nobody new can join until the host unlocks it at the table, under Players.' : 'Anyone you send it to can join.'} value={inviteLink(room)} action="Copy link" />
+							<CopyField label="Invite link" hint={view.locked ? 'The table is locked: nobody new can join until the host unlocks it at the table, under Players.' : `Anyone you send it to can join.${until}`} value={inviteLink(room)} action="Copy link" />
 						{/if}
 					</Panel>
 				{/if}
 
-				<Panel title="Players" flush foot={canSeat || !view.managed ? addPlayer : undefined}>
+				<Panel title="Players" flush foot={canSeat ? addPlayer : undefined}>
 					<List>
 						{#each view.seats as seat (seat.id)}
 							<ListRow title={seat.name} line={standing(seat)}>
@@ -493,15 +495,11 @@
 {/if}
 
 {#snippet addPlayer()}
-	{#if canSeat}
-		<form class="fields add" novalidate onsubmit={addSeat}>
-			<Field label="Add a player" hint={nameHint(seatName) ?? 'Keeps a seat for them, with a link that is only theirs.'} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
-				{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add</Button>{/snippet}
-			</Field>
-		</form>
-	{:else}
-		<p><small>{sitting === 'paused' ? 'Resume the table' : 'Start a session'} to add, rename or remove players.</small></p>
-	{/if}
+	<form class="fields add" novalidate onsubmit={addSeat}>
+		<Field label="Add a player" hint={nameHint(seatName) ?? 'Keeps a seat for them, with a link that is only theirs.'} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
+			{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add</Button>{/snippet}
+		</Field>
+	</form>
 {/snippet}
 {#snippet logFoot()}
 	{#if events.length > eventsShown}<Button variant="outline" {...click(() => (eventsShown += LOG_PAGE))}>Show more</Button>{/if}
@@ -511,7 +509,7 @@
 <Dialog open={open === 'links'} size="compact" title={links?.manage ? 'The host’s links' : `Link for ${links?.name ?? ''}`} onclose={() => (open = '')}>
 	{#if links}
 		<div class="fields">
-			<p role="status">{links.said}</p>
+			<p role="status">{links.said}{until}</p>
 			{#if links.manage}<CopyField label="Host link" hint="Opens this page, to start and manage the table." value={links.manage} action="Copy link" />{/if}
 			<CopyField label="Link to play" hint={links.manage ? 'Takes the host to their seat at the table.' : 'Takes them to their own seat, on any device.'} value={links.play} action="Copy link" main={!links.manage} />
 		</div>

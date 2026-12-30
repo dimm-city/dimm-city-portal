@@ -105,6 +105,11 @@
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 	/** So is a press on the board, before it picks up something else. @param {HTMLInputElement} field */
 	const leaveOnPress = (field) => on(document, 'pointerdown', (event) => event.target !== field && field.blur(), { capture: true });
+	/** The number of squares is what comes first; on a phone the keys would cover the map they are counted on. @param {HTMLInputElement} field */
+	function askAcross(field) {
+		if (matchMedia('(hover: hover)').matches) field.focus();
+		return leaveOnPress(field);
+	}
 </script>
 
 {#snippet colours(/** @type {string | null} */ now, /** @type {(value: string) => void} */ onpick)}
@@ -174,12 +179,12 @@
 						oninput={countAcross}
 						onchange={setAcross}
 						onkeydown={leaveOnEnter}
-						{...attach(leaveOnPress)}
+						{...attach(askAcross)}
 					/>
 				</span>
 			</label>
 			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
-			{#if $squares.across}<Switch label="Show squares to everyone" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
+			{#if $squares.across}<Switch label="Show squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
 			<div class="group wide">
 				{@render words($squares.part ? 'Keep border' : 'Skip border', setBorder, undefined, $squares.part ? 'Keep border: squares all over the map' : 'Skip border: no squares on the map’s border')}
 				{@render words('Resize', () => (map.take(), (strip = '')), undefined, 'Resize or move the map')}
@@ -187,6 +192,8 @@
 				{@render words('Remove', map.remove)}
 			</div>
 		{:else}
+			{@const pictures = map.pictures()}
+			{#if pictures.length}{@render words(pictures.length > 1 ? 'Use the largest picture as the map' : 'Use the picture as the map', () => map.make(pictures[0]))}{/if}
 			{@render words('Add a map', addMap)}
 		{/if}
 		{@render cross()}

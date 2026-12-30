@@ -48,6 +48,9 @@ export function remembered(player, person) {
 	return { person: null, personSecret };
 }
 
+/** The seats as an export names them: no secret, no person. @param {Iterable<PlayerRecord>} players */
+export const seatsOf = (players) => [...players].map((q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host }));
+
 /**
  * @param {string} name
  * @param {boolean} host

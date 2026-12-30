@@ -769,7 +769,7 @@ everyone (`sceneId`); a new table has the one, "Scene 1". The other names are th
   say. The scene on the table is not deleted. A name is a string of 1 to 60 characters, and no two scenes have the same.
 - **Preparing one.** While a page of the host's looks at a scene set aside, its commands, fog and points name that scene: they are checked as the
   table's are, stored in the scene's document and sent to the host's pages that look at it, and to no player. The page has the scene from
-  `sceneChanged`, with `onTable` naming the one on the table. Two of the host's pages may look at different scenes; a page that comes back after a lost connection opens the one it had. A
+  `sceneChanged`, with `onTable` naming the one on the table. Two of the host's pages may look at different scenes; a page that comes back after a lost connection, a reload or a visit to another page opens the one it had (`keepScene`, kept with the seat in the browser). A
   scene deleted meanwhile takes the pages that looked at it back to the table.
 - **Showing one.** The board on the table is set aside as a document in its scene (the snapshot's elements, the retained commands, who owns
   each element, the seats' tokens, the fog: `boardOf`, scenes.js), and the other's document is laid out as the session's board under new command
@@ -1035,8 +1035,8 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   tables at a time, after a reload and from a bookmark. Any other comes by the host link, `#<seat>:<secret>` in the address, taken out of it at once. "Open table" is there for a browser that gets to the host's seat by itself; one with
   the host link alone is told that the other link it was given leads there. Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
   (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; each line is who and what happened, and apart from it, in quiet type, who did it where that is somebody else, and "Private"; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats, each with whether its holder is connected and a menu (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
-  which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
-  and not while paused: the play link is
+  which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play;
+  on a table no site runs, players are added, renamed, removed and given links while it is paused and between sittings too: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
   the host seat's also gives the host link; both are shown once, in a dialog, each with a button that copies it); the settings (at a table opened over the API, the operator's only); and, for the operator only, the session's record (its state in words, `Export the
   table` and `Mark as read`), Close and Delete (a table opened in the browser is its host's to delete too). What was done is said in a toast, as at the table; why something was refused stays on the page. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
@@ -1075,8 +1075,10 @@ other than the operator revoking its key and deleting its rooms; each room is bo
 **Seats and tickets.** A seat has an incarnation; deleting a seat disconnects its sockets at once and ends its tickets; adding it again
 makes a new incarnation. Items and participations name seats by incarnation, so what was shown to the old holder is not shown to a
 replacement. One host seat. `POST .../invite` makes a fresh secret for a seat and kills the old one; during a sitting it names the sitting
-and generation like any write, while paused it is refused, and between sittings (before the first Start, after an End) it names only its
-`op`, so a host can be handed a link before play; the setting `invites: false` makes the room ticket-only. A ticket (`createSeatTicket(claims, siteKey)` in `token.js`) is an HS256 token signed with a secret derived from the site
+and generation like any write, while paused it is refused on a table a site runs, and between sittings (before the first Start, after an End) it names only its
+`op`, so a host can be handed a link before play. **A table no site runs** takes `seats.put`, `seats.delete` and `seats.invite` while play stands still too (`seatFence`, dispatch.js): paused, naming the paused sitting and
+generation, and between sittings naming neither. A change while paused is a line of the frozen record, whose header and export are made again with it until the record is marked as read;
+one between sittings changes the seats the ended sitting is exported with, and so only the header's export digest. On a table a site runs both stay refused, 409 `sitting_paused`: its site has read that header. The setting `invites: false` makes the room ticket-only. A ticket (`createSeatTicket(claims, siteKey)` in `token.js`) is an HS256 token signed with a secret derived from the site
 key, naming site (`iss`), Portal (`aud`), room, sitting, generation, seat, incarnation, person (`sub`), name, `mod` and an expiry
 (five minutes by default). `mod` must be true for the host seat and false for any other. It is checked when the socket connects
 (`auth: { ticket }`) and for each HTTP request, and refused if the site is revoked, or the room, sitting, generation or seat
@@ -1640,8 +1642,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there; Keep border has them all over the map again. While the map's options are open, or the box is in hand, the squares are drawn on the host's own page, as many as are typed there, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
-  players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
-  scene file and Save this scene to a file.
+  players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: Map and squares (Add a map while it has no picture; with a picture and no map, its options offer the largest picture as the map), its background colour, Open a
+  scene file and Save this scene to a file. A colour shows on the host's own page as it is picked, and is everyone's, as one step to undo, once the picker or the list closes.
+  A picture dropped on the board is added to it.
 - **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear. A player
   is told that the host has put nothing on it yet.
 - **Undo** (`keptHistory.js`). The host's last 50 steps on a scene can be undone after they opened another scene and came back, or reloaded the page: they are written to the

@@ -41,7 +41,7 @@
 		<ul>
 			<li>
 				<h3>Quick link</h3>
-				<p>Ready in seconds. The address changes when the Portal restarts.</p>
+				<p>Ready within a minute or so. The address changes when the Portal restarts.</p>
 				<p class="by"><Mark of="cloudflare" /> By Cloudflare</p>
 				<Button variant="outline" busy={busy === 'cloudflare'} {...click(() => pick('cloudflare'))}>Use a quick link</Button>
 			</li>
@@ -82,7 +82,7 @@
 						<p><strong class="address">{$sharing.url}</strong> is yours. It can take a few minutes until it works everywhere.</p>
 					{:else}
 						<h3>Getting your address…</h3>
-						<p>This takes a few seconds.</p>
+						<p>This can take a minute.</p>
 					{/if}
 				{/if}
 			</div>

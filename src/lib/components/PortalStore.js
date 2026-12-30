@@ -15,6 +15,7 @@ const DEFAULT_HUB_PATH = '/portal-hub';
 export const PLAIN_DICE = [4, 6, 8, 10, 12, 20, 100].map((sides) => ({ label: `1d${sides}`, value: `1d${sides}` }));
 const DEFAULT_DICE_OPTIONS = PLAIN_DICE;
 const CREDENTIALS_PREFIX = 'dc-portal:';
+const SCENE_PREFIX = 'dc-portal-scene:';
 /** How long a stored-credentials rejoin may take before the form is shown instead. */
 const REJOIN_TIMEOUT_MS = 8000;
 /** How long a request to the hub waits for its answer before it is told the hub did not answer. */
@@ -289,6 +290,25 @@ function clearCredentials(id) {
 		if (id) localStorage.removeItem(CREDENTIALS_PREFIX + id);
 	} catch {
 		// nothing to clear
+	}
+	keepScene(id ?? '', '');
+}
+
+/** Keep which scene the host is preparing at a table, so that a page opened again goes on with it; '' for none. @param {string} id @param {string} scene */
+function keepScene(id, scene) {
+	try {
+		if (scene) localStorage.setItem(SCENE_PREFIX + id, scene);
+		else localStorage.removeItem(SCENE_PREFIX + id);
+	} catch {
+		// Storage unavailable: the page opens at the table's scene.
+	}
+}
+/** @param {string} id */
+function keptScene(id) {
+	try {
+		return localStorage.getItem(SCENE_PREFIX + id);
+	} catch {
+		return null;
 	}
 }
 
@@ -771,6 +791,8 @@ function onSessionStarted(data) {
 	if (data.sessionId === get(sessionId) && fence.sitting && data.sitting !== fence.sitting) newSittingPictures();
 	// The scene the host was preparing here is still the one this page shows
 	const prepared = data.rejoined && data.sessionId === get(sessionId) && get(preparing) && data.scenes?.some((/** @type {{ id: string }} */ s) => s.id === get(sceneId)) ? get(sceneId) : '';
+	// And the one they were preparing when they left the table or reloaded the page
+	const left = data.sessionId === get(sessionId) ? '' : data.scenes?.find((/** @type {{ id: string }} */ s) => s.id !== data.sceneId && s.id === keptScene(data.sessionId))?.id;
 	fence = {
 		sitting: typeof data.sitting === 'string' ? data.sitting : '',
 		generation: typeof data.generation === 'string' ? data.generation : '',
@@ -878,6 +900,7 @@ function onSessionStarted(data) {
 			sendEnd();
 		}
 	}
+	if (left) openScene(left);
 }
 
 /** @param {any} message */
@@ -1962,7 +1985,8 @@ function onSceneChanged(data) {
 	// The scene the host was preparing is on the table now: the same board under other ids
 	if (data.sceneId === get(sceneId)) rebuildEditor?.();
 	sceneId.set(data.sceneId);
-	if (!get(isHost)) tellNews('The host moved the table to another scene.');
+	if (get(isHost)) keepScene(data.sessionId, get(preparing) ? data.sceneId : '');
+	else tellNews('The host moved the table to another scene.');
 }
 
 /** Go to a scene once the hub has what was drawn on this one. @param {'sceneOpen'|'sceneShow'} event @param {string} id */
