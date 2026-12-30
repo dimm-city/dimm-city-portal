@@ -13,6 +13,7 @@ import { isPlainObject, secretMatches } from './values.js';
 
 /**
  * @param {{
+ *   ready: Promise<void>,
  *   sessions: Map<string, SessionRecord>,
  *   users: import('./middlewares.js').Users,
  *   isBound: (player: PlayerRecord) => boolean,
@@ -25,12 +26,16 @@ import { isPlainObject, secretMatches } from './values.js';
  *   identity: ReturnType<typeof import('./identity.js').createIdentity>,
  *   persistMeta: (session: SessionRecord) => void,
  *   rememberPerson: ReturnType<typeof import('./tablePeople.js').createTablePeople>['rememberPerson']
- * }} deps - `gone`: the ids that are gone for good (the admin state's); `loader`: loader.js
+ * }} deps - `ready`: the admin state is read; `gone`: the ids that are gone for good (the admin state's); `loader`: loader.js
  */
-export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, rememberPerson }) {
+export function createRejoin({ ready, sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, rememberPerson }) {
 	const { loadingOf, loadable } = loader;
 	const { bind, getUp, broadcastPlayers } = sockets;
 	const { ticketSeat, ticketHolds } = identity;
+	/** The admin state is read, or could not be (which has been said): the tables opened in a browser go on without it. */
+	const settled = ready.catch(() => {});
+	let read = false;
+	settled.then(() => (read = true));
 
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
 	const rejoining = new WeakSet();
@@ -109,7 +114,8 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 
 	/**
 	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
-	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
+	 * only in storage is loaded first (one load however many ask), once the admin state is read: which tables there are, and which
+	 * were deleted, is in it, and the pages of a Portal that was started again come back at once. A socket that has gone away by then,
 	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
 	 * page answers by trying again) or as a request (`error`).
 	 * @param {import('socket.io').Socket} socket
@@ -119,7 +125,14 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 	 */
 	function whenLoaded(socket, sessionId, then, rejoin = false) {
 		const live = sessions.get(sessionId);
-		if (live || !storage || !loadable(sessionId) || ended.has(sessionId) || gone.has(sessionId)) return then(live);
+		if (live) return then(live);
+		if (!read) {
+			settled.then(() => {
+				if (socket.connected) whenLoaded(socket, sessionId, then, rejoin);
+			});
+			return;
+		}
+		if (!storage || !loadable(sessionId) || ended.has(sessionId) || gone.has(sessionId)) return then(undefined);
 		loadingOf(sessionId)
 			.then(
 				(session) => {

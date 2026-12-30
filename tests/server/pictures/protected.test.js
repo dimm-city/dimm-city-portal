@@ -152,16 +152,16 @@ describe('the board never names a file an item or a participation names', () => 
 		const upload = async (uptoId, clientId, seq, ids) => {
 			assert.equal((await emitAck(t.host, 'snapshotBegin', { uptoId, clientId, seq, count: ids.length })).ok, true);
 			assert.equal((await emitAck(t.host, 'snapshotPart', { elements: ids.map(strokeElem) })).ok, true);
-			return emitAck(t.host, 'snapshotEnd');
+			return { end: emitAck(t.host, 'snapshotEnd') };
 		};
-		const newer = upload(3, 'c1', host.seq, ['a', 'b', 'c']);
-		await settle(20);
-		const older = upload(2, 'other', 0, ['a', 'b']);
+		// One socket's messages arrive in order: the newer one's end is with the hub before the older one begins
+		const newer = await upload(3, 'c1', host.seq, ['a', 'b', 'c']);
+		const older = await upload(2, 'other', 0, ['a', 'b']);
 		await settle(20);
 		gate.release();
 		assert.equal((await item).status, 200);
-		assert.equal((await newer).ok, true);
-		const late = await older;
+		assert.equal((await newer.end).ok, true);
+		const late = await older.end;
 		assert.equal(late.ok, false, 'an older snapshot would put back what the newer one dropped');
 		await t.api.hub.flush();
 		await t.close();

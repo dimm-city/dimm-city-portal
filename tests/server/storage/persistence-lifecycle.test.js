@@ -166,6 +166,32 @@ describe('ending a session', () => {
 		await second.close();
 	});
 
+	test('a join in the moment after a restart waits until the Portal has read what it keeps', async () => {
+		const real = createFileStorage(await tmpDir());
+		const t = await startHub({ storage: real });
+		const hostSocket = await t.connect();
+		const created = await createSession(hostSocket);
+		hostSocket.emit('endSession');
+		await until(() => received(hostSocket, 'sessionEnded').length, 'the end');
+		await t.hub.flush();
+		await t.close();
+
+		const second = await startHub({
+			storage: {
+				...real,
+				loadAdmin: async () => {
+					await delay(100);
+					return real.loadAdmin();
+				}
+			}
+		});
+		const after = await second.connect();
+		after.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Later' } });
+		await until(() => received(after, 'error').length, 'an answer after the restart');
+		assert.equal(received(after, 'error')[0][0].message, 'That table was deleted.');
+		await second.close();
+	});
+
 	test('a removal that failed is tried again, and the id stays gone meanwhile', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);

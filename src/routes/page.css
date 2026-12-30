@@ -115,7 +115,7 @@ main form > .dc-button {
 	}
 	/* What can be done with one table or seat stays on one line */
 	.rows .do {
-		--dc-button-padding-inline: var(--dc-space-sm);
+		--dc-button-padding-inline: var(--dc-space-md);
 	}
 }
 
