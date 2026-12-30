@@ -3,23 +3,21 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button, Field } from '@dimm-city/ui';
-	import { Dialog, List, ListRow, Notice, Panel } from '@dimm-city/ui/game';
+	import { Dialog, Notice, Panel, Table } from '@dimm-city/ui/game';
 	import { attach, click } from '../../lib/components/attach.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import { call, freeId } from '../manage/api.js';
-	import { STATE_WORDS } from '../manage/words.js';
+	import { lastUsed, names, NOBODY, STATE_WORDS } from '../manage/words.js';
 
 	/** Who may create a table on the front page (`whoMayOpen`). @type {Record<string, string>} */
 	const WHO_MAY = { anyone: 'Anyone can create a table on the front page.', people: 'People who are signed in can create a table on the front page.', sites: 'Only you and your sites can create tables.' };
-	/** The tables that are played stand first. */
-	const ORDER = ['active', 'paused', 'none', 'ended', 'closed'];
 	const PAGE = 20;
 
 	/** `null` while it is not known. @type {boolean|null} */
 	let operator = $state(null);
-	/** @type {{ room: string, name: string, state?: string, owner: string|null }[]} */
+	/** The last used first; one that could not be read has its name alone. @type {{ room: string, name: string, state?: string, seats?: { name: string, host: boolean, connected: boolean }[], active?: string, owner: string|null }[]} */
 	let tables = $state([]);
 	/** @type {{ site: string, name: string }[]} */
 	let sites = $state([]);
@@ -27,7 +25,10 @@
 	let portal = $state(null);
 	let sought = $state('');
 	let shown = $state(PAGE);
-	const found = $derived(tables.filter((t) => t.name.toLowerCase().includes(sought.trim().toLowerCase())));
+	const found = $derived.by(() => {
+		const words = sought.trim().toLowerCase();
+		return tables.filter((t) => [t.name, ...(t.seats ?? []).map((s) => s.name)].some((name) => name.toLowerCase().includes(words)));
+	});
 
 	/** The dialog that is open, '' for none. @type {''|'new'|'import'} */
 	let adding = $state('');
@@ -43,13 +44,33 @@
 		if (!operator) return;
 		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
 		sites = siteList.sites ?? [];
-		tables = (rooms.rooms ?? []).toSorted((/** @type {any} */ a, /** @type {any} */ b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+		tables = (rooms.rooms ?? []).toSorted((/** @type {any} */ a, /** @type {any} */ b) => (b.active ?? '').localeCompare(a.active ?? ''));
 		portal = about;
 	});
 
-	/** What there is to say of a table: how it stands, but for one that is played, and the site it is from. @param {(typeof tables)[number]} table */
-	const about = ({ state, owner }) =>
-		[state === 'active' ? '' : STATE_WORDS[state ?? ''], owner && `from ${sites.find((s) => s.site === owner)?.name ?? owner}`].filter(Boolean).join(', ');
+	const columns = $derived([
+		{ key: 'name', label: 'Table' },
+		{ key: 'players', label: 'Players' },
+		{ key: 'now', label: 'Now' },
+		{ key: 'used', label: 'Last used' },
+		// Said only where a site has tables here
+		...(tables.some((t) => t.owner) ? [{ key: 'site', label: 'Site' }] : [])
+	]);
+	/** @param {(typeof tables)[number]} table */
+	const row = ({ room, name, state, seats = [], active, owner }) => {
+		const here = seats.filter((s) => s.connected).length;
+		return {
+			name,
+			value: room,
+			href: `/admin/tables/${encodeURIComponent(room)}`,
+			cells: {
+				players: names(seats),
+				now: here ? `${here} at the table` : state === 'active' ? NOBODY : (STATE_WORDS[state ?? ''] ?? ''),
+				used: active ? lastUsed(active) : '',
+				...(owner ? { site: sites.find((s) => s.site === owner)?.name ?? owner } : {})
+			}
+		};
+	};
 
 	/** @param {''|'new'|'import'} which */
 	function open(which) {
@@ -95,16 +116,12 @@
 					<Button variant="outline" {...click(() => open('import'))}>Import a table</Button>
 					<Button {...click(() => open('new'))}>New table</Button>
 				</div>
-				{#if tables.length > PAGE}<div class="find"><Field label="Find a table" type="search" autocomplete="off" bind:value={sought} /></div>{/if}
+				{#if tables.length > PAGE}<div class="find"><Field label="Find a table or a player" type="search" autocomplete="off" bind:value={sought} /></div>{/if}
 			</div>
 			{#if found.length}
-				<List label="Tables">
-					{#each found.slice(0, shown) as table (table.room)}
-						<ListRow href="/admin/tables/{encodeURIComponent(table.room)}" title={table.name} line={about(table)} />
-					{/each}
-				</List>
+				<Table plain aria-label="Tables" {columns} rows={found.slice(0, shown).map(row)} />
 			{:else}
-				<p class="none">{tables.length ? 'No table has that name.' : 'No tables yet.'}</p>
+				<p class="none">{tables.length ? 'No table or player has that name.' : 'No tables yet.'}</p>
 			{/if}
 		</Panel>
 	{/if}
@@ -145,6 +162,15 @@
 	}
 	.find {
 		inline-size: min(100%, 32rem);
+	}
+	/* The panel's own edge, or its foot's, ends the last row */
+	main :global([data-dc='table'] tbody tr:last-child > *) {
+		border-block-end: 0;
+	}
+	@media (max-width: 30rem) {
+		.do {
+			flex: 1;
+		}
 	}
 	.none {
 		padding: var(--dcg-panel-padding);

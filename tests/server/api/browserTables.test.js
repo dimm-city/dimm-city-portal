@@ -19,7 +19,10 @@ test('GET /rooms lists browser tables for the operator, not for a site; the oper
 	await openTable(api, site, 'c12');
 	const created = await createSession(await api.connect(), 'Friday Game');
 	const list = (await api.call(api.operator, 'GET', '/rooms')).body.rooms;
-	assert.deepEqual(list.find((r) => r.room === created.sessionId), { room: created.sessionId, name: 'Friday Game', state: 'active', owner: null });
+	const { active, seats, ...friday } = list.find((r) => r.room === created.sessionId);
+	assert.deepEqual(friday, { room: created.sessionId, name: 'Friday Game', state: 'active', owner: null });
+	assert.deepEqual(seats.map((s) => [s.host, s.connected]), [[true, true]], 'who has a seat, and that they are there');
+	assert.ok(Math.abs(Date.now() - Date.parse(active)) < 60_000, 'when it was last used: now');
 	assert.ok(list.some((r) => r.room === 'c12'), 'the API table is still listed');
 	assert.deepEqual((await api.call(site.key, 'GET', '/rooms')).body.rooms.map((r) => r.room), ['c12'], 'a site sees its own only');
 
@@ -61,6 +64,8 @@ test('a browser table kept in storage is listed after a restart, before anyone o
 	ctx.after(() => again.close());
 	const listed = (await again.call(again.operator, 'GET', '/rooms')).body.rooms;
 	assert.deepEqual(listed.map((r) => [r.room, r.name]), [[created.sessionId, 'Kept Game']]);
+	assert.deepEqual(listed[0].seats.map((s) => [s.host, s.connected]), [[true, false]], 'its seats are read from the files too');
+	assert.ok(Date.parse(listed[0].active) <= Date.now(), 'and when it was last used');
 
 	// The list read the files: the table is not loaded, and the hub's sweep removes it once nobody has used it for its
 	// autoDeleteDays, through the hub's own removal: its folder goes, and its id is not kept as gone.

@@ -81,7 +81,7 @@ export function createFileStorage(directory) {
 		const metas = await Promise.all(names.map((name) => readJson(path.join(directory, name, 'meta.json')).catch(() => null)));
 		return names.flatMap((id, i) => {
 			const m = metas[i];
-			return m && m.api !== true ? [{ id, name: m.name, closed: m.closed ?? null, sittingId: m.sittingId, sittingEnded: m.sittingEnded === true, paused: m.paused === true }] : [];
+			return m && m.api !== true ? [{ id, name: m.name, closed: m.closed ?? null, sittingId: m.sittingId, sittingEnded: m.sittingEnded === true, paused: m.paused === true, players: m.players, activeAt: m.activeAt }] : [];
 		});
 	}
 

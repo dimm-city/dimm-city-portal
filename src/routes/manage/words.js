@@ -15,6 +15,22 @@ export function stateWords({ state, kept, seats }) {
 	return here ? `${here} at the table` : NOBODY;
 }
 
+/** Who has a seat at a table, its host first; the last of many are counted. A host who has not come yet is only called Host. @param {{ name: string, host: boolean }[]} seats */
+export function names(seats) {
+	const all = seats
+		.filter((s) => !s.host || s.name !== 'Host')
+		.toSorted((a, b) => Number(b.host) - Number(a.host))
+		.map((s) => s.name);
+	if (!all.length) return 'Nobody yet';
+	return all.length > 5 ? `${all.slice(0, 4).join(', ')} and ${all.length - 4} more` : all.join(', ');
+}
+
+/** The day a table was last used. @param {string} at */
+export function lastUsed(at) {
+	const then = new Date(at);
+	return then.toDateString() === new Date().toDateString() ? 'Today' : then.toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 /** A moment, in the reader's own way of writing it. @param {string|undefined} at */
 export const when = (at) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 

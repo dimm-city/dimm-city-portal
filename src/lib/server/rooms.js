@@ -405,6 +405,15 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 	/** A participation without its sheet and basics. @param {Record<string, any>} target */
 	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
 
+	/**
+	 * What the operator's list says of a table: where it stands, who has a seat and is there, and when it was last used.
+	 * @param {import('./loader.js').TableState} table
+	 */
+	const standing = (table) => {
+		const seats = [...table.players.values()].map(({ name, host, connections }) => ({ name, host, connected: !!connections }));
+		return { state: stateOf(table), seats, active: new Date(seats.some((s) => s.connected) ? Date.now() : table.activeAt).toISOString() };
+	};
+
 	/** @param {Caller} caller */
 	async function roomsList(caller) {
 		const denied = authorize(caller, 'rooms.list');
@@ -416,16 +425,17 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 		const rooms = [];
 		for (const [room, r] of listed) {
 			const session = await peekSession(room).catch(() => null);
-			rooms.push({ room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) });
+			if (caller.kind === 'operator') rooms.push({ room, name: r.name, ...(session ? standing(session) : {}), owner: r.owner });
+			else rooms.push({ room, name: r.name, ...(session ? { state: stateOf(session) } : {}) });
 		}
 		if (caller.kind !== 'operator') return { ok: true, rooms };
 		// The operator sees every table: the ones a browser opened too, with no owner. One in memory is read there; a stored one from its
 		// metadata alone, so the list loads no table (a loaded table is held, and the sweep would keep it).
 		const live = [...sessions.values()].filter((s) => !s.api);
-		for (const s of live) rooms.push({ room: s.sessionId, name: s.name, state: stateOf(s), owner: null });
+		for (const s of live) rooms.push({ room: s.sessionId, name: s.name, ...standing(s), owner: null });
 		const inMemory = new Set(live.map((s) => s.sessionId));
 		for (const m of (await storage?.browserTables?.()) ?? []) {
-			if (!inMemory.has(m.id)) rooms.push({ room: m.id, name: m.name, state: stateOf(/** @type {any} */ (m)), owner: null });
+			if (!inMemory.has(m.id)) rooms.push({ room: m.id, name: m.name, ...standing(/** @type {any} */ (m)), owner: null });
 		}
 		return { ok: true, rooms };
 	}
