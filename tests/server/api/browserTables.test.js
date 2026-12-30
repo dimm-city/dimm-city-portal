@@ -138,6 +138,21 @@ test('a table says whether this Portal stores it, and the day it is deleted if n
 	assert.equal((await stored.call(stored.operator, 'PUT', '/rooms/ever', { name: 'Ever', settings: { autoDeleteDays: null } })).body.deletes, null);
 });
 
+test('a seat is told when its table was last used: the last thing stored of it, the last seat leaving included', async (ctx) => {
+	const api = await startApi({ storage: createFileStorage(await tmpDir()) });
+	ctx.after(() => api.close());
+	const host = await api.connect();
+	const created = await createSession(host);
+	const read = async (/** @type {string} */ as) => (await api.call(as, 'GET', `/rooms/${created.sessionId}`)).body;
+	await settle(60);
+	const first = (await read(seatKey(created))).active;
+	assert.ok(Math.abs(Date.now() - Date.parse(first)) < 60_000);
+	assert.equal((await read(seatKey(created))).active, first, 'reading it is no use of it');
+	host.disconnect();
+	await until(async () => Date.parse((await read(seatKey(created))).active) > Date.parse(first), 'the leaving to count');
+	assert.equal('active' in (await read(api.operator)), false, 'a site and the operator are answered as before');
+});
+
 test('the host makes a player a new link: it takes the seat on another device, and the browser that had it is out once it goes', async (ctx) => {
 	const api = await startApi();
 	ctx.after(() => api.close());

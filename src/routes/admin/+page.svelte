@@ -8,7 +8,7 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
-	import { call, freeId } from '../manage/api.js';
+	import { call, freeId, reach } from '../manage/api.js';
 	import { lastUsed, names, NOBODY, STATE_WORDS } from '../manage/words.js';
 
 	/** Who may create a table on the front page (`whoMayOpen`). @type {Record<string, string>} */
@@ -42,7 +42,7 @@
 	let sending = $state(false);
 
 	onMount(async () => {
-		operator = (await call('GET', '/session')).role === 'operator';
+		operator = (await reach('/session')).role === 'operator';
 		if (!operator) return;
 		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
 		sites = siteList.sites ?? [];

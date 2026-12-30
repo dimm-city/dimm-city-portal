@@ -9,7 +9,7 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { tellNews } from '../../lib/components/toast.js';
 	import SignInLinks from '../manage/SignInLinks.svelte';
-	import { call } from '../manage/api.js';
+	import { call, reach } from '../manage/api.js';
 	import { claimHeld, heldCount, me, providers, PROVIDERS, setMe, signOut, whoAmI } from '../manage/account.js';
 
 	let name = $state('');
@@ -24,6 +24,7 @@
 	const outcome = $derived(page.url.searchParams.get('signin'));
 
 	onMount(async () => {
+		await reach('/session');
 		// Asked for on its own: a person stays signed in when their provider is turned off
 		const who = await whoAmI();
 		if (who) {
@@ -85,7 +86,7 @@
 		</Panel>
 		{#if held > 0}
 			<Panel title="Tables in this browser">
-				<p>You joined {held === 1 ? 'a table' : `${held} tables`} here as a guest. Add {held === 1 ? 'it' : 'them'} to the account of <strong>{$me.name}</strong>?</p>
+				<p>You have {held === 1 ? 'a table' : `${held} tables`} here as a guest. Add {held === 1 ? 'it' : 'them'} to the account of <strong>{$me.name}</strong>?</p>
 				<div class="do"><Button busy={keeping} {...click(keep)}>{keeping ? 'Adding…' : 'Add to my account'}</Button></div>
 			</Panel>
 		{/if}

@@ -63,8 +63,15 @@ export const inviteBlocked = writable(/** @type {(() => void)|null} */ (null));
 /** The name of the table an invite link names, as the hub told it before joining (`tableName`): the id it is for, and the name. */
 export const invitedTable = writable({ id: '', name: '', paused: false });
 
-/** A message for the form: why the user is back at it. */
-export const notice = writable('');
+/** A message for whoever is back at the form: why they are; `bad`, where something failed or was taken away from them. */
+export const notice = writable({ text: '', bad: false });
+/** Clears it, or says one. @param {string} [text] @param {boolean} [bad] */
+const tellForm = (text = '', bad = false) => notice.set({ text, bad });
+
+/** Whether the page round the form says what there is to say (FormNotice.svelte) at its own top. Set by the page. */
+export const noticeOnPage = writable(false);
+/** Whether the page round the form lists tables to go back to: opening the last one is then its one filled button, and the form's own an outline. Set by the page. */
+export const tablesOnPage = writable(false);
 
 /** The hub's last error while the form is in join mode, shown at the Table ID field, or above an invited person's form; '' when there is none. Cleared by a new join, an edit of the id and a switch of mode. */
 export const joinRefusal = writable('');
@@ -565,7 +572,7 @@ function askTableName(id) {
 				else if (answer?.error && answer.retryAfterMs === undefined) {
 					// Nothing is behind the link: the person came by it and knows of no ID, so it is the link that is told
 					invitedPortalId.set('');
-					notice.set('This invite link no longer works. Ask the host for a new one.');
+					tellForm('This invite link no longer works. Ask the host for a new one.', true);
 				}
 			},
 			() => {}
@@ -611,7 +618,7 @@ function onConnectError(error) {
 			invitedPortalId.set(id);
 			sessionMode.set('join');
 			// The hub said why the seat ended before it let the connection go
-			if (endReason) notice.set(endReason);
+			if (endReason) tellForm(endReason, true);
 			endReason = '';
 		}
 	} else connectionStatus.set('offline');
@@ -723,8 +730,9 @@ function resetSession() {
  * @param {string | null | undefined} id
  * @param {string} message
  * @param {boolean} [keepInvite] - Stay in join mode with this id filled in.
+ * @param {boolean} [bad] - The seat was taken away: whoever had it is a player with another table to join.
  */
-function returnToForm(id, message, keepInvite = false) {
+function returnToForm(id, message, keepInvite = false, bad = message !== '') {
 	clearCredentials(id);
 	clearTimeout(retryTimer);
 	endWhenBack = false;
@@ -734,9 +742,9 @@ function returnToForm(id, message, keepInvite = false) {
 	if (socket?.connected && get(connectionStatus) === 'offline') connectionStatus.set('connected');
 	resetSession();
 	invitedPortalId.set(keepInvite && id ? id : '');
-	sessionMode.set(keepInvite ? 'join' : 'create');
+	sessionMode.set(keepInvite || bad ? 'join' : 'create');
 	// One reason: the hub's, when it said why the seat ended
-	notice.set(message && endReason ? endReason : message);
+	tellForm(message && endReason ? endReason : message, bad);
 	endReason = '';
 }
 
@@ -753,7 +761,7 @@ function onSessionStarted(data) {
 		pending = null;
 		toast.push('You still have a seat at this table. Leave it to create or join another.', {});
 	}
-	notice.set('');
+	tellForm();
 	endReason = ''; // the seat is held again (a Resume's fresh ticket)
 	if (Number.isSafeInteger(data.zSlot) && Number.isSafeInteger(data.zSlots) && data.zSlots > 0) ({ zSlot, zSlots } = data);
 	ownZ();
@@ -860,7 +868,7 @@ function onSessionStarted(data) {
 	connectionStatus.set('connected');
 
 	if (data.rejoined) {
-		if (dropped) toast.push('You are back in the session.', {});
+		if (dropped) toast.push('You are back at the table.', {});
 		dropped = false;
 		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up and then
 		// sends again what was not answered.
@@ -1277,14 +1285,14 @@ function onSessionEnded(data) {
 	const current = get(sessionId);
 	clearCredentials(data?.sessionId);
 	if (!current || (data?.sessionId && data.sessionId !== current)) return;
-	const message = get(isHost) ? 'The table is deleted.' : 'The host deleted the table.';
+	const own = get(isHost);
 	// Said once, on the form the person is back on
-	returnToForm(current, message);
+	returnToForm(current, own ? 'The table is deleted.' : 'The host deleted the table.', false, !own);
 }
 
 /** @param {{ name: string, player: { name: string }, ruleset?: string }} sessionData */
 export function handleCreateSession(sessionData) {
-	notice.set('');
+	tellForm();
 	// The table plays by the rule set the person picked, else the one the embedding page names (`config.ruleSet`), if the hub has it.
 	const asked = portalConfig.ruleSet ? { ruleset: portalConfig.ruleSet, ...sessionData } : sessionData;
 	sendWhenConnected(() => enter('createSession', asked));
@@ -1292,7 +1300,7 @@ export function handleCreateSession(sessionData) {
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
 export function handleJoinSession(sessionData) {
-	notice.set('');
+	tellForm();
 	joinRefusal.set('');
 	nameRefusal.set('');
 	if (loadCredentials(sessionData.sessionId)) {
@@ -1329,7 +1337,7 @@ export function leaveSession() {
 	resetSession();
 	invitedPortalId.set('');
 	sessionMode.set('create');
-	notice.set(left ? `You left ${left}.` : '');
+	tellForm(left ? `You left ${left}.` : '');
 }
 
 /**
@@ -1348,10 +1356,10 @@ const sendEnd = () =>
 		: changeSitting('endSession', 'The table could not be deleted.', 'No answer. The table may still be there.');
 
 /** Host only: play stands still for everyone until it is resumed. */
-export const pauseSession = () => changeSitting('pauseSitting', 'The session could not be paused.', 'No answer. The session may still be running.');
+export const pauseSession = () => changeSitting('pauseSitting', 'The table could not be paused.', 'No answer. The table may still be running.');
 
 /** Host only: play goes on after a pause. */
-export const resumeSession = () => changeSitting('resumeSitting', 'The session could not be resumed.', 'No answer. The session may still be paused.');
+export const resumeSession = () => changeSitting('resumeSitting', 'The table could not be resumed.', 'No answer. The table may still be paused.');
 
 /**
  * Send a change of the sitting and show what refused it: the hub answers only through the acknowledgement.
@@ -1447,7 +1455,7 @@ function diceOptionsFor(ruleset) {
  */
 function tellSitting(data) {
 	if (data?.paused || data?.ended) tellNews(''); // the board's own notice says it
-	else if (get(sittingPaused)) tellNews('The session has resumed.');
+	else if (get(sittingPaused)) tellNews('The table has resumed.');
 	sittingPaused.set(!!data?.paused);
 	// Only a sitting that was started can have ended: a site's table before its first Start has no sitting.
 	sittingEnded.set(!!data?.ended && !!data?.sitting);

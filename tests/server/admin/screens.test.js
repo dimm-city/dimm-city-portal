@@ -48,7 +48,7 @@ describe('who the screens\u2019 browser is: the operator in their own, a host by
 	test('the operator\u2019s own browser needs no credential and is given no cookie; any other one is nobody', async () => {
 		const api = await open();
 		const who = await browser(api, 'GET', '/session', { operator: true });
-		assert.deepEqual([who.status, who.body, who.set], [200, { ok: true, role: 'operator' }, null]);
+		assert.deepEqual([who.status, who.body, who.set], [200, { ok: true, role: 'operator', rooms: [] }, null]);
 		assert.equal((await browser(api, 'PUT', '/rooms/t1', { body: { name: 'A table' }, operator: true })).status, 200);
 		assert.equal((await browser(api, 'GET', '/rooms', { operator: true })).body.rooms.length, 1);
 		assert.equal((await browser(api, 'GET', '/session')).status, 401);
@@ -79,11 +79,39 @@ describe('who the screens\u2019 browser is: the operator in their own, a host by
 		assert.match(signedIn.set, new RegExp(`Path=${BASE}(;|$)`));
 		assert.ok(!signedIn.set.includes(link.split(':')[2]), 'the secret is not in the cookie');
 		assert.ok(!JSON.stringify(signedIn.body).includes(link.split(':')[2]));
-		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie })).body, { ok: true, role: 'host', room: 't1' });
+		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie })).body, { ok: true, role: 'host', rooms: ['t1'] });
 		// The operator's own browser is the operator whatever else it holds, and is told the link's table.
-		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie, operator: true })).body, { ok: true, role: 'operator', room: 't1' });
+		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: signedIn.cookie, operator: true })).body, { ok: true, role: 'operator', rooms: ['t1'] });
 		await browser(api, 'DELETE', '/session', { cookie: signedIn.cookie });
 		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: signedIn.cookie })).status, 401);
+	});
+
+	test('a browser signed in to several tables manages each of them, and a sign-in to one leaves the others alone', async () => {
+		const api = await open();
+		const [one, two] = [await hostLink(api, 't1'), await hostLink(api, 't2')];
+		const first = (await signIn(api, one)).cookie;
+		const second = (await signIn(api, two, { cookie: first })).cookie;
+		assert.notEqual(first.split('=')[0], second.split('=')[0], 'a cookie for each table');
+		const both = `${first}; ${second}`;
+		assert.deepEqual((await browser(api, 'GET', '/session', { cookie: both })).body, { ok: true, role: 'host', rooms: ['t1', 't2'] });
+		for (const room of ['t1', 't2']) {
+			assert.equal((await browser(api, 'GET', `/rooms/${room}`, { cookie: both })).status, 200);
+			assert.equal((await browser(api, 'POST', `/rooms/${room}/sittings`, { cookie: both, body: { op: opId() } })).status, 200, `${room} is written to`);
+		}
+		// Signed in again to one: its old token ends, the other table's stays
+		const again = (await signIn(api, one, { cookie: both })).cookie;
+		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: both })).status, 401);
+		assert.equal((await browser(api, 'GET', '/rooms/t1', { cookie: `${again}; ${second}` })).status, 200);
+		assert.equal((await browser(api, 'GET', '/rooms/t2', { cookie: `${again}; ${second}` })).status, 200);
+		// A token opens its own table, whatever the cookie is called
+		const [name] = second.split('=');
+		const renamed = `${name}=${again.split('=')[1]}`;
+		assert.equal((await browser(api, 'GET', '/rooms/t2', { cookie: renamed })).status, 404);
+		assert.equal((await browser(api, 'GET', '/session', { cookie: renamed })).status, 401);
+		// Signing out ends them all, and takes every cookie off the browser
+		const out = await api.hub.handler(new Request(`${ORIGIN}${BASE}/session`, { method: 'DELETE', headers: { cookie: `${again}; ${second}`, origin: ORIGIN } }), { base: BASE });
+		assert.deepEqual(out.headers.getSetCookie().map((c) => c.split(';')[0]), [`${again.split('=')[0]}=`, `${name}=`]);
+		for (const room of ['t1', 't2']) assert.equal((await browser(api, 'GET', `/rooms/${room}`, { cookie: `${again}; ${second}` })).status, 401);
 	});
 
 	test('a browser writes only from the Portal\u2019s own origin; an Authorization header does not need one', async () => {
@@ -110,9 +138,10 @@ describe('who the screens\u2019 browser is: the operator in their own, a host by
 		assert.deepEqual(login.body, { ok: true, role: 'host', room: 'c12' });
 		const { cookie } = login;
 		assert.equal((await browser(api, 'GET', '/rooms/c12', { cookie })).status, 200);
-		assert.equal((await browser(api, 'GET', '/rooms', { cookie })).status, 403);
-		assert.equal((await browser(api, 'GET', '/sites', { cookie })).status, 403);
-		assert.equal((await browser(api, 'POST', '/sites', { cookie, body: { name: 'x' } })).status, 403);
+		// Away from its own table the cookie stands for nobody
+		assert.equal((await browser(api, 'GET', '/rooms', { cookie })).status, 401);
+		assert.equal((await browser(api, 'GET', '/sites', { cookie })).status, 401);
+		assert.equal((await browser(api, 'POST', '/sites', { cookie, body: { name: 'x' } })).status, 401);
 		assert.equal((await browser(api, 'PATCH', '/rooms/c12', { cookie, body: { op: opId(), state: 'closed' } })).status, 403);
 		assert.equal((await browser(api, 'DELETE', '/rooms/c12', { cookie })).status, 403);
 		const paused = await browser(api, 'PATCH', `/rooms/c12/sittings/${table.sitting}`, { cookie, body: { op: opId(), ...table.fence, state: 'paused' } });

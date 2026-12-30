@@ -40,7 +40,7 @@
 	const closed = $derived($connectionStatus !== 'connected' || $playStopped);
 	const left = $derived(MAX_LENGTH - text.length);
 	const hint = $derived(
-		$playStopped ? `Messages wait until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.` : left <= 100 ? `${left} ${left === 1 ? 'character' : 'characters'} left.` : undefined
+		$playStopped ? `Messages wait until ${$sittingEnded ? 'the next session' : 'the table is resumed'}.` : left <= 100 ? `${left} ${left === 1 ? 'character' : 'characters'} left.` : undefined
 	);
 
 	// Opening the panel reads what came in while it was closed.

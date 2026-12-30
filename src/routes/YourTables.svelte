@@ -4,11 +4,11 @@
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list or to say it is not there.
 	import { Button } from '@dimm-city/ui';
-	import { GameCard, Notice } from '@dimm-city/ui/game';
+	import { GameCard, Notice, QuietLink } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import Ask from './manage/Ask.svelte';
-	import { call, hostLink, hostPage, opId } from './manage/api.js';
+	import { askAs, call, hostPage, opId } from './manage/api.js';
 	import { me } from './manage/account.js';
 	import { deleting } from '../lib/components/confirm.js';
 	import { endMessage, keptWords, stateWords } from './manage/words.js';
@@ -31,22 +31,20 @@
 	});
 
 	/**
-	 * What the list needs of one table. `used`: the minute it was last used, now while anybody is there; it is told by the day the table is
-	 * deleted, which is counted from then, and is 0 for a table that is never deleted. @param {string} room @param {Record<string, any>} answer
+	 * What the list needs of one table. `used`: when it was last used, and after every such moment while anybody is there.
+	 * @param {string} room @param {Record<string, any>} answer
 	 */
-	const listing = (room, { name, state, sitting, generation, managed, kept, stored, deletes, settings, seats }) => ({
+	const listing = (room, { name, state, sitting, generation, managed, kept, stored, deletes, active, seats }) => ({
 		room, name, state, sitting, generation, managed, kept, stored, deletes, seats,
-		used: deletes ? Math.floor(Date.parse(deletes) / 60_000) - settings.autoDeleteDays * 1440 : 0
+		used: seats?.some((/** @type {{ connected: boolean }} */ s) => s.connected) ? Infinity : (Date.parse(active) || 0)
 	});
 
 	async function read() {
 		const person = $me;
 		const answers = await Promise.all(
-			heldSeats().map(async ({ room, playerId, secret }) => {
-				const as = `Seat ${room}:${playerId}:${secret}`;
-				const answer = await call('GET', `/rooms/${encodeURIComponent(room)}`, undefined, as);
-				const host = answer.ok && answer.seats?.some((/** @type {{ id: string, host: boolean }} */ s) => s.id === playerId && s.host);
-				return answer.ok ? { ...listing(room, answer), as, ...(host ? { manage: hostLink(room, playerId, secret) } : {}) } : null;
+			heldSeats().map(async (seat) => {
+				const { as, table, host } = await askAs(seat);
+				return table.ok ? { ...listing(seat.room, table), as, ...(host ? { manage: hostPage(seat.room) } : {}) } : null;
 			})
 		);
 		const held = answers.filter((t) => t !== null);
@@ -60,7 +58,7 @@
 				})
 			)
 		).filter((t) => t !== null);
-		// The last used first, and those of the same minute by name
+		// Those with somebody at them first, by name, then the last used
 		tables = [...held, ...theirs].sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
 		count = tables.length;
 	}
@@ -105,12 +103,13 @@
 		{#each tables.slice(0, shown) as table, index (table.room)}
 			<GameCard title={table.name} headingLevel={2} description={whose(table)} meta={stateWords(table)} {index}>
 				{#snippet actions(id)}
+					<!-- The first is the table last played at: opening it is the page's one filled button -->
 					<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
-					<Button variant="secondary" href="/?mode=join&session={encodeURIComponent(table.room)}" aria-describedby={id} data-sveltekit-reload="">Open</Button>
+					<Button variant={index ? 'outline' : 'primary'} href="/?mode=join&session={encodeURIComponent(table.room)}" aria-describedby={id} data-sveltekit-reload="">Open</Button>
 				{/snippet}
 				{#snippet secondary(id)}
 					{#if table.manage}
-						<Button variant="outline" href={table.manage} aria-describedby={id}>Manage</Button>
+						<QuietLink href={table.manage} aria-describedby={id}>Manage</QuietLink>
 						{#if ended(table) && !table.managed}<Button variant="outline" aria-describedby={id} {...click(() => start(table))}>Start a session</Button>{/if}
 						{#if !table.kept || !ended(table)}<button type="button" class="dcg-game-card__link" data-dc-focus aria-describedby={id} {...click(() => end(table))}>{table.kept ? 'End session' : 'Delete table'}</button>{/if}
 					{/if}
@@ -130,5 +129,14 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
 		gap: var(--dc-space-lg);
+	}
+	/* The filled button is a little higher than an outline: the line under the buttons is the same in every card of a row */
+	.cards :global(.dcg-game-card__actions) {
+		align-self: stretch;
+		justify-content: space-between;
+	}
+	/* As every link that stands alone (styles.css): underlined under the pointer */
+	.cards :global(.dcg-game-card__link:not(:hover)) {
+		text-decoration: none;
 	}
 </style>

@@ -12,6 +12,7 @@
 	import { toast } from './toast.js';
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
+	import { danger } from './DangerMark.svelte';
 	import { pickFile } from './pickFile.js';
 
 	/** What the host writes at the table; a site's items have types of their own. */
@@ -119,7 +120,7 @@
 	/** What the menu of an item offers: a site's item, or one the rule set lays out, is written elsewhere. @param {any} item */
 	const actions = (item) => [
 		...(item.type === OWN && !viewOf(item) ? [{ label: 'Edit', onselect: () => write(item) }] : []),
-		{ label: 'Delete', onselect: () => remove(item) }
+		{ label: 'Delete', icon: danger, onselect: () => remove(item) }
 	];
 
 	/** The seats an item is shown to, when it is shown to some of them. @param {any} item @returns {string[]} */

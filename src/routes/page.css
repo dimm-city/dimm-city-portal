@@ -49,6 +49,8 @@ dialog {
 main p {
 	--dc-measure: 70ch;
 	max-inline-size: var(--dc-measure);
+	/* No word stands alone on a last line */
+	text-wrap: pretty;
 }
 /* The brush face starts each letter a little in: the title's ink stands on the column's edge */
 main h1:not(.named) {
@@ -110,6 +112,11 @@ main .dcg-row__trail[class] {
 		margin-block: calc(-1 * var(--dc-space-xs));
 		margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
 	}
+	/* A row's menu opens under its button, over the rows that follow and never its own; above it only where the window ends */
+	[popover] {
+		position-try-order: normal;
+		max-block-size: none;
+	}
 }
 
 /* A finger needs the whole target */
@@ -117,6 +124,14 @@ main .dcg-row__trail[class] {
 	main .dcg-row__trail[class] {
 		--dc-button-height: var(--dc-target-min);
 		--dc-button-face-height: var(--dc-target-min);
+	}
+}
+
+/* On the narrowest phone a row's two buttons stand under its name: beside it they would leave it the width of a letter */
+@media (max-width: 22rem) {
+	main .dcg-row[class]:has(.dcg-row__trail > .dc-button + .dc-button) {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: var(--dc-space-sm);
 	}
 }
 

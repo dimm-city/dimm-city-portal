@@ -2,7 +2,7 @@
 
 import { writable } from 'svelte/store';
 import { heldSeats } from '../../lib/components/PortalStore.js';
-import { call } from './api.js';
+import { call, reach } from './api.js';
 
 /** The sign-in services by the names they go by. @type {Record<string, string>} */
 export const PROVIDERS = { google: 'Google', itch: 'itch.io' };
@@ -30,7 +30,7 @@ export async function readAccount() {
 
 /** The names of the providers the operator has turned on. @returns {Promise<string[]>} */
 export async function providersOn() {
-	const about = await call('GET', '/portal');
+	const about = await reach('/portal');
 	const on = Array.isArray(about.accounts) ? about.accounts : [];
 	providers.set(on);
 	return on;

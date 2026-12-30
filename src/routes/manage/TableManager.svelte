@@ -9,17 +9,28 @@
 	import CopyField from './CopyField.svelte';
 	import PageTitle from './PageTitle.svelte';
 	import { sharing } from '../sharing.js';
-	import { call, freeId, hostLink, inviteLink, opId, playLink, readText, write } from './api.js';
+	import { call as request, freeId, hostLink, inviteLink, opId, playLink, readText } from './api.js';
+	import { danger } from '../../lib/components/DangerMark.svelte';
 	import SeatDisc from '../../lib/components/SeatDisc.svelte';
 	import { deleting } from '../../lib/components/confirm.js';
 	import { day, endMessage, keptWords, stateWords, time, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
-	import { rollParts, rollText } from '../../lib/components/rolls.js';
+	import { rollParts, rollWords } from '../../lib/components/rolls.js';
 	import { tellNews } from '../../lib/components/toast.js';
 
-	/** `name` and `kept`: the table's name, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
-	let { room, role, name = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
+	/**
+	 * `as`: the credential of the host's seat this browser keeps; without one a request is whoever the browser is signed in as. `seated`:
+	 * whether this browser gets to the host's seat by itself, which a host link alone does not do. `name` and `kept`: the table's name, and
+	 * whether it was opened over the API, once it is read, for the page round it.
+	 * @type {{ room: string, role: 'operator'|'host', as?: string, seated?: boolean, name?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }}
+	 */
+	let { room, role, as, seated = false, name = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
 	const operator = $derived(role === 'operator');
+
+	/** @param {string} method @param {string} path @param {Record<string, any>} [body] */
+	const call = (method, path, body) => request(method, path, body, as);
+	/** A write inside a sitting: it names the sitting and the generation as last read. @param {string} method @param {string} path @param {Record<string, any>} [body] */
+	const write = (method, path, body = {}) => call(method, path, { op: opId(), sitting: view.sitting, generation: view.generation, ...body });
 
 	/** @type {any} */
 	let view = $state(null);
@@ -143,7 +154,7 @@
 	const base = $derived(`/rooms/${encodeURIComponent(room)}`);
 	const start = () => act('start', () => call('POST', `${base}/sittings`, { op: opId() }), 'The session has started.');
 	/** @param {'paused'|'active'|'ended'} state @param {string} done @param {() => Promise<unknown>} [then] */
-	const change = (state, done, then) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, view, { state }), done, then);
+	const change = (state, done, then) => act(state, () => write('PATCH', `${base}/sittings/${view.sitting}`, { state }), done, then);
 
 	async function end() {
 		const yes = await ask.confirm({ title: 'End session?', message: endMessage(view), yes: 'End session' });
@@ -192,7 +203,7 @@
 		if (seatNameError) return;
 		const taken = view.seats.map((/** @type {{ id: string }} */ s) => s.id);
 		const seat = { id: freeId(seatName, taken, 'seat'), name: seatName.trim(), host: false };
-		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }));
+		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, { name: seat.name }));
 		if (!answer?.ok) return;
 		seatName = '';
 		// A new seat is sent its link: it is shown at once
@@ -215,7 +226,7 @@
 		const name = newName.trim();
 		renameError = name ? '' : 'Enter the new name.';
 		if (renameError) return;
-		const answer = await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name }), `${seat.name} is now called ${name}.`);
+		const answer = await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, { name }), `${seat.name} is now called ${name}.`);
 		if (answer?.ok) open = '';
 		else if (answer) {
 			// Said in the dialog, which stands over the page
@@ -227,17 +238,16 @@
 	/** @param {{ id: string, name: string }} seat */
 	async function dropSeat(seat) {
 		// A site says who returns to its tables. A browser's table may be locked, and its host's Remove keeps that person's account out
-		const rejoin = view.kept ? '' : operator ? ', unless the table is locked' : ' as a guest, unless the table is locked';
 		const back = view.managed
 			? ' The site that runs this table decides whether they can come back.'
-			: view.settings.invites ? ` They can rejoin with the invite link${rejoin}.` : '';
+			: view.settings.invites && !view.kept ? ` They can rejoin with the invite link${operator ? '' : ' as a guest'}, unless the table is locked.` : '';
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}?`,
 			message: `${seat.name} leaves now and loses their items and characters.${back}`,
 			yes: 'Remove'
 		});
 		if (!yes) return;
-		await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
+		await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`), `${seat.name} is removed.`);
 	}
 
 	/** A new link for a seat, which ends the one it has: asked first. @param {{ id: string, name: string, host: boolean }} seat */
@@ -255,7 +265,7 @@
 
 	/** @param {{ id: string, name: string, host: boolean }} seat @param {string} said */
 	async function makeLink(seat, said) {
-		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
+		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`), '');
 		if (!answer?.ok) return;
 		links = { name: seat.name, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
 		open = 'links';
@@ -276,17 +286,28 @@
 		else error = 'The table could not be exported. Try again.';
 	}
 
-	/** What a line of the log says: a roll as the table tells it. @param {any} event */
-	const said = (event) => (event.type === 'roll' ? rollText(rollParts({ ...event.data, playerName: event.name })) : event.data.sheet ? event.data.text : `${event.name}${event.type === 'note' ? '' : ':'} ${event.data.text}`);
-	/** Who did what the line does not say. @param {any} event */
-	const aside = (event) => `${event.data.sheet ? `, by ${event.name}` : ''}${event.data.to ? ', private' : ''}`;
-	/** The part of the log that is shown, by the day it happened. @type {{ day: string, events: any[] }[]} */
+	/**
+	 * A line of the log, whatever happened: who, what they said, threw or did, and apart from it what the sentence does not tell.
+	 * A line of a sheet starts with whose sheet it is ("Vesper: Used …"), and is signed by who did it. @param {any} event
+	 */
+	function told({ id, at, type, name, data }) {
+		const [, whose = '', change = data.text] = (data.sheet && /^(.*?): (.*)$/s.exec(data.text)) || [];
+		return {
+			id, at,
+			who: data.sheet ? whose : name,
+			// Who speaks is told from what they say by a colon where there is no other type
+			between: type === 'chat' || whose ? ':' : '',
+			what: type === 'roll' ? rollWords(rollParts(data)) : change,
+			aside: [data.sheet ? name : '', data.to ? 'Private' : ''].filter(Boolean).join(' · ')
+		};
+	}
+	/** The part of the log that is shown, by the day it happened. @type {{ day: string, lines: ReturnType<typeof told>[] }[]} */
 	const days = $derived.by(() => {
-		/** @type {{ day: string, events: any[] }[]} */
+		/** @type {{ day: string, lines: ReturnType<typeof told>[] }[]} */
 		const all = [];
 		for (const event of events.slice(0, eventsShown)) {
-			if (all.at(-1)?.day !== day(event.at)) all.push({ day: day(event.at), events: [] });
-			all.at(-1)?.events.push(event);
+			if (all.at(-1)?.day !== day(event.at)) all.push({ day: day(event.at), lines: [] });
+			all.at(-1)?.lines.push(told(event));
 		}
 		return all;
 	});
@@ -295,7 +316,8 @@
 		saveFile(
 			events
 				.toReversed()
-				.map((event) => `${when(event.at)}${aside(event)}\n${said(event)}\n`)
+				.map(told)
+				.map(({ at, who, between, what, aside }) => `${[when(at), aside].filter(Boolean).join(' · ')}\n${who}${between} ${what}\n`)
 				.join('\n'),
 			'text/plain',
 			`${view.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || room}-log.txt`
@@ -313,11 +335,13 @@
 	// On the host's own computer, before their friends can reach it, no link leads here
 	const unreached = $derived(!!$sharing?.state && $sharing.state !== 'on');
 
+	/** Whether somebody is there, and that they are the host where their name does not say so. @param {{ name: string, host: boolean, connected: boolean }} seat */
+	const standing = ({ name, host, connected }) => (host && name !== 'Host' ? `Host, ${connected ? 'at the table' : 'not connected'}` : connected ? 'At the table' : 'Not connected');
 	/** What can be done with a seat now. @param {{ id: string, name: string, host: boolean }} seat */
 	const actions = (seat) => [
 		...(canLink && (operator || !seat.host) ? [{ label: seat.host ? 'New links' : 'New link', onselect: () => invite(seat) }] : []),
 		...(canSeat ? [{ label: 'Rename', onselect: () => openRename(seat) }] : []),
-		...(canSeat && !seat.host ? [{ label: 'Remove', onselect: () => dropSeat(seat) }] : [])
+		...(canSeat && !seat.host ? [{ label: 'Remove', icon: danger, onselect: () => dropSeat(seat) }] : [])
 	];
 </script>
 
@@ -334,20 +358,22 @@
 				<Button variant="outline" tone="danger" busy={busy === 'ended'} {...click(end)}>End session</Button>
 			{/if}
 			{#if sitting === 'active'}
-				<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause session</Button>
+				<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The table is paused.'))}>Pause table</Button>
 			{/if}
 			<!-- The host's way back to the table, as Your tables opens it -->
-			{#if !operator && sitting !== 'closed'}<Button variant={sitting === 'active' || view.managed ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open table</Button>{/if}
+			{#if seated && sitting !== 'closed'}<Button variant={sitting === 'active' || view.managed ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open table</Button>{/if}
 			{#if between && !view.managed}
 				<Button busy={busy === 'start'} {...click(start)}>Start a session</Button>
 			{:else if sitting === 'paused' && !view.managed}
-				<Button busy={busy === 'active'} {...click(() => change('active', 'The session is running again.'))}>Resume</Button>
+				<Button busy={busy === 'active'} {...click(() => change('active', 'The table is running again.'))}>Resume</Button>
 			{/if}
 		{/snippet}
 	</PageTitle>
 	{#if error}<div class="told"><Notice tone="danger" role="alert">{error}</Notice></div>{/if}
 	{#if view.managed && (between || sitting === 'paused')}
-		<Notice>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</Notice>
+		<Notice>The site that runs this table {sitting === 'paused' ? 'resumes it' : 'starts its next session'}.</Notice>
+	{:else if !operator && !seated && !view.managed && sitting === 'active'}
+		<Notice>To play, open the other link you were given: it takes you to your seat.</Notice>
 	{/if}
 
 	{#if sitting === 'closed'}
@@ -358,10 +384,11 @@
 	{:else}
 		<div class="manager" class:sided={operator || !view.kept} data-table={room}>
 			<div class="column">
-				{#if view.settings.invites && !view.managed}
+				<!-- A table opened over the API is joined by each player's own link (Players): the hub lets nobody in by the table's -->
+				{#if view.settings.invites && !view.managed && (unreached || !view.kept)}
 					<Panel title="Invite players">
 						{#if unreached}
-							<p>Your friends can’t reach this computer yet. {#if operator}<a href="/settings">Set up playing online</a> first, then send them the invite link.{/if}</p>
+							<p>Your friends can’t reach this computer yet. {#if operator}<a href="/settings">Set up playing online</a> first, then send them {view.kept ? 'their links' : 'the invite link'}.{/if}</p>
 						{:else}
 							<CopyField label="Invite link" hint="Anyone you send it to can join." value={inviteLink(room)} action="Copy link" />
 						{/if}
@@ -371,15 +398,14 @@
 				<Panel title="Players" flush foot={canSeat || !view.managed ? addPlayer : undefined}>
 					<List>
 						{#each view.seats as seat (seat.id)}
-							<ListRow title={seat.name} line={seat.host && seat.name !== 'Host' ? 'Host' : undefined}>
+							<ListRow title={seat.name} line={standing(seat)}>
 								{#snippet lead()}<SeatDisc id={seat.id} name={seat.name} among={players} />{/snippet}
 								{#snippet trail()}
 									{#if operator && seat.host && sitting === 'none'}
 										<!-- A table made here waits for its host: their links are what comes next -->
-										<Button variant="outline" busy={busy === 'invite'} {...click(() => makeLink(seat, 'Send these to the host now. You can’t see them again.'))}>Get the host’s links</Button>
-									{:else}
-										<small class="mono" class:here={seat.connected}>{seat.connected ? 'At the table' : 'Not connected'}</small>
-										{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
+										<Button variant="outline" busy={busy === 'invite'} {...click(() => makeLink(seat, 'Send these to the host now. You can’t see them again.'))}>Get links</Button>
+									{:else if actions(seat).length}
+										<Menu label={seat.name} items={actions(seat)} />
 									{/if}
 								{/snippet}
 							</ListRow>
@@ -390,14 +416,14 @@
 				<Panel title="Log" foot={events.length ? logFoot : undefined}>
 					{#if logFailed}<Notice tone="danger" role="alert">The log could not be loaded.</Notice>
 					{:else if !events.length}<p>Chat and dice rolls from the table are kept here.</p>{/if}
-					{#each days as { day, events } (day)}
+					{#each days as { day, lines } (day)}
 						<section class="day">
 							<h3>{day}</h3>
 							<ol aria-label="{day}, newest first">
-								{#each events as event (event.id)}
+								{#each lines as line (line.id)}
 									<li>
-										<small class="mono">{time(event.at)}</small>
-										<span>{#if event.type === 'chat'}<strong>{event.name}</strong> {event.data.text}{:else}{said(event)}{/if}<small>{aside(event)}</small></span>
+										<time class="mono" datetime={line.at}>{time(line.at)}</time>
+										<div><p><strong>{line.who}</strong> {line.what}</p>{#if line.aside}<small>{line.aside}</small>{/if}</div>
 									</li>
 								{/each}
 							</ol>
@@ -416,7 +442,7 @@
 								{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 							</Field>
 							{#if operator}
-								<Switch label="Let people join by invite link" bind:checked={settings.invites} layout="row" />
+								<Switch label="Let people join by link" bind:checked={settings.invites} layout="row" />
 								{#if view.managed}
 									<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
 								{/if}
@@ -438,7 +464,7 @@
 								{#if record.state === 'ended'}<Button variant="outline" busy={busy === 'ack'} {...click(acknowledge)}>Mark as read</Button>{/if}
 							</div>
 						{:else}
-							<p>Pause or end the session to export the table.</p>
+							<p>Pause the table or end its session to export it.</p>
 						{/if}
 					</Panel>
 				{/if}
@@ -470,7 +496,7 @@
 			</Field>
 		</form>
 	{:else}
-		<p><small>{sitting === 'paused' ? 'Resume the session' : 'Start a session'} to add, rename or remove players.</small></p>
+		<p><small>{sitting === 'paused' ? 'Resume the table' : 'Start a session'} to add, rename or remove players.</small></p>
 	{/if}
 {/snippet}
 {#snippet logFoot()}
@@ -537,10 +563,8 @@
 		text-transform: uppercase;
 		white-space: nowrap;
 	}
-	.here {
-		color: var(--dc-link);
-	}
 	.day h3 {
+		color: var(--dc-text-muted);
 		font: var(--dcg-type-tab);
 		letter-spacing: var(--dcg-tracking-caps);
 		text-transform: uppercase;
@@ -559,6 +583,17 @@
 		grid-column: 1 / -1;
 		align-items: baseline;
 		overflow-wrap: anywhere;
+	}
+	.day strong {
+		color: var(--dc-text-strong);
+	}
+	/* The hour, and what the sentence does not tell: there to look up, not read with every line */
+	.day :is(time, small) {
+		color: var(--dc-text-muted);
+	}
+	.day small {
+		display: block;
+		font: var(--dc-type-small);
 	}
 	/* It fills its panel's foot */
 	.add {

@@ -1010,30 +1010,34 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   (`isHost`, `sharing.js`), and the dev server for the same. Such a request with no `Authorization` header is the operator's; one that is not a GET or HEAD must
   carry an `Origin` equal to the request's own, as below. There is no key to enter: on any other address `/admin` and `/settings` say that they open on
   the Portal's own computer, and the operator of a server uses the API with the operator key.
-- `POST /session { credential }` signs a host in: their host link's `table:seat:secret` is checked by `identify`
+- `POST /session { credential }` signs a host in to a table: their host link's `table:seat:secret` is checked by `identify`
   and answered with a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one), kept in
   memory only, since it holds a credential, so it ends with a restart;
-  the answer is `{ role: 'host', room }` and a cookie `portal_session=<token>; HttpOnly; SameSite=Strict;
-  Path=<base>` (`Secure` on https or `X-Forwarded-Proto: https`). A sign-in ends the one the request's cookie named, so no token outlives
-  a sign-in. Sign-ins are limited by client address with the `joinSession` rule (429 with `Retry-After`); the address is the one the
+  the answer is `{ role: 'host', room }` and a cookie `portal_session_<table>=<token>; HttpOnly; SameSite=Strict;
+  Path=<base>` (`Secure` on https or `X-Forwarded-Proto: https`), one for each table, so a browser may manage several at a time. A sign-in ends the one the
+  browser had at that table, so no token outlives a sign-in. Sign-ins are limited by client address with the `joinSession` rule (429 with `Retry-After`); the address is the one the
   mount passes (`handler(request, { base, address })`, `mountApi` gives the socket's) read through `limits.address`, and with none no
   limit applies.
-  Any other credential is refused (401), the operator key too. `GET /session` says who the browser is, `{ role: 'operator' }` in the operator's own and
-  the host otherwise (401 if no one); `DELETE /session` ends the sign-in. A request with no `Authorization` header and a good cookie is that credential, checked again by `identify` every time, so a
+  Any other credential is refused (401), the operator key too. `GET /session` says who the browser is, `{ role: 'operator', rooms }` in the operator's own and
+  `{ role: 'host', rooms }` otherwise (`rooms`: the tables of its good cookies; 401 if no one); `DELETE /session` ends every sign-in of the browser. A request with no `Authorization` header and the cookie of the table it is about is that credential, checked again by `identify` every time, so a
   revoked seat ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
 - `/admin` (operator): the tables, the last used first (name, players, who is there or where it stands, when it was last used, and the site where any has one), found by a table's or a player's name; open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
   chosen file). `/admin/sites`: the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
-  (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
-  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats, each with whether its holder is connected and a menu (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
+  (the host's) share `TableManager`. A browser that keeps the host's seat at a table (as "Your tables" finds it, below) opens and changes the host's page as that seat, with no sign-in: any number of
+  tables at a time, after a reload and from a bookmark. Any other comes by the host link, `#<seat>:<secret>` in the address, taken out of it at once. "Open table" is there for a browser that gets to the host's seat by itself; one with
+  the host link alone is told that the other link it was given leads there. Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
+  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; each line is who and what happened, and apart from it, in quiet type, who did it where that is somebody else, and "Private"; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats, each with whether its holder is connected and a menu (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
   the host seat's also gives the host link; both are shown once, in a dialog, each with a button that copies it); the settings (at a table opened over the API, the operator's only); and, for the operator only, the session's record (its state in words, `Export the
   table` and `Mark as read`), Close and Delete (a table opened in the browser is its host's to delete too). What was done is said in a toast, as at the table; why something was refused stays on the page. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End, Revoke and Turn off (a sign-in provider) open a dialog that names what is acted on and
-  has a confirming button with the same name ("Delete Friday Game"); Escape and Cancel change nothing.
+  has a confirming button with the same name ("Delete Friday Game"); Escape and Cancel change nothing. A menu's item for one of these is in the danger colour, with the mark of `DangerMark.svelte`. The table's
+  invite link stands on the page of a table opened in the browser; one opened over the API is joined by each player's own link.
+- Without an answer from the Portal none of these pages says anything of it: `Shell.svelte` says that it cannot be reached, and the page asks again until it is (`reach`, `api.js`).
 - `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`), for its operator: "Playing online", on a
   Portal at home (`HOME_SHARING`, below), and the sign-in providers (4.12). The pages link here only on the operator's own computer.
 - **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 68rem): the bar, the title, the panels and the
@@ -1041,10 +1045,10 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   ("Sign in" for a guest where a provider is on); the page one is on is marked. A host signed in by their link has Sign out there; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder. A page that is reached from another
   has the way back to it over its title (`Shell.svelte`). `/settings`, `/admin` and `/admin/sites` are one page in three tabs: General, Tables and Sites.
 - **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
-  where there are any: the tables this browser holds a seat at, and, for a signed-in person (4.12), their tables on any device, the last used first (told by `deletes`, below; a table that is never deleted comes after, by name). `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
+  where there are any: the tables this browser holds a seat at, and, for a signed-in person (4.12), their tables on any device, those with somebody at them first, then the last used (`active` in a seat's answer: when anything of the table was last stored, the last seat leaving included). `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
+  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, or that none is turned on, and "Join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows each
-  with Open (the Portal page, which rejoins with the kept seat) and, for its host, Manage (the host's page) and Delete table (`PATCH
+  with Open (the Portal page, which rejoins with the kept seat; the first card's is the page's one filled button, and the form's own an outline) and, for its host, Manage (the host's page) and Delete table (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, which deletes a table opened in the browser, after a dialog that says so); a table the API opened has End session there, stays, ended, and is listed with its
   state. On the card of each table opened in the browser stands when it is deleted if nobody plays at it (`deletes` in the answer: its last change and its `autoDeleteDays`; `null` when it is not).
 - The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
@@ -1275,7 +1279,9 @@ Code: `src/lib/server/accounts/`.
   A `connect_error` after which the socket is no longer `active` (the hub's middleware refused, and
   socket.io-client does not retry) is shown as a refusal with the hub's message; any other
   `connect_error` is "Can’t reach the Portal. Trying again…". The refusal line is shown whenever the
-  connection is refused, together with any other notice. A refusal while in a session returns the page
+  connection is refused, together with any other notice. These and why a person is back (`notice`: `text`, and `bad` for a seat that was taken away
+  or a link that leads nowhere, in the warning tone and with the form at "Join a table") are drawn by `FormNotice.svelte`: over the
+  form, or at the top of the page round it where that page says so (`noticeOnPage`, the front page). A refusal while in a session returns the page
   to the form (join mode, the session id filled in) and keeps the seat's stored details; it is not
   retried on a timer, the user's next Create or Connect connects again (`config.auth` runs again) and
   a request made while there is no connection is sent only once connected (only the latest; it is
@@ -1484,6 +1490,7 @@ Code: `src/lib/server/accounts/`.
 
 - Fields: "Your name" (not when `config.auth` is set); in create mode "Table name" and the rule set, with the button "Create table"; in join mode the invite link (a bare table ID is taken too),
   with the button "Join table". Who came by an invite link is asked only for a name, under the table's name. No password anywhere.
+- "Your name" is filled in with the name last given in this browser (`dc-portal-name` in `localStorage`, for a year) and stays free to change; not for a signed-in user, whose name is the account's.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
 - `config.auth` is for a signed-in user. A hook answers guest for a connection with no credential and refuses one that
   fails (see 4.1), so the page is told the hub refused it and keeps its seat. If a hook does answer guest for a page that
@@ -1628,7 +1635,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. What an undo takes off the board is not selected any more. A canvas that had to be rebuilt (5.3) starts with none.
 - **Turn order** (`TurnOrder.svelte`, `TurnNote.svelte`; 4.9.1). The host starts one in the Players panel, with every player's characters, or the player who has none, in it; writes what each rolled, which puts the highest
   first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("Your turn" to the player whose it is, on a plate in the colour of what is current), and has the host's First turn and Next turn.
-- **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause session, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
+- **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause table, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
   player's has Leave table. Leaving asks nothing: the seat is kept. Manage table is
   there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
   id to its address; the standalone app passes `/tables/<table>`'s): it opens that address in the same tab

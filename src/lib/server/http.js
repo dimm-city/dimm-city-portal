@@ -57,8 +57,11 @@ function releasing(text, release) {
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 const JSON_TYPE = { 'content-type': 'application/json' };
 
-/** A host link's sign-in: an HttpOnly cookie that stands for the link's credential, held here and never in the page. */
-const COOKIE = 'portal_session';
+/**
+ * A host link's sign-in: an HttpOnly cookie that stands for the link's credential, held here and never in the page. One for each table,
+ * named by it (`portal_session_<table>`), so a browser that manages several signs in to one without leaving another.
+ */
+const COOKIE = 'portal_session_';
 const LOGIN_MS = SIGNIN_MS;
 const MAX_LOGINS = MAX_SIGNINS;
 
@@ -79,7 +82,9 @@ export function mountApi(handle, base, isOperator = () => false) {
 			const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
 			const request = new Request(`http://${req.headers.host ?? 'localhost'}${url}`, { method: req.method, headers, body: hasBody ? /** @type {any} */ (req) : undefined, duplex: 'half' });
 			const response = await handle(request, { base, address: req.socket.remoteAddress, operator: isOperator(req.headers) });
-			res.writeHead(response.status, Object.fromEntries(response.headers));
+			// Of several cookies an object of the headers would keep the last alone
+			const cookies = response.headers.getSetCookie();
+			res.writeHead(response.status, { ...Object.fromEntries(response.headers), ...(cookies.length ? { 'set-cookie': cookies } : {}) });
 			// Streamed, so a slow download is read as the client takes it, and one that is dropped cancels the body.
 			if (response.body) await pipeline(Readable.fromWeb(/** @type {any} */ (response.body)), res);
 			else res.end();
@@ -147,27 +152,28 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 	const logins = new Map();
 	/** Whether a room export or import is under way. */
 	let moving = false;
-	/** @param {Request} request */
-	const tokenOf = (request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
-	/** The `Authorization` value a request's sign-in cookie stands for, to check again, or null. @param {Request} request */
-	const loginOf = (request) => {
-		const login = logins.get(tokenOf(request) ?? '');
+	/** The token of a browser's sign-in to a table, or ''. @param {Request} request @param {string} room */
+	const tokenOf = (request, room) => readCookie(request.headers.get('cookie'), COOKIE + room) ?? '';
+	/** The `Authorization` value a browser's sign-in to a table stands for, to check again, or null. @param {Request} request @param {string} room */
+	const loginOf = (request, room) => {
+		const login = logins.get(tokenOf(request, room));
 		return login && login.expires > Date.now() ? login.header : null;
 	};
+	/** The tables a browser has a sign-in cookie for, whether it still holds or not. @param {Request} request */
+	const signedInTo = (request) => [...(request.headers.get('cookie') ?? '').matchAll(new RegExp(`(?:^|;\\s*)${COOKIE}([\\w-]{1,64})=`, 'g'))].map(([, room]) => room);
 
 	/**
 	 * Who a request with no `Authorization` stands for, of what its browser holds: a fixed rule, never the request's choice.
 	 * The account's own addresses are the signed-in person's, the providers' the operator's. A host link's sign-in stands at its own
-	 * table; elsewhere it is the operator in their own browser, then the person. A person cookie is never more than the person.
-	 * @param {string[]} parts @param {string|null} login @param {string|undefined} personToken @param {boolean} operator
+	 * table alone; elsewhere it is the operator in their own browser, then the person. A person cookie is never more than the person.
+	 * @param {Request} request @param {string[]} parts @param {string|undefined} personToken @param {boolean} operator
 	 * @returns {string|null} the `Authorization` value it stands for
 	 */
-	const standsFor = (parts, login, personToken, operator) => {
+	const standsFor = (request, parts, personToken, operator) => {
 		const person = personToken ? `Person ${personToken}` : null;
 		const own = operator ? operatorHeader() : null;
 		if (parts[0] === 'accounts') return parts[1] === 'providers' ? own : person;
-		if (login && parts[0] === 'rooms' && parts[1] === login.slice('Seat '.length).split(':')[0]) return login;
-		return own ?? person ?? login;
+		return (parts[0] === 'rooms' && parts[1] ? loginOf(request, parts[1]) : null) ?? own ?? person;
 	};
 
 	/** @param {number} status @param {Record<string, any>} body @param {Record<string, string>} [headers] */
@@ -228,28 +234,32 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 	}
 
 	/**
-	 * `POST /session { credential }` signs a host in: their host link (`table:seat:secret`) becomes an HttpOnly, SameSite=Strict
-	 * cookie, so the page never holds it. `GET` says who the browser is: the operator in their own browser, a host by the cookie,
-	 * and `room`, the table of that host link. `DELETE` signs the host out.
+	 * `POST /session { credential }` signs a host in to a table: their host link (`table:seat:secret`) becomes an HttpOnly, SameSite=Strict
+	 * cookie, so the page never holds it. `GET` says who the browser is: the operator in their own browser, a host by such a cookie,
+	 * and `rooms`, the tables of those host links. `DELETE` signs the host out of them all.
 	 * @param {Request} request @param {URL} url @param {string|undefined} address @param {boolean} operator
 	 */
 	async function session(request, url, address, operator) {
 		const path = url.pathname.slice(0, url.pathname.lastIndexOf('/session')) || '/';
-		const cookie = (/** @type {string} */ value, /** @type {number} */ age) =>
-			`${COOKIE}=${value}; Path=${path}; HttpOnly; SameSite=Strict; Max-Age=${age}${ownOrigin(request, url).startsWith('https:') ? '; Secure' : ''}`;
+		const cookie = (/** @type {string} */ room, /** @type {string} */ value, /** @type {number} */ maxAge) =>
+			setCookie(COOKIE + room, value, { path, maxAge, sameSite: 'Strict', secure: ownOrigin(request, url).startsWith('https:') });
 		/** The table a host link opens, or null. @param {string|null} header */
 		const hostedBy = async (header) => {
 			const caller = header ? await identify(header) : null;
 			return caller?.kind === 'seat' && caller.host ? /** @type {string} */ (caller.room) : null;
 		};
-		const who = (/** @type {string|null} */ room) => ({ ok: true, role: operator ? 'operator' : 'host', ...(room ? { room } : {}) });
 		if (request.method === 'GET') {
-			const room = await hostedBy(loginOf(request));
-			return operator || room ? reply(200, who(room)) : reply(401, { ok: false, error: 'Not signed in.' });
+			const rooms = [];
+			for (const room of signedInTo(request)) if ((await hostedBy(loginOf(request, room))) === room) rooms.push(room);
+			return operator || rooms.length ? reply(200, { ok: true, role: operator ? 'operator' : 'host', rooms }) : reply(401, { ok: false, error: 'Not signed in.' });
 		}
 		if (request.method === 'DELETE') {
-			logins.delete(tokenOf(request) ?? '');
-			return reply(200, { ok: true }, { 'set-cookie': cookie('', 0) });
+			const response = reply(200, { ok: true });
+			for (const room of signedInTo(request)) {
+				logins.delete(tokenOf(request, room));
+				response.headers.append('set-cookie', cookie(room, '', 0));
+			}
+			return response;
 		}
 		if (request.method !== 'POST') return reply(405, { ok: false, error: 'That method is not used here.' }, { allow: 'GET, POST, DELETE' });
 		if (request.headers.get('origin') !== ownOrigin(request, url)) return reply(403, { ok: false, error: 'Sign in from the Portal\u2019s own page.' });
@@ -268,13 +278,13 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 		const header = credential.includes(':') ? `Seat ${credential}` : null;
 		const room = await hostedBy(header);
 		if (!header || !room) return reply(401, { ok: false, error: 'That is not a host link.' });
-		// A sign-in ends the one this browser had: a token is never carried from one sign-in to the next.
-		logins.delete(tokenOf(request) ?? '');
+		// A sign-in ends the one this browser had at that table: a token is never carried from one sign-in to the next.
+		logins.delete(tokenOf(request, room));
 		for (const [old, login] of logins) if (login.expires <= Date.now()) logins.delete(old);
 		if (logins.size >= MAX_LOGINS) logins.delete(/** @type {string} */ (logins.keys().next().value));
 		const token = randomBytes(24).toString('base64url');
 		logins.set(token, { header, expires: Date.now() + LOGIN_MS });
-		return reply(200, who(room), { 'set-cookie': cookie(token, LOGIN_MS / 1000) });
+		return reply(200, { ok: true, role: 'host', room }, { 'set-cookie': cookie(room, token, LOGIN_MS / 1000) });
 	}
 
 	/**
@@ -316,7 +326,7 @@ export function createApiHandler({ api, identify, mayUpload, portal, signInWait,
 			// another origin: a write must come with an `Origin` that is this one.
 			const given = request.headers.get('authorization');
 			const personToken = given === null ? readCookie(request.headers.get('cookie'), PERSON_COOKIE) : undefined;
-			const held = given === null ? standsFor(parts, loginOf(request), personToken, operator) : null;
+			const held = given === null ? standsFor(request, parts, personToken, operator) : null;
 			if (held && request.method !== 'GET' && request.method !== 'HEAD' && request.headers.get('origin') !== ownOrigin(request, url)) {
 				return reply(403, { ok: false, error: 'A signed-in screen writes from its own address only.' });
 			}

@@ -3,6 +3,7 @@
 	import { Menu } from '@dimm-city/ui/game';
 	import { apiTable, endSession, hostPageLink, isHost, leaveSession, managed, pauseSession, playStopped, sessionName } from './PortalStore.js';
 	import { ask, deleting } from './confirm.js';
+	import { danger } from './DangerMark.svelte';
 
 	async function end() {
 		if (await ask({ title: 'End session?', message: 'Play stops for everyone. The table is kept.', yes: 'End session' })) endSession();
@@ -20,10 +21,10 @@
 		return [
 			...(manage ? [{ label: 'Manage table', onselect: () => window.location.assign(manage) }] : []),
 			// A site that runs its tables resumes them itself
-			...($managed || $playStopped ? [] : [{ label: 'Pause session', onselect: pauseSession }]),
+			...($managed || $playStopped ? [] : [{ label: 'Pause table', onselect: pauseSession }]),
 			leave,
 			// A table a site or the operator made is theirs to delete
-			$apiTable ? { label: 'End session', onselect: end } : { label: 'Delete table', onselect: remove }
+			$apiTable ? { label: 'End session', icon: danger, onselect: end } : { label: 'Delete table', icon: danger, onselect: remove }
 		];
 	});
 </script>

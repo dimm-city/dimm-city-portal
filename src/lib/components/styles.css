@@ -259,6 +259,14 @@
     white-space: nowrap;
 }
 
+/* What destroys (DangerMark.svelte): in the danger colour, its mark at the item's end, so that every item's words start on one line */
+.portal-container .dcg-menu__item:has([data-danger]) {
+    color: var(--dc-danger);
+}
+.portal-container .dcg-menu__icon:has([data-danger]) {
+    order: 1;
+    margin-inline-start: auto;
+}
 /* A menu whose button has words stands at the start of its line, and its list starts with it */
 .portal-container .named-menu [popover] {
     position-area: block-end span-inline-end;

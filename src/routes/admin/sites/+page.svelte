@@ -10,7 +10,7 @@
 	import CopyField from '../../manage/CopyField.svelte';
 	import OperatorOnly from '../../manage/OperatorOnly.svelte';
 	import Shell from '../../manage/Shell.svelte';
-	import { call } from '../../manage/api.js';
+	import { call, reach } from '../../manage/api.js';
 
 	/** `null` while it is not known. @type {boolean|null} */
 	let operator = $state(null);
@@ -31,7 +31,7 @@
 		sites = (await call('GET', '/sites')).sites ?? [];
 	}
 	onMount(async () => {
-		operator = (await call('GET', '/session')).role === 'operator';
+		operator = (await reach('/session')).role === 'operator';
 		if (operator) await load();
 	});
 
@@ -85,10 +85,12 @@
 	{:else}
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 		<Panel title="Sites" flush foot={add}>
-			<p class="what">
-				A website of yours can open tables here and seat its players at them. Each site signs in with its own key:
-				<a href="https://github.com/dimm-city/dimm-city-portal/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">how a site runs tables</a>.
-			</p>
+			<div class="what">
+				<p>
+					A website of yours can open tables here and seat its players at them. Each site signs in with its own key:
+					<a href="https://github.com/dimm-city/dimm-city-portal/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">how a site runs tables</a>.
+				</p>
+			</div>
 			{#if sites?.length}
 				<List label="Sites">
 					{#each sites as site (site.site)}

@@ -98,8 +98,8 @@ describe('itch.io', () => {
 });
 
 describe('which credential a browser holding two asks with', () => {
-	/** The operator's (or a host's) screen sign-in, as the browser holds it. */
-	const login = async (t, credential) => (await t.http('POST', '/session', { body: { credential } })).cookies.portal_session;
+	/** A host link's sign-in, as the browser holds it. */
+	const login = async (t, credential) => (await t.http('POST', '/session', { body: { credential } })).cookies[`portal_session_${credential.split(':')[0]}`];
 
 	test('X-Portal-As means nothing: a person cookie with the header is the person, and without it too', async () => {
 		const t = await accounts();

@@ -1,19 +1,20 @@
 <script>
 	import { Button } from '@dimm-city/ui';
-	import { Dialog, Notice, Panel } from '@dimm-city/ui/game';
+	import { Dialog, Panel } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
+	import FormNotice from '../lib/components/FormNotice.svelte';
 	import ModeTabs from '../lib/components/ModeTabs.svelte';
 	import { click } from '../lib/components/attach.js';
-	import { acceptInvite, connectionStatus, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
+	import { acceptInvite, connectionStatus, inviteBlocked, noticeOnPage, rejoining, sessionMode, sessionName, signedIn, tablesOnPage } from '../lib/components/PortalStore.js';
 	import Nav from './manage/Nav.svelte';
 	import SignInLinks from './manage/SignInLinks.svelte';
 	import YourTables from './YourTables.svelte';
 	import Sharing from './settings/Sharing.svelte';
 	import { sharing } from './sharing.js';
 	import { me, providers } from './manage/account.js';
-	import { call } from './manage/api.js';
+	import { reach } from './manage/api.js';
 	import { page } from '$app/state';
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 
 	/** @type {{data: any}} */
@@ -29,6 +30,10 @@
 			history.replaceState(history.state, '', window.location.pathname + window.location.search);
 		}
 	});
+	// Why a person is back here stands over everything on the page, not in the form under it
+	noticeOnPage.set(true);
+	onDestroy(() => noticeOnPage.set(false));
+	$effect(() => tablesOnPage.set(!invited && !!count));
 	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
 	// Shared from home (docs/home.md). A visitor opens no tables: without an invite link there is nothing here for them.
 	const turnedAway = $derived(!!$sharing?.visitor && !inSession && !$invitedPortalId && !$rejoining);
@@ -61,7 +66,7 @@
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
-		call('GET', '/portal').then((portal) => {
+		reach('/portal').then((portal) => {
 			ruleSets = [...new Map((portal.ruleSets ?? []).map((/** @type {{ name: string, title: string }} */ r) => [r.name, r])).values()];
 			whoMayOpen = portal.whoMayOpen ?? 'anyone';
 			asked = true;
@@ -103,19 +108,24 @@
 	{#if inSession}
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
 		<h1 class="unseen">{$sessionName}</h1>
-	{:else if invited}
-		<h1 class="unseen">Dimm City Portal</h1>
 	{:else}
-		{#if count}
+		<div class="news"><FormNotice /></div>
+		{#if invited}
+			<h1 class="unseen">Dimm City Portal</h1>
+		{:else if count}
 			<h1>Your tables</h1>
-		{:else if count === 0}
+		{:else if count === 0 && known}
 			<div class="welcome">
 				<h1>Play together online</h1>
 				<p class="lead">One table in the browser for any tabletop roleplaying game: maps and tokens, dice, handouts and chat.</p>
-				<p>Create a table, send your players its link, and play. There is nothing to install and no account to make.</p>
+				{#if turnedAway || whoMayOpen === 'sites'}
+					<p>Open the link your host sends you, and play. There is nothing to install and no account to make.</p>
+				{:else}
+					<p>Create a table, send your players its link, and play. There is nothing to install{whoMayOpen === 'people' ? ', and your players need no account' : ' and no account to make'}.</p>
+				{/if}
 			</div>
 		{/if}
-		{#if ready}<YourTables bind:count />{/if}
+		{#if ready && !invited}<YourTables bind:count />{/if}
 	{/if}
 	{#if !known}<p class="loading" role="status">Loading…</p>{/if}
 	<div class="enter" hidden={!known}>
@@ -123,12 +133,13 @@
 			<Panel lit title="You need an invite link"><p>Ask your host for the link to their table and open it.</p></Panel>
 		{:else if mayNotCreate}
 			<Panel lit={!count} region={false} above={modes}>
-				{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
 				{#if whoMayOpen === 'sites'}
 					<p>You can’t create a table here. To join one, open its invite link.</p>
-				{:else}
+				{:else if $providers.length}
 					<p>Sign in to create a table.</p>
 					<SignInLinks providers={$providers} next="/" />
+				{:else}
+					<p>Only people who sign in can create a table here, and no way to sign in is turned on yet. To join one, open its invite link.</p>
 				{/if}
 			</Panel>
 		{/if}
@@ -183,6 +194,20 @@
 		.one h1 {
 			grid-column: 1 / -1;
 		}
+	}
+	/* Why a person is back here, first on the page */
+	.news {
+		grid-column: 1 / -1;
+		display: grid;
+		gap: var(--dc-space-sm);
+	}
+	.news:not(:has(:global(*))) {
+		display: none;
+	}
+	main.hero:not(.in-session):has(> .news > :global(*)) {
+		align-content: stretch;
+		grid-template-rows: auto 1fr;
+		align-items: center;
 	}
 	.welcome {
 		display: grid;

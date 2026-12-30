@@ -2,6 +2,7 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { FieldRow, Name, Notice, Panel } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/game/theme.css';
+	import FormNotice from './FormNotice.svelte';
 	import ModeTabs from './ModeTabs.svelte';
 	import {
 		acceptInvite,
@@ -11,19 +12,24 @@
 		handleJoinSession,
 		invitedPortalId,
 		invitedTable,
-		notice,
+		noticeOnPage,
+		tablesOnPage,
 		connectionStatus,
 		entering,
-		refusal,
 		joinRefusal,
 		nameRefusal,
 		signedIn
 	} from './PortalStore.js';
 	import { NAME_MAX, nameHint } from './names.js';
+	import { getLocalValue, setLocalValue } from './StoreUtils.js';
 	import { tick } from 'svelte';
 
 	/** `ruleSets`: the rule sets a person creating a table picks from (`config.ruleSets`); none, and nothing is asked. @type {{ ruleSets?: { name: string, title: string }[] }} */
 	let { ruleSets = [] } = $props();
+
+	/** The name last given in this browser, kept for a year: it is filled in, and still the person's to change. */
+	const NAME_KEY = 'dc-portal-name';
+	if (!$player?.name) $player = { ...$player, name: getLocalValue(NAME_KEY) ?? '' };
 
 	let portalId = $state('');
 	// The invite link is only known once the connection is set up, and is forgotten when it leads nowhere.
@@ -47,6 +53,11 @@
 	});
 	/** @type {HTMLFormElement | undefined} */
 	let form = $state();
+	/** Sent while the Portal could not be reached: it goes when it can, and until then the button says it was pressed. */
+	let waiting = $state(false);
+	$effect(() => {
+		if ($connectionStatus !== 'offline') waiting = false;
+	});
 
 	// A name the hub refused: the keyboard goes to the field that says why
 	$effect(() => {
@@ -77,6 +88,8 @@
 		event.preventDefault();
 		if ($entering || !check()) return;
 		const who = { name: ($player?.name ?? '').trim() };
+		if (!$signedIn) setLocalValue(NAME_KEY, who.name, Date.now() + 365 * 86_400_000);
+		waiting = $connectionStatus === 'offline';
 		if ($sessionMode === 'join') handleJoinSession({ sessionId: tableNamed(portalId), player: who });
 		else handleCreateSession({ name: portalName.trim(), player: who, ...(ruleSet ? { ruleset: ruleSet } : {}) });
 	}
@@ -87,14 +100,9 @@
 	<Panel lit title={invitedView && !invitedName ? 'Join a table' : undefined} region={invitedView} labelledby={invitedName ? 'portal-invited' : undefined} above={invitedView ? undefined : modes}>
 		{#if invitedName}
 			<div class="invited"><Name id="portal-invited" kicker="You are invited to" name={invitedName} /></div>
-			{#if $invitedTable.paused}<p>The session is paused. You can join and wait for the host.</p>{/if}
+			{#if $invitedTable.paused}<p>The table is paused. You can join and wait for the host.</p>{/if}
 		{/if}
-		{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
-		{#if $connectionStatus === 'refused'}
-			<Notice tone="danger" role="status">The Portal refused the connection{$refusal ? `: ${$refusal}` : ''}.</Notice>
-		{:else if !$notice && $connectionStatus === 'offline'}
-			<Notice tone="warning" role="status">Can’t reach the Portal. Trying again…</Notice>
-		{/if}
+		{#if !$noticeOnPage}<FormNotice />{/if}
 		{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}
 		<form novalidate onsubmit={submit} bind:this={form}>
 			<FieldRow action={send}>
@@ -149,7 +157,7 @@
 	</Panel>
 </div>
 {#snippet modes()}<ModeTabs />{/snippet}
-{#snippet send()}<Button type="submit" busy={$entering}>{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>{/snippet}
+{#snippet send()}<Button type="submit" variant={$tablesOnPage ? 'outline' : 'primary'} busy={$entering || waiting}>{waiting ? 'Waiting…' : $sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>{/snippet}
 
 <style>
 	/* One width in both modes, that of the page it stands on (page.css), and no wider than the screen */

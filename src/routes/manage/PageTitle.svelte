@@ -44,5 +44,6 @@
 		font: 700 var(--dc-size-7) / 1.2 var(--dc-font-label);
 		letter-spacing: var(--dcg-tracking-caps);
 		word-spacing: normal;
+		text-wrap: balance;
 	}
 </style>

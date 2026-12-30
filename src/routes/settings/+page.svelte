@@ -4,7 +4,7 @@
 	import { Panel } from '@dimm-city/ui/game';
 	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
-	import { call } from '../manage/api.js';
+	import { reach } from '../manage/api.js';
 	import { sharing } from '../sharing.js';
 	import ProvidersCard from './ProvidersCard.svelte';
 	import Sharing from './Sharing.svelte';
@@ -12,7 +12,7 @@
 	/** `null` while it is not known. @type {boolean|null} */
 	let operator = $state(null);
 
-	onMount(async () => (operator = (await call('GET', '/session')).role === 'operator'));
+	onMount(async () => (operator = (await reach('/session')).role === 'operator'));
 </script>
 
 <svelte:head>

@@ -2,7 +2,7 @@
 // the browser keeps (HttpOnly: this code never sees the credential it stands for), or, for "Your tables", the seat this
 // browser already keeps for a table (`Authorization: Seat table:seat:secret`, as a site would send it).
 
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { inviteOrigin } from '../../lib/components/PortalStore.js';
 import { inWords } from '../../lib/components/refusals.js';
 import { randomId } from '../../lib/id.js';
@@ -36,13 +36,33 @@ export async function call(method, path, body, authorization) {
 	}
 }
 
+/** Whether a page still waits for the answer it cannot go on without: the Portal does not answer (Shell.svelte says so). */
+export const away = writable(false);
+
 /**
- * A write inside a sitting: the operation id and the sitting and generation it names.
- * @param {string} method @param {string} path
- * @param {{ sitting: string|null, generation: string|null }} room - the table as last read
- * @param {Record<string, any>} [body]
+ * That answer: asked for again until the Portal gives one, so that no page says what it does not know. Something before the Portal may
+ * answer in its place while it starts again (502, 503, 504). @param {string} path
  */
-export const write = (method, path, room, body = {}) => call(method, path, { op: opId(), sitting: room.sitting, generation: room.generation, ...body });
+export async function reach(path) {
+	for (;;) {
+		const answer = await call('GET', path);
+		const missing = answer.status === 0 || answer.status >= 502;
+		away.set(missing);
+		if (!missing) return answer;
+		await new Promise((again) => setTimeout(again, 2000));
+	}
+}
+
+/**
+ * The table a seat this browser keeps is at, asked for as that seat. @param {{ room: string, playerId: string, secret: string }} seat
+ * @returns {Promise<{ as: string, table: Record<string, any>, host: boolean }>} `as`: the credential the seat is; `table`: the Portal's
+ *   answer; `host`: whether it is the table's host's
+ */
+export async function askAs({ room, playerId, secret }) {
+	const as = `Seat ${room}:${playerId}:${secret}`;
+	const table = await call('GET', `/rooms/${encodeURIComponent(room)}`, undefined, as);
+	return { as, table, host: table.ok && !!table.seats?.some((/** @type {{ id: string, host: boolean }} */ s) => s.id === playerId && s.host) };
+}
 
 /** Where a person goes to play: an invite link, as the Portal's join page reads it. @param {string} room @param {string} seat @param {string} secret */
 export const playLink = (room, seat, secret) =>

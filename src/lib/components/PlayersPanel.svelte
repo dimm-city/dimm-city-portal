@@ -8,6 +8,7 @@
 	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, players, removedPeople, removeSeat, tableLocked } from './PortalStore.js';
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
+	import { danger } from './DangerMark.svelte';
 	import { toast } from './toast.js';
 	import SeatDisc from './SeatDisc.svelte';
 
@@ -64,7 +65,7 @@
 	const actions = (p) => [
 		// A site gives its players their seats itself
 		...($apiTable ? [] : [{ label: 'Copy a new link', onselect: () => newLink(p) }]),
-		{ label: 'Remove', onselect: () => remove(p) }
+		{ label: 'Remove', icon: danger, onselect: () => remove(p) }
 	];
 
 	// The switch shows the hub's state: a refused change goes back to it.

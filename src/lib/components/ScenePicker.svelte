@@ -9,6 +9,7 @@
 	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, sessionName, tableScene } from './PortalStore.js';
 	import { attach, click } from './attach.js';
 	import { ask } from './confirm.js';
+	import { danger } from './DangerMark.svelte';
 	import SpriteIcon from './SpriteIcon.svelte';
 	import { toast } from './toast.js';
 
@@ -91,7 +92,7 @@
 	/** What the menu beside a scene offers: the one on the table cannot be deleted. @param {{ id: string, name: string }} scene */
 	const actions = (scene) => [
 		{ label: 'Rename', onselect: () => rename(scene) },
-		...(scene.id === $tableScene ? [] : [{ label: 'Delete', onselect: () => remove(scene) }])
+		...(scene.id === $tableScene ? [] : [{ label: 'Delete', icon: danger, onselect: () => remove(scene) }])
 	];
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {

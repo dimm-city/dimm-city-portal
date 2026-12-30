@@ -1,11 +1,12 @@
 <script>
 	// The frame of a built-in screen: the bar, the way back, the title, and for the operator's settings the tabs they are parted in.
 	import { ChevronLeft } from '@dimm-city/ui/icons';
-	import { LinkTabs, ToastRegion } from '@dimm-city/ui/game';
+	import { LinkTabs, Notice, ToastRegion } from '@dimm-city/ui/game';
 	import { page } from '$app/state';
 	import { toasts } from '../../lib/components/toast.js';
 	import Nav from './Nav.svelte';
 	import PageTitle from './PageTitle.svelte';
+	import { away } from './api.js';
 
 	/**
 	 * `title`: '' where the page has its own; `operator`: the page is the operator's; `settings`: it is one of the tabs of the settings;
@@ -29,7 +30,7 @@
 	{#if settings && operator}
 		<LinkTabs label="Settings" items={TABS} current={page.url.pathname} />
 	{/if}
-	{@render children()}
+	{#if $away}<Notice tone="warning" role="status">Can’t reach the Portal. Trying again…</Notice>{:else}{@render children()}{/if}
 </main>
 
 <style>
@@ -50,6 +51,12 @@
 	main.narrow {
 		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
 		padding-block-start: clamp(var(--dc-space-xl), 14svh, 9rem);
+	}
+	/* The settings' three tabs share one line on the narrowest phone too */
+	@media (max-width: 22rem) {
+		main :global(.dcg-linktab[class]) {
+			padding-inline: var(--dc-space-sm);
+		}
 	}
 	.back {
 		justify-self: start;

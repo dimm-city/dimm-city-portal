@@ -14,6 +14,7 @@
 	import CharacterSheet from './CharacterSheet.svelte';
 	import SheetForm from './SheetForm.svelte';
 	import { click } from './attach.js';
+	import { danger } from './DangerMark.svelte';
 
 	const view = $derived($ruleSet?.views?.participation);
 
@@ -79,7 +80,7 @@
 				? [{ label: 'Show the sheet again', onselect: () => show(target.id) }, { label: 'Hide the sheet', onselect: () => show(target.id, false) }]
 				: [{ label: 'Show the sheet to the table', onselect: () => show(target.id) }]
 			: []),
-		...(mayWrite(target) ? [{ label: 'Rename', onselect: () => write(target.id) }, { label: 'Remove character', onselect: () => takeAway(target) }] : [])
+		...(mayWrite(target) ? [{ label: 'Rename', onselect: () => write(target.id) }, { label: 'Remove character', icon: danger, onselect: () => takeAway(target) }] : [])
 	];
 	/** @param {any} target */
 	async function takeAway(target) {

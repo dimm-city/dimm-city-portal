@@ -145,15 +145,16 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `localhost` (or `127.0.0.1`) needs no key, and `/admin` and `/settings` open there. Everywhere else those pages say that they open on the
   Portal's own computer, and the operator of a server uses the API with the operator key (above). A server of your own that can tell the
   operator's browser from others says so per request: `handler(request, { base, operator: true })`.
-  **A host** has a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the "New host links" button, also
-  before the first Start and between sittings): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
+  **A host** has a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the button "Get links" before the first Start, later "New links" in
+  the seat's menu, between sittings too): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
   which the page takes out of the address at once and which no browser sends to a server. The page posts it to `POST /portal-api/session`,
-  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token. It is in memory, ends with a restart, and a request
+  which answers an `HttpOnly; SameSite=Strict; Path=/portal-api` cookie holding a random token, one for each table (`portal_session_<table>`). It is in memory, ends with a restart, and a request
   that signs on by it must carry this origin's `Origin` header (https when `X-Forwarded-Proto` says so). Sign-ins are limited by client address as joins are
   (`limits.joinSession`, the address from `limits.address`, which `ADDRESS_HEADER` sets in `server.js`); a SvelteKit mount passes it as
   `handler(request, { base, address: event.getClientAddress() })`. Nothing is stored in the browser's storage.
   A visitor's "Your tables" lists the tables opened on the front page whose host seat this browser keeps
-  (the same seat the Portal page rejoins with), asks the API about each as that seat, and ends one with the API's End.
+  (the same seat the Portal page rejoins with), asks the API about each as that seat, and ends one with the API's End; that browser opens
+  `/tables/<table>` as the same seat and needs no host link.
 - **Rule sets, records and files.** `createPortalServer(io, { ruleSets: [set] })` installs the pure rule-set modules a table may pin at
   Start (there is no environment variable). A room's record, rule-set pin and files are kept with the room: a storage given to
   `createPortalServer` may implement `saveFile`, `loadFile` and `removeFile`, and `appendRecord(room, sitting, lines)`, `loadRecord(room,

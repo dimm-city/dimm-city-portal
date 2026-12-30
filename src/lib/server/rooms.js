@@ -358,6 +358,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 			kept: !!session.api,
 			// Whether this Portal stores its tables: with no storage one goes when the Portal stops.
 			stored: !!storage,
+			// For the list of a seat's tables: when anything of this one was last stored, the last seat leaving included. Whoever is there now is in `seats`.
+			...(caller.kind === 'seat' ? { active: new Date(session.activeAt).toISOString() } : {}),
 			deletes: deletesAt(session),
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,

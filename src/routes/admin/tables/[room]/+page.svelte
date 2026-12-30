@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { call } from '../../../manage/api.js';
+	import { reach } from '../../../manage/api.js';
 	import OperatorOnly from '../../../manage/OperatorOnly.svelte';
 	import Shell from '../../../manage/Shell.svelte';
 	import TableManager from '../../../manage/TableManager.svelte';
@@ -12,7 +12,7 @@
 	let operator = $state(null);
 	let name = $state('');
 
-	onMount(async () => (operator = (await call('GET', '/session')).role === 'operator'));
+	onMount(async () => (operator = (await reach('/session')).role === 'operator'));
 </script>
 
 <svelte:head>

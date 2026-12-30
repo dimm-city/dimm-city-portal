@@ -144,8 +144,8 @@
 				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
 				{#if $connectionStatus === 'offline'}<BoardNote label="Connection">You are offline. Reconnecting…</BoardNote>{/if}
 				{#if $playStopped}
-					<BoardNote label="Session" actions={goOn($sittingEnded)}>
-						{$sittingEnded ? 'The session has ended.' : 'The session is paused.'}
+					<BoardNote label="Table" actions={goOn($sittingEnded)}>
+						{$sittingEnded ? 'The session has ended.' : 'The table is paused.'}
 						{#if $isHost && $managed}The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.{/if}
 					</BoardNote>
 				{/if}

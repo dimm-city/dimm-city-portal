@@ -72,9 +72,14 @@
 	nav > :not([aria-label]) {
 		text-transform: uppercase;
 	}
-	/* A name can be 60 characters */
-	nav a:last-child {
+	nav > :not([aria-label]) {
+		flex: none;
+	}
+	/* A name can be 60 characters: it is cut short, and no word beside it */
+	nav > [aria-label] {
+		display: block;
 		overflow: hidden;
+		line-height: var(--dc-target-min);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -86,12 +91,22 @@
 		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
 	}
 	@media (max-width: 30rem) {
+		/* Two ways to go stand on a line of their own where they do not fit beside the Portal's name */
+		div:has(nav > :nth-child(2)) {
+			flex-wrap: wrap;
+		}
 		nav {
 			gap: 0 var(--dc-space-md);
 		}
 		/* The city's name tells it, and leaves the room to a person's */
 		.brand {
+			gap: 0;
 			font-size: 0;
+		}
+	}
+	@media (max-width: 22rem) {
+		.brand span {
+			font-size: var(--dc-size-3);
 		}
 	}
 </style>
