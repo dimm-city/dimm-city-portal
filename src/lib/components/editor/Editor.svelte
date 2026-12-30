@@ -227,8 +227,8 @@
 		justify-self: start;
 		margin-inline-start: var(--portal-tools-start);
 	}
-	/* A player's own token: its button is at the bar's other end */
-	.on-board > :global(.token) {
+	/* A player's buttons are at the bar's other end */
+	.on-board > :global(.players) {
 		justify-self: end;
 		padding-inline-start: var(--dc-space-sm);
 	}

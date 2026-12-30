@@ -5,7 +5,7 @@
 	import { Fold } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
 	import { randomId } from '../id.js';
-	import { deleteItem, hideItem, isHost, items, players, putItem, putPicture, ruleSet, showItem, updateItem } from './PortalStore.js';
+	import { deleteItem, hideItem, isHost, items, itemsNew, panel, players, putItem, putPicture, ruleSet, showItem, updateItem } from './PortalStore.js';
 	import NamedMenu from './NamedMenu.svelte';
 	import Picture from './Picture.svelte';
 	import { fileIdOf, itemParts } from './participationView.js';
@@ -33,6 +33,14 @@
 	let busy = $state(false);
 	/** @type {HTMLElement | undefined} */
 	let root = $state();
+
+	// What is new to a player is marked, and in view, until they close the panel or go to another
+	let open = false;
+	$effect(() => {
+		if (open && $panel !== 'items') itemsNew.set([]);
+		open = $panel === 'items';
+		if (open && $itemsNew.length) tick().then(() => root?.querySelector('[data-new]')?.scrollIntoView({ block: 'nearest' }));
+	});
 
 	/** Show a refusal; the panel changes only when the hub's answer arrives. @param {Promise<{ ok: boolean, error?: string }>} change */
 	async function done(change) {
@@ -200,7 +208,11 @@
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}
-				<li class="shown" data-item={item.id}><strong>{parts.title}</strong>{@render content(parts)}</li>
+				{@const isNew = $itemsNew.includes(item.id)}
+				<li class="shown" data-item={item.id} data-new={isNew || undefined}>
+					<div><strong>{parts.title}</strong>{#if isNew}{' '}<small>New</small>{/if}</div>
+					{@render content(parts)}
+				</li>
 			{/each}
 		</ul>
 	{/if}

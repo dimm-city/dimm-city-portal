@@ -133,18 +133,7 @@ test.describe('a table, from open to delete', () => {
 		await answer(page, 'End session');
 		await expect(stateOf(page)).toHaveText('Ended');
 
-		// What stands in the record is closed until asked for
 		await expect(page.locator('[data-record="ended"]')).toBeVisible();
-		await expect(page.getByText('Digest')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Details' }).click();
-		await expect(page.getByText('Digest')).toBeVisible();
-		await page.getByRole('button', { name: 'Show the operations' }).click();
-		await expect(page.getByRole('list', { name: 'Operations' }).getByRole('listitem').first()).toBeVisible();
-		await expect(page.getByRole('list', { name: 'Operations' })).toContainText('seat.put');
-
-		// Everything is shown, so nothing offers more
-		await expect(page.getByRole('button', { name: /operations$/ })).toHaveCount(0);
-
 		const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the session' }).click()]);
 		const exported = testInfo.outputPath('friday.json');
 		await download.saveAs(exported);
@@ -154,7 +143,6 @@ test.describe('a table, from open to delete', () => {
 		// The export opens a table again, here, under a new id.
 		await page.getByRole('link', { name: 'All tables' }).click();
 		await expect(page.getByRole('list', { name: 'Tables' })).toContainText('Friday Night');
-		await page.getByRole('button', { name: 'Import a file' }).click();
 		await page.getByLabel('Table ID for the import').fill('friday-again');
 		await page.getByLabel('Exported table file').setInputFiles(exported);
 		await page.getByRole('button', { name: 'Import the table' }).click();
@@ -289,9 +277,8 @@ test.describe('sites', () => {
 	test('a key is issued once and revoked by name', async ({ participant, app }) => {
 		const page = await participant('operator', { manualConfirm: true });
 		await openAsOperator(page, app);
-		await page.getByRole('button', { name: 'Add a site' }).click();
 		await page.getByLabel('Site name').fill('Dimm City');
-		await page.getByRole('button', { name: 'Make a site key' }).click();
+		await page.getByRole('button', { name: 'Add site' }).click();
 		const key = await page.getByLabel('Key for Dimm City').inputValue();
 		expect(key).toMatch(/^dcs_/);
 		// The key works as a site's, and is not shown again.
@@ -317,9 +304,8 @@ test.describe('issuing a site key', () => {
 			if (route.request().method() === 'POST') await new Promise((resolve) => setTimeout(resolve, 400));
 			await route.continue();
 		});
-		await page.getByRole('button', { name: 'Add a site' }).click();
 		await page.getByLabel('Site name').fill('Pressed twice');
-		await page.getByRole('button', { name: 'Make a site key' }).dblclick();
+		await page.getByRole('button', { name: 'Add site' }).dblclick();
 		await expect(page.getByText('Copy the key for Pressed twice now. You can’t see it again.')).toBeInViewport();
 		await expect(page.getByLabel('Key for Pressed twice')).toBeInViewport();
 		await page.getByRole('button', { name: 'Copy key' }).click();
@@ -517,7 +503,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(panel).not.toContainText(id);
 		const seatId = (await state(ari)).player.id;
 		await expect(panel.locator('.rows')).not.toContainText(seatId);
-		await expect(visitor.getByRole('list', { name: 'Log, newest first' }).getByRole('listitem').filter({ hasText: 'rolled' })).toContainText(told);
+		await expect(visitor.getByRole('list', { name: 'Log, newest first' }).getByRole('listitem')).toContainText([told, 'Ari joined the table.']);
 		// Two button looks, the main action and the rest, and a way back to the table (Minor 22)
 		await expect(panel.locator('.dc-button--secondary')).toHaveCount(0);
 		await visitor.getByRole('link', { name: 'Go to the table' }).click();

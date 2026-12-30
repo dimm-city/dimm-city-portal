@@ -171,8 +171,10 @@ export const tableLocked = writable(false);
  */
 export const removedPeople = writable([]);
 
-/** How many messages arrived while the panel was closed. */
+/** How many messages, rolls and changes of a sheet others made while the chat was closed. */
 export const chatUnread = writable(0);
+/** A player's handouts that are new to them, by id, until they have looked at them. @type {import('svelte/store').Writable<string[]>} */
+export const itemsNew = writable([]);
 
 /** What a screen reader is told when a message from another player came in while the panel is closed. */
 export const chatAnnouncement = writable('');
@@ -408,6 +410,7 @@ export function connectPortal(config = {}) {
 	s.on('disconnect', onDisconnect);
 	s.on('diceRollResult', onDiceRollResult);
 	s.on('chatMessage', onChatMessage);
+	s.on('chatDeleted', onChatDeleted);
 	s.on('itemChanged', onItemChanged);
 	s.on('itemRemoved', onItemRemoved);
 	s.on('targetChanged', onTargetChanged);
@@ -430,6 +433,7 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('tokenWanted', () => tokenWanted.set(true));
 	s.on('fogChanged', onFogChanged);
+	s.on('pointed', (/** @type {{ playerName: string, from: number[], to: number[] }} */ data) => reopening || pointed.set(data));
 	s.on('scenesUpdated', (/** @type {{ sessionId?: string, scenes?: any[], onTable?: string }} */ data) => {
 		if (data?.sessionId !== get(sessionId) || !Array.isArray(data.scenes)) return;
 		scenes.set([...data.scenes]);
@@ -673,6 +677,7 @@ function resetSession() {
 	tableScene.set('');
 	reopening = null;
 	chatUnread.set(0);
+	itemsNew.set([]);
 	chatAnnouncement.set('');
 	sittingPaused.set(false);
 	sittingEnded.set(false);
@@ -768,10 +773,12 @@ function onSessionStarted(data) {
 		// By place, not by id: a private message's id is an opaque string, so ids do not compare.
 		const last = get(chatMessages).at(-1)?.id;
 		const at = last === undefined ? -1 : chat.findIndex((m) => m.id === last);
-		chatUnread.update((n) => n + chat.length - (at + 1));
+		chatUnread.update((n) => n + chat.slice(at + 1).filter(isNews).length);
 	}
 	chatMessages.set(chat);
-	items.set(Array.isArray(data.items) ? [...data.items] : []);
+	const shown = Array.isArray(data.items) ? [...data.items] : [];
+	if (data.sessionId === get(sessionId) && !get(isHost)) itemsNew.update((ids) => [...ids, ...shown.map((i) => i.id).filter((id) => !get(items).some((i) => i.id === id))]);
+	items.set(shown);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
 	tableLocked.set(data.locked === true);
@@ -860,11 +867,17 @@ function onSessionStarted(data) {
 function onChatMessage(message) {
 	if (!message || typeof message.text !== 'string' || !get(sessionId)) return;
 	chatMessages.update((all) => [...all, message].slice(-MAX_CHAT_MESSAGES));
-	if (get(panel) === 'chat') return;
+	if (get(panel) === 'chat' || !isNews(message)) return;
 	chatUnread.update((n) => n + 1);
-	if (message.playerId !== get(player)?.id) {
-		chatAnnouncement.set(`New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
-	}
+	chatAnnouncement.set(message.note ? `${message.playerName} ${message.text}` : `New chat message from ${message.playerName}. ${get(chatUnread)} unread.`);
+}
+
+/** Whether a line of the chat is news to this seat: what someone else said or did to a sheet. What happened at the table is told in a toast. @param {any} line */
+const isNews = (line) => line.playerId !== get(player)?.id && line.note !== 'table';
+
+/** @param {{ id: number|string }} gone */
+function onChatDeleted(gone) {
+	chatMessages.update((all) => all.filter((m) => m.id !== gone?.id));
 }
 
 /** @param {{ id: string }} item */
@@ -875,8 +888,10 @@ function onItemChanged(item) {
 	items.update((all) => (known ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
 	if (known || get(isHost)) return;
 	// What the host shows a player is news: its panel opens, unless they are in another one
-	toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, {});
-	panel.update((open) => open || 'items');
+	itemsNew.update((ids) => [...ids, item.id]);
+	const elsewhere = !['', 'items'].includes(get(panel));
+	toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {});
+	if (!elsewhere) panel.set('items');
 }
 
 /** @param {any} item */
@@ -887,6 +902,7 @@ function onItemRemoved(gone) {
 	const item = get(items).find((i) => i.id === gone?.id);
 	if (item && !get(isHost)) toast.push(`${itemTitle(item)} is no longer shown to you.`, {});
 	items.update((all) => all.filter((i) => i.id !== gone?.id));
+	itemsNew.update((ids) => ids.filter((id) => id !== gone?.id));
 }
 
 /** @param {{ id: string }} target */
@@ -994,9 +1010,9 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
+ * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'} event
  * @param {Record<string, any>} fields
- * @returns {Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>}
+ * @returns {Promise<{ ok: boolean, error?: string, field?: string, rev?: number, values?: Record<string, number> }>}
  */
 async function changeItem(event, fields) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so nothing was changed.' };
@@ -1120,8 +1136,19 @@ export const deleteItem = (id) => changeItem('itemDelete', { id });
  */
 export const takeAction = (target, action, fields = {}) => changeItem('actionUse', { target, action, ...fields });
 
+/**
+ * A table opened in the browser: a player writes a character of their own, the host one for a player (`seat`), with its name and values;
+ * for one that is there, its name alone. @param {string} target @param {{ seat?: string, basics: Record<string, string>, values?: Record<string, number> }} written
+ */
+export const putCharacter = (target, written) => changeItem('targetPut', { target, ...written });
+/** Take a character, and its sheet, away from such a table. @param {string} target */
+export const removeCharacter = (target) => changeItem('targetDelete', { target });
+
 /** The owner sets tracked values by hand, naming the revision they are looking at. @param {string} target @param {number} expect @param {Record<string, number>} set */
 export const correctValues = (target, expect, set) => changeItem('valuesCorrect', { target, expect, set });
+
+/** A message goes for everyone who was sent it: its writer's own, or for the host any. Never rejects. @param {number|string} id */
+export const deleteMessage = (id) => changeItem('chatDelete', { id });
 
 /**
  * Send a chat message. When the hub refused it (too fast, the sitting paused) or gave no answer, `error` says so and the caller keeps
@@ -1795,6 +1822,7 @@ function flushReveals() {
 		unlisted.delete(seq);
 		releaseShowing(seq);
 		if (!entry) continue;
+		if (entry.playerId !== get(player)?.id && get(panel) !== 'chat') chatUnread.update((n) => n + 1);
 		if (get(showDiceResultToast)) toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
@@ -1855,6 +1883,11 @@ function onFogChanged(change) {
 	else if (change?.type === 'clear') fog.set([]);
 	else if (change?.type === 'load' && Array.isArray(change.ops)) fog.set(change.ops);
 }
+
+/** What somebody else at this scene last pointed at, or measured. @type {import('svelte/store').Writable<{ playerName: string, from: number[], to: number[] } | null>} */
+export const pointed = writable(null);
+/** Show everyone at this scene a place, or the way from one to another. @param {number[]} from @param {number[]} to */
+export const point = (from, to) => void socket?.emit('point', { from, to });
 
 // ---------------------------------------------------------------------------
 // Scenes. The hub keeps them; one is on the table, and the host says which. The host's page can show another, to prepare it: the

@@ -11,6 +11,7 @@ import {
 	createSession,
 	joinSession,
 	received,
+	said,
 	settle,
 	emitAck,
 	addElement,
@@ -56,7 +57,7 @@ describe('a session survives a restart', () => {
 		assert.equal((await emitAck(hostSocket, 'fogAdd', { op: 'cover' })).ok, true);
 		aSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hello' });
 		bSocket.emit('sendChat', { op: crypto.randomUUID(), text: 'hi there' });
-		await until(async () => received(hostSocket, 'chatMessage').length === 2, 'two chat messages');
+		await until(async () => said(hostSocket).length === 2, 'two chat messages');
 
 		// Compact: the snapshot covers commands up to 6; command 7 stays in the log.
 		const begin = await emitAck(hostSocket, 'snapshotBegin', { uptoId: 6, clientId: 'c1', seq: host.seq, count: 4 });
@@ -109,7 +110,7 @@ describe('a session survives a restart', () => {
 		assert.deepEqual(await readLog(back.host.socket), before.log);
 		assert.deepEqual(await readLog(back.a.socket), before.log);
 		assert.deepEqual(joined.fog, [{ op: 'paint', width: 3, points: [[1, 2], [3, 4]] }, { op: 'cover' }]);
-		assert.deepEqual(joined.chat.map((m) => m.text), ['hello', 'hi there']);
+		assert.deepEqual(joined.chat.map((m) => m.text), ['joined the table.', 'joined the table.', 'hello', 'hi there']);
 		assert.deepEqual(joined.diceRolls, received(hostSocket, 'diceRollResult').map(([r]) => r));
 		assert.equal(back.a.joined.player.diceNext, 'pending 2');
 		assert.equal(back.b.joined.player.diceNext, 'pending 3');
@@ -135,7 +136,7 @@ describe('a session survives a restart', () => {
 		await until(() => received(back.a.socket, 'newCommand').some(([c]) => c.id === ack.id), 'the new command');
 		back.a.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'again' });
 		await until(() => received(back.host.socket, 'chatMessage').length, 'a chat message');
-		assert.equal(received(back.host.socket, 'chatMessage')[0][0].id, 3);
+		assert.equal(received(back.host.socket, 'chatMessage')[0][0].id, 5);
 
 		await second.hub.flush();
 		await second.close();

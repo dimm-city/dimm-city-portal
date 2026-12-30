@@ -2,10 +2,11 @@
  * A seat's changes to the board, over its socket: a board command (checked, stored, then shown to the table and answered, in the
  * table's write order, each seat numbering its own commands per client id) and the host's fog. Neither is an API command: they are
  * the board's own log, which the host's snapshot compacts (socketSnapshots.js). The host's may be for a scene set aside (scenes.js):
- * the same checks, stored in that scene's document and shown to the host's pages that look at it.
+ * the same checks, stored in that scene's document and shown to the host's pages that look at it. And what somebody points at, which
+ * is shown and kept nowhere.
  */
 
-import { applyAccepted, interpret, tokenKey, cleanFogOp } from './boardCommands.js';
+import { applyAccepted, interpret, isFiniteNumber, tokenKey, cleanFogOp } from './boardCommands.js';
 import { CODES, endedCode, frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
@@ -30,7 +31,7 @@ const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start aga
  *   writing: ReturnType<typeof import('./writers.js').createWriters>,
  *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
  *   files: { boardFiles: (session: SessionRecord) => Set<string>, takenFiles: (session: SessionRecord) => Set<string> },
- *   rules: { hostCommands: Rule|null, playerCommands: Rule|null, playerShare: number, fog: Rule|null },
+ *   rules: { hostCommands: Rule|null, playerCommands: Rule|null, playerShare: number, fog: Rule|null, chat: Rule|null },
  *   maxCommands: number,
  *   compactAfterCommands: number
  * }} deps - `files`: the board's files and those an item or a participation holds (tableFiles.js); `rules`: the seats' rate rules and a
@@ -60,7 +61,7 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 	}
 
 	/** @param {import('./connection.js').Connection} connection */
-	return function registerBoard({ socket, on }) {
+	return function registerBoard({ socket, on, sendError, tooFast }) {
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
@@ -271,6 +272,20 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 					);
 				}, ctx.player);
 			});
+
+		// A place somebody points at, or the way from one to another: told to the other pages at that scene and kept nowhere
+		on('point', (data) => {
+			const ctx = context(socket);
+			if (!ctx) return sendError('Not at a table.');
+			const { session, player } = ctx;
+			const wait = seatWait(player, 'point', rules.chat);
+			if (wait) return tooFast('point', wait);
+			if (session.paused || (session.api && session.sittingEnded)) return sendError(frozenRefusal(session).error);
+			const place = (/** @type {unknown} */ at) => (Array.isArray(at) && at.length === 2 && at.every(isFiniteNumber) ? at : null);
+			const [from, to] = [place(data?.from), place(data?.to)];
+			if (!from || !to) return sendError('That is no place on the board.');
+			pagesAt(session, socket.data.aside ?? session.sceneId, socket).emit('pointed', { playerId: player.id, playerName: player.name, from, to });
+		});
 
 		onFog('fogAdd', (board, payload) => {
 			const op = cleanFogOp(payload);

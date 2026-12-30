@@ -75,3 +75,66 @@
     color: var(--dc-text-body);
     background-color: var(--dcg-surface-panel);
 }
+
+/* What people point at and measure (PointOverlay.js): in the accent, edged so that it is seen on any map */
+.portal-container .portal-points {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.portal-container .portal-points svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.portal-container .portal-points line {
+    stroke: var(--dc-surface-page);
+    stroke-width: 7;
+    stroke-linecap: round;
+}
+
+.portal-container .portal-points line + line {
+    stroke: var(--dc-accent);
+    stroke-width: 3;
+}
+
+.portal-container .portal-points i {
+    position: absolute;
+    inset: -0.75rem auto auto -0.75rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 3px solid var(--dc-accent);
+    border-radius: 50%;
+    outline: 2px solid var(--dc-surface-page);
+    background: color-mix(in srgb, var(--dc-accent) 30%, transparent);
+}
+
+.portal-container .portal-points span {
+    position: absolute;
+    inset: 0 auto auto 0;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--dc-border-strong);
+    background: var(--dc-surface-page);
+    color: var(--dc-text-strong);
+    font: var(--dc-type-small);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .portal-container .portal-points i {
+        animation: portal-point 1s ease-out 2;
+    }
+}
+
+@keyframes portal-point {
+    from {
+        box-shadow: 0 0 0 0 var(--dc-accent);
+    }
+
+    to {
+        box-shadow: 0 0 0 1.5rem transparent;
+    }
+}

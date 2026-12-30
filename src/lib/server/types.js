@@ -69,7 +69,8 @@
  * @property {string} text
  * @property {number} at
  * @property {string[]} [to] - a private message: the seats that get it, the sender among them
- * @property {string} op - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
+ * @property {string} [op] - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
+ * @property {'sheet'|'table'} [note] - no message: the hub's own line of what the seat did, to a character's sheet or at the table (`note`, roomSockets.js)
  */
 
 /**

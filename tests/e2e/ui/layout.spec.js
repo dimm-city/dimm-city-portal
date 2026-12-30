@@ -95,7 +95,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 		.toBe('fits');
 
 	await openPanel(ari, 'chat');
-	const row = ari.getByRole('log', { name: 'Chat messages' }).locator('li', { hasText: name });
+	const row = ari.getByRole('log', { name: 'Chat messages' }).locator('li.roll', { hasText: name });
 	await expect(row).toBeVisible();
 	const fit = await row.evaluate((li) => ({
 		over: li.scrollWidth - li.clientWidth,
@@ -165,13 +165,13 @@ test('a name of 60 characters without a space wraps in the chat panel', async ({
 	const who = ari.getByRole('log', { name: 'Chat messages' }).locator('.who');
 	await expect(who).toHaveText(name);
 	const fit = await who.evaluate((e) => {
-		const list = e.closest('ol');
 		const panel = e.closest('.side-panel');
+		const body = panel.querySelector('.body');
 		return {
 			right: Math.round(e.getBoundingClientRect().right),
 			panel: Math.round(panel.getBoundingClientRect().right),
-			scrollWidth: list.scrollWidth,
-			clientWidth: list.clientWidth
+			scrollWidth: body.scrollWidth,
+			clientWidth: body.clientWidth
 		};
 	});
 	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.panel);

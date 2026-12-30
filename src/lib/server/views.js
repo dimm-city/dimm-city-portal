@@ -64,7 +64,7 @@ export function eventsFor(session, seat, after = 0) {
 	const shown = (/** @type {{ to?: string[], at: number }} */ e) => (seat ? isForSeat(seat, e) : !e.to) && e.at > /** @type {number} */ (from);
 	const head = (/** @type {ChatMessage|DiceRoll} */ e, /** @type {string} */ type) => ({ id: e.at, at: new Date(e.at).toISOString(), type, seat: e.playerId, name: e.playerName });
 	const events = [
-		...session.chat.filter(shown).map((m) => ({ ...head(m, 'chat'), data: { text: m.text, ...(m.to ? { to: m.to } : {}) } })),
+		...session.chat.filter(shown).map((m) => ({ ...head(m, m.note ? 'note' : 'chat'), data: { text: m.text, ...(m.note === 'sheet' ? { sheet: true } : {}), ...(m.to ? { to: m.to } : {}) } })),
 		...session.diceRolls.filter(shown).map((r) => {
 			const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
 			return { ...head(r, 'roll'), data };
@@ -135,7 +135,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		targets: [...session.targets.values()].map((target) => seatsTarget(session, viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.
 		...(seat.host ? { gifts: giftsView(session), removed: removedView(session) } : {}),
-		ruleset: ruleSetFor(pinned),
+		ruleset: ruleSetFor(pinned, !!session.api),
 		sceneId: session.sceneId,
 		// The names of the scenes to come are the host's alone.
 		...(seat.host ? { scenes: scenesView(session) } : {}),

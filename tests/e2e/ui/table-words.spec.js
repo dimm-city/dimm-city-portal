@@ -238,6 +238,10 @@ test('a file that is not a saved scene is refused in words that name no game', a
 	const [chooser] = await Promise.all([host.waitForEvent('filechooser'), inScenes(host, 'Open a scene file')]);
 	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
 	await expect.poll(async () => (await toasts(host)).join('\n')).toContain('That file is not a saved scene.');
+	// Answered by another file, it goes
+	const [again] = await Promise.all([host.waitForEvent('filechooser'), inScenes(host, 'Open a scene file')]);
+	await again.setFiles({ name: 'docks.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"dimm-city-scene","elements":[]}') });
+	await expect(host.locator('.dcg-toast--error')).toHaveCount(0);
 });
 
 test('an error toast does not follow the person off the screen it was shown on', async ({ participant, app }) => {

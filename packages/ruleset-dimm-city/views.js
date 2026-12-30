@@ -75,6 +75,20 @@ export const views = {
 				],
 				actions: [{ action: 'dimm-city/add', label: 'Add card' }]
 			},
+			// Written by hand, at a table whose sheets no site sends
+			{
+				label: 'Add an ability',
+				inputs: [{ name: 'name', label: 'Ability', kind: 'text', max: 100 }, ...VALUES.map((v) => ({ name: v.field, label: `${v.label} cost`, kind: 'whole' }))],
+				actions: [{ action: 'dimm-city/write', label: 'Add ability', fixed: { kind: 'ability' }, input: Object.fromEntries(VALUES.map((v) => [v.field, `cost.${v.field}`])) }]
+			},
+			{
+				label: 'Add gear or an aug',
+				inputs: [
+					{ name: 'kind', label: 'Add as', kind: 'choice', options: [{ value: 'gear', label: 'Gear' }, { value: 'aug', label: 'Aug' }] },
+					{ name: 'name', label: 'Name', kind: 'text', max: 100 }
+				],
+				actions: [{ action: 'dimm-city/write', label: 'Add' }]
+			},
 			{
 				label: 'Add an effect',
 				inputs: [{ name: 'ref', label: 'Effect', kind: 'text', max: 200 }],

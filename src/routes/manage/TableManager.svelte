@@ -13,8 +13,8 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
-	/** `name` and `note`: the table's name and its state in words, once it is read, for the page's title. @type {{ room: string, role: 'operator'|'host', name?: string, note?: string, onleft?: () => void, onexpired?: () => void }} */
-	let { room, role, name = $bindable(''), note = $bindable(''), onleft, onexpired } = $props();
+	/** `name`, `note` and `kept`: the table's name, its state in words, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, note?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
+	let { room, role, name = $bindable(''), note = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
 	const operator = $derived(role === 'operator');
 
 	/** @type {any} */
@@ -42,8 +42,6 @@
 	let renaming = $state('');
 	let newName = $state('');
 	let renameError = $state('');
-	/** Whether the details of the session's record are open. */
-	let recordOpen = $state(false);
 
 	const LOG_PAGE = 20;
 	/** What was said and rolled at the table, as this caller may see it (`GET …/events`), newest first. @type {any[]} */
@@ -53,12 +51,8 @@
 
 	/** @type {any} */
 	let record = $state(null);
-	/** @type {any[]} */
-	let operations = $state([]);
 	/** The command under way, '' for none: a second press does nothing. */
 	let busy = $state('');
-
-	const PAGE = 100;
 
 	async function load() {
 		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}`);
@@ -71,8 +65,8 @@
 		view = answer;
 		name = answer.name;
 		note = stateWords(answer);
+		kept = answer.kept;
 		record = null;
-		operations = [];
 		// A closed table is its name, its state and the close's receipt, nothing more: there is nothing else to read.
 		if (answer.state === 'closed') return;
 		readSettings(answer);
@@ -116,7 +110,7 @@
 		await readEvents();
 	}
 
-	/** The table's log, read whole: it holds the last hundred messages and fifty rolls. */
+	/** The table's log, read whole: it holds the last hundred lines of the chat and fifty rolls. */
 	async function readEvents() {
 		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}/events`);
 		logFailed = !answer.ok;
@@ -265,20 +259,6 @@
 		document.querySelector('[data-links]')?.scrollIntoView({ block: 'nearest' });
 	}
 
-	/** @param {string} line */
-	const parse = (line) => JSON.parse(line);
-
-	async function readOperations() {
-		if (busy) return;
-		busy = 'operations';
-		error = notice = '';
-		const after = operations.length ? operations[operations.length - 1].n : 0;
-		const answer = await readText(`${base}/sittings/${view.sitting}/record/operations?after=${after}&limit=${PAGE}`);
-		if (answer.ok) operations = [...operations, ...answer.text.split('\n').filter(Boolean).map(parse)];
-		else error = 'The record could not be read. Try again.';
-		busy = '';
-	}
-
 	async function download() {
 		const answer = await readText(`${base}/export?sitting=${encodeURIComponent(view.sitting)}`);
 		if (!answer.ok) {
@@ -300,8 +280,6 @@
 	const canSeat = $derived(sitting === 'active');
 	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
 	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
-	/** @param {any} actor */
-	const who = (actor) => actor?.seat ?? actor?.caller ?? '';
 </script>
 
 <Ask bind:this={ask} />
@@ -404,15 +382,16 @@
 
 			<Card title="Log" headingLevel={2}>
 				{#if logFailed}<Notice tone="danger" role="alert">The log could not be loaded.</Notice>
-				{:else if !events.length}<p>Nothing has been said or rolled yet.</p>{/if}
+				{:else if !events.length}<p>Nothing has happened yet.</p>{/if}
 				{#if events.length}
 					<ol class="lines" aria-label="Log, newest first">
 						{#each events.slice(0, eventsShown) as event (event.id)}
 							<li>
 								<!-- A roll as the table tells it -->
 								{#if event.type === 'roll'}<span>{rollText(rollParts({ ...event.data, playerName: event.name }))}</span>
+								{:else if event.type === 'note'}<span>{event.data.sheet ? event.data.text : `${event.name} ${event.data.text}`}</span>
 								{:else}<span><strong>{event.name}</strong> {event.data.text}</span>{/if}
-								<small>{when(event.at)}{event.data.to ? ', private' : ''}</small>
+								<small>{when(event.at)}{event.data.sheet ? `, by ${event.name}` : ''}{event.data.to ? ', private' : ''}</small>
 							</li>
 						{/each}
 					</ol>
@@ -448,28 +427,7 @@
 					<div class="do">
 						{#if record.state !== 'acknowledged'}<Button variant="outline" {...click(download)}>Download the session</Button>{/if}
 						{#if record.state === 'ended'}<Button variant="outline" busy={busy === 'ack'} {...click(acknowledge)}>Mark as read</Button>{/if}
-						<Button variant="outline" aria-expanded={recordOpen} {...click(() => (recordOpen = !recordOpen))}>Details</Button>
 					</div>
-					{#if recordOpen}
-						<dl class="facts">
-							<div><dt>Operations</dt><dd>{record.count}</dd></div>
-							<div><dt>Digest</dt><dd><code>{record.digest}</code></dd></div>
-						</dl>
-						{#if operations.length}
-							<ol class="lines" aria-label="Operations">
-								{#each operations as line (line.n)}
-									<li value={line.n}>
-										<span><strong>{line.type}</strong>{line.target ? ` ${line.target}` : ''}</span>
-										<small>{[when(line.at), who(line.actor)].filter(Boolean).join(', ')}</small>
-										<code>{JSON.stringify(line.data)}</code>
-									</li>
-								{/each}
-							</ol>
-						{/if}
-						{#if record.state !== 'acknowledged' && operations.length < record.count}
-							<ButtonRow><Button variant="outline" busy={busy === 'operations'} {...click(readOperations)}>{operations.length ? 'Show more operations' : 'Show the operations'}</Button></ButtonRow>
-						{/if}
-					{/if}
 				</Card>
 			{/if}
 		{/if}
@@ -536,10 +494,5 @@
 	}
 	.settings > :global(button) {
 		grid-column: 1 / -1;
-	}
-	.facts {
-		display: grid;
-		gap: var(--dc-space-sm);
-		overflow-wrap: anywhere;
 	}
 </style>

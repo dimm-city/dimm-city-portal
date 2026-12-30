@@ -113,6 +113,10 @@
 		padding: var(--dc-space-sm) var(--dc-space-md);
 		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
 	}
+	/* A row's menu under the panel's Close, its dots by the panel's edge like a fold's arrow */
+	.body :global([data-dc='menu']) {
+		margin-inline-end: calc(var(--dc-space-xs) - var(--dc-space-md));
+	}
 	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
 	.body :global(.dcg-fold__meta) {
 		font: var(--dc-type-small);

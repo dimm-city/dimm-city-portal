@@ -337,3 +337,60 @@ test('a scene file keeps the map with its squares, and the tokens', async ({ par
 	await expect.poll(() => token(host, 'Goblin')).not.toBeNull();
 	expect((await tokenInfo(host)).images.filter((i) => i.label === 'Token: Ari').length).toBeLessThan(2);
 });
+
+test('a press points and a drag measures in squares of the map, for everyone at the table, and neither stays', async ({ participant, app }) => {
+	const { host, ari } = await table(participant, app, 10);
+	const before = await order(host);
+	const marks = (page) => page.locator('.portal-points span');
+	const map = await mapOn(host);
+	const side = map.w / 10;
+	/** The middle of a square of the map, on a page's screen, and a little off it. */
+	const square = (page, x, y, off = 0) => onScreen(page, [map.x + (x + 0.5 + off) * side, map.y + (y + 0.5 + off) * side]);
+
+	// The player's: from anywhere in a square to anywhere in another
+	await barButton(ari, 'Point and measure').click();
+	await expect(ari.getByText('Press to point, or drag to measure.')).toBeVisible();
+	const [from, to] = [await square(ari, 1, 1, 0.3), await square(ari, 4, 5, -0.3)];
+	await ari.mouse.move(...from);
+	await ari.mouse.down();
+	await ari.mouse.move(...to, { steps: 5 });
+	await expect(marks(ari)).toHaveText('5 squares');
+	await expect(marks(host)).toHaveCount(0);
+	await ari.mouse.up();
+	await expect(marks(host)).toHaveText('Ari, 5 squares');
+	// The line is on the same squares there, whatever each page looks at
+	const line = await host.locator('.portal-points line').last().evaluate((l) => {
+		const { x, y } = l.ownerSVGElement.getBoundingClientRect();
+		return [x + +l.getAttribute('x1'), y + +l.getAttribute('y1'), x + +l.getAttribute('x2'), y + +l.getAttribute('y2')];
+	});
+	const expected = [...(await square(host, 1, 1)), ...(await square(host, 4, 5))];
+	line.forEach((v, i) => expect(Math.abs(v - expected[i])).toBeLessThan(1.5));
+
+	// The host points at a square: no distance. Both go by themselves
+	await chooseTool(host, 'Point and measure');
+	await host.mouse.click(...(await square(host, 2, 2)));
+	await expect(marks(ari).last()).toHaveText('Dana');
+	await expect(marks(ari)).toHaveCount(0, { timeout: 10_000 });
+	expect(await order(host)).toEqual(before);
+	expect(await order(ari)).toEqual(before);
+
+	// The tool put down, the player's drag moves their view again
+	await barButton(ari, 'Point and measure').click();
+	await expect(barButton(ari, 'Point and measure')).toHaveAttribute('aria-pressed', 'false');
+	const view = await onScreen(ari, [0, 0]);
+	await drag(ari, [await square(ari, 6, 2), await square(ari, 7, 3)]);
+	await expect.poll(() => onScreen(ari, [0, 0])).not.toEqual(view);
+	await expect(marks(host)).toHaveCount(0);
+});
+
+test('a place outside the view is marked at its edge, with the way to it', async ({ participant, app }) => {
+	const { host, ari } = await table(participant, app, 10);
+	const map = await mapOn(host);
+	for (let i = 0; i < 6; i++) await ari.getByRole('button', { name: 'Zoom in' }).click();
+	await chooseTool(host, 'Point and measure');
+	await host.mouse.click(...(await onScreen(host, [map.x + map.w - 20, map.y + map.h / 2])));
+	await expect(ari.locator('.portal-points span')).toHaveText('Dana \u2192');
+	const { box, edge } = await ari.locator('.portal-points i').evaluate((i) => ({ box: i.getBoundingClientRect().right, edge: i.closest('.portal-points').getBoundingClientRect().right }));
+	expect(edge - box).toBeGreaterThan(0);
+	expect(edge - box).toBeLessThan(40);
+});

@@ -9,6 +9,9 @@
  *     give?: ({ data, gift, entryId }) => ({ data }) | ({ error, status? }),
  *     views?: { participation: { ... } } }
  *
+ * `who` may take an action; `browser`, when it is there, who may at a table opened in the browser, whose sheets its own people
+ * write (no site sends them): an action only for those has an empty `who`.
+ *
  * An action that declares `gifts: true` is also given the sitting's prepared `gifts`, and `op` (the operation's id) always. It may answer
  * `{ result, data }`: `data` is then the participation's sheet data after the action (the Portal checks only its size), the same
  * as a Give leaves it. An action without `data` leaves the sheet as it is.
@@ -46,7 +49,7 @@ export const titleOf = (set) => set.title ?? set.name;
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], browser?: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -61,7 +64,8 @@ export function installRuleSets(list) {
 		const actions = set.actions;
 		if (!actions || typeof actions !== 'object') throw bad(`${pinKey(set)} needs actions`);
 		for (const [name, a] of Object.entries(actions)) {
-			if (!a || typeof a.act !== 'function' || !Array.isArray(a.who) || a.who.length < 1 || a.who.some((/** @type {string} */ w) => !WHO.includes(w)) || (a.roll !== undefined && typeof a.roll !== 'function')) {
+			const roles = (/** @type {unknown} */ who, least = 1) => Array.isArray(who) && who.length >= least && who.every((w) => WHO.includes(w));
+			if (!a || typeof a.act !== 'function' || !roles(a.who, a.browser ? 0 : 1) || (a.browser !== undefined && !roles(a.browser)) || (a.roll !== undefined && typeof a.roll !== 'function')) {
 				throw bad(`${pinKey(set)}: action ${name} needs who (owner and/or host) and act`);
 			}
 		}
@@ -200,9 +204,12 @@ export function newestPin(sets, name) {
 	return found ? { name: found.name, version: found.version } : null;
 }
 
-/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
-export const ruleSetFor = (set) =>
-	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
+/** Who may take an action at a table: `api`, one opened over the API, or one opened in the browser. @param {{ who: string[], browser?: string[] }} action @param {boolean} api */
+export const whoMay = (action, api) => (api ? action.who : (action.browser ?? action.who));
+
+/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set @param {boolean} api */
+export const ruleSetFor = (set, api) =>
+	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, whoMay(a, api)])) } : null;
 
 /** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
 const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;

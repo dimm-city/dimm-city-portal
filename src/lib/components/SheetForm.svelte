@@ -3,9 +3,10 @@
 	// with the library's controls, a choice of its actions when it has more than one, and the button that sends. What it sends is
 	// `commandOf`'s, so the record line is the action's as it always was. It knows no game word. The panel's `main` form has the filled
 	// button; the others are outlined.
-	import { Button, Field, PickOne } from '@dimm-city/ui';
+	import { Button, ButtonRow, Field, PickOne } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import { click } from './attach.js';
 	import { commandOf, offeredOf, rangeOf } from './participationView.js';
 
 	/**
@@ -14,14 +15,16 @@
 	 *   options?: Record<string, { value: string, label: string }[]>,
 	 *   gifts?: { id: string, data: unknown }[],
 	 *   send: (command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string, field?: string }>,
-	 *   main?: boolean
-	 * }}
+	 *   main?: boolean,
+	 *   start?: Record<string, string>,
+	 *   cancel?: () => void
+	 * }} - `start`: what its inputs hold at first, by name; `cancel`: closes a form that was opened with a press
 	 */
-	let { form, options = {}, gifts = [], send, main = false } = $props();
+	let { form, options = {}, gifts = [], send, main = false, start = {}, cancel } = $props();
 
 	const uid = $props.id();
 	/** What was typed or chosen, by input name. @type {Record<string, string>} */
-	let typed = $state({});
+	let typed = $state(untrack(() => ({ ...start })));
 	/** The words for each input the Portal can tell is wrong, by input name. @type {Record<string, string>} */
 	let errors = $state({});
 	/** The action's own refusal that names no input, said in the form. */
@@ -115,7 +118,10 @@
 			</div>
 		{/if}
 	{/each}
-	<Button type="submit" variant={main ? 'primary' : 'outline'} {busy}>{chosenAction.label}</Button>
+	<ButtonRow>
+		<Button type="submit" variant={main ? 'primary' : 'outline'} {busy}>{chosenAction.label}</Button>
+		{#if cancel}<Button variant="outline" {...click(cancel)}>Cancel</Button>{/if}
+	</ButtonRow>
 	{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}
 </form>
 
@@ -136,9 +142,6 @@
 	/* The library takes nearly all of a narrow field's inner space away, for large text on a phone */
 	.number :global(.dc-field__host) {
 		--dc-field-padding-inline: var(--dc-space-sm);
-	}
-	form > :global(button) {
-		justify-self: start;
 	}
 	p {
 		margin: 0;

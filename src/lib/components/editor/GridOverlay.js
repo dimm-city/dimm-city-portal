@@ -1,7 +1,7 @@
-import { EditorEventType, Rect2, Vec2, Viewport } from 'js-draw';
+import { EditorEventType, Rect2, Vec2 } from 'js-draw';
+import { GRID } from './squares.js';
 
-/** Size of a grid cell in canvas units (the same as js-draw's own grid) on a board with no map, and its line. */
-const CELL = Viewport.getGridSize(2);
+/** The line of the grid on a board with no map. */
 const LINE = 'rgba(135, 135, 135, 0.14)';
 /** A map's squares, on whatever picture. */
 const MAP_LINE = 'rgba(135, 135, 135, 0.65)';
@@ -45,7 +45,7 @@ export function addGridOverlay(editor, getMap) {
 		// What the grid covers, in the units it is drawn in, and how they come to the screen
 		const box = map ? new Rect2(0, 0, map.image.image.width, map.image.image.height) : viewport.visibleRect;
 		const matrix = map ? viewport.transform.rightMul(map.image.transform) : viewport.transform;
-		const cell = map ? (across ? box.w / across : 0) : CELL;
+		const cell = map ? (across ? box.w / across : 0) : GRID;
 		const scale = matrix.transformVec3(Vec2.unitX).magnitude();
 		clip.style.left = canvas.offsetLeft + 'px';
 		clip.style.top = canvas.offsetTop + 'px';

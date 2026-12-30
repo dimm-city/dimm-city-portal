@@ -62,7 +62,7 @@ const nameTaken = (session, name) => {
 export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
 	const { sessions } = tables;
 	const { inOrder, store, metaOf, trackWriter, writers } = writing;
-	const { bind, unbind, broadcastPlayers } = sockets;
+	const { bind, unbind, broadcastPlayers, note } = sockets;
 	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
 	/** @type {Map<string, Bucket>} */
 	const createBuckets = new Map();
@@ -225,11 +225,13 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 					if (!user && nameTaken(session, playerName)) return sendError(NAME_TAKEN, { field: 'name' });
+					const line = note(session, player, 'joined the table.');
 					return store(
 						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] }), false),
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player], ...line.change }), false),
 						() => {
 							session.players.set(player.id, player);
+							line.tell();
 							if (socket.connected && !socket.data.sessionId) announce(player, secret);
 						},
 						() => sendError('You could not be seated. Try again in a moment.')

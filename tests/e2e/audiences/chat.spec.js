@@ -18,13 +18,10 @@ const TEXT = "don't <b>x</b> & more";
 const chatButton = (page) => page.getByRole('button', { name: /^Chat(, \d+ unread)?$/ });
 const textbox = (page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const log = (page) => page.getByRole('log', { name: 'Chat messages' });
-const unread = (page) => page.locator('.bar .unread');
-/** Whether the dot of the unread mark is painted (the class alone is not the mark). */
-const dotPainted = (page) =>
-	unread(page).evaluate((el) => {
-		const after = getComputedStyle(el, '::after');
-		return after.content !== 'none' && parseFloat(after.width) > 0 && after.backgroundColor !== 'rgba(0, 0, 0, 0)';
-	});
+/** How much came in while the chat was closed, on its button in the bar. */
+const unread = (page) => page.locator('.bar').getByRole('button', { name: /^Chat, \d+ unread$/ }).locator('.count');
+/** What people said, as a page has it: without the hub's own lines of who joined. */
+const said = (page) => inApp(page, ({ m, g }) => g(m.chatMessages).filter((x) => !x.note).map((x) => x.text));
 
 async function openChat(page) {
 	await chatButton(page).click();
@@ -46,12 +43,12 @@ test('a message shows on every client exactly as typed, as text', { tag: '@smoke
 
 	await say(ari, TEXT);
 	for (const page of [host, ari]) {
-		await expect(log(page).getByRole('listitem')).toHaveCount(1);
-		await expect(log(page).getByRole('listitem')).toContainText('Ari');
+		// Under the line that Ari joined
+		await expect(log(page).getByRole('listitem')).toHaveText([/^Ari joined the table\./, /^Ari\s/]);
 		await expect(log(page).locator('p')).toHaveText([TEXT]);
 		// Text, not markup: nothing was made out of the tags, and nothing was escaped twice.
 		await expect(log(page).locator('b')).toHaveCount(0);
-		expect(await inApp(page, ({ m, g }) => g(m.chatMessages).map((x) => x.text))).toEqual([TEXT]);
+		expect(await said(page)).toEqual([TEXT]);
 	}
 	// Sending clears the box and the box keeps focus, whether Enter or the Send button was used.
 	await expect(textbox(ari)).toHaveValue('');
@@ -81,7 +78,7 @@ test('a message the hub refuses stays in the box to send again', async ({ partic
 	await expect(textbox(host)).toHaveAccessibleDescription(/Too many requests/);
 	expect(await toasts(host)).toEqual([]);
 	await expect(log(host).locator('p')).not.toContainText([`line ${n}`]);
-	await expect(log(host).getByRole('listitem')).toHaveCount(n);
+	await expect(log(host).locator('p')).toHaveCount(n);
 });
 
 test('a late joiner and a reloading player see what was said before', async ({ participant, app }) => {
@@ -92,7 +89,7 @@ test('a late joiner and a reloading player see what was said before', async ({ p
 	await openChat(host);
 	await say(host, 'first');
 	await say(host, TEXT);
-	await expect(log(host).getByRole('listitem')).toHaveCount(2);
+	await expect(log(host).locator('p')).toHaveCount(2);
 
 	const cy = await participant('cy');
 	await joinSession(cy, app.url, id, 'Cy');
@@ -103,7 +100,7 @@ test('a late joiner and a reloading player see what was said before', async ({ p
 	await ari.reload();
 	await expect(ari.locator('.imageEditorContainer')).toBeVisible();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
-	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.chatMessages).length)).toBe(2);
+	await expect.poll(async () => (await said(ari)).length).toBe(2);
 	await expect(unread(ari)).toHaveCount(0);
 	await openChat(ari);
 	await expect(log(ari).locator('p')).toHaveText(['first', TEXT]);
@@ -126,7 +123,7 @@ test('a message that arrives while the panel is closed marks the button until it
 	await say(host, 'hello');
 	await expect(unread(ari)).toHaveCount(1);
 	await expect(unread(host)).toHaveCount(0);
-	expect(await dotPainted(ari)).toBe(true);
+	await expect(unread(ari)).toHaveText('1');
 	// Assistive technology is told too, and only while there is something unread.
 	await expect(chatButton(ari)).toHaveAccessibleName('Chat, 1 unread');
 	await expect(chatButton(host)).toHaveAccessibleName('Chat');
@@ -151,7 +148,7 @@ test('messages sent while a player was disconnected mark the button when the sea
 	await joinSession(ari, app.url, id, 'Ari');
 	await openChat(host);
 	await say(host, 'before');
-	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.chatMessages).length)).toBe(1);
+	await expect.poll(async () => (await said(ari)).length).toBe(1);
 	await expect(unread(ari)).toHaveCount(1);
 	await openChat(ari);
 	await ari.getByRole('button', { name: 'Close chat' }).click();
@@ -178,7 +175,7 @@ test('after a private message, what came while the seat was away is still counte
 	const ariId = await inApp(ari, ({ m, g }) => g(m.player).id);
 	// The last message Ari has is a private one: its id is an opaque string, not a number.
 	await inApp(host, ({ m }, to) => m.socket.emit('sendChat', { op: crypto.randomUUID(), text: 'just you', to: [to] }), ariId);
-	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.chatMessages).length)).toBe(1);
+	await expect.poll(async () => (await said(ari)).length).toBe(1);
 	await openChat(ari);
 	await ari.getByRole('button', { name: 'Close chat' }).click();
 	await expect(unread(ari)).toHaveCount(0);
@@ -245,7 +242,7 @@ test('a message to one person reaches them and nobody else, says so on both side
 	await to(host).selectOption({ label: 'Everyone' });
 	await say(host, 'Roll for initiative.');
 	await expect(log(bo).locator('p')).toHaveText(['Roll for initiative.']);
-	expect(await inApp(bo, ({ m, g }) => g(m.chatMessages).length)).toBe(1);
+	expect(await said(bo)).toEqual(['Roll for initiative.']);
 
 	await to(host).selectOption({ label: 'Bo only' });
 	await textbox(host).fill('A word with you.');
@@ -385,7 +382,6 @@ test('a message while the panel is closed is announced, as text, and only then',
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	const live = (page) => page.locator('.editor-container > [aria-live="polite"]');
-	const said = (page) => inApp(page, ({ m, g }) => g(m.chatMessages).length);
 	await expect(live(ari)).toHaveCount(1);
 	await expect(live(ari)).toHaveText('');
 
@@ -414,9 +410,9 @@ test('a message while the panel is closed is announced, as text, and only then',
 
 	// The page's own message, sent while the panel is closed, is not announced.
 	await ari.getByRole('button', { name: 'Close chat' }).click();
-	const before = await said(ari);
+	const before = (await said(ari)).length;
 	await inApp(ari, ({ m }) => m.sendChat('mine'));
-	await expect.poll(() => said(ari)).toBe(before + 1);
+	await expect.poll(async () => (await said(ari)).length).toBe(before + 1);
 	await expect(live(ari)).toHaveText('');
 });
 
@@ -466,4 +462,45 @@ test('on a phone the chat opened over an open Characters panel can be typed in a
 	await page.getByRole('button', { name: 'Close chat' }).click({ timeout: 5000 });
 	await expect(textbox(page)).toBeHidden();
 	await expect(page.locator('.tab-bar').getByRole('button', { name: 'Characters' })).toBeVisible();
+});
+
+test('an address is a link, a message can be taken back, and its writer sees when it gets long', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await openChat(host);
+	await openChat(ari);
+	await say(host, 'Read https://example.test/map?x=1, then (http://example.test/b).');
+	const links = log(ari).getByRole('link');
+	await expect(links).toHaveText(['https://example.test/map?x=1', 'http://example.test/b']);
+	await expect(links.first()).toHaveAttribute('target', '_blank');
+	await expect(links.first()).toHaveAttribute('rel', 'noopener noreferrer');
+	await say(ari, 'javascript:alert(1)');
+	await expect(log(ari).locator('p')).toHaveCount(2);
+	await expect(links).toHaveCount(2);
+
+	// Its writer or the host, for everyone; not what the hub noted, and a player not what others wrote
+	await expect(log(ari).getByRole('button')).toHaveCount(1);
+	await expect(log(host).getByRole('button')).toHaveCount(2);
+	await log(ari).getByRole('button', { name: 'Delete message from Ari' }).click();
+	for (const page of [host, ari]) await expect(log(page).locator('p')).toHaveCount(1);
+	await log(host).getByRole('button', { name: 'Delete message from Dana' }).click();
+	for (const page of [host, ari]) await expect(log(page).getByRole('listitem')).toHaveText([/^Ari joined the table\./]);
+
+	await textbox(ari).fill('x'.repeat(399));
+	await expect(textbox(ari)).not.toHaveAccessibleDescription(/left/);
+	await textbox(ari).fill('x'.repeat(499));
+	await expect(textbox(ari)).toHaveAccessibleDescription('1 character left.');
+});
+
+test('a roll someone else makes is news in the chat; one’s own is not', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	await inApp(ari, ({ m }) => m.socket.emit('requestDiceRoll', { expression: '1d6' }));
+	await expect(unread(host)).toHaveText('1', { timeout: 45_000 });
+	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.diceRolls).length), { timeout: 45_000 }).toBe(1);
+	await expect(unread(ari)).toHaveCount(0);
 });

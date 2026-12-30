@@ -10,6 +10,7 @@ import {
 	createSession,
 	joinSession,
 	received,
+	said,
 	settle,
 	once,
 	emitAck,
@@ -1276,7 +1277,7 @@ describe('authenticate: guests', () => {
 					c.emit('sendChat', { op: crypto.randomUUID(), text: 'I am Bo' });
 					await settle(200);
 					assert.equal(posted.ok, false, 'a guest connection acted as the seat of the user');
-					assert.deepEqual(received(ada, 'chatMessage').map((a) => a[0].text), ['said while Bo was away']);
+					assert.deepEqual(said(ada).map((m) => m.text), ['said while Bo was away']);
 				}
 			} finally {
 				c.close();

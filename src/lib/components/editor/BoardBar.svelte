@@ -26,7 +26,8 @@
 		{ name: 'pen', label: 'Pen', icon: 'pencil' },
 		{ name: 'eraser', label: 'Eraser', icon: 'eraser' },
 		{ name: 'text', label: 'Text', icon: 'type' },
-		{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' }
+		{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
+		{ name: 'point', label: 'Point and measure', icon: 'rulers' }
 	];
 
 	/** @param {MouseEvent} event @param {import('./tools.js').ToolName} name */
@@ -54,6 +55,7 @@
 		</div>
 	{/if}
 	<div class="end">
+		{#if !$isHost}<BarButton name="Point and measure" icon="rulers" pressed={$tool === 'point'} disabled={$playStopped} onclick={(event) => choose(event, $tool === 'point' ? 'pan' : 'point')} />{/if}
 		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 		<div class="panels"><PanelTabs /></div>
 		<TableMenu />
@@ -114,7 +116,7 @@
 		.panels {
 			display: none;
 		}
-		/* Ten tools in a row, on the narrowest phone and with large text too */
+		/* Every tool in one row, on the narrowest phone and with large text too */
 		.tools {
 			gap: 0;
 			justify-content: space-between;

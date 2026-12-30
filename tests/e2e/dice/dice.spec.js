@@ -666,7 +666,7 @@ test('a secret roll is the host\u2019s alone, and a player\u2019s is theirs and 
 	await secretly(ari);
 	for (const page of [ari, host]) await expect.poll(async () => (await toasts(page)).at(-1)).toMatch(/^Ari rolled 1d20: \d+\. A secret roll\.$/);
 	await openPanel(ari, 'chat');
-	await expect(ari.getByRole('log', { name: 'Chat messages' }).getByRole('listitem')).toHaveCount(1);
+	await expect(ari.getByRole('log', { name: 'Chat messages' }).getByRole('listitem').filter({ hasText: 'rolled' })).toHaveCount(1);
 	expect(await rolls(host)).toBe(2);
 
 	// One for everyone, which comes after them: it is all that Bo has

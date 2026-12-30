@@ -6,9 +6,9 @@
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { owns } from './callers.js';
-import { socketPerson } from './seats.js';
-import { Z_SLOTS } from './limits.js';
-import { viewer, playersView, removedView, seatsTarget, shownSheets } from './views.js';
+import { newOpaqueId, socketPerson } from './seats.js';
+import { MAX_CHAT_MESSAGES, Z_SLOTS } from './limits.js';
+import { feedTime, isForSeat, playersView, removedView, seatsTarget, shownSheets, trimFeed, viewer } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -28,7 +28,7 @@ import { viewer, playersView, removedView, seatsTarget, shownSheets } from './vi
  *   persistMeta: (session: SessionRecord) => void,
  *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void,
  *   tableEnded: (id: string) => void
- * }} deps - `tableEnded`: a browser's table has ended (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
+ * }} deps - `tableEnded`: a browser's table was deleted (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
  */
 export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded }) {
 	/**
@@ -69,6 +69,23 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			const seat = session.players.get(s.data.playerId);
 			if (seat && wanted(seat)) s.emit(event, payload);
 		}
+	}
+
+	/**
+	 * A line the hub puts in the chat itself, of what a seat did (joined, showed a handout, changed a character): `change` is stored with
+	 * the change it tells of, and `tell` sends it once that is done. @param {SessionRecord} session @param {{ id: string, name: string }} by @param {string} text - what they did, to read after their name
+	 * @param {{ to?: string[], sheet?: boolean, chat?: import('./types.js').ChatMessage[] }} [options] - `to`: the seats that may know of it, as a private message's; `sheet`: it is about a character's sheet; `chat`: the feed it is put after
+	 */
+	function note(session, by, text, { to, sheet = false, chat = session.chat } = {}) {
+		const message = { id: to ? newOpaqueId() : session.chatId + 1, playerId: by.id, playerName: by.name, text, at: feedTime(session), ...(to ? { to } : {}), note: sheet ? 'sheet' : 'table' };
+		const change = { chat: trimFeed([...chat, message], MAX_CHAT_MESSAGES, session.players), chatId: to ? session.chatId : session.chatId + 1 };
+		return {
+			change,
+			tell() {
+				Object.assign(session, change);
+				sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+			}
+		};
 	}
 
 	/**
@@ -420,5 +437,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { getUp, watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
+	return { note, getUp, watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

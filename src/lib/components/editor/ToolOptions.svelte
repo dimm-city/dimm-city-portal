@@ -91,7 +91,7 @@
 {#if $playStopped}
 	<!-- Nothing can be drawn or placed -->
 {:else if strip === 'token' && tokens}
-	<div class="options token" role="group" aria-label="Player token">
+	<div class="options players" role="group" aria-label="Player token">
 		<img src={$preview} alt="Your token" />
 		<!-- One token to a player: once it is on the board the button finds it there -->
 		{@render words($player?.tokenComponentId ? 'Select my token' : 'Place my token', () => withToken(() => tokens.placeOrSelect()))}
@@ -160,6 +160,13 @@
 			<BarButton name="How safe is fog?" icon="question-lg" expanded={explained} onclick={() => (explained = !explained)} />
 		</div>
 		{#if explained}<p>Fog only hides the map on screen. A player who knows how can still find what is under it.</p>{/if}
+	</div>
+{:else if $tool === 'point'}
+	<div class="options" class:players={!hostTokens}>
+		<p>
+			Press to point, or drag to measure. Everyone at this scene sees it.
+			{#if $squares && !$squares.across}{hostTokens ? 'Set how many squares across the map is to see distances.' : 'This map has no squares, so no distance is shown.'}{/if}
+		</p>
 	</div>
 {:else if $tool === 'select' && tokens === null && $selection.count}
 	<div class="options" role="group" aria-label="Selection">

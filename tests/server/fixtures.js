@@ -123,6 +123,11 @@ export function received(socket, event) {
 	return /** @type {any} */ (socket).log.filter((e) => e.event === event).map((e) => e.args);
 }
 
+/** What people wrote, of a chat: without the lines the hub puts there itself (who joined, …). @param {any[]} chat @returns {any[]} */
+export const written = (chat) => chat.filter((m) => !m.note);
+/** The messages people wrote that a socket was sent. @param {import('socket.io-client').Socket} socket */
+export const said = (socket) => written(received(socket, 'chatMessage').map(([m]) => m));
+
 /**
  * Wait until `check()` (which may be async) gives a truthy value, and return it; never a fixed time.
  * The cap only stops a test that would otherwise hang.

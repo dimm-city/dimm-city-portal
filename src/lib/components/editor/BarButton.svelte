@@ -3,6 +3,7 @@
 	// reader. `pressed`: the tool in hand, or a choice that is made. `expanded`: what it opens is open. `tab`: the panel it opens.
 	// `swatch`: a colour in place of the icon.
 	import SpriteIcon from '../SpriteIcon.svelte';
+	import UnreadCount from '../UnreadCount.svelte';
 
 	/**
 	 * @type {{
@@ -15,7 +16,6 @@
 
 <button
 	type="button"
-	class:unread={unread > 0}
 	class:colour={swatch}
 	data-tab={tab}
 	aria-label={unread ? `${name}, ${unread} unread` : name}
@@ -26,6 +26,7 @@
 	{onclick}
 >
 	{#if swatch}<span class="swatch" style:background={swatch}></span>{:else if children}{@render children()}{:else if icon}<SpriteIcon name={icon} />{/if}
+	{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
 	<span class="name" aria-hidden="true">{name}</span>
 </button>
 
@@ -101,14 +102,9 @@
 	button:is([aria-expanded='true'], [aria-pressed='true']) > .name {
 		visibility: hidden;
 	}
-	.unread::after {
-		content: '';
+	.count {
 		position: absolute;
-		inset: 0.5rem 0.5rem auto auto;
-		width: 0.5rem;
-		height: 0.5rem;
-		border-radius: 50%;
-		background: var(--dc-link);
+		inset: 0.25rem 0.25rem auto auto;
 	}
 	@media (forced-colors: active) {
 		.swatch {
@@ -122,9 +118,6 @@
 		button[aria-expanded='true'] {
 			outline: 2px solid Highlight;
 			outline-offset: -2px;
-		}
-		.unread::after {
-			background: Highlight;
 		}
 	}
 </style>

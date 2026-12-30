@@ -15,14 +15,14 @@ import { canvasSelector } from '../helpers/selectors.js';
 
 // The table's bar and its panels, on a wide window and on a phone.
 
-const TOOLS = ['Select', 'Pan', 'Pen', 'Eraser', 'Text', 'Fog of war', 'Add a picture', 'Undo'];
+const TOOLS = ['Select', 'Pan', 'Pen', 'Eraser', 'Text', 'Fog of war', 'Point and measure', 'Add a token', 'Add a picture', 'Undo', 'Redo'];
 /** A tab of the phone's bar. */
 const tab = (page, name) => page.getByRole('group', { name: 'Panels' }).getByRole('button', { name, exact: true });
 const panel = (page, name) => page.getByRole('region', { name, exact: true });
 /** On how many lines these stand: how many heights their middles are at. */
 const lines = (buttons) => Promise.all(buttons.map(async (b) => b.boundingBox())).then((boxes) => new Set(boxes.map((b) => Math.round((b.y + b.height / 2) / 4))).size);
 
-test('on a wide window the bar is one line: the scene, the tools, the panels and the Table menu; a player has no tools', async ({ participant, app }) => {
+test('on a wide window the bar is one line: the scene, the tools, the panels and the Table menu; a player has one tool, pointing', async ({ participant, app }) => {
 	const host = await participant('host', { viewport: { width: 1280, height: 800 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ends = ['Dice', 'Handouts', 'Chat', 'Players', 'Table'];
@@ -39,8 +39,8 @@ test('on a wide window the bar is one line: the scene, the tools, the panels and
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect(ari.locator('.bar')).toContainText('Friday Game');
 	await expect(ari.getByRole('toolbar')).toHaveCount(0);
-	await expect(ari.locator('.bar').getByRole('button')).toHaveCount(5);
-	for (const name of ['Player token', 'Dice', 'Chat', 'Players', 'Table']) await expect(barButton(ari, name)).toBeVisible();
+	await expect(ari.locator('.bar').getByRole('button')).toHaveCount(6);
+	for (const name of ['Point and measure', 'Player token', 'Dice', 'Chat', 'Players', 'Table']) await expect(barButton(ari, name)).toBeVisible();
 	await barButton(ari, 'Table').click();
 	await expect(ari.getByRole('menuitem')).toHaveText(['Leave table']);
 });
@@ -219,7 +219,7 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await expect(d20).toBeHidden();
 	await expect(tab(host, 'Dice')).toBeFocused();
 
-	// What the host shows a player opens for them, and a message that came in is marked on the tab
+	// What the host shows a player opens for them, and what came in the chat is counted on the tab
 	await tab(host, 'Handouts').click();
 	await shown.Handouts.click();
 	await host.getByLabel('Title', { exact: true }).fill('A letter');
@@ -231,7 +231,8 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await tab(host, 'Chat').click();
 	await shown.Chat.fill('hello');
 	await shown.Chat.press('Enter');
-	await expect(ari.getByRole('button', { name: 'Chat, 1 unread' })).toBeVisible();
+	// The host's roll and their message
+	await expect(ari.getByRole('button', { name: 'Chat, 2 unread' })).toBeVisible();
 
 	// Wider, there are no tabs: the panel stands beside the board, as it was left
 	await ari.setViewportSize({ width: 1024, height: 768 });

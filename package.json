@@ -46,8 +46,7 @@
 		"packages/ruleset-dimm-city/index.d.ts",
 		"!packages/**/*.test.js",
 		"static/dice",
-		"static/assets/bootstrap-icons.svg",
-		"static/assets/token.svg"
+		"static/assets/bootstrap-icons.svg"
 	],
 	"peerDependencies": {
 		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",

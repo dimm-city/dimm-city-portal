@@ -26,7 +26,7 @@ export class PickTool extends BaseTool {
 	 * }} options
 	 *   `things`: what can be picked up, the lowest first; `map`: the scene's; `keeps`: a key that does nothing here; `released`: does
 	 *   what the table has in place of js-draw's own for a key that is let go, and says whether it did; `otherwise`: the tool for a press
-	 *   on anything else, for a player, who has no tools to choose from. Without it a thing is picked up only with the selection tool in hand.
+	 *   on anything else, for a player, who needs no tool in hand to move their token. Without it a thing is picked up only with the selection tool in hand.
 	 */
 	constructor(editor, { things, map, keeps = () => false, released = () => false, otherwise }) {
 		super(editor.notifier, 'Pick up');
@@ -69,7 +69,7 @@ export class PickTool extends BaseTool {
 	/** @param {import('js-draw').PointerDownEvt} event */
 	onPointerDown({ current, allPointers }) {
 		const select = this.editor.toolController.getMatchingTools(SelectionTool)[0];
-		if (!select || allPointers.length > 1 || (!this.otherwise && !select.isEnabled())) return false;
+		if (!select || allPointers.length > 1 || !(select.isEnabled() || this.otherwise?.isEnabled())) return false;
 		const { inside, handle } = this.#frameAt(select.getSelection(), current.screenPos);
 		if (handle) return false;
 		const reach = this.editor.viewport.getSizeOfPixelOnCanvas() * NEAR;

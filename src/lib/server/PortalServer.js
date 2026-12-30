@@ -12,7 +12,7 @@ export { CONTRACT } from './limits.js';
 import { addressBlocked, addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { importLimit } from './roomExport.js';
-import { installRuleSets, pinKey, titleOf } from './rulesets.js';
+import { installRuleSets, newestPin, pinKey, titleOf } from './rulesets.js';
 import { authorize, ID_PATTERN } from './callers.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
@@ -68,8 +68,14 @@ export function createPortalServer(io, options = {}) {
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 	/** The rule sets this Portal has, by `name@version`: a table chooses one by name, a sitting pins it at Start and keeps it. */
 	const ruleSets = installRuleSets(options.ruleSets);
-	/** The rule set a table's sitting is pinned to, when this Portal has it. @param {SessionRecord} session */
-	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
+	/**
+	 * The rule set a table's sitting is pinned to, when this Portal has it. A table opened in the browser keeps no record to check and its
+	 * one sitting never ends: it goes on with the version this Portal has now. @param {SessionRecord} session
+	 */
+	const ruleSetOf = ({ ruleset, api }) => {
+		const pin = ruleset && !api ? newestPin(ruleSets, ruleset.name) : ruleset;
+		return pin ? ruleSets.get(pinKey(pin)) : undefined;
+	};
 	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
 	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
 	/** What belongs to no table (admin.js): made first, since which ids are API tables decides where a table is stored. */
@@ -244,7 +250,7 @@ export function createPortalServer(io, options = {}) {
 	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
-	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
+	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
 

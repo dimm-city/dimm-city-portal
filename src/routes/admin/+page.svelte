@@ -1,6 +1,6 @@
 <script>
 	// The operator's page: every table, the sites that may open tables, and the commands that make or remove them.
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button, ButtonRow, Card, Field } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
@@ -41,9 +41,6 @@
 	let importId = $state('');
 	/** The import's file field. @type {HTMLInputElement|undefined} */
 	let importFile;
-	/** Whether the forms used now and then are open. */
-	let importing = $state(false);
-	let issuing = $state(false);
 	let siteName = $state('');
 	/** The key just issued: shown once. @type {{ name: string, key: string }|null} */
 	let issued = $state(null);
@@ -112,7 +109,9 @@
 		if (await finish(answer, '')) {
 			issued = { name, key: answer.key };
 			siteName = '';
-			issuing = false;
+			await tick();
+			// Over the form: the list may have grown past the window's end
+			document.querySelector('[data-issued]')?.scrollIntoView({ block: 'nearest' });
 		}
 		sending = '';
 	}
@@ -169,14 +168,11 @@
 		</Card>
 
 		<Card title="Import a table" headingLevel={2}>
-			<ButtonRow><Button variant="outline" aria-expanded={importing} {...click(() => (importing = !importing))}>Import a file</Button></ButtonRow>
-			{#if importing}
-				<form onsubmit={importTable}>
-					<Field label="Exported table file" type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
-					<Field label="Table ID" aria-label="Table ID for the import" hint="Letters, digits, - and _, up to 64." pattern={ID} maxlength={64} autocomplete="off" bind:value={importId} required />
-					<Button type="submit" busy={sending === 'import'}>{sending === 'import' ? 'Importing…' : 'Import the table'}</Button>
-				</form>
-			{/if}
+			<form onsubmit={importTable}>
+				<Field label="Exported table file" type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
+				<Field label="Table ID" aria-label="Table ID for the import" hint="Letters, digits, - and _, up to 64." pattern={ID} maxlength={64} autocomplete="off" bind:value={importId} required />
+				<Button type="submit" variant="outline" busy={sending === 'import'}>{sending === 'import' ? 'Importing…' : 'Import the table'}</Button>
+			</form>
 		</Card>
 
 		<Card title="Sites" headingLevel={2}>
@@ -201,13 +197,11 @@
 					<CopyField label="Site key" name="Key for {issued.name}" value={issued.key} action="Copy key" />
 				</div>
 			{/if}
-			<ButtonRow><Button variant="outline" aria-expanded={issuing} {...click(() => (issuing = !issuing))}>Add a site</Button></ButtonRow>
-			{#if issuing}
-				<form onsubmit={issueSite}>
-					<Field label="Site name" hint={nameHint(siteName)} maxlength={NAME_MAX} autocomplete="off" bind:value={siteName} required />
-					<Button type="submit" busy={sending === 'site'}>{sending === 'site' ? 'Making the key…' : 'Make a site key'}</Button>
-				</form>
-			{/if}
+			<form class="one" onsubmit={issueSite}>
+				<Field label="Site name" hint={nameHint(siteName)} maxlength={NAME_MAX} autocomplete="off" bind:value={siteName} required>
+					{#snippet beside()}<Button type="submit" variant="outline" busy={sending === 'site'}>Add site</Button>{/snippet}
+				</Field>
+			</form>
 		</Card>
 
 		<p><a class="link" href="/settings">Sign-in settings</a></p>
@@ -229,6 +223,9 @@
 	}
 	form > :global(button) {
 		grid-column: 1 / -1;
+	}
+	.one {
+		grid-template-columns: minmax(0, 1fr);
 	}
 	/* The new table's fields apart from the list above them */
 	:global(.rows) ~ form {

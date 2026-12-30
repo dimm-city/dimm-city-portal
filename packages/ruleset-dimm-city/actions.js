@@ -5,7 +5,7 @@
 //
 // Only what the design states (docs/contract-design.md, 5a): a card's action costs what its card says (a number, a range
 // the user picks from, or null for use by hand with no debit); the owner may adjust their own spend with a reason, and the
-// host adjusts with a note, each debited once with no approval; the host awards; damage takes HP; nothing takes a value
+// host adjusts with a note, each debited once with no approval; the host awards; damage takes HP, down to 0; nothing takes a value
 // below zero; a `ref` naming a revision other than the sheet's is refused. Which values a spend, an award or an
 // adjustment may name is whatever values the participation has.
 
@@ -98,7 +98,7 @@ export const actions = {
 			const ranged = plain(cost) ? Object.keys(cost).filter((name) => plain(cost[name])) : [];
 			const more = extra(input, (k) => ranged.includes(k));
 			if (more.length) return unasked(more);
-			if (cost === null) return { result: before };
+			if (cost === null) return { result: before, notice: `Used ${found.action.label || 'this'}.` };
 			if (!plain(cost)) return refuse('This action\u2019s cost cannot be read, so it cannot be used here.', 409);
 			/** @type {Record<string, number>} */
 			const debit = {};
@@ -110,7 +110,9 @@ export const actions = {
 					debit[name] = amount;
 				} else return refuse('This action\u2019s cost cannot be read, so it cannot be used here.', 409);
 			}
-			return debited(before, debit, `${found.action.label || 'this'} costs`);
+			const label = found.action.label || 'this';
+			const paid = debited(before, debit, `${label} costs`);
+			return paid.error ? paid : { ...paid, notice: `Used ${label}.` };
 		}
 	},
 	/** The owner pays something other than the card's cost, with a reason: `{ debit, reason }`, one operation, nobody approves it. */
@@ -122,7 +124,8 @@ export const actions = {
 			const more = extra(input, (k) => k === 'debit' || k === 'reason');
 			if (more.length) return unasked(more);
 			if (!said(input?.reason)) return refuse('Say why it costs something else.', 400, 'reason');
-			return debited(before, input.debit, 'the spend is', inDebit);
+			const paid = debited(before, input.debit, 'the spend is', inDebit);
+			return paid.error ? paid : { ...paid, notice: `Used ${found.action.label || 'this'} at another cost. Reason: ${input.reason.trim()}` };
 		}
 	},
 	/** The owner spends from their own values: `{ ap: 3, dreamCredits: 1 }`. */
@@ -130,15 +133,16 @@ export const actions = {
 		who: ['owner'],
 		act: ({ before, input }) => debited(before, input)
 	},
-	/** Damage takes HP: `{ amount }`. */
+	/** Damage takes HP, down to 0: `{ amount }`. */
 	'dimm-city/damage': {
 		who: ['owner', 'host'],
 		act({ before, input }) {
 			const more = extra(input, (k) => k === 'amount');
 			if (more.length) return unasked(more);
 			if (!whole(input?.amount) || input.amount < 1) return refuse('Enter 1 or more.', 400, 'amount');
-			const done = debited(before, { hp: input.amount }, 'the damage is', () => 'amount');
-			return done.error ? done : { ...done, notice: `Took ${input.amount} HP of damage.` };
+			if (!Object.hasOwn(before, 'hp')) return refuse(`This character has no ${word('hp')}.`);
+			const hp = Math.max(0, before.hp - input.amount);
+			return { result: { ...before, hp }, notice: `Took ${input.amount} HP of damage${hp ? '' : ' and is down'}.` };
 		}
 	},
 	/** The host gives values: `{ dreamCredits: 2, note? }`, each a whole amount from 1. */
@@ -175,6 +179,7 @@ export const actions = {
 	 */
 	'dimm-city/add': {
 		who: ['host'],
+		browser: ['owner', 'host'],
 		gifts: true,
 		act({ before, sheet, input, op, gifts }) {
 			const found = sheetChange(sheet, input, true);
@@ -197,9 +202,33 @@ export const actions = {
 			return { result: before, data: { ...sheet.data, [list]: [...entries, entry] }, notice: `${KIND_WORDS[input.kind]} added: ${name}.` };
 		}
 	},
+	/**
+	 * An ability, gear or an aug written by hand, at a table whose sheets no site sends: `{ kind, name, cost? }`. The cost, for an ability
+	 * alone, is what a card's is (`{ ap: 2 }`), and using it takes that; one without costs nothing.
+	 */
+	'dimm-city/write': {
+		who: [],
+		browser: ['owner', 'host'],
+		act({ before, sheet, input, op }) {
+			const kind = input?.kind;
+			const list = ['ability', 'gear', 'aug'].includes(kind) ? LISTS[/** @type {keyof typeof LISTS} */ (kind)] : null;
+			if (!list) return refuse('Choose an ability, gear or an aug.');
+			const more = extra(input, (k) => k === 'kind' || k === 'name' || (k === 'cost' && kind === 'ability'));
+			if (more.length) return unasked(more);
+			if (!said(input.name) || input.name.length > 100) return refuse('Enter a name, up to 100 characters.', 400, 'name');
+			const cost = input.cost ?? {};
+			const wrong = plain(cost) ? Object.keys(cost).find((k) => !Object.hasOwn(before, k) || !whole(cost[k])) : VALUES[0].field;
+			if (wrong) return refuse('Enter a whole number, 0 or more.', 400, `cost.${wrong}`);
+			const name = input.name.trim();
+			const entry = kind === 'ability' ? { abilityId: op, revision: 1, name, actions: [{ actionId: 'use', label: name, cost }] } : { id: op, name };
+			const entries = Array.isArray(sheet?.data?.[list]) ? sheet.data[list] : [];
+			return { result: before, data: { ...sheet?.data, [list]: [...entries, entry] }, notice: `${KIND_WORDS[/** @type {keyof typeof KIND_WORDS} */ (kind)]} added: ${name}.` };
+		}
+	},
 	/** The host takes an ability, an aug, a piece of gear or an effect off the sheet: `{ kind, ref }`, the card's reference or the effect's text; one entry. */
 	'dimm-city/remove': {
 		who: ['host'],
+		browser: ['owner', 'host'],
 		act({ before, sheet, input }) {
 			const found = sheetChange(sheet, input);
 			if (found.error) return found;

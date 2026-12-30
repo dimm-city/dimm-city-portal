@@ -292,7 +292,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 		if (!(await commitMeta(session, change))) return fail(503, 'That change could not be saved. Try again.');
 		Object.assign(session, change);
 		if (change.ruleset !== undefined) for (const q of session.players.values()) q.diceState = '';
-		io.to(session.sessionId).emit('tableChanged', { sessionId: session.sessionId, name: session.name, ruleset: ruleSetFor(session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined) });
+		io.to(session.sessionId).emit('tableChanged', { sessionId: session.sessionId, name: session.name, ruleset: ruleSetFor(session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined, !!session.api) });
 		if (session.api && admin.rooms.has(session.sessionId)) {
 			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
 			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
@@ -385,7 +385,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 		});
 
 	/**
-	 * The seats the host removed (the Players dialog's Remove) in this sitting, from its record's `seat.delete` lines whose actor is
+	 * The seats the host removed (the Players panel's Remove) in this sitting, from its record's `seat.delete` lines whose actor is
 	 * the host, not a site or the operator: for each id, the last incarnation the host removed. A seat that may delete a seat is the
 	 * host's (`callers.js`), and a person is one only as a table's host, as `decideSeat` takes a Remove to be the host's. The lines are
 	 * the record's, so this holds through a restart, a Pause and a Resume. @param {SessionRecord} session

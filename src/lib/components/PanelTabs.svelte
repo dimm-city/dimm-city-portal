@@ -2,8 +2,9 @@
 	// The dice, and the table's panels, one open at a time: icons in the bar, or on a phone tabs with their names at the bottom of the
 	// screen.
 	import { assetUrl } from './assets.js';
-	import { chatUnread, diceOpen, isHost, items, panel, playStopped, ruleSet, targets } from './PortalStore.js';
+	import { apiTable, chatUnread, itemsNew, diceOpen, isHost, items, panel, playStopped, ruleSet, targets } from './PortalStore.js';
 	import BarButton from './editor/BarButton.svelte';
+	import UnreadCount from './UnreadCount.svelte';
 
 	/** `named`: the phone's tabs. @type {{ named?: boolean }} */
 	let { named = false } = $props();
@@ -15,11 +16,13 @@
 		{ name: 'chat', label: 'Chat', icon: 'chat-dots' },
 		{ name: 'players', label: 'Players', icon: 'people' }
 	];
-	const here = $derived(
-		PANELS.filter(({ name }) => (name === 'items' ? $isHost || $items.length : name === 'characters' ? $ruleSet?.views?.participation && $targets.length : true))
-	);
+	/** A table opened in the browser has its characters written there, so the panel is there before the first. */
+	const characters = $derived(!!$ruleSet?.views?.participation && ($targets.length > 0 || !$apiTable));
+	const here = $derived(PANELS.filter(({ name }) => (name === 'items' ? $isHost || $items.length : name === 'characters' ? characters : true)));
 	/** @param {string} name */
 	const press = (name) => (name === 'dice' ? ($diceOpen = !$diceOpen) : ($panel = $panel === name ? '' : name));
+	/** What came in a panel that is not open. @param {string} name */
+	const unreadIn = (name) => (name === 'chat' ? $chatUnread : name === 'items' && $panel !== 'items' ? $itemsNew.length : 0);
 	/** @param {string} name */
 	const isOpen = (name) => (name === 'dice' ? $diceOpen : $panel === name);
 	// A panel that has gone (the last item was taken back) is not left open on nothing
@@ -31,12 +34,11 @@
 {#if named}
 	<div class="tabs" role="group" aria-label="Panels" data-dc-focus-bar>
 		{#each here as { name, label, icon } (name)}
-			{@const unread = name === 'chat' ? $chatUnread : 0}
+			{@const unread = unreadIn(name)}
 			<button
 				type="button"
 				data-tab={name}
 				data-dc-focus
-				class:unread={unread > 0}
 				aria-expanded={isOpen(name)}
 				aria-label={unread ? `${label}, ${unread} unread` : undefined}
 				disabled={name === 'dice' && $playStopped}
@@ -44,6 +46,7 @@
 			>
 				<span class="icon" aria-hidden="true">
 					<svg width="100%" height="100%" fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#{icon}" /></svg>
+					{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
 				</span>
 				<span class="label">{label}</span>
 			</button>
@@ -56,7 +59,7 @@
 			{icon}
 			tab={name}
 			expanded={isOpen(name)}
-			unread={name === 'chat' ? $chatUnread : 0}
+			unread={unreadIn(name)}
 			disabled={name === 'dice' && $playStopped}
 			onclick={() => press(name)}
 		/>
@@ -103,16 +106,10 @@
 		width: 1.25rem;
 		height: 1.25rem;
 	}
-	/* Messages came in while the chat was closed: the toolbar button's dot */
-	.unread .icon::after {
-		content: '';
+	.count {
 		position: absolute;
-		top: -2px;
-		right: -4px;
-		width: 0.6rem;
-		height: 0.6rem;
-		border-radius: 50%;
-		background-color: var(--dc-link);
+		inset-block-start: -0.4rem;
+		inset-inline-start: 60%;
 	}
 	@media (forced-colors: active) {
 		/* These colours show a see-through line too */
@@ -121,9 +118,6 @@
 		}
 		button[aria-expanded='true'] {
 			border-block-start-color: Highlight;
-		}
-		.unread .icon::after {
-			background-color: Highlight;
 		}
 	}
 </style>

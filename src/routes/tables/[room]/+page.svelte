@@ -17,6 +17,8 @@
 	let name = $state('');
 	/** The table's state in words. */
 	let note = $state('');
+	/** Its host link came from who opened it for them. A table opened in this browser is on its front page: signing out would keep nobody out. */
+	let kept = $state(false);
 	let expired = $state(false);
 	let refused = $state(false);
 	/** The host deleted the table. */
@@ -55,14 +57,14 @@
 	<title>{name || 'Your table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={name || 'Your table'} named={!!name} {note} onsignout={access === 'link' ? signOut : undefined}>
+<Shell title={name || 'Your table'} named={!!name} {note} onsignout={access === 'link' && kept ? signOut : undefined}>
 	{#if access === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if gone}
 		<Notice role="status">The table is deleted.</Notice>
 		<ButtonRow><Button variant="outline" href="/">Home</Button></ButtonRow>
 	{:else if access}
-		<TableManager {room} role="host" bind:name bind:note onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />
+		<TableManager {room} role="host" bind:name bind:note bind:kept onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />
 	{:else}
 		{#if refused}<Notice tone="danger" role="alert">This host link doesn’t work for this table. Ask for a new one.</Notice>{/if}
 		{#if expired}<Notice tone="warning" role="status">You were signed out. Open your host link again.</Notice>{/if}

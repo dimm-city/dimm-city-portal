@@ -47,6 +47,8 @@ import { addFogOverlay } from './FogOverlay.js';
 import { allHidden } from './fogAt.js';
 import { FogTool } from './FogTool.js';
 import { PickTool } from './PickTool.js';
+import { addPointOverlay } from './PointOverlay.js';
+import { PointTool } from './PointTool.js';
 import { createBoardControls } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
 import { keepTokensOnTop, mapOf, tableSelections } from './layers.js';
@@ -133,6 +135,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	);
 	const grid = addGridOverlay(_editor, () => mapOf(contents()));
 	const fogLayer = addFogOverlay(_editor, { translucent: isHost, own: () => tokens?.getToken() });
+	const points = addPointOverlay(_editor, () => mapOf(contents()));
 	const stopPictures = onPictureLoaded(() => {
 		_editor.queueRerender();
 		fogLayer.update();
@@ -502,15 +505,18 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// js-draw comes with three pens: the table has one, set in its options
 		_editor.toolController.removeAndDestroyTools(_editor.toolController.getMatchingTools(PenTool).slice(1));
 	}
-	const controls = createBoardControls(_editor, { settings, fogTool, fogLayer, contents, hostTokens });
+	const map = () => mapOf(contents());
+	const pointTool = new PointTool(_editor, { overlay: points, map });
+	pointTool.setEnabled(false);
+	_editor.toolController.addPrimaryTool(pointTool);
+	const controls = createBoardControls(_editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens });
 	// What the host pastes: a picture is one of the table's own, as it is everywhere else
 	if (isHost) _editor.addAndCenterComponents = (components) => controls.put(components.map((comp) => (comp instanceof ImageComponent ? new SafeImageComponent(comp.image) : comp)));
-	// A player has no tools to choose from: their token moves where they drag it, and a drag anywhere else moves their view. No key
+	// A player has no tool for it: their token moves where they drag it, and a drag anywhere else moves their view. No key
 	// takes the token off the board. The host's selection tool picks up what it presses, but for the map
 	const pan = _editor.toolController.getPrimaryTools().find((tool) => tool instanceof PanZoomTool);
 	/** @param {string} name - js-draw's own @param {import('js-draw').KeyPressEvent | import('js-draw').KeyUpEvent} event */
 	const pressed = (name, event) => _editor.shortcuts.matchesShortcut(`jsdraw.tools.${name}`, event);
-	const map = () => mapOf(contents());
 	_editor.toolController.addTool(
 		new PickTool(
 			_editor,
@@ -627,6 +633,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			if (rebuildTimer) clearTimeout(rebuildTimer);
 			grid.remove();
 			fogLayer.remove();
+			points.remove();
 			listeners.forEach((listener) => listener.remove());
 			controls.stop();
 			_editor.remove();

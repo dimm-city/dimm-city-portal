@@ -1,14 +1,17 @@
 <script>
-	// What is said at the table, to everyone or to one person, and what was thrown.
+	// What is said at the table, to everyone or to one person, what was thrown and what happened to its characters.
 	import { tick } from 'svelte';
 	import { Field } from '@dimm-city/ui';
 	import { IconButton } from '@dimm-city/ui/game';
-	import { attach } from './attach.js';
+	import { attach, click } from './attach.js';
+	import { ask } from './confirm.js';
+	import { linked } from './links.js';
+	import { toast } from './toast.js';
 	import SidePanel from './SidePanel.svelte';
 	import SpriteIcon from './SpriteIcon.svelte';
 	import { timeOf } from './time.js';
 	import { rollWords } from './rolls.js';
-	import { chatAnnouncement, chatMessages, chatUnread, connectionStatus, diceRolls, host, panel, playStopped, player, players, sendChat, sittingEnded } from './PortalStore.js';
+	import { chatAnnouncement, chatMessages, chatUnread, connectionStatus, deleteMessage, diceRolls, host, isHost, panel, playStopped, player, players, sendChat, sittingEnded } from './PortalStore.js';
 
 	const MAX_LENGTH = 500;
 
@@ -33,7 +36,10 @@
 	};
 	/** Nothing can be sent now: the table's own notice says why while the connection is out, the hint below while play stands still. */
 	const closed = $derived($connectionStatus !== 'connected' || $playStopped);
-	const waits = $derived($playStopped ? `Messages wait until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.` : undefined);
+	const left = $derived(MAX_LENGTH - text.length);
+	const hint = $derived(
+		$playStopped ? `Messages wait until the session ${$sittingEnded ? 'starts again' : 'is resumed'}.` : left <= 100 ? `${left} ${left === 1 ? 'character' : 'characters'} left.` : undefined
+	);
 
 	// Opening the panel reads what came in while it was closed.
 	$effect(() => {
@@ -46,8 +52,13 @@
 	/** What was said and what was thrown, in the order it came. */
 	const lines = $derived(
 		[
-			...$chatMessages.map((/** @type {any} */ m) => ({ key: m.id, at: m.at, by: m.playerId, name: m.playerName, text: m.text, only: only(m), roll: false })),
-			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), only: only(r), roll: true })).reverse()
+			...$chatMessages.map((/** @type {any} */ m) =>
+				m.note
+					? // What happened at the table reads from who did it; what happened to a character names them after it
+						{ key: m.id, at: m.at, by: m.playerId, name: '', text: m.note === 'sheet' ? m.text : `${m.playerName} ${m.text}`, only: [m.note === 'sheet' && `by ${m.playerName}`, only(m)].filter(Boolean).join(', '), id: undefined, kind: 'note' }
+					: { key: m.id, at: m.at, by: m.playerId, name: m.playerName, text: m.text, only: only(m), id: m.id, kind: '' }
+			),
+			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), only: only(r), id: undefined, kind: 'roll' })).reverse()
 		].sort((a, b) => a.at - b.at)
 	);
 
@@ -57,6 +68,13 @@
 		$panel;
 		tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
 	});
+
+	/** A message goes for everyone who was sent it. @param {{ id?: number | string, name: string, text: string }} line */
+	async function remove(line) {
+		if (!(await ask({ title: 'Delete message?', message: `“${line.text.length > 80 ? `${line.text.slice(0, 80)}…` : line.text}” goes for everyone. This can’t be undone.`, yes: 'Delete message' }))) return;
+		const gone = await deleteMessage(/** @type {number | string} */ (line.id));
+		if (!gone.ok) toast.push(gone.error ?? '', { classes: ['warning'] });
+	}
 
 	/** @param {SubmitEvent} event */
 	async function submit(event) {
@@ -83,11 +101,14 @@
 <SidePanel name="chat" title="Chat" log>
 	<ol bind:this={list}>
 		{#each lines as line (line.key)}
-			<li class:own={line.by === $player?.id} class:roll={line.roll} class:private={line.only}>
-				<span class="who">{line.name}</span>
+			<li class={[line.kind, { own: line.by === $player?.id, private: line.only && line.kind !== 'note' }]}>
+				{#if line.kind === 'note'}{line.text}{:else}<span class="who">{line.name}</span>{/if}
 				<time datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
 				{#if line.only}<small>{line.only}</small>{/if}
-				<p>{line.text}</p>
+				{#if line.kind !== 'note'}<p>{#each linked(line.text) as part, i (i)}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</p>{/if}
+				{#if line.id !== undefined && ($isHost || line.by === $player?.id) && !closed}
+					<span class="delete"><IconButton label="Delete message from {line.name}" {...click(() => remove(line))}><SpriteIcon name="trash" /></IconButton></span>
+				{/if}
 			</li>
 		{:else}
 			<li class="empty">No messages or rolls yet.</li>
@@ -108,7 +129,7 @@
 				maxlength={MAX_LENGTH}
 				bind:value={text}
 				disabled={closed}
-				hint={waits}
+				{hint}
 				error={refused}
 				oninput={() => (refused = '')}
 				{...attach((/** @type {HTMLInputElement} */ el) => {
@@ -132,6 +153,31 @@
 	li + li {
 		margin-block-start: var(--dc-space-sm);
 	}
+	li {
+		position: relative;
+	}
+	/* What happened, in one line and quieter than what was said */
+	.note {
+		overflow-wrap: anywhere;
+		font: var(--dc-type-small);
+		color: var(--dc-text-muted);
+	}
+	/* At the end of the message's first line: in view under the pointer or with the keyboard, and always on a touch screen */
+	.delete {
+		position: absolute;
+		/* Under the panel's Close */
+		inset: -0.5rem calc(var(--dc-space-xs) - var(--dc-space-md)) auto auto;
+		color: var(--dc-text-muted);
+	}
+	@media (hover: hover) {
+		.delete {
+			opacity: 0;
+		}
+		li:hover > .delete,
+		.delete:focus-within {
+			opacity: 1;
+		}
+	}
 	.who {
 		overflow-wrap: anywhere;
 		font-weight: bold;
@@ -154,8 +200,11 @@
 		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
 	}
-	time {
+	.who + time {
 		margin-inline-start: var(--dc-space-sm);
+	}
+	time {
+		white-space: nowrap;
 		font: var(--dc-type-small);
 		color: var(--dc-text-muted);
 	}

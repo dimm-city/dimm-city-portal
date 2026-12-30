@@ -70,7 +70,7 @@ const BESIDE = 24;
 const FILLED = 0.9;
 const LARGEST = 2;
 
-/** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'} ToolName */
+/** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'} ToolName */
 
 /**
  * The tool in hand and how each one is set. Made once for the time at the table: a board that is built again (another scene, a
@@ -90,11 +90,11 @@ export const createToolSettings = (isHost) => ({
 /**
  * @param {import('js-draw').Editor} editor
  * @param {{
- *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, fogLayer: { setHidden: (hidden: boolean) => void },
+ *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, pointTool: import('./PointTool.js').PointTool, fogLayer: { setHidden: (hidden: boolean) => void },
  *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null
  * }} deps `contents`: what is on the board
  */
-export function createBoardControls(editor, { settings, fogTool, fogLayer, contents, hostTokens }) {
+export function createBoardControls(editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens }) {
 	const controller = editor.toolController;
 	/** The first tool of a kind among those that take turns. @template T @param {new (...args: any[]) => T} kind */
 	const primary = (kind) => /** @type {T | undefined} */ (/** @type {unknown} */ (controller.getPrimaryTools().find((tool) => tool instanceof kind)));
@@ -103,7 +103,7 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 	const text = primary(TextTool);
 	const select = primary(SelectionTool);
 	/** @type {Record<ToolName, import('js-draw').BaseTool | null | undefined>} */
-	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool };
+	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool, point: pointTool };
 
 	/**
 	 * What is selected: how many things, their colour when it can be changed, the name of one token of the host's, whether it is one

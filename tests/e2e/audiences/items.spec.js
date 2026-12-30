@@ -196,3 +196,30 @@ test('an empty title is told at the field, the text is a box of lines, and Delet
 	await asked.getByRole('button', { name: 'Delete handout' }).click();
 	await expect(host.locator('[data-item]')).toHaveCount(0);
 });
+
+test('a handout that comes while a player reads another panel is counted on the button, opened from the toast and marked new', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ann = await participant('ann');
+	await joinSession(ann, app.url, id, 'Ann');
+	await openPanel(ann, 'chat');
+	await openPanel(host, 'items');
+	for (const title of ['Vault', 'Letter', 'Map']) {
+		await addItem(host, title);
+		await seen(host, title, 'Show to everyone');
+	}
+	const counted = (/** @type {number} */ n) => ann.locator('.bar').getByRole('button', { name: `Handouts, ${n} unread`, exact: true });
+	await expect(counted(3)).toBeVisible();
+	await expect(ann.getByRole('log', { name: 'Chat messages' })).toBeVisible();
+	// One that is taken back is no longer waiting
+	await seen(host, 'Letter', 'Hide from everyone');
+	await expect(counted(2)).toBeVisible();
+
+	await ann.getByRole('button', { name: 'Open', exact: true }).last().click();
+	await expect(ann.locator('[data-item]')).toHaveText([/^Vault New/, /^Map New/]);
+	await expect(itemsButton(ann)).toBeVisible();
+	// Seen, they are not new the next time
+	await openPanel(ann, 'chat');
+	await openPanel(ann, 'items');
+	await expect(ann.locator('[data-item]')).toHaveText(['Vault', 'Map']);
+});

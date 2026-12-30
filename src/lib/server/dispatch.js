@@ -143,7 +143,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 			case 'seats.put':
 				return writeOp(session, caller, command, 'seat.put', p, 'active', () => decideSeat(session, 'put', p));
 			case 'seats.delete':
-				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p, caller.kind));
+				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p, caller));
 			case 'seats.readmit':
 				return writeOp(session, caller, command, 'readmit', p, 'none', () => decideDoor(session, 'readmit', p));
 			case 'rooms.lock':
@@ -156,7 +156,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 			case 'items.update':
 			case 'items.delete': {
 				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
-				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
+				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p, caller));
 			}
 			case 'gifts.put':
 				return writeOp(session, caller, command, 'gifts.put', p, 'active', () => decideGifts(session, p));

@@ -1,5 +1,7 @@
+import { clearErrors } from './toast.js';
+
 /**
- * Ask the user for a file. Resolves `null` if they cancel.
+ * Ask the user for a file. What was wrong with the one before goes as it is chosen. Resolves `null` if they cancel.
  * @param {string} accept
  * @returns {Promise<File | null>}
  */
@@ -12,6 +14,7 @@ export function pickFile(accept) {
 		document.body.appendChild(input);
 		const done = (/** @type {File | null} */ file) => {
 			input.remove();
+			if (file) clearErrors();
 			resolve(file);
 		};
 		input.addEventListener('change', () => done(input.files?.[0] ?? null));
