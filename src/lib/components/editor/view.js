@@ -25,6 +25,8 @@ const ROW = 3.25;
 const TOP = 28;
 const GAP = 16;
 const EDGE = 16;
+/** Round a map that is taken up, for the handles of its frame, in pixels on the screen. */
+const HANDLES = 28;
 /** A square, or a token where there are none, is too small to play by under so many pixels, and is made so many: a target a finger can press. */
 const SMALL = 28;
 const FINGER = 44;
@@ -64,12 +66,14 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 		const token = held();
 		return part && part !== all && token ? part.union(token.getPictureBBox()) : part;
 	}
+	/** What is kept free on every side for the handles of a map that is taken up. */
+	let handles = 0;
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
 		const { top, lines, under, start, end, tray, corner } = over();
 		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
-		return { area: new Rect2(EDGE + start, from, Math.max(FINGER, x - 2 * EDGE - start - end), Math.max(FINGER, y - from - EDGE)), under, tray: tray?.grownBy(GAP) ?? null, corner: corner?.grownBy(GAP) ?? null };
+		return { area: new Rect2(EDGE + start, from, Math.max(FINGER, x - 2 * EDGE - start - end), Math.max(FINGER, y - from - EDGE)).grownBy(-handles), under: under && !handles, tray: tray?.grownBy(GAP) ?? null, corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
 	const show = (scale, place, at) =>
@@ -221,6 +225,12 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 		open(own) {
 			fit();
 			if (own && unit(own) * editor.viewport.getScaleFactor() < SMALL) near(own, FINGER / unit(own));
+		},
+		/** The map is taken up, and seen whole with its handles, or put down. @param {boolean} up */
+		take(up) {
+			const whole = isFitted();
+			handles = up ? HANDLES : 0;
+			if (up || whole) fit();
 		},
 		/** Bring a token into view where it is not, or is too small to press. @param {SafeImageComponent} token */
 		bring(token) {

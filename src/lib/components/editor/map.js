@@ -10,14 +10,15 @@ import { select } from './tokens.js';
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], read: (file: File) => Promise<import('js-draw').ImageComponent | null>, centred: (box: import('js-draw').Rect2) => Mat33 }} deps
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], read: (file: File) => Promise<import('js-draw').ImageComponent | null>, centred: (box: import('js-draw').Rect2) => Mat33, takes: (up: boolean) => void }} deps
  *   `contents`: what is on the board; `read`: a picture's component, null when it is none, which is said; `centred`: puts a box in the
- *   middle of the view
+ *   middle of the view; `takes`: the map is taken up, or put down
  */
-export function createMapControls(editor, { contents, read, centred }) {
+export function createMapControls(editor, { contents, read, centred, takes }) {
 	/** The squares of the map of this scene; null when it has none. */
 	const squares = writable(/** @type {MapSquares | null} */ (null));
 	const current = () => mapOf(contents());
+	let taken = false;
 
 	/**
 	 * A picture as the map: where it is given, or in place of the map there is, whose width, place and squares it takes.
@@ -87,12 +88,16 @@ export function createMapControls(editor, { contents, read, centred }) {
 			if (!map) return;
 			map.loose = true;
 			select(editor, [map]);
+			taken = true;
+			takes(true);
 			editor.focus();
 		},
 		/** What is selected now. @param {import('js-draw').AbstractComponent[]} things */
 		selected(things) {
 			const map = current();
-			if (map && !things.includes(map)) map.loose = false;
+			if (map && things.includes(map)) return;
+			if (map) map.loose = false;
+			if (taken) takes((taken = false));
 		},
 		remove() {
 			const map = current();

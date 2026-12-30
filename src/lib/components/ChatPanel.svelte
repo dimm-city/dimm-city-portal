@@ -344,9 +344,11 @@
 		.delete {
 			opacity: 0;
 		}
+		/* Over the end of the line, which it hides whole */
 		li:hover > .delete,
 		.delete:focus-within {
 			opacity: 1;
+			background: var(--portal-panel);
 		}
 	}
 	/* Where it always stands the words end before it */

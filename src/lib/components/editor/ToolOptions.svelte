@@ -64,10 +64,15 @@
 
 	/** The name of the host's next token. */
 	let name = $state('');
+	/** One press, one token. */
+	let adding = false;
 	/** @param {SubmitEvent} event */
 	async function addToken(event) {
 		event.preventDefault();
+		if (adding) return;
+		adding = true;
 		await withToken(async () => hostTokens?.add(name));
+		adding = false;
 		if (!strip) name = '';
 	}
 	/** @param {Event & { currentTarget: HTMLInputElement }} event */

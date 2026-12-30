@@ -920,7 +920,7 @@ function onChatDeleted(gone) {
 	chatMessages.update((all) => all.filter((m) => m.id !== gone?.id));
 }
 
-/** The toasts that offer to open a handout, by its id: they go with it. @type {Map<string, number>} */
+/** What was last said of a handout, by its id: it goes when that is no longer so. @type {Map<string, number>} */
 const itemToasts = new Map();
 
 /** @param {{ id: string }} item */
@@ -934,13 +934,14 @@ function onItemChanged(item) {
 	itemsNew.update((ids) => [...ids, item.id]);
 	const said = `${itemTitle(item)} was shown to you`;
 	const at = get(panel);
+	toasts.dismiss(itemToasts.get(item.id) ?? 0);
 	if (!at) {
 		panel.set('items');
 		chatAnnouncement.set(`${said}.`);
 	} else if (at === 'items') toast.push(`${said}.`);
 	else itemToasts.set(item.id, toast.push(`${said}: it is under Handouts.`, { action: { label: 'Open', onaction: () => panel.set('items') } }));
 }
-// Seen without its button, the offer is over
+// In the panel it is seen how things are
 panel.subscribe((name) => {
 	if (name === 'items') for (const id of itemToasts.values()) toasts.dismiss(id);
 });
@@ -953,7 +954,7 @@ function onItemRemoved(gone) {
 	const item = get(items).find((i) => i.id === gone?.id);
 	toasts.dismiss(itemToasts.get(gone?.id) ?? 0);
 	itemToasts.delete(gone?.id);
-	if (item && !get(isHost)) toast.push(`${itemTitle(item)} is no longer shown to you.`, {});
+	if (item && !get(isHost)) itemToasts.set(gone.id, toast.push(`${itemTitle(item)} is no longer shown to you.`, {}));
 	items.update((all) => all.filter((i) => i.id !== gone?.id));
 	itemsNew.update((ids) => ids.filter((id) => id !== gone?.id));
 }

@@ -70,7 +70,7 @@
 	/** @param {{ id: string, name: string, guest?: boolean, tokenComponentId: string | null }} p */
 	const actions = (p) => [
 		// A site gives its players their seats itself
-		...($apiTable ? [] : [{ label: 'Copy a new link', onselect: () => newLink(p) }]),
+		...($apiTable ? [] : [{ label: 'New link', onselect: () => newLink(p) }]),
 		{ label: 'Remove', icon: danger, onselect: () => remove(p) }
 	];
 
@@ -137,7 +137,7 @@
 		align-items: center;
 		column-gap: var(--dc-space-md);
 		min-height: 3.5rem;
-		padding-block: var(--dc-space-xs);
+		padding-block: var(--dc-space-sm);
 	}
 	li + li {
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);

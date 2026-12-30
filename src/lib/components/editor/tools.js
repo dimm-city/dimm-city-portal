@@ -206,7 +206,7 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 		}
 		return ImageComponent.fromImage(image, Mat33.identity);
 	}
-	const map = createMapControls(editor, { contents, read, centred: (box) => centred(box, contents().length ? undefined : MAP_SIDE) });
+	const map = createMapControls(editor, { contents, read, centred: (box) => centred(box, contents().length ? undefined : MAP_SIDE), takes: view.take });
 
 	const selected = () => select?.getSelectedObjects() ?? [];
 	const tellSelection = () => {
