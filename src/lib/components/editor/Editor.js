@@ -52,6 +52,7 @@ import { PointTool } from './PointTool.js';
 import { createBoardControls } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
 import { keepTokensOnTop, mapOf, tableSelections } from './layers.js';
+import { KeptStep } from './keptHistory.js';
 import { cancelQuestions } from '../confirm.js';
 import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
 
@@ -88,14 +89,16 @@ function restrictToolsForPlayer(_editor) {
  *   isHost: boolean,
  *   settings: import('./tools.js').ToolSettings,
  *   viewport?: import('js-draw').Mat33,
+ *   kept?: import('js-draw').Command[],
  *   rebuild: (viewport: import('js-draw').Mat33) => void,
  *   onempty: (empty: boolean) => void,
  *   onhidden: (hidden: boolean) => void
  * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
- * destroys this instance and creates a fresh one, which it is given this one's view to restore. `onempty` is told whether the
+ * destroys this instance and creates a fresh one, which it is given this one's view to restore. `kept` are the steps an earlier editor of
+ * this board left to be undone (keptHistory.js). `onempty` is told whether the
  * board holds nothing, once the canvas has caught up with the hub and after each change to it; `onhidden`, whether fog hides all of it.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, rebuild, onempty, onhidden }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, kept = [], rebuild, onempty, onhidden }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
 		// A player's token is moved, not turned, sized or copied
@@ -108,6 +111,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const stopInk = keepInkReadable(_editor, () => [...chrome, ...sceneComponents(_editor, chrome)].filter((comp) => comp instanceof ImageComponent).map((comp) => comp.getBBox()));
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
+	/** What can be undone, oldest first: js-draw does not show its own. @type {import('js-draw').Command[]} */
+	const steps = [];
 	/** While above zero, commands run by this code are not sent to the hub. */
 	let suppress = 0;
 	/** @type {{ remove: () => void }[]} */
@@ -179,6 +184,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	 * @returns {Record<string, any>[]}
 	 */
 	function serializedFor(command, undone) {
+		if (command instanceof KeptStep && command.command) return serializedFor(command.command, undone);
 		if (command instanceof Duplicate) {
 			if (undone) return [new Erase(command.duplicates).serialize()];
 			return command.duplicates.map((copy) => _editor.image.addElement(copy).serialize());
@@ -281,6 +287,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// The next element this page adds is in its own z-index class (`ownZ`).
 		ownZ();
 		const operation = ++operations;
+		if (undone) steps.pop();
+		else steps.push(command);
 		if (suppress > 0 || destroyed) return;
 		share(command, undone, operation);
 	}
@@ -386,6 +394,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// The token of a player who was removed leaves the board with them, once play goes on and the canvas is the table's and
 		// has caught up with the hub (a fresh editor is empty until then). The host can undo it; with two host tabs the first one may already have done it.
 		canvasCurrent.set(false);
+		// What an earlier editor of this board did can be undone here once the board is as it left it
+		const resume = canvasCurrent.subscribe((current) => {
+			if (!current || destroyed) return;
+			suppress++;
+			for (const step of kept.splice(0)) _editor.history.push(step, false);
+			suppress--;
+		});
+		listeners.push({ remove: resume });
 		const unsubscribe = derived([departures, canvasCurrent, preparing, playStopped], ([left, current, aside, stopped]) => (current && !aside && !stopped ? left : [])).subscribe(
 			(left) => {
 				if (left.length === 0) return;
@@ -614,6 +630,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		controls,
 		tokens,
 		hostTokens,
+		/** What can be undone: the editor and its steps, oldest first; steps that were not taken up yet are still there. */
+		history: () => ({ editor: _editor, steps: [...kept, ...steps] }),
 		/** Download the scene on the table as a file. */
 		saveScene: () => saveScene(_editor, chrome),
 		/** The colour the host gave the board; null when it has the page's. */

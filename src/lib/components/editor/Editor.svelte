@@ -4,7 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, players, playStopped, preparing, renameScene, sceneId, scenes } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
 	import { click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BarButton from './BarButton.svelte';
@@ -14,6 +14,7 @@
 	import { pickScene } from './scene.js';
 	import { pickFile } from '../pickFile.js';
 	import { createToolSettings } from './tools.js';
+	import { forgetSteps, keepSteps, keptSteps } from './keptHistory.js';
 
 	/**
 	 * `children` stand on the board, under the bar: what the table says on it, told whether fog hides all of the board.
@@ -38,11 +39,15 @@
 	const { tool } = settings;
 	/** The scene this board is of. */
 	let shown = '';
+	const table = String(get(sessionId));
 
 	// One editor per scene: it is built here, from the hub's log, and taken down when another scene is on the table or the session
 	// ends. When the canvas has to be rebuilt the editor asks for a fresh one, with the view it had.
 	/** @param {import('js-draw').Mat33} [viewport] */
 	function start(viewport) {
+		// A canvas that is rebuilt is not what its steps left
+		if (viewport) forgetSteps(table, shown);
+		else keep();
 		board?.destroy();
 		empty = false;
 		strip = '';
@@ -52,12 +57,20 @@
 			isHost: !!hosting,
 			settings,
 			viewport,
+			kept: hosting ? keptSteps(table, shown) : [],
 			onempty: (nothing) => (empty = nothing),
 			onhidden: (all) => (hidden = all),
 			rebuild: start
 		});
 		markBoard();
 		beginCommandSync();
+	}
+
+	/** What the host can undo on this board waits for them to come back to it. */
+	function keep() {
+		if (!hosting || !board) return;
+		const { editor, steps } = board.history();
+		keepSteps(table, shown, editor, steps);
 	}
 
 	async function addPicture() {
@@ -160,6 +173,7 @@
 		// Any scroll that moves the board in the window (the page around the portal, or a scroller in it)
 		addEventListener('scroll', placeToasts, { capture: true, passive: true });
 		addEventListener('resize', placeToasts);
+		addEventListener('pagehide', keep);
 		const root = /** @type {HTMLElement | null} */ (editorElement.closest('.portal-container'));
 		return () => {
 			stopScenes();
@@ -167,6 +181,8 @@
 			sizes.disconnect();
 			removeEventListener('scroll', placeToasts, { capture: true });
 			removeEventListener('resize', placeToasts);
+			removeEventListener('pagehide', keep);
+			keep();
 			board?.destroy();
 			root?.style.removeProperty('--portal-toast-top');
 		};

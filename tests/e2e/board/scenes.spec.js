@@ -5,11 +5,13 @@ import {
 	chooseTool,
 	createSession,
 	drawStroke,
+	editorReady,
 	elements,
 	elementsOfKind,
 	inApp,
 	inScenes,
 	joinSession,
+	joinWithoutToken,
 	state,
 	toasts
 } from '../helpers/portal.js';
@@ -131,6 +133,59 @@ test('the host prepares a scene alone, then shows it: each scene keeps its own d
 	expect(await inApp(ari, ({ m, g }) => g(m.scenes))).toEqual([]);
 	expect(await ari.content()).not.toContain('The market');
 });
+
+for (const [how, away] of /** @type {[string, (host: import('@playwright/test').Page) => Promise<unknown>][]} */ ([
+	['reloading the page', (host) => host.reload()],
+	['opening another scene and coming back', async (host) => {
+		await newScene(host, 'Elsewhere');
+		await drawStroke(host, [[300, 300], [340, 360]]);
+		await expect(barButton(host, 'Undo')).toBeEnabled();
+		await openScene(host, 'Scene 1');
+	}]
+])) {
+	test(`${how} leaves the host what they did on the scene to undo, step by step, for everyone`, async ({ participant, app }) => {
+		const host = await participant('host');
+		const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+		const ari = await participant('ari');
+		await joinWithoutToken(ari, app.url, id, 'Ari');
+		/** The board after each step, as everyone has it. */
+		const boards = [await elements(ari)];
+		const step = async (/** @type {() => Promise<unknown>} */ act) => {
+			await act();
+			await expect.poll(async () => JSON.stringify(await elements(host)) !== JSON.stringify(boards.at(-1))).toBe(true);
+			boards.push(await elements(host));
+			await expect.poll(() => elements(ari)).toEqual(boards.at(-1));
+		};
+		await chooseTool(host, 'Pen');
+		await step(() => drawStroke(host, [[300, 200], [360, 260]]));
+		await step(() => drawStroke(host, [[400, 200], [460, 260]]));
+		await chooseTool(host, 'Select');
+		await host.keyboard.press('Control+a');
+		await step(async () => {
+			await host.keyboard.press('ArrowRight');
+			await host.keyboard.press('Escape');
+		});
+		await host.keyboard.press('Control+a');
+		await step(() => host.keyboard.press('Control+d'));
+		await host.keyboard.press('Control+a');
+		await step(() => host.keyboard.press('Delete'));
+
+		await away(host);
+		await editorReady(host);
+		await expect.poll(() => elements(host)).toEqual(boards.pop());
+		while (boards.length) {
+			await expect(barButton(host, 'Undo')).toBeEnabled();
+			await barButton(host, 'Undo').click();
+			const board = boards.pop();
+			for (const page of [host, ari]) await expect.poll(() => elements(page), `with ${boards.length} steps left`).toEqual(board);
+		}
+		await expect(barButton(host, 'Undo')).toBeDisabled();
+		// And one of them done again
+		await barButton(host, 'Redo').click();
+		for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(1);
+		expect((await toasts(host)).filter((t) => /undone|could not/i.test(t))).toEqual([]);
+	});
+}
 
 test('a scene is renamed and deleted in the list; deleting asks first, and the one on the table cannot go', async ({ participant, app }) => {
 	const { host } = await table(participant, app, { manualConfirm: true });
