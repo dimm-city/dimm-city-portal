@@ -444,7 +444,7 @@
 		}
 	}
 	/* Beside the dice tray, 26rem wide in the lower corner, where a panel has made the board narrow */
-	@container board (min-width: 50em) {
+	@container board (min-width: 50em) and (max-height: 48em) {
 		:global(.in-session:has(.dice-tray:not([hidden]))) .empty {
 			inset-inline-start: max(50%, 38rem);
 		}
