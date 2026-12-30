@@ -244,7 +244,7 @@
 		// A site says who returns to its tables. A browser's table may be locked, and its host's Remove keeps that person's account out
 		const back = view.managed
 			? ' The site that runs this table decides whether they can come back.'
-			: view.settings.invites && !view.kept ? ` They can rejoin with the invite link${operator ? '' : ' as a guest'}, unless the table is locked.` : '';
+			: !view.kept ? ` They can rejoin with the invite link${operator ? '' : ' as a guest'}, unless the table is locked.` : '';
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}?`,
 			message: `${seat.name} leaves now and loses their items and characters.${back}`,
@@ -391,7 +391,7 @@
 		<div class="manager" class:sided={operator || !view.kept} data-table={room}>
 			<div class="column">
 				<!-- A table opened over the API is joined by each player's own link (Players): the hub lets nobody in by the table's -->
-				{#if view.settings.invites && !view.managed && (unreached || !view.kept)}
+				{#if !view.managed && (unreached || !view.kept)}
 					<Panel title="Invite players">
 						{#if unreached}
 							<p>Your friends can’t reach this computer yet. <a href="/settings">Set up playing online</a> first, then send them {view.kept ? 'their links' : 'the invite link'}.</p>
@@ -448,12 +448,13 @@
 								{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 							</Field>
 							{#if operator}
-								<Switch label="Let people join by link" bind:checked={settings.invites} layout="row" />
+								<!-- A table opened in the browser is closed to new people with its lock, at the table -->
+								{#if view.kept}<Switch label="Join by link" hint={view.managed ? 'Off: only the site that runs the table lets players in.' : 'Each player has their own. Off: nobody can join.'} bind:checked={settings.invites} layout="row" />{/if}
 								{#if view.managed}
 									<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
 								{/if}
-								<Field label="End a session after days without play" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
-								<Field label="Delete the table after days without change" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
+								<Field label="End session after" hint="Days without play. Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
+								<Field label="Delete table after" hint="Days without change. Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
 							{/if}
 							<div class="do"><Button type="submit" variant="outline" busy={busy === 'settings'}>{busy === 'settings' ? 'Saving…' : 'Save settings'}</Button></div>
 						</form>

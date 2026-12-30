@@ -57,7 +57,7 @@ describe('identity and payload shapes', () => {
 		const host = await t.connect();
 		const created = await createSession(host, 'Friday Game');
 		const asker = await t.connect();
-		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: true, name: 'Friday Game', paused: false, seated: false });
+		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: created.sessionId }), { ok: true, name: 'Friday Game', paused: false, locked: false, seated: false });
 		await emitAck(host, 'pauseSitting');
 		assert.equal((await emitAck(asker, 'tableName', { sessionId: created.sessionId })).paused, true);
 		assert.deepEqual(await emitAck(asker, 'tableName', { sessionId: 'AAAAAAAAAAAAAAAA' }), { ok: false, error: 'No table has that ID.' });

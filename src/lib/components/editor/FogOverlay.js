@@ -110,8 +110,8 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 		new DOMMatrix().translate(marginX, marginY).scale(cacheRatio).multiply(cacheView);
 
 	/**
-	 * Cache pixels to layer pixels for `view`, or null when the cache cannot stand in for it: it is of another size, does
-	 * not reach every corner of the layer, or is at too different a scale.
+	 * Cache pixels to layer pixels for `view`, or null when the cache cannot stand in for it, and is to be drawn again: it is of another
+	 * size, does not reach every corner of the layer, or is at too different a scale.
 	 * @param {DOMMatrix} view @param {number} w @param {number} h @param {number} ratio
 	 */
 	function blitMatrix(view, w, h, ratio) {
@@ -198,7 +198,8 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 		let blit = blitMatrix(view, w, h, dpr);
 		if (!blit) {
 			bake(view, w, h, dpr);
-			blit = blitMatrix(view, w, h, dpr);
+			// Drawn for this very view: nothing is asked of it again, so that no rounding can leave the board without its fog
+			blit = new DOMMatrix().translate(-marginX, -marginY);
 		}
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, w, h);
@@ -213,10 +214,8 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 			ctx.rect(box.x, box.y, box.w, box.h);
 			ctx.clip();
 		}
-		if (blit) {
-			ctx.setTransform(blit);
-			ctx.drawImage(cache, 0, 0);
-		}
+		ctx.setTransform(blit);
+		ctx.drawImage(cache, 0, 0);
 		prepare(ctx, board);
 		for (const op of pending) paintOp(ctx, op);
 		ctx.restore();

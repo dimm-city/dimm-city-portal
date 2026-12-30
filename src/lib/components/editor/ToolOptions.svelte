@@ -105,10 +105,13 @@
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 	/** So is a press on the board, before it picks up something else. @param {HTMLInputElement} field */
 	const leaveOnPress = (field) => on(document, 'pointerdown', (event) => event.target !== field && field.blur(), { capture: true });
-	/** The number of squares is what comes first; on a phone the keys would cover the map they are counted on. @param {HTMLInputElement} field */
-	function askAcross(field) {
-		if (matchMedia('(hover: hover)').matches) field.focus();
-		return leaveOnPress(field);
+	/** @type {HTMLInputElement | undefined} */
+	let acrossField = $state();
+	/** Open the map's options at the number of squares, which comes first; on a phone the keys would cover the map they are counted on. */
+	export async function askSquares() {
+		strip = 'map';
+		await tick();
+		if (matchMedia('(hover: hover)').matches) acrossField?.focus();
 	}
 </script>
 
@@ -179,21 +182,22 @@
 						oninput={countAcross}
 						onchange={setAcross}
 						onkeydown={leaveOnEnter}
-						{...attach(askAcross)}
+						bind:this={acrossField}
+						{...attach(leaveOnPress)}
 					/>
 				</span>
 			</label>
 			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
 			{#if $squares.across}<Switch label="Show squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
 			<div class="group wide">
+				{@render words('Change picture', addMap)}
 				{@render words($squares.part ? 'Keep border' : 'Skip border', setBorder, undefined, $squares.part ? 'Keep border: squares all over the map' : 'Skip border: no squares on the map’s border')}
 				{@render words('Resize', () => (map.take(), (strip = '')), undefined, 'Resize or move the map')}
-				{@render words('Replace', addMap)}
 				{@render words('Remove', map.remove)}
 			</div>
 		{:else}
 			{@const pictures = map.pictures()}
-			{#if pictures.length}{@render words(pictures.length > 1 ? 'Use the largest picture as the map' : 'Use the picture as the map', () => map.make(pictures[0]))}{/if}
+			{#if pictures.length}{@render words(pictures.length > 1 ? 'Use the largest picture as the map' : 'Use the picture as the map', () => (map.make(pictures[0]), askSquares()))}{/if}
 			{@render words('Add a map', addMap)}
 		{/if}
 		{@render cross()}
@@ -238,7 +242,7 @@
 		<p>
 			Press to point, drag to measure.{#if $squares && !$squares.across && !hostTokens}{' '}This map has no squares, so no distance is shown.{/if}
 		</p>
-		{#if hostTokens && $squares && !$squares.across}{@render words('Set the squares', () => (strip = 'map'))}{/if}
+		{#if hostTokens && $squares && !$squares.across}{@render words('Set the squares', askSquares)}{/if}
 	</div>
 {:else if $tool === 'select' && tokens === null && $selection.count}
 	<div class="options plate" role="group" aria-label="Selection">
@@ -257,7 +261,7 @@
 				<BarButton name="Send to back" icon="layer-backward" onclick={controls.sendSelectionToBack} />
 				<BarButton name="Delete" icon="trash3" onclick={controls.deleteSelection} />
 			</div>
-			{#if $selection.picture && !$squares}{@render words('Use as the map', () => (controls.makeMap(), (strip = 'map')))}{/if}
+			{#if $selection.picture}{@render words('Use as the map', () => (controls.makeMap(), askSquares()))}{/if}
 		{/if}
 	</div>
 {/if}
@@ -366,6 +370,13 @@
 		}
 		.closable .do {
 			margin-inline: auto calc(-1 * var(--bar-button));
+		}
+	}
+	/* The map's have a line of an ordinary desktop's window to themselves */
+	.of-scene {
+		column-gap: var(--dc-space-sm);
+		> .field > span {
+			inline-size: 3.5rem;
 		}
 	}
 	/* The map's four are two and two where a line has not the room for all */

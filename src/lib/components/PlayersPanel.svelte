@@ -115,7 +115,7 @@
 				{/each}
 			</ul>
 		{/if}
-		<Switch label="Lock the table" hint="Nobody new can join. Players can still come back." layout="row" bind:checked={lockShown} onchange={setLock} />
+		<Switch label="Lock the table" hint="While it is locked nobody new can join. Players can still come back." layout="row" bind:checked={lockShown} onchange={setLock} />
 	{:else if $tableLocked}
 		<p>The host has locked this table: nobody new can join.</p>
 	{/if}

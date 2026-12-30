@@ -54,6 +54,8 @@
 	let [wide, high, rowHigh] = $state([0, 0, 0]);
 	/** The options that are open in place of the tool's: a token's, or the map's. @type {'' | 'token' | 'map'} */
 	let strip = $state('');
+	/** @type {ReturnType<typeof ToolOptions> | undefined} */
+	let options = $state();
 	// The role is the seat's for as long as this stands
 	const hosting = get(isHost);
 	/** What the host's options take of a line, in rem: a tool's, and the map's. */
@@ -105,6 +107,8 @@
 			kept: hosting ? keptSteps(table, shown) : [],
 			onempty: (nothing) => (empty = nothing),
 			onhidden: (all) => (hidden = all),
+			// A press on the map opens its options, and one beside it closes them
+			onmap: (map) => (strip = map ? 'map' : strip === 'map' ? '' : strip),
 			rebuild: start
 		});
 		markBoard();
@@ -136,7 +140,7 @@
 		const bare = empty;
 		if (!file || !(await board?.controls.map.put(file))) return;
 		if (bare) board?.controls.fit();
-		strip = 'map';
+		options?.askSquares();
 	}
 	/** What there is to set of the scene's map; a scene with no picture gets its map first. */
 	function openMap() {
@@ -144,7 +148,7 @@
 		const { map, clearSelection } = board.controls;
 		if (!get(map.squares) && !map.pictures().length) return addMap();
 		clearSelection();
-		strip = 'map';
+		options?.askSquares();
 	}
 	// A tool that is taken up has its own options
 	$effect(() => {
@@ -320,7 +324,7 @@
 	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard} onclickcapture={once} {...attach(keysToBoard)}>
 		<div class="row" class:hosting bind:this={row} bind:clientHeight={rowHigh}>
-			{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
+			{#if board}<ToolOptions bind:this={options} {settings} {board} {addMap} bind:strip />{/if}
 			<div class="notices" bind:this={notices}>
 				{@render children?.(hidden, empty)}
 				{#if waiting}<BoardNote label="Pictures">Loading the pictures…</BoardNote>{/if}
@@ -350,8 +354,8 @@
 		<div class="corner plate" style:--tray={$diceTray ? `calc(${$diceTray}px + var(--dc-space-sm))` : '0px'} {...attach(keysToBoard)}>
 			{#if $isHost}<Steps {controls} />{/if}
 			<div role="group" aria-label="View">
-				<BarButton name="Zoom out" key="S" also="Ctrl and the wheel" icon="dash-lg" onclick={controls.zoomOut} />
-				<BarButton name="Zoom in" key="W" also="Ctrl and the wheel" icon="plus-lg" onclick={controls.zoomIn} />
+				<BarButton name="Zoom out" key="S" also="Wheel" icon="dash-lg" onclick={controls.zoomOut} />
+				<BarButton name="Zoom in" key="W" also="Wheel" icon="plus-lg" onclick={controls.zoomIn} />
 				<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
 			</div>
 		</div>
@@ -571,14 +575,14 @@
 	}
 	@container board (min-width: 80em) {
 		:global(.free) .on-board[class] {
-			inset: 0 15.5rem auto 17rem;
+			inset: 0 15rem auto 17rem;
 		}
 		/* A panel is wider than the buttons over it */
 		:global(.free) .row > :global(.options[class]) {
 			margin-inline: 0;
 		}
 		:global(.free) .row > .notices[class] {
-			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15.5rem + var(--dc-space-sm));
+			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15rem + var(--dc-space-sm));
 		}
 	}
 	/* The view's buttons go over the dice tray where the window has no room for both beside each other */

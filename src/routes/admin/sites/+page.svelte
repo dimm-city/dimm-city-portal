@@ -2,7 +2,7 @@
 	// The sites that may open and run tables here over the API, each with a key of its own.
 	import { onMount } from 'svelte';
 	import { Button, Field } from '@dimm-city/ui';
-	import { Dialog, List, ListRow, Notice, Panel } from '@dimm-city/ui/game';
+	import { Dialog, Fold, List, ListRow, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../../../lib/components/attach.js';
 	import { NAME_MAX, nameHint } from '../../../lib/components/names.js';
 	import { tellNews } from '../../../lib/components/toast.js';
@@ -16,6 +16,8 @@
 	let operator = $state(null);
 	/** @type {{ site: string, name: string, revoked: boolean }[]|null} */
 	let sites = $state(null);
+	const live = $derived((sites ?? []).filter((site) => !site.revoked));
+	const revoked = $derived((sites ?? []).filter((site) => site.revoked));
 	let error = $state('');
 	let siteName = $state('');
 	let nameError = $state('');
@@ -28,8 +30,7 @@
 	let ask;
 
 	async function load() {
-		// Those whose key is revoked are only kept to be read: they come last
-		sites = ((await call('GET', '/sites')).sites ?? []).toSorted((/** @type {{ revoked: boolean }} */ a, /** @type {{ revoked: boolean }} */ b) => Number(a.revoked) - Number(b.revoked));
+		sites = (await call('GET', '/sites')).sites ?? [];
 	}
 	onMount(async () => {
 		operator = (await reach('/session')).role === 'operator';
@@ -92,16 +93,24 @@
 					<a href="https://github.com/dimm-city/dimm-city-portal/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">how a site runs tables</a>.
 				</p>
 			</div>
-			{#if sites?.length}
+			{#if live.length}
 				<List label="Sites">
-					{#each sites as site (site.site)}
-						<ListRow title={site.name} line={site.revoked ? 'Key revoked' : ''}>
+					{#each live as site (site.site)}
+						<ListRow title={site.name}>
 							{#snippet trail()}
-								{#if !site.revoked}<Button variant="outline" tone="danger" aria-label="Revoke the key of {site.name}" {...click(() => revoke(site))}>Revoke key</Button>{/if}
+								<Button variant="outline" tone="danger" aria-label="Revoke the key of {site.name}" {...click(() => revoke(site))}>Revoke key</Button>
 							{/snippet}
 						</ListRow>
 					{/each}
 				</List>
+			{/if}
+			{#if revoked.length}
+				<!-- Only kept to be read -->
+				<div class="revoked"><Fold title="Revoked keys" meta={revoked.length === 1 ? '1 site' : `${revoked.length} sites`} flush>
+					<List>
+						{#each revoked as site (site.site)}<ListRow title={site.name} />{/each}
+					</List>
+				</Fold></div>
 			{/if}
 		</Panel>
 	{/if}
@@ -126,5 +135,10 @@
 	.what {
 		padding: var(--dcg-panel-padding);
 		border-block-end: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	/* Its own last line is the panel's */
+	.revoked {
+		margin-block-end: calc(-1 * var(--dc-hairline-width));
+		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 </style>

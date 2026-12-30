@@ -47,8 +47,8 @@
 		<div class="tools float" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
 			{#each TOOLS as group, i (i)}
 				<div>
-					{#each group as { name, label, icon } (name)}
-						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+					{#each group as { name, label, icon, also } (name)}
+						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {also} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
 					{/each}
 				</div>
 			{/each}

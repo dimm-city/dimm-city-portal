@@ -104,11 +104,11 @@ const BESIDE = 24;
 
 /** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'|'box'} ToolName */
 
-/** The host's tools in the bar, in groups: move about, draw on the board, hide parts of it and show the way. The keys 1 to 7 take them up. @type {{ name: ToolName, label: string, icon: string }[][]} */
+/** The host's tools in the bar, in groups: move about, draw on the board, hide parts of it and show the way. The keys 1 to 7 take them up; `also`: what does the same without the tool. @type {{ name: ToolName, label: string, icon: string, also?: string }[][]} */
 export const TOOLS = [
 	[
 		{ name: 'select', label: 'Select', icon: 'cursor' },
-		{ name: 'pan', label: 'Pan', icon: 'arrows-move' }
+		{ name: 'pan', label: 'Pan', icon: 'arrows-move', also: 'Right drag' }
 	],
 	[
 		{ name: 'pen', label: 'Pen', icon: 'pencil' },
@@ -153,6 +153,17 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 	const pen = primary(PenTool);
 	const eraser = primary(EraserTool);
 	const text = primary(TextTool);
+	// It rubs out what was drawn and written: a token or a picture that lies there is deleted by selecting it
+	if (eraser) {
+		const { image } = editor;
+		const all = image.getComponentsIntersecting;
+		const { eraseTo } = /** @type {any} */ (eraser);
+		/** @type {any} */ (eraser).eraseTo = (/** @type {import('js-draw').Point2} */ at) => {
+			image.getComponentsIntersecting = (...asked) => all.apply(image, asked).filter((thing) => !(thing instanceof ImageComponent));
+			eraseTo.call(eraser, at);
+			image.getComponentsIntersecting = all;
+		};
+	}
 	// Written in the table's own type
 	text?.setFontFamily(getComputedStyle(document.querySelector('.portal-container') ?? document.body).fontFamily.split(',')[0].trim());
 	const select = primary(SelectionTool);
@@ -329,7 +340,7 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 		},
 		sendSelectionToBack: () => void editor.dispatch(uniteCommands(toBack(contents(), selected()))),
 		bringSelectionToFront: () => void editor.dispatch(uniteCommands(toFront(contents(), selected()))),
-		/** The one picture that is selected is the map from now on. */
+		/** The one picture that is selected is the map from now on, in the place of the one there was. */
 		makeMap() {
 			const [picture] = selected();
 			select?.clearSelection();

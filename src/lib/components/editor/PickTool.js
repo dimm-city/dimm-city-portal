@@ -2,8 +2,8 @@ import { BaseTool, ImageComponent, Mat33, Rect2, SelectionTool, TextComponent } 
 import { isToken } from './SafeImageComponent.js';
 import { oneSquare } from './squares.js';
 
-/** How near a line a press picks it up, in pixels. */
-const NEAR = 6;
+/** How near a line a press picks it up, and how far the pointer may slip in a press, in pixels. */
+export const NEAR = 6;
 /** Which way an arrow key goes. @type {Record<string, [number, number]>} */
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
@@ -14,6 +14,8 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
  */
 export class PickTool extends BaseTool {
 	#shift = false;
+	/** The last press, where it found nothing to pick up and nothing was selected. @type {import('js-draw').Pointer | null} */
+	missed = null;
 
 	/**
 	 * @param {import('js-draw').Editor} editor
@@ -103,10 +105,12 @@ export class PickTool extends BaseTool {
 	/** @param {import('js-draw').PointerDownEvt} event */
 	onPointerDown({ current, allPointers }) {
 		const select = this.#hand();
+		this.missed = null;
 		if (!select || allPointers.length > 1) return false;
 		const frame = /** @type {any} */ (select.getSelection());
 		if (frame?.childwidgets.some((/** @type {any} */ handle) => handle.containsPoint(current.canvasPos))) return false;
 		const pressed = this.#thingAt(current.canvasPos);
+		if (!pressed && !frame) this.missed = current;
 		if (pressed) this.#pick(select, pressed);
 		else if (!frame?.region.containsPoint(current.canvasPos)) this.otherwise?.setEnabled(true);
 		return false;

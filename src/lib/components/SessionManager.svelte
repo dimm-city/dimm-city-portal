@@ -103,7 +103,8 @@
 	<Panel lit title={invitedView && !invitedName ? 'Join a table' : undefined} region={invitedView} labelledby={invitedName ? 'portal-invited' : undefined} above={invitedView ? undefined : modes}>
 		{#if invitedName}
 			<div class="invited"><Name id="portal-invited" kicker="You are invited to" name={invitedName} /></div>
-			{#if $invitedTable.paused}<p>The table is paused. You can join and wait for the host.</p>{/if}
+			{#if $invitedTable.locked}<p>The host has locked this table: nobody new can join until they unlock it.</p>
+			{:else if $invitedTable.paused}<p>The table is paused. You can join and wait for the host.</p>{/if}
 		{/if}
 		{#if !$noticeOnPage}<FormNotice />{/if}
 		{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}

@@ -18,6 +18,7 @@ import Editor, {
 	Viewport,
 	BackgroundComponentBackgroundType,
 	Rect2,
+	Vec2,
 	getLocalizationTable
 } from 'js-draw';
 import { BoardIcons } from './boardIcons.js';
@@ -48,7 +49,7 @@ import { addGrid } from './Grid.js';
 import { addFogOverlay } from './FogOverlay.js';
 import { allHidden, hiddenAt, shownOf } from './fogAt.js';
 import { FogTool } from './FogTool.js';
-import { PickTool } from './PickTool.js';
+import { NEAR, PickTool } from './PickTool.js';
 import { BoxTool } from './BoxTool.js';
 import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
@@ -101,13 +102,14 @@ function restrictToolsForPlayer(_editor) {
  *   kept?: import('js-draw').Command[],
  *   rebuild: (viewport: import('js-draw').Mat33, fitted: boolean) => void,
  *   onempty: (empty: boolean) => void,
- *   onhidden: (hidden: boolean) => void
+ *   onhidden: (hidden: boolean) => void,
+ *   onmap: (map: boolean) => void
  * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
  * destroys this instance and creates a fresh one, which it is given this one's view to restore (`viewport`, `fitted` when it shows all of the board). `kept` are the steps an earlier editor of
  * this board left to be undone (keptHistory.js). `over`: what stands over the board (view.js). `onempty` is told whether the
- * board holds nothing, once the canvas has caught up with the hub and after each change to it; `onhidden`, whether fog hides all of it.
+ * board holds nothing, once the canvas has caught up with the hub and after each change to it; `onhidden`, whether fog hides all of it; `onmap`, whether a press that picks up nothing was on the map.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, over, viewport, fitted, kept = [], rebuild, onempty, onhidden }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, over, viewport, fitted, kept = [], rebuild, onempty, onhidden, onmap }) {
 	const _editor = new Editor(editorElement, {
 		// A player's token is moved, not turned, sized or copied
 		keyboardShortcutOverrides: isHost ? {} : Object.fromEntries(PLAYER_HAS_NOT.map((id) => [id, []])),
@@ -380,7 +382,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		const part = shownOf(get(fog), all);
 		return part === all ? all : Rect2.of(part);
 	}
-	const view = createView(_editor, { contents, seen: isHost ? undefined : partShown, held: () => /** @type {SafeImageComponent | null} */ (isHost ? inHand() : tokens?.getToken() ?? null), over, fitted });
+	const view = createView(_editor, { contents, seen: isHost ? undefined : partShown, held: () => /** @type {SafeImageComponent | null} */ (isHost ? inHand() : tokens?.getToken() ?? null), over, pans: () => isHost && get(settings.tool) === 'pan', fitted });
 	tokens = isHost ? null : new TokenController(_editor, view);
 	const hostTokens = isHost ? new HostTokens(_editor, view) : null;
 	tableSelections(_editor, { contents, handles: isHost });
@@ -593,6 +595,16 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	);
 	_editor.toolController.addTool(pick, { addToFront: true });
 	listeners.push({ remove: keysFromPage(_editor) }, { remove: showPointer(_editor, { settings, picks: pick.picks, stopped: playStopped }) });
+	// The map is not picked up by a press, but what there is to set of it comes with one
+	if (isHost)
+		listeners.push({
+			remove: on(editorElement, 'pointerup', ({ button, clientX, clientY }) => {
+				const { left, top } = editorElement.getBoundingClientRect();
+				const at = pick.missed;
+				// Not a box that was dragged round nothing
+				if (at && button === 0 && !get(playStopped) && at.screenPos.distanceTo(Vec2.of(clientX - left, clientY - top)) < NEAR) onmap(!!map()?.getBBox().containsPoint(at.canvasPos));
+			})
+		});
 	// js-draw has no Cut: what it copies is deleted
 	if (isHost)
 		listeners.push({

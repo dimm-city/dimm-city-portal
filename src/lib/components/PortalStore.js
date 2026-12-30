@@ -62,7 +62,7 @@ export const inviteOrigin = writable('');
 export const inviteBlocked = writable(/** @type {(() => void)|null} */ (null));
 
 /** The name of the table an invite link names, as the hub told it before joining (`tableName`): the id it is for, and the name. */
-export const invitedTable = writable({ id: '', name: '', paused: false });
+export const invitedTable = writable({ id: '', name: '', paused: false, locked: false });
 
 /** A message for whoever is back at the form: why they are; `bad`, where something failed or was taken away from them. */
 export const notice = writable({ text: '', bad: false });
@@ -573,11 +573,11 @@ function askTableName(id) {
 		?.timeout(ANSWER_MS)
 		.emitWithAck('tableName', { sessionId: id })
 		.then(
-			(/** @type {{ ok?: boolean, name?: string, paused?: boolean, seated?: boolean, error?: string, retryAfterMs?: number }} */ answer) => {
+			(/** @type {{ ok?: boolean, name?: string, paused?: boolean, locked?: boolean, seated?: boolean, error?: string, retryAfterMs?: number }} */ answer) => {
 				if (get(invitedPortalId) !== id || get(sessionId)) return;
 				// Whoever has a seat there goes straight to it, on any device
 				if (answer?.ok && answer.seated) handleJoinSession({ sessionId: id, player: { name: '' } });
-				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name, paused: answer.paused === true });
+				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name, paused: answer.paused === true, locked: answer.locked === true });
 				else if (answer?.error && answer.retryAfterMs === undefined) {
 					// Nothing is behind the link: the person came by it and knows of no ID, so it is the link that is told
 					invitedPortalId.set('');

@@ -1,5 +1,6 @@
 // What a seat sees of the board. Only this seat's view moves, and nothing of it is sent.
 import { EditorEventType, Mat33, Rect2, Vec2, Viewport } from 'js-draw';
+import { on } from 'svelte/events';
 import { mapOf } from './layers.js';
 import { squareSide } from './squares.js';
 
@@ -7,6 +8,15 @@ import { squareSide } from './squares.js';
 
 /** One press of Zoom in. */
 const ZOOM = 1.25;
+/** The wheel's way, in pixels, that makes the board twice as large, how much more a pinch on a touchpad counts, whose way is short, and the most that one turn of the wheel does. */
+const TWICE = 400;
+const PINCH = 10;
+const TURN = 0.3;
+/** How far the wheel goes where the browser counts in lines, for each of them. */
+const LINE = 33;
+/** How small the board's contents, and how large a unit of the board, can be made with the wheel and the buttons, in pixels on the screen. */
+const LEAST_WHOLE = 120;
+const MOST_UNIT = 12;
 /** How large the board's contents are drawn at most when they are fitted to the window. */
 const LARGEST = 2;
 /** What is kept free over the board's contents, in rem, for each line of options or notices. It always is, so that the view need not move as options come and go. */
@@ -37,11 +47,11 @@ function clearOf(room, box) {
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, under: boolean, start: number, end: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, under: boolean, start: number, end: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, pans: () => boolean, fitted?: boolean }} options `contents`:
  *   what is on the board; `seen`: the part of what that takes up which fog leaves this seat to see; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
- *   them, whether a map that is seen whole may go on under the buttons in the corner, and with a corner under the dice tray, what the tools take at the start and a panel at the end, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
+ *   them, whether a map that is seen whole may go on under the buttons in the corner, and with a corner under the dice tray, what the tools take at the start and a panel at the end, the notices, the dice tray and the buttons in its corner; `pans`: whether the wheel alone moves the view; `fitted`: the view it starts with is the one that shows all of it
  */
-export function createView(editor, { contents, seen = (all) => all, held, over, fitted = false }) {
+export function createView(editor, { contents, seen = (all) => all, held, over, pans, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
 	const contentsBox = () => {
 		const shown = contents();
@@ -156,8 +166,49 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 		earlier = { size: before, view, now: editor.viewport.transform };
 	});
 
-	/** @param {number} scale */
-	const zoom = (scale) => editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(scale, editor.viewport.visibleRect.center)));
+	/** @param {number} scale @param {import('js-draw').Point2} [at] - the place on the board that stays where it is */
+	function zoom(scale, at = editor.viewport.visibleRect.center) {
+		const now = editor.viewport.getScaleFactor();
+		const least = LEAST_WHOLE / (contentsBox()?.maxDimension || editor.viewport.visibleRect.maxDimension);
+		const next = Math.min(Math.max(now * scale, Math.min(now, least)), Math.max(now, MOST_UNIT));
+		editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(next / now, at)));
+	}
+	/** Move the view with the board under it. @param {number} x @param {number} y - in pixels on the screen */
+	const move = (x, y) => editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(editor.viewport.screenToCanvasTransform.transformVec3(Vec2.of(x, y)))));
+
+	const board = editor.getRootElement();
+	/**
+	 * The wheel zooms at the pointer, also with Ctrl, which is how a browser tells of a pinch on a touchpad. With Shift it goes left and
+	 * right, with Alt up and down, and a wheel that is pushed sideways goes that way.
+	 * @param {WheelEvent} event
+	 */
+	function turn(event) {
+		event.preventDefault();
+		event.stopPropagation();
+		const unit = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? LINE : board.clientHeight;
+		const [x, y] = [event.deltaX * unit, event.deltaY * unit];
+		const pinch = event.ctrlKey || event.metaKey;
+		if (!pinch && event.shiftKey) return void move(-(x || y), 0);
+		if (!pinch && (event.altKey || pans() || Math.abs(x) > Math.abs(y))) return void move(-x, -y);
+		const { left, top } = board.getBoundingClientRect();
+		const by = Math.min(Math.max((y * (pinch ? PINCH : 1)) / TWICE, -TURN), TURN);
+		zoom(2 ** -by, editor.viewport.screenToCanvas(Vec2.of(event.clientX - left, event.clientY - top)));
+	}
+	/** A drag with the wheel held down moves the view, whatever tool is in hand, as js-draw's with the right button does. @param {PointerEvent} event */
+	function drag(event) {
+		if (event.pointerType !== 'mouse' || (event.type === 'pointerdown' ? event.button !== 1 : !(event.buttons & 4))) return;
+		// Nor does the browser scroll by itself
+		event.preventDefault();
+		event.stopPropagation();
+		if (event.type === 'pointerdown') board.setPointerCapture(event.pointerId);
+		else move(event.movementX, event.movementY);
+	}
+	const stops = [
+		on(board, 'wheel', turn, { capture: true, passive: false }),
+		on(board, 'pointerdown', drag, { capture: true }),
+		on(board, 'pointermove', drag, { capture: true }),
+		on(board, 'mousedown', (event) => event.button === 1 && event.preventDefault(), { capture: true })
+	];
 
 	return {
 		contentsBox,
@@ -180,7 +231,10 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 		clear,
 		/** The middle of what nothing stands over, on the board. */
 		middle: () => editor.viewport.screenToCanvas(free().area.center),
-		stop: remove
+		stop() {
+			remove();
+			stops.forEach((stop) => stop());
+		}
 	};
 
 	/** @param {Rect2} box */

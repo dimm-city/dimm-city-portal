@@ -20,6 +20,15 @@ export function createMapControls(editor, { contents, read, centred }) {
 	const current = () => mapOf(contents());
 
 	/**
+	 * A picture as the map: where it is given, or in place of the map there is, whose width, place and squares it takes.
+	 * @param {SafeImageComponent['image']} image
+	 */
+	function instead(image) {
+		const old = current();
+		if (!old?.map) return laid(image, { across: null, lines: false });
+		return laid({ ...image, transform: old.image.transform.rightMul(Mat33.scaling2D(old.image.image.width / image.image.width)) }, old.map);
+	}
+	/**
 	 * The commands that put `image` on the board as its map, in the place of the one it has.
 	 * @param {SafeImageComponent['image']} image @param {MapSquares} settings
 	 */
@@ -32,14 +41,11 @@ export function createMapControls(editor, { contents, read, centred }) {
 	return {
 		squares,
 		changed: () => squares.set(current()?.map ?? null),
-		/** Put a map on the board; one in place of another takes its width, its place and its squares. @param {File} file @returns {Promise<boolean>} */
+		/** Put a map on the board. @param {File} file @returns {Promise<boolean>} */
 		async put(file) {
 			const picture = await read(file);
 			if (!picture) return false;
-			const old = current();
-			const { width } = /** @type {any} */ (picture).image.image;
-			const transform = old ? old.image.transform.rightMul(Mat33.scaling2D(old.image.image.width / width)) : centred(picture.getBBox());
-			const { commands } = laid({ .../** @type {any} */ (picture).image, transform }, old?.map ?? { across: null, lines: false });
+			const { commands } = instead({ .../** @type {any} */ (picture).image, transform: centred(picture.getBBox()) });
 			await editor.dispatch(uniteCommands(commands, { description: 'Map' }));
 			return true;
 		},
@@ -50,7 +56,7 @@ export function createMapControls(editor, { contents, read, centred }) {
 				.sort((a, b) => b.getBBox().area - a.getBBox().area),
 		/** Make the map of a picture that is on the board. @param {import('js-draw').AbstractComponent} picture */
 		make(picture) {
-			const { commands } = laid(/** @type {any} */ (picture).image, { across: null, lines: false });
+			const { commands } = instead(/** @type {any} */ (picture).image);
 			editor.dispatch(uniteCommands([new Erase([picture]), ...commands], { description: 'Map' }));
 		},
 		/** Set its squares. The tokens go with them: one that filled a square, or four, does so again. @param {Partial<MapSquares>} change */

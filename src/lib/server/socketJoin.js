@@ -167,7 +167,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			);
 		});
 
-		// What the form of an invite link says of its table before joining: its name, whether it is paused, and whether whoever asks
+		// What the form of an invite link says of its table before joining: its name, whether it is paused or locked, and whether whoever asks
 		// (a user of the site, a signed-in person) has a seat there. Counted as a join is.
 		on('tableName', (data, ack) => {
 			const wait = addressWait(joinBuckets, rules.joinSession, address());
@@ -176,7 +176,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			whenLoaded(socket, sessionId, (session) => {
 				if (!session || session.api) return reply(ack, { ok: false, error: ended.has(sessionId) ? 'That table was deleted.' : 'No table has that ID.' });
 				const user = users.get(socket);
-				reply(ack, { ok: true, name: session.name, paused: session.paused, seated: !!user && !!seatOf(session, user.id) });
+				reply(ack, { ok: true, name: session.name, paused: session.paused, locked: session.locked, seated: !!user && !!seatOf(session, user.id) });
 			});
 		});
 
