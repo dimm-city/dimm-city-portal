@@ -154,9 +154,11 @@
 	$effect(() => {
 		if ($tool) strip = '';
 	});
-	// On a phone the panel is under the board, and the options that are asked for on the board, or come with a tool, take its place
+	// On a phone the panel is under the board, and the options that are asked for on the board, or come with a tool, take its place. It
+	// stays open over a map that has the whole window (`free`), and beside the board
 	$effect(() => {
-		if ((strip || !['select', 'pan'].includes($tool)) && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
+		const root = editorElement.closest('.portal-container');
+		if ((strip || !['select', 'pan'].includes($tool)) && !root?.classList.contains('free') && editorElement.offsetWidth === root?.clientWidth) panel.set('');
 	});
 	// The dice tray takes the foot of a narrow board, or gives it back, and the map's options, whose turn it is and a scene that is being
 	// prepared a line of it: a board that is seen whole stays so
@@ -562,7 +564,7 @@
 			> .notices {
 				align-self: center;
 				justify-content: center;
-				max-inline-size: 100%;
+				max-inline-size: calc(100% - 2 * var(--dc-space-sm));
 				margin-inline: var(--dc-space-sm);
 			}
 			> :global(.options) {

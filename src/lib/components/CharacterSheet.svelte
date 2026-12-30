@@ -299,7 +299,8 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
-		padding-block: var(--dc-space-xs) var(--dc-space-sm);
+		padding-block: var(--dc-space-sm);
+		margin-block-end: var(--dc-focus-room);
 		/* The panel's own surface, so what scrolls under it does not show through */
 		background: var(--portal-panel);
 	}
@@ -313,8 +314,8 @@
 			z-index: calc(var(--dc-focus-layer) + 1);
 		}
 		/* What the keyboard goes to stops clear of it */
-		.sheet :global([data-dc-focus]) {
-			scroll-margin-block-start: 7rem;
+		.sheet :global(:is([data-dc-focus], [data-dc-focus] *)) {
+			scroll-margin-block-start: 8.5rem;
 		}
 	}
 	@media (forced-colors: active) {

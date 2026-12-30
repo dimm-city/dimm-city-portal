@@ -91,6 +91,11 @@
 	/** Lines came while somebody read earlier ones. */
 	let missed = $state(false);
 	const toEnd = () => list?.parentElement?.scrollTo(0, list.parentElement.scrollHeight);
+	/** The button goes as it is pressed: the keyboard that pressed it goes on to the message. @param {MouseEvent} event */
+	function goToEnd({ detail }) {
+		toEnd();
+		if (!detail) document.getElementById('chat-text')?.focus();
+	}
 	const atEnd = () => {
 		const box = list?.parentElement;
 		return !box || box.scrollHeight - box.scrollTop - box.clientHeight <= 40;
@@ -199,7 +204,7 @@
 			<li class="empty">No messages or rolls yet.</li>
 		{/each}
 	</ol>
-	{#if missed}<div class="missed"><div class="plate"><button type="button" data-dc-focus onclick={toEnd}>New messages <SpriteIcon name="arrow-down" /></button></div></div>{/if}
+	{#if missed}<div class="missed"><div class="plate"><button type="button" data-dc-focus onclick={goToEnd}>New messages <SpriteIcon name="arrow-down" /></button></div></div>{/if}
 	{#snippet foot()}
 		<form onsubmit={submit}>
 			{#if others.length}
