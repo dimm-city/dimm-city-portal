@@ -96,7 +96,7 @@
 	];
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {
-		if (event.key !== 'Escape' || !open) return;
+		if (event.key !== 'Escape' || !open || event.defaultPrevented) return;
 		event.stopPropagation();
 		if (renaming) {
 			const id = renaming;

@@ -18,17 +18,26 @@ const EDGE = 16;
 /** A square, or a token where there are none, is too small to play by under so many pixels, and is made so many: a target a finger can press. */
 const SMALL = 28;
 const FINGER = 44;
-/** A board that is seen whole is made smaller as its room goes, down to this much of its size: under that its things could no longer be told, and part of it is shown instead, as large as it was. */
+/** A board that is seen whole is made smaller as its room goes, but not to less than this much of its size where that is under so many pixels: its things could no longer be told, and part of it is shown instead, as large as it was. */
 const LEAST = 0.7;
+const TOLD = 320;
 
 /** Where on a line the middle of something as long as `size` stands: at `wanted`, or the nearest place where it is all inside the room, or fills it when it is longer. @param {number} wanted @param {number} from @param {number} room @param {number} size */
 const within = (wanted, from, room, size) => Math.min(Math.max(wanted, from + Math.min(room - size / 2, size / 2)), from + Math.max(room - size / 2, size / 2));
 
+/** The room beside what stands in one of its lower corners, and the room over that. @param {Rect2} room @param {Rect2 | null} box */
+function clearOf(room, box) {
+	if (!box?.intersects(room)) return [room];
+	const [right, end] = [room.x + room.w, box.x + box.w];
+	const beside = box.x > room.x ? new Rect2(room.x, room.y, box.x - room.x, room.h) : new Rect2(end, room.y, right - end, room.h);
+	return [beside, new Rect2(room.x, room.y, room.w, box.y - room.y)].filter(({ w, h }) => w > 0 && h > 0);
+}
+
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, foot: number, side: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
  *   what is on the board; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
- *   them, how far what lies across its foot or at its left reaches, and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
+ *   them, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
 export function createView(editor, { contents, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
@@ -39,10 +48,9 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
-		const { top, lines, foot, side, corner } = over();
+		const { top, lines, tray, corner } = over();
 		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
-		const start = side ? side + GAP : EDGE;
-		return { area: new Rect2(start, from, x - start - EDGE, Math.max(FINGER, y - from - (foot ? foot + GAP : EDGE))), corner: corner?.grownBy(GAP) ?? null };
+		return { area: new Rect2(EDGE, from, x - 2 * EDGE, Math.max(FINGER, y - from - EDGE)), tray: tray?.grownBy(GAP) ?? null, corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
 	const show = (scale, place, at) =>
@@ -57,17 +65,17 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 
 	/** How the board's contents stand as large as the window takes them, and in its middle, or as near to it as nothing stands over them. @param {Rect2} box */
 	function whole(box) {
-		const { area, corner } = free();
+		const { area, tray, corner } = free();
 		const laid = (/** @type {Rect2} */ room) => {
 			const scale = Math.min(LARGEST, room.w / box.w, room.h / box.h);
 			const [w, h] = [box.w * scale, box.h * scale];
 			const at = Vec2.of(within(area.center.x, room.x, room.w, w), within(area.center.y, room.y, room.h, h));
-			return { scale, at, covered: !!corner?.intersects(new Rect2(at.x - w / 2, at.y - h / 2, w, h)) };
+			return { scale, at, covered: [tray, corner].some((it) => it?.intersects(new Rect2(at.x - w / 2, at.y - h / 2, w, h))) };
 		};
-		let best = laid(area);
-		// Beside the corner's buttons, or above them
-		if (best.covered && corner) best = [new Rect2(area.x, area.y, corner.x - area.x, area.h), new Rect2(area.x, area.y, area.w, corner.y - area.y)].filter((room) => room.w > 0 && room.h > 0).map(laid).sort((a, b) => b.scale - a.scale)[0] ?? best;
-		return best;
+		const best = laid(area);
+		if (!best.covered) return best;
+		const rooms = clearOf(area, tray).flatMap((room) => clearOf(room, corner));
+		return rooms.map(laid).sort((a, b) => b.scale - a.scale)[0] ?? best;
 	}
 	function fit() {
 		const box = contentsBox();
@@ -76,13 +84,19 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 		show(scale, box.center, at);
 		fittedView = editor.viewport.transform;
 	}
-	/** Room was given or taken over a board that is seen whole. */
+	/** Room was given or taken over the board: one that is seen whole stays so, and the token in hand does not stay under a notice or the dice tray. */
 	function refit() {
-		const box = isFitted() && contentsBox();
+		const box = contentsBox();
 		if (!box) return;
 		const now = editor.viewport.getScaleFactor();
-		if (whole(box).scale >= LEAST * now) return fit();
 		const token = held();
+		if (!isFitted()) {
+			const { said, tray } = over();
+			if (token && [said, tray].some((it) => it?.intersects(onScreen(token.getPictureBBox())))) near(token, now);
+			return;
+		}
+		const { scale } = whole(box);
+		if (scale >= LEAST * now || scale * box.maxDimension >= TOLD) return fit();
 		if (token) near(token, now);
 		else round(box.center, now);
 		fittedView = editor.viewport.transform;
@@ -91,10 +105,15 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 	/** What a token is to be seen by: a square of the map, else its own size. @param {SafeImageComponent} token */
 	const unit = (token) => squareSide(mapOf(contents())) || token.getPictureBBox().maxDimension;
 
+	/** The most room that the dice tray leaves. */
+	function largest() {
+		const { area, tray } = free();
+		return clearOf(area, tray).sort((a, b) => b.area - a.area)[0] ?? area;
+	}
 	/** A place and what is round it, no further than the board goes. @param {import('js-draw').Point2} place @param {number} scale */
 	function round(place, scale) {
 		const box = /** @type {Rect2} */ (contentsBox());
-		const { area } = free();
+		const area = largest();
 		const at = area.center.minus(place.minus(box.center).times(scale));
 		show(scale, box.center, Vec2.of(within(at.x, area.x, area.w, box.w * scale), within(at.y, area.y, area.h, box.h * scale)));
 	}
@@ -103,7 +122,7 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 		const { middle } = token.getReach();
 		round(middle, scale);
 		// At the board's end it may stand under the corner's buttons
-		if (!clear(token.getPictureBBox())) show(scale, middle, free().area.center);
+		if (!clear(token.getPictureBBox())) show(scale, middle, largest().center);
 	}
 
 	/** A panel opened beside the board, or the window changed: what was in the middle stays there, with the token that was in view, and a fitted board is fitted again. */
@@ -160,9 +179,9 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 	}
 	/** Whether a box on the board is in view, and nothing stands over it. @param {Rect2} box */
 	function clear(box) {
-		const { area, corner } = free();
+		const { area, tray, corner } = free();
 		const there = onScreen(box);
-		return area.grownBy(1).containsRect(there) && !corner?.intersects(there);
+		return area.grownBy(1).containsRect(there) && ![tray, corner].some((it) => it?.intersects(there));
 	}
 }
 

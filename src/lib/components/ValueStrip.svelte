@@ -160,8 +160,12 @@
 	form :global(.dc-button) {
 		inline-size: 100%;
 	}
+	/* In the line of the word, which it does not move */
 	.enter {
 		display: none;
+		align-items: center;
+		block-size: 1lh;
+		vertical-align: top;
 		margin-inline-start: var(--dc-space-sm);
 	}
 	@media (pointer: fine) {

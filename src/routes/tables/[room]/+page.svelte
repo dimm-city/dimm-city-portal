@@ -4,8 +4,9 @@
 	// address at once.
 	import { onMount } from 'svelte';
 	import { Notice, Panel } from '@dimm-city/ui/game';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { heldSeats } from '../../../lib/components/PortalStore.js';
+	import { heldSeats, notice } from '../../../lib/components/PortalStore.js';
 	import { askAs, call, reach } from '../../manage/api.js';
 	import { providersOn, whoAmI } from '../../manage/account.js';
 	import SignInLinks from '../../manage/SignInLinks.svelte';
@@ -22,8 +23,6 @@
 	let kept = $state(false);
 	let expired = $state(false);
 	let refused = $state(false);
-	/** The host deleted the table. */
-	let gone = $state(false);
 	/** The ways to sign in. @type {string[]} */
 	let providers = $state([]);
 
@@ -54,6 +53,12 @@
 		else access = session.role === 'operator' ? 'operator' : '';
 	});
 
+	/** The host deleted the table: the front page says so. */
+	function left() {
+		notice.set({ text: `${name} is deleted.`, bad: false });
+		goto('/');
+	}
+
 	async function signOut() {
 		await call('DELETE', '/session');
 		access = '';
@@ -64,13 +69,11 @@
 	<title>{name || 'Your table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={access && !gone ? '' : 'Your table'} narrow={access !== null && (!access || gone)} back={{ href: '/', text: 'Your tables' }} onsignout={access === 'link' && kept ? signOut : undefined}>
+<Shell title={access ? '' : 'Your table'} narrow={access === ''} back={{ href: '/', text: 'Your tables' }} onsignout={access === 'link' && kept ? signOut : undefined}>
 	{#if access === null}
 		<p class="loading" role="status">Loading…</p>
-	{:else if gone}
-		<Notice role="status">The table is deleted.</Notice>
 	{:else if access}
-		<TableManager {room} role="host" {as} seated={access === 'seat' || access === 'person'} bind:name bind:kept onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />
+		<TableManager {room} role="host" {as} seated={access === 'seat' || access === 'person'} bind:name bind:kept onexpired={() => ((access = ''), (expired = true))} onleft={left} />
 	{:else}
 		{#if refused}<Notice tone="danger" role="alert">This host link doesn’t work for this table. Ask for a new one.</Notice>{/if}
 		{#if expired}<Notice tone="warning" role="status">You were signed out. Open your host link again.</Notice>{/if}

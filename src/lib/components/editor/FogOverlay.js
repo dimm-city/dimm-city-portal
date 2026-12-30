@@ -1,6 +1,6 @@
 import { CanvasRenderer, EditorEventType } from 'js-draw';
 import { fog } from '../PortalStore.js';
-import { hiddenAt } from './fogAt.js';
+import { anyHidden } from './fogAt.js';
 
 /** What it is drawn with; a player's is given the colours of the void round the scene after that. */
 const COLOR = '#000';
@@ -31,7 +31,7 @@ const SETTLE_MS = 150;
  * been still for a moment. A new operation is drawn onto the cache alone; an undo, a clear or a new list
  * draws it again. Strokes still being drawn or sent are drawn straight onto the layer, on top.
  *
- * A player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
+ * A player's own token is drawn once more, with its name, over the fog that hides any of it: they always see where they stand.
  * @param {import('js-draw').Editor} editor
  * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined, scene: () => import('js-draw').Rect2 | null }} options
  *   `own`: this player's token; `scene`: what the board's contents take up
@@ -163,6 +163,14 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 		}
 	}
 
+	/** What was last asked, and the answer: it stands while the view alone moves. @type {{ ops: Record<string, any>[], room: import('js-draw').Rect2, answer: boolean } | null} */
+	let asked = null;
+	/** Whether fog hides any of a token and its name. @param {import('js-draw').Rect2} room */
+	function inFog(room) {
+		if (asked?.ops !== ops || !asked.room.eq(room, 0.01)) asked = { ops, room, answer: anyHidden(ops, room) };
+		return asked.answer;
+	}
+
 	/** The viewport's canvas-to-screen matrix, in CSS pixels. */
 	function currentView() {
 		const m = editor.viewport.transform.toArray(); // row-major 3x3: screen = M * canvas
@@ -212,16 +220,15 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 		for (const op of pending) paintOp(ctx, op);
 		ctx.restore();
 		if (!translucent) paintVoid(w, h, dpr);
-		const token = own();
-		const at = token && /** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).getReach().middle;
-		if (!token || !at || !hiddenAt(ops, at.x, at.y)) return;
+		const token = /** @type {import('./SafeImageComponent.js').SafeImageComponent | null | undefined} */ (own());
+		if (!token || !inFog(token.getRoom())) return;
 		// As js-draw draws on its own canvas: in the screen's units
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.globalCompositeOperation = 'source-over';
 		const renderer = new CanvasRenderer(ctx, editor.viewport);
 		token.render(renderer);
 		// In full: a name cut short would tell of whoever stands beside it in the fog
-		/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).drawName(renderer);
+		token.drawName(renderer);
 	}
 
 	function schedule() {

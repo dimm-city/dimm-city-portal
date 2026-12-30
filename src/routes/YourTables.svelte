@@ -20,7 +20,7 @@
 	let { count = $bindable(null) } = $props();
 	/** The command under way, '' for none: a second press does nothing. */
 	let busy = $state('');
-	const PAGE = 9;
+	const PAGE = 6;
 	let shown = $state(PAGE);
 	/** @type {Ask} */
 	let ask;

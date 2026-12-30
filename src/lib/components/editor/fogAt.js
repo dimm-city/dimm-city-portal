@@ -20,15 +20,22 @@ export function hiddenAt(ops, x, y) {
 
 /** How many places along each side of a box are looked at. */
 const PLACES = 12;
+const OF_TOKEN = 6;
+
+/** Places all over a box. @param {{ x: number, y: number, w: number, h: number }} box @param {number} n - along each side */
+const placesIn = ({ x, y, w, h }, n) => Array.from({ length: n ** 2 }, (_, i) => [x + ((i % n) + 0.5) * (w / n), y + (Math.floor(i / n) + 0.5) * (h / n)]);
 
 /**
  * Whether fog hides all of a box: no place the host revealed shows, nor any of a grid of places all over it.
  * @param {Record<string, any>[]} ops @param {{ x: number, y: number, w: number, h: number }} box
  */
-export function allHidden(ops, { x, y, w, h }) {
+export function allHidden(ops, box) {
 	if (!ops.length) return false;
+	const { x, y, w, h } = box;
 	const inside = (/** @type {[number, number]} */ [px, py]) => px >= x && px <= x + w && py >= y && py <= y + h;
 	const revealed = ops.filter((op) => op.op === 'erase').flatMap((op) => op.points.filter(inside));
-	const grid = Array.from({ length: PLACES ** 2 }, (_, i) => [x + ((i % PLACES) + 0.5) * (w / PLACES), y + (Math.floor(i / PLACES) + 0.5) * (h / PLACES)]);
-	return [...grid, ...revealed].every(([px, py]) => hiddenAt(ops, px, py));
+	return [...placesIn(box, PLACES), ...revealed].every(([px, py]) => hiddenAt(ops, px, py));
 }
+
+/** Whether fog hides any of a box as small as a token's. @param {Record<string, any>[]} ops @param {{ x: number, y: number, w: number, h: number }} box */
+export const anyHidden = (ops, box) => placesIn(box, OF_TOKEN).some(([x, y]) => hiddenAt(ops, x, y));

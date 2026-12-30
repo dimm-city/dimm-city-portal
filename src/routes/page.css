@@ -46,6 +46,15 @@ dialog {
 	/* Rows and forms run a panel's whole width; only running text is held to a line that reads well */
 	--dc-measure: none;
 }
+/* Words keep off the field's edge on the narrowest phone too: the library takes that room for the arrow of a list */
+:is(main, dialog) .dc-field__host[class] {
+	--dc-field-padding-inline: var(--dc-space-sm);
+}
+@media (min-width: 22.5em) {
+	:is(main, dialog) .dc-field__host[class] {
+		--dc-field-padding-inline: 0.75rem;
+	}
+}
 main p {
 	--dc-measure: 70ch;
 	max-inline-size: var(--dc-measure);

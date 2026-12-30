@@ -110,7 +110,7 @@
 	.settings.own {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
-		column-gap: var(--dc-space-lg);
+		gap: var(--dc-space-sm) var(--dc-space-lg);
 	}
 	.own .line {
 		flex-wrap: nowrap;

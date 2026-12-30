@@ -78,14 +78,19 @@
 	}
 	/** What was typed is no number of squares. */
 	let badAcross = $state(false);
+	/** The number in the field, null for none, until it is set. @type {{ across: number | null } | null} */
+	let counted = $state.raw(null);
 	/** @param {Event & { currentTarget: HTMLInputElement }} event */
-	function setAcross({ currentTarget }) {
+	function countAcross({ currentTarget }) {
 		const typed = currentTarget.value.trim() === '' ? null : Number(currentTarget.value.replace(',', '.'));
-		badAcross = typed !== null && !(typed >= 1 && typed <= MAX_ACROSS);
-		if (!badAcross) map.set({ across: typed });
+		badAcross = false;
+		counted = typed === null || (typed >= 1 && typed <= MAX_ACROSS) ? { across: typed } : null;
 	}
-	/** The squares are shown while they are being set: their number, the box round them, or that there are none yet. */
-	let counting = $state(false);
+	function setAcross() {
+		badAcross = !counted;
+		if (counted) map.set(counted);
+		counted = null;
+	}
 	/** A map with a border: the squares are where the host drags a box round them, or all over the map again. */
 	async function setBorder() {
 		if ($squares?.part) return map.mark(null);
@@ -94,7 +99,8 @@
 		await tick();
 		if ($tool === 'select') strip = 'map';
 	}
-	$effect(() => controls.previewSquares($tool === 'box' || (strip === 'map' && (counting || !$squares?.across))));
+	// The host sees the squares while they are being set: as many as are typed, or the box round them
+	$effect(() => controls.previewSquares($tool === 'box' || strip === 'map' ? (counted ?? { across: $squares?.across ?? null }) : null));
 	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 	/** So is a press on the board, before it picks up something else. @param {HTMLInputElement} field */
@@ -165,9 +171,7 @@
 						value={$squares.across ?? ''}
 						aria-invalid={badAcross || undefined}
 						aria-describedby={badAcross ? 'across-error' : undefined}
-						onfocus={() => (counting = true)}
-						onblur={() => (counting = false)}
-						oninput={() => (badAcross = false)}
+						oninput={countAcross}
 						onchange={setAcross}
 						onkeydown={leaveOnEnter}
 						{...attach(leaveOnPress)}
@@ -175,7 +179,7 @@
 				</span>
 			</label>
 			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
-			{#if $squares.across}<Switch label="Draw the squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
+			{#if $squares.across}<Switch label="Show squares to everyone" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
 			<div class="group wide">
 				{@render words($squares.part ? 'Keep border' : 'Skip border', setBorder, undefined, $squares.part ? 'Keep border: squares all over the map' : 'Skip border: no squares on the map’s border')}
 				{@render words('Resize', () => (map.take(), (strip = '')), undefined, 'Resize or move the map')}

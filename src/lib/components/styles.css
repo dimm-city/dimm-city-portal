@@ -208,7 +208,32 @@
 .portal-container .error {
     color: var(--dc-danger);
 }
-
+/* What a button of the bar is called, under it and over the board while the pointer or the focus is there */
+.portal-container .tip {
+    position: absolute;
+    inset-block-start: calc(100% + var(--dc-space-sm));
+    z-index: 3;
+    padding: 2px var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    background: var(--portal-panel);
+    color: var(--dc-text-strong);
+    font: var(--dc-type-small);
+    white-space: nowrap;
+    pointer-events: none;
+    visibility: hidden;
+}
+.portal-container :is(:focus-visible, :has(:focus-visible)) > .tip {
+    visibility: visible;
+}
+@media (hover: hover) {
+    .portal-container :hover > .tip {
+        visibility: visible;
+    }
+}
+/* What it opened, or its options, stand where its name would */
+.portal-container :is([aria-expanded='true'], [aria-pressed='true'], :has([aria-expanded='true'])) > .tip {
+    visibility: hidden;
+}
 
 /* What lies over the board: a plate with two corners cut, as the library cuts its lit panel's (the edge and the fill are two layers
    behind what it holds, so nothing in it is clipped). `lit`: with that panel's bright frame. It needs a `position` of its own */

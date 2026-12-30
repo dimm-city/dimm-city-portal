@@ -109,7 +109,6 @@ function restrictToolsForPlayer(_editor) {
  */
 export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, over, viewport, fitted, kept = [], rebuild, onempty, onhidden }) {
 	const _editor = new Editor(editorElement, {
-		wheelEventsEnabled: 'only-if-focused',
 		// A player's token is moved, not turned, sized or copied
 		keyboardShortcutOverrides: isHost ? {} : Object.fromEntries(PLAYER_HAS_NOT.map((id) => [id, []])),
 		iconProvider: new BoardIcons(),

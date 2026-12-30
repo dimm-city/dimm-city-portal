@@ -41,18 +41,20 @@ export function thrown(result) {
 }
 
 /**
- * The one line a roll is told in: `Morgan rolled 2d20: 4 + 13 = 17.`, `Morgan rolled 2d6+3: 4 + 5 + 3 = 12.`, or
+ * The one line a roll is told in: `Morgan rolled 2d20: 4 + 13 = 17.`, `Morgan rolled 2d6+3: (4 + 5) + 3 = 12.`, or
  * `Ari rolled Lucid (Lucid carried over): 6, 15, kept 15. Success. You do it.` What the next roll will be is told only on
  * a roll that has an outcome.
  * @param {ReturnType<typeof rollParts>} r
  */
 export const rollText = (r) => `${r.playerName} ${rollWords(r)}`;
 
-/** What fell, where that is not what the roll comes to: `4 + 5 + 3`, or `6, 15, kept 15`. @param {ReturnType<typeof rollParts>} r */
+/** What fell, where that is not what the roll comes to: `(4 + 5) + 3`, or `6, 15, kept 15`. @param {ReturnType<typeof rollParts>} r */
 export function rollNumbers(r) {
 	const added = r.modifier ? ` ${r.modifier > 0 ? '+' : '-'} ${Math.abs(r.modifier)}` : '';
 	if (r.dice.length < 2 && !added) return '';
-	return r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')}${added}`;
+	if (r.picked) return `${r.dice.join(', ')}, kept ${r.kept}`;
+	const dice = r.dice.join(' + ');
+	return added && r.dice.length > 1 ? `(${dice})${added}` : `${dice}${added}`;
 }
 
 /** The same line without the name, for a log that names the player apart. @param {ReturnType<typeof rollParts>} r */

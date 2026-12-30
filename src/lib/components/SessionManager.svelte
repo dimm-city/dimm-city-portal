@@ -69,15 +69,18 @@
 		const join = $sessionMode === 'join';
 		nameError = !($player?.name ?? '').trim() && !$signedIn ? 'Enter your name.' : '';
 		tableError = !join && !portalName.trim() ? 'Enter a name for the table.' : '';
-		idError = join && !invitedView && !portalId.trim() ? 'Paste the invite link.' : '';
+		const typed = portalId.trim();
+		idError = !join || invitedView ? '' : !typed ? 'Paste the invite link.' : /^https?:/i.test(typed) && !linked(typed)?.searchParams.get('session') ? 'This is not an invite link. Ask your host for theirs.' : '';
 		if (!nameError && !tableError && !idError) return true;
 		tick().then(() => form?.querySelector('[aria-invalid="true"]')?.focus());
 		return false;
 	}
 
+	/** @param {string} typed */
+	const linked = (typed) => (URL.canParse(typed) ? new URL(typed) : null);
 	/** The table a person names: by its invite link, whose seat (a player's own link) this browser keeps, or by its ID alone. @param {string} typed */
 	function tableNamed(typed) {
-		const link = URL.canParse(typed.trim()) ? new URL(typed.trim()) : null;
+		const link = linked(typed.trim());
 		const id = link?.searchParams.get('session') ?? typed.trim();
 		if (link?.hash) acceptInvite(id, link.hash.slice(1));
 		return id;

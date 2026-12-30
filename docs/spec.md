@@ -427,7 +427,7 @@ There is no other trigger.
 - `expression` must match `^(\d{1,3})d(\d{1,4})([+-]\d{1,4})?((?:\{[a-z]{1,16}\}){0,4})$` (case-insensitive)
   with 1 <= count <= 50, 2 <= sides <= 1000 and a modifier from -1000 to +1000 (`2d6+3`, `1d20-1`; `+0` is written as none).
   A modifier is added to the total: the roll carries it as `modifier` (only when it is not 0), its `expression` says it, its
-  record line's `data` has it too, and the roll's sentence says it ("Morgan rolled 2d6+3: 4 + 5 + 3 = 12."). The `result`
+  record line's `data` has it too, and the roll's sentence says it ("Morgan rolled 2d6+3: (4 + 5) + 3 = 12."). The `result`
   stays the dice alone, which is what the 3D roller draws. A rule set's roll and an action's rolls take none: one asked with
   a modifier at a rule-set table is refused ("A roll at this table takes no modifier.") before the rule set is asked, and a rule set's
   `resolve` that returns one is a failure of the rule set, as any bad expression is, since its `read` gives the total.
@@ -1495,7 +1495,7 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.4 Session form
 
-- Fields: "Your name" (not when `config.auth` is set); in create mode "Table name" and the rule set, with the button "Create table"; in join mode the invite link (a bare table ID is taken too),
+- Fields: "Your name" (not when `config.auth` is set); in create mode "Table name" and the rule set, with the button "Create table"; in join mode the invite link (a bare table ID is taken too, and an address that is no invite link is told at the field),
   with the button "Join table". Who came by an invite link is asked only for a name, under the table's name. No password anywhere.
 - "Your name" is filled in with the name last given in this browser (`dc-portal-name` in `localStorage`, for a year) and stays free to change; not for a signed-in user, whose name is the account's.
 - The host's display name is what they typed as their name (with `config.auth`, the hook's). The portal name is the session name.
@@ -1574,7 +1574,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   the common dice (`PLAIN_DICE`: d4, d6, d8, d10, d12, d20 and d100) with How many dice (1 to 50, the hub's limit):
   each button names and rolls that many, `3d6`, through `requestDiceRoll`, and a Modifier field ("Added to the total": a whole number from -1000
   to 1000, empty for none) that each button names and rolls with them, `2d6+3`; the roll's sentence adds it
-  (`Dana rolled 2d6+3: 4 + 5 + 3 = 12.`). A value that is not one is told at the field and nothing is rolled. A rule set's
+  (`Dana rolled 2d6+3: (4 + 5) + 3 = 12.`). A value that is not one is told at the field and nothing is rolled. A rule set's
   menu has no Modifier: its rolls take none. The standalone route
   configures the Dimm City options (`1d20{success}` labelled `1d20`, plain `2d20`, Lucid
   `2d20{success}{l}`, Surreal `2d20{success}{s}`).
@@ -1633,10 +1633,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   (`point`, 4.3). It is drawn over the board and its fog and is no part of the drawing. A place outside a page's view is marked at the view's edge with an arrow towards it. A player's
   button puts the tool down again; meanwhile a drag does not move their view, but two fingers and the wheel do.
 - **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Resize. The host says how many
-  squares it is across and whether they are drawn (`Grid.js`); a token then fills whole squares, one, two or more across, and stands on them, also when it is moved with the pointer or an arrow key, copied or pasted. While the host
+  squares it is across and whether everyone sees them drawn (`Grid.js`); a token then fills whole squares, one, two or more across, and stands on them, also when it is moved with the pointer or an arrow key, copied or pasted. While the host
   drags its corner it goes from one whole size to the next; one that has another size (from an older table, or from a scene with no squares) takes the nearest when it is next moved. With no squares any size and place is free. What the map is
   goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Skip border and drags a box round the
-  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there; Keep border has them all over the map again. While the host sets them (their number, or the box) the squares are drawn on their own page, whether or not the table sees them.
+  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there; Keep border has them all over the map again. While the map's options are open, or the box is in hand, the squares are drawn on the host's own page, as many as are typed there, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
   players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
@@ -1670,13 +1670,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   their seat, and the token stays for them.
 - **The view** (`view.js`). Three buttons at the board's lower right, for every seat: Zoom in, Zoom out and Fit to window, which draws the board's contents (every shared
   element, tokens too) in the middle of the window and as large as it takes them, up to twice their size, clear of what stands over the board: at the top room for one row of options or one notice (3.25rem) is always kept, more
-  where more is there at that moment, with 8px under it, and the contents lie beside or above the buttons at the lower right. A row that comes or goes later moves nothing. Only this seat's view moves and nothing is sent. A seat's
+  where more is there at that moment, with 8px under it, and the contents lie beside or above the buttons at the lower right and the dice tray. W and S zoom too, as does the wheel with Ctrl; the wheel alone scrolls the board, wherever the focus is. A row that comes or goes later moves nothing. Only this seat's view moves and nothing is sent. A seat's
   view is brought to the board's contents once its canvas has caught up with the hub (a rebuild keeps the view it had) and, where they are not in it already, when
   somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything. Where a square of the map (or, with none, the token) would be under 28px that way, a player's first view is instead near
   their own token with a square 44px wide, no further than the board goes. Select my token brings the token into view where it is not or something stands over it, and makes a square 44px wide where it is smaller; else the view stays.
-  When the board's room changes (a panel opened beside it, the dice tray across a phone's foot or at the left of one on its side, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had, as
+  When the board's room changes (a panel opened beside it, the dice tray over its corner, or a phone's whole foot, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had and under 320px, as
   behind a panel on a phone, it keeps its size and shows the part round the token this seat holds (a player's own, the one the host has selected), or with none the middle, until there is room for the whole again. Any other view
-  keeps what was in the middle, and that token in view; when the room is as it was, so is the view.
+  keeps what was in the middle, and that token in view, also when a notice or the dice tray comes over it; when the room is as it was, so is the view.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1755,7 +1755,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. A
     player's is painted, once per picture and at full opacity, as the empty space round the scene is (`paintVoid`), and again when the look changes from light to dark. The host's
     is black with CSS opacity 0.5, so it is translucent as a
-    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, but a player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
+    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, but a player's own token is drawn once more, with its name, over the fog that hides any of it: they always see where they stand.
   - The host's tool: `FogTool`, a js-draw `BaseTool` added to the host's tool controller as a primary tool (choosing it
     switches the pen off). It receives canvas coordinates, keeps a stroke's points that are at least an eighth of the
     brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and

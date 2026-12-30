@@ -68,12 +68,12 @@
 			),
 			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), roll: r, only: only(r), id: undefined, kind: 'roll' })).reverse()
 		].sort((a, b) => a.at - b.at);
-		// What somebody goes on to say stands under their name and time
+		// What somebody goes on to say to the same people stands under their name and time
 		return all.map((line, i) => {
 			const before = all[i - 1];
-			const more = !!before && line.kind !== 'note' && before.kind !== 'note' && before.by === line.by && line.at - before.at < 300_000;
-			// and what they go on to say to the same person, in the same frame
-			return { ...line, more, joined: more && !!line.only && before.only === line.only };
+			const more = !!before && line.kind !== 'note' && before.kind !== 'note' && before.by === line.by && before.only === line.only && line.at - before.at < 300_000;
+			// and what is for one person, in the same frame
+			return { ...line, more, joined: more && !!line.only };
 		});
 	});
 	/** The lines as they stand in the panel: one, or the earlier changes of a run, which are read on demand. @type {{ key: any, run?: any[], line?: any }[]} */

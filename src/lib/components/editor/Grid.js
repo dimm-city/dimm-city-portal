@@ -11,15 +11,15 @@ const MAP_LINES = ['rgba(255, 255, 255, 0.4)', 'rgba(0, 0, 0, 0.4)'];
 /** Below this many screen pixels per cell the grid is hidden: it would only wash the canvas grey. */
 const MIN_CELL_PX = 5;
 
-/** The host sets the squares of the map now: they are drawn on their own page, whether they are for the table or not. */
-let previewed = false;
+/** The host sets the squares of the map now: as many as they typed are drawn on their own page, whether they are for the table or not. @type {{ across: number | null } | null} */
+let previewed = null;
 
 /**
  * Draw the squares a map has, if they are to be seen, or on a board with no map a faint grid all over it: hairlines on the screen, at any zoom.
  * @param {any} canvas @param {SafeImageComponent | null} map
  */
 export function drawSquares(canvas, map) {
-	const across = map?.map && (map.map.lines || previewed) ? map.map.across : null;
+	const across = map?.map ? (previewed ?? (map.map.lines ? map.map : null))?.across : null;
 	const toScreen = canvas.getCanvasToScreenTransform();
 	// What the squares cover, in the units they are in, and how they come to the screen
 	const { x, y, w, h } = map ? partOf(map) : canvas.getVisibleRect();
@@ -60,10 +60,10 @@ export function drawSquares(canvas, map) {
  * all that stands on it. It is no component of the image, so it is never selected, erased, synced or saved, and it takes no part in js-draw's
  * z-index bookkeeping.
  * @param {import('js-draw').Editor} editor @param {() => SafeImageComponent | null} getMap - the scene's map
- * @returns {{ preview: (on: boolean) => void }} `preview`: the host sets the squares now
+ * @returns {{ preview: (squares: { across: number | null } | null) => void }} `preview`: the host sets the squares now; null when they do not
  */
 export function addGrid(editor, getMap) {
-	previewed = false;
+	previewed = null;
 	const image = /** @type {any} */ (editor.image);
 	const { background, renderWithCache } = image;
 	const { render } = background;
@@ -93,8 +93,8 @@ export function addGrid(editor, getMap) {
 		drawSquares(canvas, map);
 	};
 	return {
-		preview(on) {
-			previewed = on;
+		preview(squares) {
+			previewed = squares;
 			editor.queueRerender();
 		}
 	};

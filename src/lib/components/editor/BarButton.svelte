@@ -35,7 +35,7 @@
 >
 	{#if swatch}<span class="swatch" style:background={swatch}></span>{:else if children}{@render children()}{:else if icon}<SpriteIcon name={icon} />{/if}
 	{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
-	{#if !used}<span class="name" aria-hidden="true">{name}{#if key}<kbd>{key}</kbd>{/if}</span>{/if}
+	{#if !used}<span class="name tip" aria-hidden="true">{name}{#if key}<kbd>{key}</kbd>{/if}</span>{/if}
 </button>
 
 <style>
@@ -83,36 +83,10 @@
 			color: var(--dc-text-strong);
 		}
 	}
-	/* Under the button, over the board */
-	.name {
-		position: absolute;
-		inset-block-start: calc(100% + var(--dc-space-sm));
-		z-index: 3;
-		padding: 2px var(--dc-space-sm);
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		background: var(--portal-panel);
-		color: var(--dc-text-strong);
-		font: var(--dc-type-small);
-		white-space: nowrap;
-		pointer-events: none;
-		visibility: hidden;
-	}
 	kbd {
 		margin-inline-start: var(--dc-space-sm);
 		color: var(--dc-text-muted);
 		font: inherit;
-	}
-	button:focus-visible > .name {
-		visibility: visible;
-	}
-	@media (hover: hover) {
-		button:hover > .name {
-			visibility: visible;
-		}
-	}
-	/* What it opened, or its options, stand where its name would */
-	button:is([aria-expanded='true'], [aria-pressed='true']) > .name {
-		visibility: hidden;
 	}
 	.count {
 		position: absolute;

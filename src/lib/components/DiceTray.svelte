@@ -214,7 +214,7 @@
 	.fields {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
-		column-gap: var(--dc-space-lg);
+		gap: var(--dc-space-sm) var(--dc-space-lg);
 	}
 	.fields .error {
 		grid-column: 1 / -1;

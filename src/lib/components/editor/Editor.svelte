@@ -182,20 +182,23 @@
 	/**
 	 * What stands over the board, in its own pixels: how far down the options and the notices reach, the lines that are theirs (the host's
 	 * options go under the notices where the board is too narrow for both, a low board has room for one, and none are kept where a panel or the
-	 * dice are in their place), how far the dice tray reaches from the foot where it lies across the board, or from the left of a low one, and the
-	 * buttons in the board's corner.
+	 * dice are in their place), the notices, the dice tray, and the buttons in the board's corner.
 	 */
 	function over() {
-		const { top, left, bottom } = editorElement.getBoundingClientRect();
+		const { top, left } = editorElement.getBoundingClientRect();
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-		const phone = onBoard.clientWidth <= PHONE * rem;
-		const low = onBoard.clientHeight <= LOW * rem;
-		const tray = editorElement.closest('.portal-container')?.querySelector('.dice-tray:not([hidden])')?.getBoundingClientRect();
-		const across = tray && tray.width > 0.6 * onBoard.clientWidth;
+		/** @param {Element | null | undefined} element */
+		const boxOf = (element) => {
+			const { x, y, width, height } = element?.getBoundingClientRect() ?? new DOMRect();
+			return width ? new Rect2(x - left, y - top, width, height) : null;
+		};
+		const tray = boxOf(editorElement.closest('.portal-container')?.querySelector('.dice-tray:not([hidden])'));
+		const { clientWidth: wide, clientHeight: high } = editorElement;
+		const phone = wide <= PHONE * rem;
+		const low = high <= LOW * rem;
 		const options = (strip === 'map' ? OF_MAP : OPTIONS) * rem;
-		const lines = (phone && get(panel)) || (tray && (phone || low)) ? 0 : !low && hosting && notices.offsetHeight && onBoard.clientWidth < options + notices.offsetWidth ? 2 : 1;
-		const { width, height, x, y } = editorElement.parentElement?.querySelector('.corner')?.getBoundingClientRect() ?? new DOMRect();
-		return { top: row.getBoundingClientRect().bottom - top, lines, foot: across ? bottom - tray.top : 0, side: tray && low && !across ? tray.right - left : 0, corner: width ? new Rect2(x - left, y - top, width, height) : null };
+		const lines = (phone && get(panel)) || (tray && (phone || low)) ? 0 : !low && hosting && notices.offsetHeight && wide < options + notices.offsetWidth ? 2 : 1;
+		return { top: row.getBoundingClientRect().bottom - top, lines, said: boxOf(notices), tray, corner: boxOf(editorElement.parentElement?.querySelector('.corner')) };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
@@ -278,8 +281,8 @@
 		<div class="corner plate" style:--tray={$diceTray ? `calc(${$diceTray}px + var(--dc-space-sm))` : '0px'} {...attach(keysToBoard)}>
 			{#if $isHost}<Steps {controls} />{/if}
 			<div role="group" aria-label="View">
-				<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
-				<BarButton name="Zoom in" icon="plus-lg" onclick={controls.zoomIn} />
+				<BarButton name="Zoom out" key="S" icon="dash-lg" onclick={controls.zoomOut} />
+				<BarButton name="Zoom in" key="W" icon="plus-lg" onclick={controls.zoomIn} />
 				<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
 			</div>
 		</div>

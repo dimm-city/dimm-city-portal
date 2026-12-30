@@ -31,7 +31,7 @@
 <section aria-label={title} bind:this={root}>
 	<header>
 		{#if count !== 0}
-			<button type="button" class="name" aria-expanded={open} data-dc-focus onclick={() => turn(!open)}><ChevronDown /><span>{title}</span>{#if count}<small>{count}</small>{/if}</button>
+			<button type="button" class="name" aria-expanded={open} data-dc-focus onclick={() => turn(!open)}><span>{title}</span>{#if count}<small>{count}</small>{/if}<ChevronDown /></button>
 		{:else}<span class="name none"><span>{title}</span><small>None</small></span>{/if}
 		{#if add}<WhilePlaying><button type="button" class="add" aria-label="Add: {title}" aria-expanded={adding} data-dc-focus onclick={() => write(!adding)}>Add</button></WhilePlaying>{/if}
 	</header>

@@ -29,4 +29,22 @@
 	});
 </script>
 
-<Menu label="Table" {items} />
+<span class="table">
+	<Menu label="Table" {items} />
+	<span class="tip" aria-hidden="true">Table</span>
+</span>
+
+<style>
+	/* Named and lit under the pointer as the bar's other buttons are; at the window's edge, its name stays inside it */
+	.table {
+		position: relative;
+		display: grid;
+		justify-items: end;
+	}
+	@media (hover: hover) {
+		.table :global([data-dc='icon-button'][class]:hover) {
+			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
+			color: var(--dc-text-strong);
+		}
+	}
+</style>
