@@ -3,7 +3,7 @@
 	/**
 	 * @type {{
 	 *   label: string,
-	 *   actions?: { label: string, main?: boolean, onpress: () => unknown }[],
+	 *   actions?: { label: string, main?: boolean, onpress?: () => unknown, href?: string }[],
 	 *   busy?: boolean,
 	 *   children: import('svelte').Snippet
 	 * }}
@@ -15,8 +15,9 @@
 	<p role="status">{@render children()}</p>
 	{#if actions.length}
 		<div>
-			{#each actions as { label, main, onpress } (label)}
-				<button type="button" class:do={main} disabled={busy} data-dc-focus onclick={onpress}>{label}</button>
+			{#each actions as { label, main, onpress, href } (label)}
+				{#if href}<a class="act" class:do={main} {href} data-dc-focus>{label}</a>
+				{:else}<button type="button" class="act" class:do={main} disabled={busy} data-dc-focus onclick={onpress}>{label}</button>{/if}
 			{/each}
 		</div>
 	{/if}
@@ -37,7 +38,7 @@
 		pointer-events: auto;
 	}
 	/* Its last button by the edge */
-	.note:has(button) {
+	.note:has(.act) {
 		padding-inline-end: var(--dc-space-xs);
 	}
 	p {
@@ -47,7 +48,7 @@
 		display: flex;
 		flex-wrap: wrap;
 	}
-	button {
+	.act {
 		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
 		position: relative;
 		display: grid;
@@ -55,6 +56,7 @@
 		min-block-size: 2.25rem;
 		padding-inline: var(--dc-space-md);
 		color: var(--dc-text-body);
+		text-decoration: none;
 	}
 	.do {
 		background: var(--dc-accent);
@@ -63,17 +65,17 @@
 	}
 	/* What is said and what can be done about it share the line of a phone */
 	@container portal (max-width: 37.5em) {
-		button {
+		.act {
 			padding-inline: var(--dc-space-sm);
 		}
 	}
 	@media (pointer: coarse) {
-		button {
+		.act {
 			min-block-size: var(--dc-target-min);
 		}
 	}
 	@media (hover: hover) {
-		button:not(.do, :disabled):hover {
+		.act:not(.do, :disabled):hover {
 			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
 			color: var(--dc-text-strong);
 		}

@@ -1,5 +1,5 @@
 import { processDiceResult, selectedDiceTheme, rolling } from './DiceStore';
-import { tellNews, toast } from './toast.js';
+import { tellJoined, tellNews, toast } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
@@ -1251,7 +1251,7 @@ function onPlayersUpdated(data) {
 	// A seat new to the list has joined: everyone else at the table is told
 	const known = new Set(get(players).map((p) => p.id));
 	const me = get(player)?.id;
-	for (const p of next) if (!known.has(p.id) && p.id !== me) toast.push(`${p.name} joined.`, {});
+	for (const p of next) if (!known.has(p.id) && p.id !== me) tellJoined(p.name);
 	players.set(next);
 	if (left.length) departures.update((d) => [...d, ...left]);
 }

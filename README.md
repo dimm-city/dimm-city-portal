@@ -44,7 +44,7 @@ To join a table:
 
 There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player. A player who leaves keeps their seat, and the link takes them back to it. The host can remove a player in the Players panel. A signed-in player stays out until the host lets them back in; a guest can come back by the link unless the host locks the table, which lets nobody new join while everyone seated can still return.
 
-A table's scenes are in the button at the left of the host's bar, which names the one the host sees: press it to open another, make a new one, rename or delete one. Only the host sees a scene they open, until they press `Show to players`. `Save this scene to a file` downloads the board and the fog, and `Open a scene file` brings them back at any table: on an empty scene it fills it, on one in use it becomes a scene of its own. Tables themselves are kept only when the server has a `DATA_DIR`, see below.
+A table's scenes are in the button at the left of the host's bar, which names the one the host sees: press it to open another or make a new one, or to rename or delete one from the menu beside its name. Only the host sees a scene they open, until they press `Show to players`. `Save this scene to a file` downloads the board and the fog, and `Open a scene file` brings them back at any table: on an empty scene it fills it, on one in use it becomes a scene of its own. Tables themselves are kept only when the server has a `DATA_DIR`, see below.
 
 ## Current Status
 

@@ -50,8 +50,8 @@ export function keepTokensOnTop(editor) {
 
 /**
  * What a selection does at a table that js-draw's own does not: what is moved stays where it lies in the order, a press that moves
- * nothing is no change, and a token that is put down fills whole squares of the map. A player's token is moved and nothing else: it
- * has no handles. js-draw's menu is on none: the options under the bar are the selection's.
+ * nothing is no change, and a token that is put down fills whole squares of the map. A token is made larger by its corner and never
+ * stretched to one side. A player's token is moved and nothing else: it has no handles. js-draw's menu is on none: the options under the bar are the selection's.
  * @param {import('js-draw').Editor} editor @param {{ contents: () => Component[], handles: boolean }} options
  */
 export function tableSelections(editor, { contents, handles }) {
@@ -75,7 +75,8 @@ export function tableSelections(editor, { contents, handles }) {
 			}
 			return finalize();
 		};
-		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches('.selection-tool-selection-menu'));
+		const none = `.selection-tool-selection-menu${selection.getSelectedObjects().every(isToken) ? ', .selection-tool-resize-x, .selection-tool-resize-y' : ''}`;
+		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches(none));
 		for (const widget of selection.childwidgets) if (!kept.includes(widget)) widget.remove();
 		selection.childwidgets = kept;
 		if (handles) return;

@@ -122,7 +122,7 @@
 					required
 				/>
 				{#if ruleSets.length}
-					<Field control="select" label="Rule set" hint="Sets the dice and rolls of the new table." bind:value={ruleSet}>
+					<Field control="select" label="Rule set" hint="Sets the dice and the characters." bind:value={ruleSet}>
 						<option value="">No rule set (plain dice)</option>
 						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 					</Field>

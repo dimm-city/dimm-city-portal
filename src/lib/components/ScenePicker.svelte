@@ -5,7 +5,7 @@
 	import { on } from 'svelte/events';
 	import { Button, Field } from '@dimm-city/ui';
 	import { ChevronDown, X } from '@dimm-city/ui/icons';
-	import { IconButton } from '@dimm-city/ui/game';
+	import { IconButton, Menu } from '@dimm-city/ui/game';
 	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, tableScene } from './PortalStore.js';
 	import { attach, click } from './attach.js';
 	import { ask } from './confirm.js';
@@ -88,6 +88,11 @@
 		if (!(await ask({ title: `Delete ${scene.name}?`, message: 'Its map, drawings and fog go with it. This can’t be undone.', yes: 'Delete scene' }))) return;
 		if (await done(deleteScene(scene.id))) focus('.new button');
 	}
+	/** What the menu beside a scene offers: the one on the table cannot be deleted. @param {{ id: string, name: string }} scene */
+	const actions = (scene) => [
+		{ label: 'Rename', onselect: () => rename(scene) },
+		...(scene.id === $tableScene ? [] : [{ label: 'Delete', onselect: () => remove(scene) }])
+	];
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {
 		if (event.key !== 'Escape' || !open) return;
@@ -125,7 +130,7 @@
 			</header>
 			<ul>
 				{#each $scenes as scene (scene.id)}
-					<li data-scene={scene.id} class:on={scene.id === $sceneId} class:kept={scene.id === $tableScene}>
+					<li data-scene={scene.id} class:on={scene.id === $sceneId}>
 						{#if renaming === scene.id}
 							<form onsubmit={named}>
 								<Field
@@ -145,8 +150,7 @@
 								<span>{scene.name}</span>
 								{#if scene.id === $tableScene}<small>On the table</small>{/if}
 							</button>
-							<IconButton label="Rename {scene.name}" {...click(() => rename(scene))}><SpriteIcon name="pencil" /></IconButton>
-							{#if scene.id !== $tableScene}<IconButton label="Delete {scene.name}" {...click(() => remove(scene))}><SpriteIcon name="trash3" /></IconButton>{/if}
+							<Menu label={scene.name} items={actions(scene)} />
 						{/if}
 					</li>
 				{/each}
@@ -253,10 +257,6 @@
 		color: var(--dc-text-strong);
 		font-weight: bold;
 		cursor: default;
-	}
-	/* The one on the table cannot be deleted: its other button stays in line with theirs */
-	.kept:not(:only-child) > .go + :global(*) {
-		margin-inline-end: var(--dc-target-min);
 	}
 	small {
 		flex: none;

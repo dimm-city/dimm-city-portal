@@ -24,7 +24,7 @@ export class PickTool extends BaseTool {
 	 *   keeps?: (event: import('js-draw').KeyPressEvent) => boolean, released?: (event: import('js-draw').KeyUpEvent) => boolean,
 	 *   otherwise?: import('js-draw').BaseTool
 	 * }} options
-	 *   `things`: what can be picked up, the lowest first; `map`: the scene's; `keeps`: a key that does nothing here; `released`: does
+	 *   `things`: what can be picked up, the lowest first; `map`: the scene's; `keeps`: a key that js-draw is not to have; `released`: does
 	 *   what the table has in place of js-draw's own for a key that is let go, and says whether it did; `otherwise`: the tool for a press
 	 *   on anything else, for a player, who needs no tool in hand to move their token. Without it a thing is picked up only with the selection tool in hand.
 	 */

@@ -4,7 +4,7 @@
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list or to say it is not there.
 	import { Button, ButtonRow, Card } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Menu, Notice } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import Ask from './manage/Ask.svelte';
@@ -74,6 +74,14 @@
 	/** @param {(typeof tables)[number]} table */
 	const start = (table) => act('start', table, () => call('POST', `/rooms/${encodeURIComponent(table.room)}/sittings`, { op: opId() }, table.as), `The session at ${table.name} has started.`);
 
+	/** @param {(typeof tables)[number]} table */
+	const ended = (table) => table.state === 'none' || table.state === 'ended';
+	/** What else its host can do with a table. @param {(typeof tables)[number]} table */
+	const actions = (table) => [
+		{ label: 'Manage', href: table.manage },
+		...(!table.kept || !ended(table) ? [{ label: table.kept ? 'End session' : 'Delete', onselect: () => end(table) }] : [])
+	];
+
 	/** Ends the session, which deletes a table opened in the browser. @param {(typeof tables)[number]} table */
 	async function end(table) {
 		const yes = await ask.confirm(table.kept ? { title: 'End session?', message: endMessage(table), yes: 'End session' } : deleting(table.name));
@@ -91,26 +99,21 @@
 			{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 			<ul class="rows" aria-label="Your tables">
 				{#each tables.slice(0, shown) as table (table.room)}
-					{@const over = table.state === 'none' || table.state === 'ended'}
 					<li data-table={table.room}>
 						<div class="what">
 							<strong>{table.name}</strong>
 							<small>{stateWords(table)}{table.manage ? '' : ', you play here'}</small>
 							{#if table.manage && keptWords(table, 30)}<small>{keptWords(table, 30)}</small>{/if}
 						</div>
-						<!-- The table's name stands before them; each accessible name repeats it. Open loads the page anew: the Portal reads the
+						<!-- The table's name stands before it; its accessible name repeats it. Open loads the page anew: the Portal reads the
 							 table to join when the page loads, and this is that page already. -->
 						<div class="do">
-							{#if over && table.manage && !table.managed}
+							{#if ended(table) && table.manage && !table.managed}
 								<Button variant="outline" aria-label="Start a session at {table.name}" busy={busy === `start${table.room}`} {...click(() => start(table))}>Start a session</Button>
 							{:else}
 								<Button variant="outline" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}" data-sveltekit-reload="">Open</Button>
 							{/if}
-							{#if table.manage}
-								<Button variant="outline" aria-label="Manage {table.name}" href={table.manage}>Manage</Button>
-								{#if !table.kept}<Button variant="outline" tone="danger" aria-label="Delete {table.name}" busy={busy === `end${table.room}`} {...click(() => end(table))}>Delete</Button>
-								{:else if !over}<Button variant="outline" tone="danger" aria-label="End session at {table.name}" busy={busy === `end${table.room}`} {...click(() => end(table))}>End session</Button>{/if}
-							{/if}
+							{#if table.manage}<Menu label={table.name} items={actions(table)} />{/if}
 						</div>
 					</li>
 				{/each}

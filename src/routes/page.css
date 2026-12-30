@@ -56,6 +56,10 @@ body {
 	flex: 1 0 auto;
 	max-inline-size: 100%;
 }
+/* A menu's glyph stands on the row's end, not its button's edge */
+.rows [data-dc='menu'] {
+	margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
+}
 /* A row that leads somewhere is the link, edge to edge */
 .rows a.what {
 	grid-template-columns: minmax(0, 1fr) auto;

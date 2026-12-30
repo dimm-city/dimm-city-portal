@@ -22,10 +22,9 @@
 	const preview = $derived(tokens?.preview);
 	const chosen = $derived(tokens?.chosen);
 	const picture = $derived(hostTokens?.picture);
-	let explained = $state(false);
 
 	async function clearFog() {
-		if (await ask({ title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' })) changeFog('fogClear');
+		if (await ask({ title: 'Reveal the whole board?', message: 'All of the fog is taken off. This can’t be undone.', yes: 'Reveal all' })) changeFog('fogClear');
 	}
 	/** The token is selected once it is there, and its keys (the arrows) are the board's. @param {() => Promise<unknown> | undefined} change */
 	async function withToken(change) {
@@ -151,15 +150,10 @@
 		</div>
 		{@render sizes('Brush width', FOG_WIDTHS, $fog.width, (width) => ($fog.width = width))}
 		<div class="group">
-			{@render words('Cover all', () => changeFog('fogAdd', { op: 'cover' }))}
-			{@render words('Clear fog', clearFog)}
-			{@render words('Undo fog', () => changeFog('fogUndo'))}
+			{@render words('Hide all', () => changeFog('fogAdd', { op: 'cover' }))}
+			{@render words('Reveal all', clearFog)}
 		</div>
-		<div class="group">
-			<BarButton name="Hide fog on my screen" icon="eye-slash" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />
-			<BarButton name="How safe is fog?" icon="question-lg" expanded={explained} onclick={() => (explained = !explained)} />
-		</div>
-		{#if explained}<p>Fog only hides the map on screen. A player who knows how can still find what is under it.</p>{/if}
+		<BarButton name="Hide fog on my screen" icon="eye-slash" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />
 	</div>
 {:else if $tool === 'point'}
 	<div class="options" class:players={!hostTokens}>

@@ -233,19 +233,20 @@
 							<strong data-name tabindex="-1">{nameOf(target)}</strong>
 							{#if menuOf(target).length}<Menu label={nameOf(target)} items={menuOf(target)} />{/if}
 						</div>
-						{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
 						{#each (view.basics ?? []).slice(1) as field (field.field)}
 							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
 						{/each}
-						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
-						{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
-						{#if reads}
-							<dl class="values" aria-label="Values of {nameOf(target)}">
-								{#each view.values as v (v.field)}
-									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-								{/each}
-							</dl>
-						{/if}
+						<div class="values">
+							{#if reads}
+								<dl class="values" aria-label="Values of {nameOf(target)}">
+									{#each view.values as v (v.field)}
+										<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+									{/each}
+								</dl>
+								<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
+							{:else}<small>Its sheet is not shown to you.</small>{/if}
+							{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
+						</div>
 						{#if target.shownToTable}<small role="status">Shown to the table as it was at {timeOf(target.shownToTable)}.</small>{/if}
 						{#if notice.target === target.id}
 							<div class="done">
@@ -418,15 +419,16 @@
 	.values {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: baseline;
 		gap: var(--dc-space-xs) var(--dc-space-md);
 	}
 	/* Each label beside its number, "HP 9": over a row of numbers they were read apart */
-	.values div {
+	dl.values div {
 		display: flex;
 		align-items: baseline;
 		gap: var(--dc-space-xs);
 	}
-	.values dd {
+	dl.values dd {
 		font-weight: bold;
 		margin: 0;
 	}

@@ -1,9 +1,10 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { ConfirmDialog, Notice, QuietLink, ToastRegion } from '@dimm-city/ui/game';
+	import { ConfirmDialog, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
+	import BoardNote from './BoardNote.svelte';
 	import SessionManager from './SessionManager.svelte';
 	import ItemsPanel from './ItemsPanel.svelte';
 	import GiftsPanel from './GiftsPanel.svelte';
@@ -36,10 +37,9 @@
 		sittingEnded,
 		turns
 	} from './PortalStore.js';
-	import { click } from './attach.js';
 	import { roller } from './DiceStore.js';
 	import { answer, cancelQuestions, question } from './confirm.js';
-	import { clearErrors, toast, toasts } from './toast.js';
+	import { clearErrors, clearTable, toast, toasts } from './toast.js';
 	import './styles.css';
 
 	/**
@@ -95,14 +95,21 @@
 		$sessionId;
 		cancelQuestions();
 	});
-	// Going between the form and the table leaves the error toasts of the screen left behind
+	// Going to the table leaves the form's error toasts behind, and leaving it what was said there
 	/** @type {boolean | undefined} */
 	let screen;
 	$effect(() => {
 		const now = $inSession;
-		if (screen !== undefined && now !== screen) untrack(clearErrors);
+		if (screen !== undefined && now !== screen) untrack(now ? clearErrors : clearTable);
 		screen = now;
 	});
+	/** What the host can do about a session that stands still, where no site runs the table. @param {boolean} over */
+	function goOn(over) {
+		if (!$isHost || $managed) return [];
+		if (!over) return [{ label: 'Resume', main: true, onpress: resumeSession }];
+		const table = hostPageLink();
+		return table ? [{ label: 'Start the next one', main: true, href: table }] : [];
+	}
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
 	/** @type {import('./confirm.js').Question | null} */
@@ -133,25 +140,18 @@
 		<Editor backgroundImageUrl={config.backgroundImageUrl}>
 			{#snippet children(/** @type {boolean} */ hidden)}
 				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
-				{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting…</Notice>{/if}
+				{#if $connectionStatus === 'offline'}<BoardNote label="Connection">You are offline. Reconnecting…</BoardNote>{/if}
 				{#if $playStopped}
-					{@const table = hostPageLink()}
-					<Notice tone="warning" role="status">
+					<BoardNote label="Session" actions={goOn($sittingEnded)}>
 						{$sittingEnded ? 'The session has ended.' : 'The session is paused.'}
-						{#if $isHost && $managed}
-							The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.
-						{:else if $isHost && !$sittingEnded}
-							<QuietLink type="button" {...click(resumeSession)}>Resume</QuietLink>
-						{:else if table}
-							<a href={table}>Start the next one</a>
-						{/if}
-					</Notice>
+						{#if $isHost && $managed}The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.{/if}
+					</BoardNote>
 				{/if}
 				<!-- The host prepares a scene that is not on the table -->
 				{#if $preparing}<PreparedScene />{/if}
 				{#if $turns && !$sittingEnded}<TurnNote />{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
-				{#if !$isHost && hidden}<Notice role="status">The host has hidden the map.</Notice>{/if}
+				{#if !$isHost && hidden}<BoardNote label="Map">The host has hidden the map.</BoardNote>{/if}
 			{/snippet}
 		</Editor>
 		<fieldset disabled={$playStopped}><DiceTray onroll={rolled} /></fieldset>

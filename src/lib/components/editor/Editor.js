@@ -89,16 +89,17 @@ function restrictToolsForPlayer(_editor) {
  *   isHost: boolean,
  *   settings: import('./tools.js').ToolSettings,
  *   viewport?: import('js-draw').Mat33,
+ *   fitted?: boolean,
  *   kept?: import('js-draw').Command[],
- *   rebuild: (viewport: import('js-draw').Mat33) => void,
+ *   rebuild: (viewport: import('js-draw').Mat33, fitted: boolean) => void,
  *   onempty: (empty: boolean) => void,
  *   onhidden: (hidden: boolean) => void
  * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
- * destroys this instance and creates a fresh one, which it is given this one's view to restore. `kept` are the steps an earlier editor of
+ * destroys this instance and creates a fresh one, which it is given this one's view to restore (`viewport`, `fitted` when it shows all of the board). `kept` are the steps an earlier editor of
  * this board left to be undone (keptHistory.js). `onempty` is told whether the
  * board holds nothing, once the canvas has caught up with the hub and after each change to it; `onhidden`, whether fog hides all of it.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, kept = [], rebuild, onempty, onhidden }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, fitted, kept = [], rebuild, onempty, onhidden }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
 		// A player's token is moved, not turned, sized or copied
@@ -345,7 +346,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		if (destroyed) return;
 		showWarning([...refusals, 'Some changes were undone.'].join(' '));
 		refusals.clear();
-		rebuild(_editor.viewport.transform);
+		rebuild(_editor.viewport.transform, controls.isFitted());
 	}
 
 	// --- Tools
@@ -420,7 +421,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
 			if (message) showWarning(message);
-			rebuild(_editor.viewport.transform);
+			rebuild(_editor.viewport.transform, controls.isFitted());
 		})
 	});
 
@@ -525,7 +526,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const pointTool = new PointTool(_editor, { overlay: points, map });
 	pointTool.setEnabled(false);
 	_editor.toolController.addPrimaryTool(pointTool);
-	const controls = createBoardControls(_editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens });
+	const controls = createBoardControls(_editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens, fitted });
 	// What the host pastes: a picture is one of the table's own, as it is everywhere else
 	if (isHost) _editor.addAndCenterComponents = (components) => controls.put(components.map((comp) => (comp instanceof ImageComponent ? new SafeImageComponent(comp.image) : comp)));
 	// A player has no tool for it: their token moves where they drag it, and a drag anywhere else moves their view. No key
@@ -540,6 +541,13 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				? {
 						map,
 						things: () => contents().filter((comp) => comp.isSelectable()),
+						// With the fog brush in hand Undo is the fog's, as the button's is, and there is no Redo (js-draw's own name for that key)
+						keeps: (event) => {
+							if (!fogTool?.isEnabled()) return false;
+							if (pressed('undo', event)) controls.undo();
+							else if (!_editor.shortcuts.matchesShortcut('jsdaw.tools.redo', event)) return false;
+							return true;
+						},
 						// js-draw's own come as the key is let go
 						released: (event) => {
 							if (pressed('SelectionTool.duplicateSelection', event)) controls.duplicateSelection();

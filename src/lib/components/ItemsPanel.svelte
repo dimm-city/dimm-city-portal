@@ -2,7 +2,7 @@
 	// The handouts: what the host shows the players, a letter, a picture, a clue. The host has a row for each, which opens on what it
 	// holds and who sees it, and keeps the ones nobody sees yet as notes; a player reads those they were shown.
 	import { Button, Field } from '@dimm-city/ui';
-	import { Fold } from '@dimm-city/ui/game';
+	import { Fold, Menu } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
 	import { randomId } from '../id.js';
 	import { deleteItem, hideItem, isHost, items, itemsNew, panel, players, putItem, putPicture, ruleSet, showItem, updateItem } from './PortalStore.js';
@@ -72,7 +72,7 @@
 		const was = writing;
 		writing = '';
 		choose(null);
-		focus(was === 'new' ? '[data-add]' : `[data-item="${was}"] [data-edit]`);
+		focus(was === 'new' ? '[data-add]' : `[data-item="${was}"] .more button`);
 	}
 
 	/** @param {SubmitEvent} event */
@@ -115,6 +115,12 @@
 		if (!(await ask({ title: 'Delete handout?', message: `“${partsOf(item).title}” goes for everyone it was shown to. This can’t be undone.`, yes: 'Delete handout' }))) return;
 		if (await done(deleteItem(item.id))) focus('[data-add]');
 	}
+
+	/** What the menu of an item offers: a site's item, or one the rule set lays out, is written elsewhere. @param {any} item */
+	const actions = (item) => [
+		...(item.type === OWN && !viewOf(item) ? [{ label: 'Edit', onselect: () => write(item) }] : []),
+		{ label: 'Delete', onselect: () => remove(item) }
+	];
 
 	/** The seats an item is shown to, when it is shown to some of them. @param {any} item @returns {string[]} */
 	const seatsOf = (item) => (Array.isArray(item.audience) ? item.audience : []);
@@ -192,9 +198,7 @@
 								{@render content(parts)}
 								<div class="actions">
 									<NamedMenu text="Who sees it" label="Who sees it: {parts.title}" items={audienceOf(item)} />
-									<!-- A site's item, or one the rule set lays out, is written elsewhere -->
-									{#if item.type === OWN && !viewOf(item)}<Button variant="outline" data-edit="" aria-label="Edit {parts.title}" {...click(() => write(item))}>Edit</Button>{/if}
-									<Button variant="outline" tone="danger" aria-label="Delete {parts.title}" {...click(() => remove(item))}>Delete</Button>
+									<span class="more"><Menu label={parts.title} items={actions(item)} /></span>
 								</div>
 							{/if}
 						</Fold>
@@ -256,6 +260,10 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--dc-space-sm);
+	}
+	.more {
+		align-self: center;
+		margin-inline-start: auto;
 	}
 	.picture {
 		display: grid;

@@ -54,8 +54,8 @@
 		[
 			...$chatMessages.map((/** @type {any} */ m) =>
 				m.note
-					? // What happened at the table reads from who did it; what happened to a character names them after it
-						{ key: m.id, at: m.at, by: m.playerId, name: '', text: m.note === 'sheet' ? m.text : `${m.playerName} ${m.text}`, only: m.note === 'sheet' ? `by ${m.playerName}` : only(m), id: undefined, kind: 'note' }
+					? // What happened at the table reads from who did it; what happened to a character is signed with their name
+						{ key: m.id, at: m.at, by: m.playerId, name: '', ...(m.note === 'sheet' ? { text: m.text, sign: m.playerName, only: '' } : { text: `${m.playerName} ${m.text}`, sign: '', only: only(m) }), id: undefined, kind: 'note' }
 					: { key: m.id, at: m.at, by: m.playerId, name: m.playerName, text: m.text, only: only(m), id: m.id, kind: '' }
 			),
 			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), only: only(r), id: undefined, kind: 'roll' })).reverse()
@@ -102,7 +102,7 @@
 	<ol bind:this={list}>
 		{#each lines as line (line.key)}
 			<li class={[line.kind, { own: line.by === $player?.id, private: line.only && line.kind !== 'note' }]}>
-				{#if line.kind === 'note'}{line.text}{:else}<span class="who">{line.name}</span>{/if}
+				{#if line.kind === 'note'}{line.text}{#if line.sign}{" "}<span class="sign">{line.sign}</span>{/if}{:else}<span class="who">{line.name}</span>{/if}
 				<time datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
 				{#if line.only}<small>{line.only}</small>{/if}
 				{#if line.kind !== 'note'}<p>{#each linked(line.text) as part, i (i)}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</p>{/if}
@@ -199,6 +199,9 @@
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
+	}
+	.sign::after {
+		content: ',';
 	}
 	.who + time {
 		margin-inline-start: var(--dc-space-sm);

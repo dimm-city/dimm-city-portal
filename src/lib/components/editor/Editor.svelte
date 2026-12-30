@@ -43,8 +43,8 @@
 
 	// One editor per scene: it is built here, from the hub's log, and taken down when another scene is on the table or the session
 	// ends. When the canvas has to be rebuilt the editor asks for a fresh one, with the view it had.
-	/** @param {import('js-draw').Mat33} [viewport] */
-	function start(viewport) {
+	/** @param {import('js-draw').Mat33} [viewport] @param {boolean} [fitted] - that view shows all of the board */
+	function start(viewport, fitted) {
 		// A canvas that is rebuilt is not what its steps left
 		if (viewport) forgetSteps(table, shown);
 		else keep();
@@ -57,6 +57,7 @@
 			isHost: !!hosting,
 			settings,
 			viewport,
+			fitted,
 			kept: hosting ? keptSteps(table, shown) : [],
 			onempty: (nothing) => (empty = nothing),
 			onhidden: (all) => (hidden = all),

@@ -28,7 +28,22 @@ export function tellNews(message) {
 	if (message) news = toast.push(message);
 }
 
+let arrival = 0;
+/** @type {string[]} */
+let arrived = [];
+/** Say who joined, those who come together in one toast. @param {string} name */
+export function tellJoined(name) {
+	arrived = toasts.items.some((item) => item.id === arrival) ? [...arrived, name] : [name];
+	toasts.dismiss(arrival);
+	arrival = toast.push(`${new Intl.ListFormat('en-GB').format(arrived)} joined.`);
+}
+
 /** An error belongs to the screen it was shown on: leaving that screen takes its error toasts with it. */
 export function clearErrors() {
 	for (const item of toasts.items) if (item.tone === 'error') toasts.dismiss(item.id);
+}
+
+/** What a table said stays at the table; why this page left it is a warning, and is still to be read. */
+export function clearTable() {
+	for (const item of toasts.items) if (item.tone !== 'warning') toasts.dismiss(item.id);
 }

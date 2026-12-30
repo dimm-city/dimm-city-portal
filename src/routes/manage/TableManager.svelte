@@ -3,7 +3,7 @@
 	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
 	import { onMount, tick } from 'svelte';
 	import { Button, ButtonRow, Card, Field, Switch } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Menu, Notice } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import CopyField from './CopyField.svelte';
@@ -199,7 +199,7 @@
 	/** @param {SubmitEvent} event */
 	async function addSeat(event) {
 		event.preventDefault();
-		seatNameError = seatName.trim() ? '' : 'Enter the seat’s name.';
+		seatNameError = seatName.trim() ? '' : 'Enter a name.';
 		if (seatNameError) return;
 		const seat = { id: seatIdFor(seatName.trim()), name: seatName.trim(), host: false };
 		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }));
@@ -299,6 +299,13 @@
 	const canSeat = $derived(sitting === 'active');
 	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
 	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
+
+	/** What can be done with a seat now. @param {{ id: string, name: string, host: boolean }} seat */
+	const actions = (seat) => [
+		...(canLink && (operator || !seat.host) ? [{ label: seat.host ? 'New host links' : 'New link', onselect: () => invite(seat) }] : []),
+		...(canSeat ? [{ label: 'Rename', onselect: () => openRename(seat) }] : []),
+		...(canSeat && !seat.host ? [{ label: 'Remove', onselect: () => dropSeat(seat) }] : [])
+	];
 </script>
 
 <Ask bind:this={ask} />
@@ -343,18 +350,7 @@
 								<strong>{seat.name}</strong>
 								{#if seat.host || seat.connected}<small>{[seat.host && 'Host', seat.connected && 'At the table'].filter(Boolean).join(', ')}</small>{/if}
 							</div>
-							<!-- The seat's name is in each button's accessible name; on screen it stands at the row's head -->
-							<div class="do">
-								{#if canLink && !(seat.host && !operator)}
-									<Button variant="outline" aria-label={seat.host ? undefined : `New link for ${seat.name}`} {...click(() => invite(seat))}>{seat.host ? 'New host links' : 'New link'}</Button>
-								{/if}
-								{#if canSeat}
-									<Button variant="outline" aria-label="Rename {seat.name}" aria-expanded={renaming === seat.id} {...click(() => openRename(seat))}>Rename</Button>
-								{/if}
-								{#if canSeat && !seat.host}
-									<Button variant="outline" tone="danger" aria-label="Remove {seat.name}" {...click(() => dropSeat(seat))}>Remove</Button>
-								{/if}
-							</div>
+							{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
 							{#if links?.seat === seat.id}
 								<div class="under" data-links={links.seat}>
 									<p role="status">{links.said}</p>
@@ -393,7 +389,7 @@
 				</ul>
 				{#if canSeat}
 					<form novalidate onsubmit={addSeat}>
-						<Field label="Seat name" hint={nameHint(seatName)} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
+						<Field label="New seat" hint={nameHint(seatName)} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
 							{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add seat</Button>{/snippet}
 						</Field>
 					</form>
@@ -424,7 +420,7 @@
 			<Card title="Settings" headingLevel={2}>
 				<form class="settings" novalidate onsubmit={saveSettings}>
 					<Field label="Table name" hint={nameHint(settings.name)} maxlength={NAME_MAX} autocomplete="off" bind:value={settings.name} error={settingsErrors.name} oninput={() => (settingsErrors.name = '')} required />
-					<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice, the rolls and the characters.'} bind:value={settings.ruleset}>
+					<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice and the characters.'} bind:value={settings.ruleset}>
 						<option value="">No rule set (plain dice)</option>
 						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 					</Field>
@@ -505,7 +501,12 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
-	/* What a seat's button opens takes the row under it */
+	/* A new seat is not part of the last one in the list */
+	.rows + form {
+		padding-block-start: var(--dc-space-md);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+	}
+	/* What a seat's menu opens takes the row under it */
 	.under {
 		flex-basis: 100%;
 		margin-block: var(--dc-space-sm);

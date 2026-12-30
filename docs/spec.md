@@ -1021,7 +1021,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
 - `/admin` (operator): the tables (name, id, state, owner site), open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
   chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, in the sites' card, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
   (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
-  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
+  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats, each with a menu (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
@@ -1038,7 +1038,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   where there are any: the tables this browser holds the host seat of, and, for a signed-in person (4.12), their tables on any device. `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
-  the host's, with Open (the Portal page, which rejoins with the kept seat), Manage (the host's page) and Delete (`PATCH
+  the host's, with Open (the Portal page, which rejoins with the kept seat) and a menu of Manage (the host's page) and Delete (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, which deletes a table opened in the browser, after a dialog that says so); a table the API opened has End session there, stays, ended, and is listed with its
   state. Under each table opened in the browser stands when it is deleted if nobody plays at it (`deletes` in the answer: its last change and its `autoDeleteDays`; `null` when it is not).
 - The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
@@ -1643,6 +1643,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   element, tokens too) in the middle of the window and as large as it takes them, up to twice their size. Only this seat's view moves and nothing is sent. A seat's
   view is brought to the board's contents, where they are not in it already, once its canvas has caught up with the hub (a rebuild keeps the view it had) and when
   somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything.
+  When the board's room changes (a panel opened beside it, the window resized) a view that Fit to window made is fitted again; any other keeps what was in the middle.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
@@ -1724,8 +1725,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and
     sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
-  - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Cover all (`fogAdd` of
-    `cover`), Clear fog (asks in the question dialog), Undo fog, "Hide fog on my screen", and a button that tells the limit in a sentence.
+  - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Hide all (`fogAdd` of
+    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". The bar's Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one.
     "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.

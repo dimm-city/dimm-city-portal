@@ -21,8 +21,8 @@ import {
 	makeOutlinedRectangleBuilder,
 	uniteCommands
 } from 'js-draw';
-import { get, writable } from 'svelte/store';
-import { ownZ } from '../PortalStore.js';
+import { derived, get, writable } from 'svelte/store';
+import { changeFog, fog as fogOnBoard, ownZ } from '../PortalStore.js';
 import { showError } from '../StoreUtils.js';
 import { raised, toBack, toFront, tokensOf } from './layers.js';
 import { createMapControls } from './map.js';
@@ -91,10 +91,10 @@ export const createToolSettings = (isHost) => ({
  * @param {import('js-draw').Editor} editor
  * @param {{
  *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, pointTool: import('./PointTool.js').PointTool, fogLayer: { setHidden: (hidden: boolean) => void },
- *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null
- * }} deps `contents`: what is on the board
+ *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null, fitted?: boolean
+ * }} deps `contents`: what is on the board; `fitted`: the view it starts with is the one that shows all of it
  */
-export function createBoardControls(editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens }) {
+export function createBoardControls(editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens, fitted = false }) {
 	const controller = editor.toolController;
 	/** The first tool of a kind among those that take turns. @template T @param {new (...args: any[]) => T} kind */
 	const primary = (kind) => /** @type {T | undefined} */ (/** @type {unknown} */ (controller.getPrimaryTools().find((tool) => tool instanceof kind)));
@@ -110,8 +110,11 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 	 * picture that could be the map, and whether it is the map, taken up to be moved.
 	 */
 	const selection = writable({ count: 0, colour: /** @type {string | null} */ (null), token: /** @type {string | null} */ (null), picture: false, map: false });
-	const canUndo = writable(false);
-	const canRedo = writable(false);
+	const undoable = writable(false);
+	const redoable = writable(false);
+	// The fog is the hub's, not the drawing library's: with its brush in hand Undo takes the last of it back
+	const canUndo = derived([settings.tool, undoable, fogOnBoard], ([tool, steps, ops]) => (tool === 'fog' ? ops.length > 0 : steps));
+	const canRedo = derived([settings.tool, redoable], ([tool, steps]) => tool !== 'fog' && steps);
 
 	/** A box in the middle of the view. @param {Rect2} box @param {number} [side] - its longer side there; as a picture's, unless given */
 	const centred = (box, side) => {
@@ -164,8 +167,8 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 		}).remove,
 		editor.notifier.on(EditorEventType.SelectionUpdated, tellSelection).remove,
 		editor.notifier.on(EditorEventType.UndoRedoStackUpdated, (/** @type {any} */ event) => {
-			canUndo.set(event.undoStackSize > 0);
-			canRedo.set(event.redoStackSize > 0);
+			undoable.set(event.undoStackSize > 0);
+			redoable.set(event.redoStackSize > 0);
 		}).remove,
 		settings.pen.subscribe(({ colour, width, shape }) => {
 			pen?.setColor(Color4.fromHex(colour));
@@ -180,7 +183,8 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 		settings.fog.subscribe(({ mode, width, hidden }) => {
 			if (fogTool) Object.assign(fogTool, { mode, width });
 			fogLayer.setHidden(hidden);
-		})
+		}),
+		editor.notifier.on(EditorEventType.DisplayResized, resized).remove
 	];
 
 	/** What the board's contents take up; none on an empty board. */
@@ -188,6 +192,27 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 		const shown = contents();
 		return shown.length ? Rect2.union(...shown.map((comp) => comp.getBBox())) : null;
 	};
+	/** @param {Mat33} view - from the canvas to the screen */
+	const show = (view) => editor.dispatchNoAnnounce(Viewport.transformBy(editor.viewport.screenToCanvasTransform.rightMul(view)));
+	/** The view as fit() left it: while it stands, the board stays fitted. @type {Mat33 | null} */
+	let fittedView = fitted ? editor.viewport.transform : null;
+	let size = editor.viewport.getScreenRectSize();
+	/** The board's contents fill the window, centred and upright. Only this seat's view moves (M27). */
+	function fit() {
+		const box = contentsBox();
+		if (!box) return;
+		const { x, y } = editor.viewport.getScreenRectSize();
+		const scale = Math.min(LARGEST, (FILLED * x) / box.w, (FILLED * y) / box.h);
+		show(Mat33.translation(Vec2.of(x / 2, y / 2)).rightMul(Mat33.scaling2D(scale)).rightMul(Mat33.translation(box.center.times(-1))));
+		fittedView = editor.viewport.transform;
+	}
+	/** A panel opened beside the board, or the window changed: what was in the middle stays there, and a fitted board is fitted again. */
+	function resized() {
+		const before = size;
+		size = editor.viewport.getScreenRectSize();
+		if (fittedView?.eq(editor.viewport.transform)) fit();
+		else if (before.x && before.y) show(Mat33.translation(size.minus(before).times(0.5)).rightMul(editor.viewport.transform));
+	}
 	/** @param {number} scale */
 	function zoom(scale) {
 		const { center } = editor.viewport.visibleRect;
@@ -211,20 +236,12 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 		canRedo,
 		/** @param {ToolName} name */
 		choose: (name) => tools[name]?.setEnabled(true),
-		undo: () => void editor.history.undo(),
+		undo: () => void (fogTool?.isEnabled() ? get(canUndo) && changeFog('fogUndo') : editor.history.undo()),
 		redo: () => void editor.history.redo(),
 		zoomIn: () => zoom(ZOOM),
 		zoomOut: () => zoom(1 / ZOOM),
-		/** The board's contents fill the window, centred and upright. Only this seat's view moves (M27). */
-		fit() {
-			const box = contentsBox();
-			if (!box) return;
-			const { viewport } = editor;
-			const { x, y } = viewport.getScreenRectSize();
-			const scale = Math.min(LARGEST, (FILLED * x) / box.w, (FILLED * y) / box.h);
-			const view = Mat33.translation(Vec2.of(x / 2, y / 2)).rightMul(Mat33.scaling2D(scale)).rightMul(Mat33.translation(box.center.times(-1)));
-			editor.dispatchNoAnnounce(Viewport.transformBy(viewport.screenToCanvasTransform.rightMul(view)));
-		},
+		fit,
+		isFitted: () => !!fittedView?.eq(editor.viewport.transform),
 		/** Put a picture in the middle of the view, selected, ready to be moved and sized. @param {File} file */
 		async addPicture(file) {
 			const picture = await read(file);

@@ -230,6 +230,9 @@
 .portal-container .dc-button--outline:not(.dc-button--external) {
     --dc-button-mark-display: none;
     --dc-button-mark-gap: 0px;
+    /* Under the pointer it is tinted, as the bar's buttons are: the library fills it with white, more than the page's main button */
+    --dc-button-fill-hover: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
+    --dc-button-text-hover: var(--dc-button-text, var(--dc-link));
 }
 
 /* A Fold in an open Fold keeps its own arrow: the library hides the shut mark of every Fold inside an open one */

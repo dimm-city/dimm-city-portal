@@ -40,13 +40,16 @@
 		onroll();
 	}
 
-	/** The die a roll is pictured by: the first it throws. @param {string} value */
-	const dieOf = (value) => `d${/d(100|20|12|10|8|6|4)(?!\d)/.exec(value)?.[1] ?? 20}`;
+	/** The dice a roll is pictured by: the first kind it throws, two of them where it throws more than one. @param {string} value */
+	const picturedBy = (value) => {
+		const [, many, sides] = /(\d*)d(100|20|12|10|8|6|4)(?!\d)/.exec(value) ?? [];
+		return Array(Number(many) > 1 ? 2 : 1).fill(`d${sides ?? 20}`);
+	};
 	/** Pictures of this person's dice, by kind: they come one after another once the tray is out. @type {Record<string, string>} */
 	const pictures = $state({});
 	$effect(() => {
 		if (!$diceOpen || !$roller) return;
-		for (const die of new Set($diceOptions.map((option) => dieOf(option.value))))
+		for (const die of new Set($diceOptions.flatMap((option) => picturedBy(option.value))))
 			$roller.picture(die, $selectedDiceTheme).then(
 				(src) => (pictures[die] = src),
 				() => {}
@@ -79,9 +82,12 @@
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
 			{@const roll = expressionOf(option.value)}
+			{@const shown = picturedBy(option.value)}
 			<li>
 				<button type="button" disabled={$rollBusy} data-dc-focus aria-label={plain ? roll : undefined} onclick={() => throwDice(roll)}>
-					<img src={pictures[dieOf(option.value)]} alt="" />
+					<span class:two={shown.length > 1}>
+						{#each shown as die, n (n)}<img src={pictures[die]} alt="" />{/each}
+					</span>
 					{plain ? `${dice > 1 ? dice : ''}${option.value.slice(1)}` : option.label}
 				</button>
 			</li>
@@ -140,6 +146,19 @@
 	.choices img {
 		width: 2.75rem;
 		height: 2.75rem;
+	}
+	.choices span {
+		display: flex;
+	}
+	/* Two dice, one a little behind the other, in the room of a button */
+	.two img {
+		width: 2.25rem;
+		height: 2.25rem;
+		margin-block: 0.5rem 0;
+	}
+	.two img + img {
+		margin-block: 0 0.5rem;
+		margin-inline-start: -0.5rem;
 	}
 	.choices img:not([src]) {
 		visibility: hidden;
