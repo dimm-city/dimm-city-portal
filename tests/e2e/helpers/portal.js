@@ -342,7 +342,7 @@ export function recordDiceButtons(page) {
 			for (const r of records) {
 				const button = /** @type {HTMLButtonElement} */ (r.target);
 				if (button.closest('.dice-tray .choices')) {
-					window.__diceButtons.push({ label: button.textContent, disabled: button.disabled });
+					window.__diceButtons.push({ label: button.textContent?.trim(), disabled: button.disabled });
 				}
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['disabled'], subtree: true });

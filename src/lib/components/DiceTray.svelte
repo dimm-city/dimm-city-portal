@@ -1,9 +1,9 @@
 <script>
 	// The dice: a small tray on the board, out until it is put away, so that a throw never costs a panel. What was thrown is in the chat.
 	import { tick, untrack } from 'svelte';
-	import { Button, Field, Switch } from '@dimm-city/ui';
-	import { click } from './attach.js';
+	import { Switch } from '@dimm-city/ui';
 	import DiceLook from './DiceLook.svelte';
+	import { roller, selectedDiceTheme } from './DiceStore.js';
 	import { PLAIN_DICE, diceNext, diceOpen, diceOptions, isHost, requestDiceRoll, rollBusy } from './PortalStore.js';
 	/** `onroll`: a roll was asked for. @type {{ onroll: () => void }} */
 	let { onroll } = $props();
@@ -12,6 +12,7 @@
 	const MAX_COUNT = 50;
 	const MAX_MODIFIER = 1000;
 	const plain = $derived($diceOptions === PLAIN_DICE);
+	const uid = $props.id();
 	let count = $state('1');
 	let modifier = $state('');
 	/** The next rolls are not for everyone's eyes. */
@@ -29,15 +30,28 @@
 	const expressionOf = (value) => (plain ? `${dice || 1}${value.slice(value.indexOf('d'))}${added ? `${added > 0 ? '+' : ''}${added}` : ''}` : value);
 
 	/** @param {string} value */
-	function roll(value) {
+	function throwDice(value) {
 		if (plain) {
-			countError = Number.isNaN(dice) ? `Enter 1 to ${MAX_COUNT}.` : '';
-			modifierError = Number.isNaN(added) ? `Enter -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.` : '';
+			countError = Number.isNaN(dice) ? `How many: enter 1 to ${MAX_COUNT}.` : '';
+			modifierError = Number.isNaN(added) ? `Modifier: enter -${MAX_MODIFIER} to ${MAX_MODIFIER}, or leave it empty.` : '';
 			if (countError || modifierError) return;
 		}
 		requestDiceRoll(value, secret);
 		onroll();
 	}
+
+	/** The die a roll is pictured by: the first it throws. @param {string} value */
+	const dieOf = (value) => `d${/d(100|20|12|10|8|6|4)(?!\d)/.exec(value)?.[1] ?? 20}`;
+	/** Pictures of this person's dice, by kind: they come one after another once the tray is out. @type {Record<string, string>} */
+	const pictures = $state({});
+	$effect(() => {
+		if (!$diceOpen || !$roller) return;
+		for (const die of new Set($diceOptions.map((option) => dieOf(option.value))))
+			$roller.picture(die, $selectedDiceTheme).then(
+				(src) => (pictures[die] = src),
+				() => {}
+			);
+	});
 
 	/** @type {HTMLElement | undefined} */
 	let root = $state();
@@ -58,49 +72,46 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="dice-tray" class:named={!plain} aria-label="Dice" tabindex="-1" hidden={!$diceOpen} data-dc-focus-room onkeydown={keydown} bind:this={root}>
+<section class="dice-tray" aria-label="Dice" tabindex="-1" hidden={!$diceOpen} data-dc-focus-room onkeydown={keydown} bind:this={root}>
 	{#if $diceNext}
 		<p class="pending" role="status">Your next roll is <strong>{$diceNext}</strong>.</p>
 	{/if}
 	<ul class="choices">
 		{#each $diceOptions as option (option.value)}
+			{@const roll = expressionOf(option.value)}
 			<li>
-				<Button variant="outline" disabled={$rollBusy} {...click(() => roll(expressionOf(option.value)))}>{plain ? expressionOf(option.value) : option.label}</Button>
+				<button type="button" disabled={$rollBusy} data-dc-focus aria-label={plain ? roll : undefined} onclick={() => throwDice(roll)}>
+					<img src={pictures[dieOf(option.value)]} alt="" />
+					{plain ? `${dice > 1 ? dice : ''}${option.value.slice(1)}` : option.label}
+				</button>
 			</li>
 		{/each}
 	</ul>
 	{#if plain}
 		<div class="fields">
-			<Field label="How many" type="number" autocomplete="off" bind:value={() => count, (v) => (count = String(v ?? ''))} error={countError} oninput={() => (countError = '')} />
-			<Field label="Modifier" type="number" autocomplete="off" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} error={modifierError} oninput={() => (modifierError = '')} />
+			<label class="line">How many <input type="number" autocomplete="off" aria-invalid={!!countError || undefined} aria-describedby="{uid}-error" bind:value={() => count, (v) => (count = String(v ?? ''))} oninput={() => (countError = '')} /></label>
+			<label class="line">Modifier <input type="number" autocomplete="off" aria-invalid={!!modifierError || undefined} placeholder="0" aria-describedby="{uid}-error" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} oninput={() => (modifierError = '')} /></label>
+			<small id="{uid}-error" class="error" role="alert">{countError || modifierError}</small>
 		</div>
 	{/if}
-	<Switch label="Secret roll" hint={$isHost ? 'Only you see it.' : 'Only you and the host see it.'} layout="row" bind:checked={secret} />
+	<Switch label={$isHost ? 'Secret roll' : 'Secret roll, for the host alone'} layout="row" bind:checked={secret} />
 	<DiceLook />
 </section>
 
 <style>
-	/* On the board's upper corner, under the button that takes it out (Portal.svelte places it) */
+	/* In the board's one free corner (Portal.svelte places it): the tools' options, the notices and the view's buttons have the others */
 	.dice-tray {
 		display: grid;
-		gap: var(--dc-space-sm);
-		width: 19rem;
+		gap: var(--dc-space-xs);
+		width: 22rem;
 		max-width: 100%;
-		max-height: 100%;
+		max-height: calc(100% - 4rem);
 		padding: var(--dc-space-sm);
 		overflow-y: auto;
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		border-block-start: 0;
+		border: solid var(--dc-border-strong);
+		border-width: var(--dc-hairline-width) var(--dc-hairline-width) 0 0;
 		background: var(--portal-panel);
 		outline: none;
-		--dc-button-min-width: 100%;
-		--dc-button-height: var(--dc-target-min);
-		--dc-button-face-height: var(--dc-target-min);
-		--dc-button-padding-block: 0;
-		--dc-button-padding-inline: 0;
-		/* The fold and what it holds on the tray's own edges, as in a panel */
-		--dcg-row-padding-inline: 0px;
-		--dcg-panel-padding: var(--dc-space-sm) 0 0;
 	}
 	.dice-tray[hidden] {
 		display: none;
@@ -113,34 +124,50 @@
 	}
 	.choices {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: var(--dc-space-xs);
+		grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr));
 	}
-	/* A rule set's rolls have names, not numbers */
-	.named {
-		--dc-button-padding-inline: var(--dc-space-sm);
+	.choices button {
+		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
+		position: relative;
+		display: grid;
+		justify-items: center;
+		width: 100%;
+		min-height: 4.25rem;
+		padding-block: var(--dc-space-xs);
+		color: var(--dc-text-strong);
 	}
-	.named .choices {
-		grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+	/* The picture has its room before it is there */
+	.choices img {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+	.choices img:not([src]) {
+		visibility: hidden;
+	}
+	.choices button:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+	@media (hover: hover) {
+		.choices button:not(:disabled):hover {
+			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
+		}
 	}
 	.fields {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
-		align-items: start;
-		gap: var(--dc-space-sm);
+		column-gap: var(--dc-space-lg);
 	}
-	/* The library takes nearly all of a narrow field's inner space away, for large text on a phone */
-	.fields :global(.dc-field__host) {
-		--dc-field-padding-inline: var(--dc-space-sm);
+	.fields .error {
+		grid-column: 1 / -1;
 	}
 	/* A phone: over the tabs, as wide as the screen */
 	@container portal (max-width: 37.5em) {
 		.dice-tray {
 			width: auto;
 			padding-inline: var(--dc-space-md);
+			max-height: 100%;
 			border-inline: 0;
-			border-block: var(--dc-hairline-width) solid var(--dc-border-strong);
-			border-block-end: 0;
 		}
 	}
 </style>

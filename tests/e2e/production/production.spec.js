@@ -170,9 +170,8 @@ for (const colorScheme of ['light', 'dark']) {
 
 		await openPanel(host, 'dice');
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
-		const dice = await host.evaluate(contrasts, '.dice-tray .choices .dc-button__label');
+		const dice = await host.evaluate(contrasts, '.dice-tray .choices button');
 		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
-		// The library Button draws its fill on its face, inside the button: the label is what sits on it.
 		for (const { label, ratio } of dice) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
 		await host.keyboard.press('Escape');
 

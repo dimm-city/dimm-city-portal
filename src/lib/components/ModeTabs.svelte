@@ -38,8 +38,6 @@
 		margin-block-end: calc(-1 * var(--dc-hairline-width));
 		border-block-end: 3px solid transparent;
 		font: var(--dc-type-button);
-		letter-spacing: var(--dc-type-label-tracking);
-		text-transform: var(--dc-type-label-case);
 		color: var(--dc-text-body);
 	}
 	button:hover {
@@ -48,16 +46,6 @@
 	button[aria-pressed='true'] {
 		border-block-end-color: var(--dc-accent);
 		color: var(--dc-accent);
-	}
-	/* Each on one line of a phone */
-	@media (max-width: 30rem) {
-		.modes {
-			grid-template-columns: repeat(2, auto);
-		}
-		button {
-			padding-inline: 0;
-			letter-spacing: 0.04em;
-		}
 	}
 	@media (forced-colors: active) {
 		/* These colours show a see-through line too */

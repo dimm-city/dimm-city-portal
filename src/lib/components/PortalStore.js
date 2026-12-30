@@ -1,4 +1,4 @@
-import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
+import { processDiceResult, selectedDiceTheme, rolling } from './DiceStore';
 import { tellNews, toast } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
@@ -1838,7 +1838,7 @@ function flushReveals() {
 		releaseShowing(seq);
 		if (!entry) continue;
 		if (entry.playerId !== get(player)?.id && get(panel) !== 'chat') chatUnread.update((n) => n + 1);
-		if (get(showDiceResultToast)) toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
+		toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
 			diceNext.set(entry.next);

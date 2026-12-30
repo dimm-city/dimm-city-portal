@@ -55,7 +55,7 @@
 			...$chatMessages.map((/** @type {any} */ m) =>
 				m.note
 					? // What happened at the table reads from who did it; what happened to a character names them after it
-						{ key: m.id, at: m.at, by: m.playerId, name: '', text: m.note === 'sheet' ? m.text : `${m.playerName} ${m.text}`, only: [m.note === 'sheet' && `by ${m.playerName}`, only(m)].filter(Boolean).join(', '), id: undefined, kind: 'note' }
+						{ key: m.id, at: m.at, by: m.playerId, name: '', text: m.note === 'sheet' ? m.text : `${m.playerName} ${m.text}`, only: m.note === 'sheet' ? `by ${m.playerName}` : only(m), id: undefined, kind: 'note' }
 					: { key: m.id, at: m.at, by: m.playerId, name: m.playerName, text: m.text, only: only(m), id: m.id, kind: '' }
 			),
 			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), only: only(r), id: undefined, kind: 'roll' })).reverse()

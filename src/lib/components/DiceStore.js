@@ -12,10 +12,6 @@ selectedDiceTheme.subscribe((value) => setLocalValue('selectedDiceTheme', value)
 export let roller = writable();
 export let rolling = writable(false);
 
-/** Each roll is told over the board, not only in the chat. */
-export const showDiceResultToast = writable(getLocalValue('showDiceResultToast') ?? true);
-showDiceResultToast.subscribe((value) => setLocalValue('showDiceResultToast', value));
-
 /**
  * Show a roll on the 3D dice and resolve once it is settled, or a press skips it.
  * Rejects if the roller is missing or fails; the caller still has the numbers from the hub.

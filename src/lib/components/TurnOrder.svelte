@@ -98,6 +98,7 @@
 								<!-- Enter or leaving the field writes the roll, and the order follows it -->
 								<input
 									id="{uid}-{turn.id}"
+									class="short"
 									type="text"
 									inputmode="numeric"
 									autocomplete="off"
@@ -161,6 +162,7 @@
 	}
 	li > span:last-child {
 		grid-column: 2 / -1;
+		text-align: end;
 	}
 	/* Whose turn it is: a bar at the panel's edge */
 	li.now {
@@ -172,18 +174,6 @@
 		inset-block: var(--dc-space-xs);
 		inset-inline-start: calc(-1 * var(--dc-space-md));
 		border-inline-start: 0.25rem solid var(--dc-accent);
-	}
-	input {
-		inline-size: 4rem;
-		block-size: var(--dc-button-height);
-		padding-inline: var(--dc-space-sm);
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		background: var(--dc-surface-page);
-		color: var(--dc-text-strong);
-		text-align: end;
-	}
-	input[aria-invalid] {
-		border-color: var(--dc-danger);
 	}
 	small {
 		grid-column: 1 / -1;

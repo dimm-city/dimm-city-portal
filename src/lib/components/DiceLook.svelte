@@ -1,17 +1,25 @@
 <script>
 	// How this person's dice look, for everyone they roll in front of: a ready-made look or their own colours, and the size.
-	import { Field, Switch } from '@dimm-city/ui';
-	import { DiceThemePicker, Fold } from '@dimm-city/ui/game';
+	import { ChevronDown } from '@dimm-city/ui/icons';
 	import { DICE_LOOKS, DICE_SIZES, FINISHES, OWN } from './diceLooks.js';
-	import { selectedDiceTheme, showDiceResultToast } from './DiceStore.js';
-	import { diePicture } from './diePicture.js';
+	import { roller, selectedDiceTheme } from './DiceStore.js';
 
+	const uid = $props.id();
+	let open = $state(false);
 	const own = $derived($selectedDiceTheme.name === OWN);
-	const themes = $derived([
-		...DICE_LOOKS.map((look) => ({ key: look.name, name: look.name, preview: diePicture(look) })),
-		{ key: OWN, name: 'My own', preview: diePicture($selectedDiceTheme) }
-	]);
+	const looks = $derived([...DICE_LOOKS, { ...$selectedDiceTheme, name: OWN }]);
 	const finish = $derived(FINISHES.find((f) => f.texture === $selectedDiceTheme.texture && f.material === $selectedDiceTheme.material) ?? FINISHES[1]);
+
+	/** A d20 in each look, by the look's name. @type {Record<string, string>} */
+	const pictures = $state({});
+	$effect(() => {
+		if (!open || !$roller) return;
+		for (const look of looks)
+			$roller.picture('d20', look).then(
+				(src) => (pictures[look.name] = src),
+				() => {}
+			);
+	});
 
 	/** Their own look starts from the one they had. @param {string} key */
 	function pick(key) {
@@ -26,53 +34,94 @@
 	}
 </script>
 
-<Fold title="My dice" meta={own ? 'My own' : $selectedDiceTheme.name}>
-	<DiceThemePicker legend="Look" {themes} value={$selectedDiceTheme.name} onchange={pick} />
-	{#if own}
-		<div class="colours">
-			<label data-dc-focus="within">
-				<input type="color" value={$selectedDiceTheme.background} oninput={(event) => change({ background: event.currentTarget.value })} />
-				Dice
-			</label>
-			<label data-dc-focus="within">
-				<input type="color" value={$selectedDiceTheme.foreground} oninput={(event) => change({ foreground: event.currentTarget.value })} />
-				Numbers
-			</label>
+<details bind:open>
+	<summary class="line" data-dc-focus>My dice <ChevronDown /></summary>
+	<div class="look">
+		<div class="looks" role="radiogroup" aria-label="Look">
+			{#each looks as { name } (name)}
+				<label class:own={name === OWN} title={name === OWN ? undefined : name} data-dc-focus="within">
+					<input type="radio" name="{uid}-look" value={name} aria-label={name === OWN ? undefined : name} checked={name === $selectedDiceTheme.name} onchange={() => pick(name)} />
+					<img src={pictures[name]} alt="" />
+					{#if name === OWN}My own colours{/if}
+				</label>
+			{/each}
 		</div>
-		<Field label="Finish" control="select" value={finish.label} onchange={finishAs}>
-			{#each FINISHES as { label } (label)}<option value={label}>{label}</option>{/each}
-		</Field>
-	{/if}
-	<Field label="Size" control="select" value={$selectedDiceTheme.size} onchange={(v) => change({ size: v })}>
-		{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
-	</Field>
-	<Switch label="Results over the board" hint="Off, they are only in the chat." layout="row" bind:checked={$showDiceResultToast} />
-</Fold>
+		{#if own}
+			<label class="line">Dice colour <input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></label>
+			<label class="line">Number colour <input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></label>
+			<label class="line">
+				Finish
+				<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
+					{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
+				</select>
+			</label>
+		{/if}
+		<label class="line">
+			Size
+			<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
+				{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
+			</select>
+		</label>
+	</div>
+</details>
 
 <style>
-	.colours {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-space-xs) var(--dc-space-lg);
+	details {
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
 	}
-	.colours label {
-		display: flex;
-		align-items: center;
-		gap: var(--dc-space-sm);
-		min-height: var(--dc-target-min);
+	summary {
+		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
+		position: relative;
 		cursor: pointer;
 	}
-	.colours input {
-		width: 1.75rem;
-		height: 1.75rem;
-		padding: 0;
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		background: none;
+	details[open] > summary > :global(svg) {
+		rotate: 180deg;
 	}
-	.colours input::-webkit-color-swatch-wrapper {
-		padding: 0;
+	.look {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-xs);
 	}
-	.colours input::-webkit-color-swatch {
-		border: 0;
+	.looks {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: var(--dc-space-xs);
+	}
+	.looks label {
+		--dc-focus-host-edge: 0px;
+		position: relative;
+		display: grid;
+		place-items: center;
+		min-height: 4.5rem;
+		border: 2px solid transparent;
+		cursor: pointer;
+	}
+	.looks .own {
+		grid-column: 1 / -1;
+		grid-template-columns: 25% 1fr;
+		justify-items: start;
+	}
+	.own img {
+		justify-self: center;
+	}
+	.looks label:has(:checked) {
+		border-color: var(--dc-accent);
+	}
+	@media (hover: hover) {
+		.looks label:hover {
+			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
+		}
+	}
+	.looks input {
+		position: absolute;
+		opacity: 0;
+	}
+	/* The picture has its room before it is there */
+	img {
+		width: 3.75rem;
+		height: 3.75rem;
+	}
+	img:not([src]) {
+		visibility: hidden;
 	}
 </style>

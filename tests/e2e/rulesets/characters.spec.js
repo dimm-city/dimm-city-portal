@@ -57,7 +57,7 @@ test('a player writes a character and its sheet, the host deals the damage and t
 	await expect(ari.getByRole('button', { name: 'Chat, 2 unread' })).toBeVisible();
 	await openPanel(ari, 'chat');
 	const lines = ari.getByRole('log').getByRole('listitem');
-	await expect(lines).toHaveText([/^Ari joined the table\./, /^Ari added Vex\./, /^Vex: Ability added: Veil\..*by Ari/, /^Vex: Used Veil\. AP\s3 \(was\s4\)\./, /^Vex: Took 20 HP of damage and is down\. HP\s0 \(was\s9\)\..*by Dana, to you only/, /^Vex: HP\s9 \(was\s0\)\./]);
+	await expect(lines).toHaveText([/^Ari joined the table\./, /^Ari added Vex\./, /^Vex: Ability added: Veil\..*by Ari/, /^Vex: Used Veil\. AP\s3 \(was\s4\)\./, /^Vex: Took 20 HP of damage and is down\. HP\s0 \(was\s9\)\..*by Dana\s*$/, /^Vex: HP\s9 \(was\s0\)\./]);
 });
 
 test('the host adds a character for a player, renames it and removes it, with the keyboard kept in the panel', async ({ participant, app }) => {

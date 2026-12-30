@@ -15,8 +15,8 @@
 	}
 	const actions = $derived([
 		...($playStopped ? [] : [{ label: 'Show to players', main: true, onpress: () => go(showScene($sceneId)) }]),
-		{ label: 'Back to the table', onpress: () => go(openScene($tableScene)) }
+		{ label: 'Back', onpress: () => go(openScene($tableScene)) }
 	]);
 </script>
 
-<BoardNote label="This scene" {actions} {busy}>Only you see this scene.</BoardNote>
+<BoardNote label="This scene" {actions} {busy}>Only you see this.</BoardNote>

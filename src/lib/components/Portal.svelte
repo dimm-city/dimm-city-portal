@@ -183,6 +183,10 @@
 		isolation: isolate;
 		/* The toasts stand under the bar and what is said on the board (measured by the editor) */
 		--dcg-toast-inset: calc(var(--portal-toast-top, 0px) + 1rem);
+		--dcg-toast-padding-block: 2px;
+	}
+	.portal-container :global(.dcg-toast--dismissable) {
+		padding-inline-start: var(--dc-space-sm);
 	}
 	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
 	.portal-container :global(.dcg-fold__meta) {
@@ -223,7 +227,7 @@
 	.in-session :global(.dice-tray) {
 		z-index: 2;
 		grid-area: 2 / 1 / 3 / 2;
-		place-self: start end;
+		place-self: end start;
 	}
 	.side {
 		grid-area: 2 / 2 / 3 / 3;

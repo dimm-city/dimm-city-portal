@@ -11,14 +11,14 @@
 
 	/**
 	 * @type {{
-	 *   form: { label: string, about?: string, inputs?: any[], actions: { action: string, label: string }[] },
+	 *   form: { label: string, about?: string, inputs?: any[], actions: { action: string, label: string, name?: string }[] },
 	 *   options?: Record<string, { value: string, label: string }[]>,
 	 *   gifts?: { id: string, data: unknown }[],
 	 *   send: (command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string, field?: string }>,
 	 *   main?: boolean,
 	 *   start?: Record<string, string>,
 	 *   cancel?: () => void
-	 * }} - `start`: what its inputs hold at first, by name; `cancel`: closes a form that was opened with a press
+	 * }} - an action's `name`: its button's whole name, where `label` is short; `start`: what its inputs hold at first, by name; `cancel`: closes a form that was opened with a press
 	 */
 	let { form, options = {}, gifts = [], send, main = false, start = {}, cancel } = $props();
 
@@ -119,7 +119,7 @@
 		{/if}
 	{/each}
 	<ButtonRow>
-		<Button type="submit" variant={main ? 'primary' : 'outline'} {busy}>{chosenAction.label}</Button>
+		<Button type="submit" variant={main ? 'primary' : 'outline'} aria-label={chosenAction.name} {busy}>{chosenAction.label}</Button>
 		{#if cancel}<Button variant="outline" {...click(cancel)}>Cancel</Button>{/if}
 	</ButtonRow>
 	{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}

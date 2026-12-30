@@ -61,6 +61,12 @@
 		color: var(--dc-text-on-accent);
 		font-weight: bold;
 	}
+	/* What is said and what can be done about it share the line of a phone */
+	@container portal (max-width: 37.5em) {
+		button {
+			padding-inline: var(--dc-space-sm);
+		}
+	}
 	@media (pointer: coarse) {
 		button {
 			min-block-size: var(--dc-target-min);

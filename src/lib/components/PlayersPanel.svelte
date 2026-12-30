@@ -85,7 +85,6 @@
 {/snippet}
 
 <div class="content" bind:this={content}>
-	{#if $isHost}<div><Button variant="outline" {...click(copySessionUrl)}>Invite players</Button></div>{/if}
 	<ul>
 		<li>{@render person(`${$host?.name} (host)`, $host?.connected !== false)}</li>
 		{#each $players as p (p.id)}
@@ -95,6 +94,7 @@
 			</li>
 		{/each}
 	</ul>
+	{#if $isHost}<div><Button variant="outline" {...click(copySessionUrl)}>Invite players</Button></div>{/if}
 	{#if $isHost && !$apiTable}
 		{#if $removedPeople.length}
 			<h3 id="removed-heading">Removed</h3>
@@ -107,7 +107,7 @@
 				{/each}
 			</ul>
 		{/if}
-		<Switch label="Lock the table" hint="Nobody new can join with the invite link. Players here can still come back." bind:checked={lockShown} onchange={setLock} />
+		<Switch label="Lock the table" hint="Nobody new can join. Players can still come back." layout="row" bind:checked={lockShown} onchange={setLock} />
 	{:else if $tableLocked}
 		<p>The host has locked this table: nobody new can join.</p>
 	{/if}

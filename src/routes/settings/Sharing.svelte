@@ -99,14 +99,6 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
-	/* Under the card's title: smaller than it, and plain */
-	h3 {
-		font: var(--dc-type-body);
-		font-weight: bold;
-		letter-spacing: normal;
-		text-transform: none;
-		color: inherit;
-	}
 	ul {
 		list-style: none;
 		display: grid;

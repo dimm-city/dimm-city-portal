@@ -103,8 +103,8 @@
 		{#if $picture}<img src={$picture} alt="The new token" />{/if}
 		<label class="field">Name <input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></label>
 		<div class="group">
-			{@render words($picture ? 'Change the picture' : 'Choose a picture', () => hostTokens.choosePicture())}
-			{#if $picture}{@render words('Remove the picture', () => ($picture = ''))}{/if}
+			{@render words($picture ? 'Change picture' : 'Choose picture', () => hostTokens.choosePicture())}
+			{#if $picture}{@render words('Remove picture', () => ($picture = ''))}{/if}
 		</div>
 		<button type="submit" class="words do" data-dc-focus>Add token</button>
 	</form>
@@ -164,9 +164,9 @@
 {:else if $tool === 'point'}
 	<div class="options" class:players={!hostTokens}>
 		<p>
-			Press to point, or drag to measure. Everyone at this scene sees it.
-			{#if $squares && !$squares.across}{hostTokens ? 'Set how many squares across the map is to see distances.' : 'This map has no squares, so no distance is shown.'}{/if}
+			Press to point, drag to measure.{#if $squares && !$squares.across && !hostTokens}{' '}This map has no squares, so no distance is shown.{/if}
 		</p>
+		{#if hostTokens && $squares && !$squares.across}{@render words('Set the squares', () => (strip = 'map'))}{/if}
 	</div>
 {:else if $tool === 'select' && tokens === null && $selection.count}
 	<div class="options" role="group" aria-label="Selection">
@@ -282,6 +282,16 @@
 	.field input[type='number'] {
 		inline-size: 5rem;
 	}
+	/* On a phone a name takes the room its line has left, so that it shares the line with what is done to the token */
+	@container portal (max-width: 37.5em) {
+		.field:has([type='text']),
+		.field [type='text'] {
+			flex: 1;
+		}
+		.field [type='text'] {
+			inline-size: 5rem;
+		}
+	}
 	.swatch {
 		width: 1.25rem;
 		height: 1.25rem;
@@ -326,7 +336,6 @@
 		object-fit: contain;
 	}
 	p {
-		flex-basis: 100%;
 		max-width: 60ch;
 		padding: var(--dc-space-xs) var(--dc-space-sm);
 		color: var(--dc-text-muted);

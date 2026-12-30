@@ -1,8 +1,9 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
 	import { DICE_SIZES, diceThemeOf } from './diceLooks.js';
+	import { diePictures } from './diePictures.js';
 	import { thrown } from './rolls.js';
 
 	// The dice box finds its element by selector, so the id is unique to this page.
@@ -41,17 +42,30 @@
 	/** The box's materials. Its own metal mirrors a room it has not got, and comes out near black: the brushed picture on it makes it metal. */
 	const MATERIALS = /** @type {Record<string, string>} */ ({ glass: 'glass', metal: 'glass', plastic: 'none' });
 
-	/** The next dice are drawn as this theme says. @param {any} theme */
-	async function dress(theme) {
+	/** The box's colours for a theme. @param {any} theme */
+	async function colourSet(theme) {
 		const { size, ...look } = diceThemeOf(theme);
 		const set = await diceBox.DiceColors.makeColorSet({ ...look, name: Object.values(look).join(' ') });
 		// The box keeps one texture for all looks that use it, and the material on that: each look has its own here
-		set.texture = { ...set.texture, material: MATERIALS[look.material] };
-		diceBox.DiceFactory.applyColorSet(set);
+		return { ...set, texture: { ...set.texture, material: MATERIALS[look.material] } };
+	}
+	/** The next dice are drawn as this theme says. @param {any} theme */
+	async function dress(theme) {
+		diceBox.DiceFactory.applyColorSet(await colourSet(theme));
+		const { size } = diceThemeOf(theme);
 		const scale = window.innerWidth > 500 ? DICE_SIZES[size].wide : DICE_SIZES[size].narrow;
 		diceBox.DiceFactory.baseScale = scale;
 		diceBox.DiceFactory.geometries = shapes[scale] ??= {};
 	}
+
+	/** @type {ReturnType<typeof diePictures> | undefined} */
+	let pictures;
+	/** The address of a picture of one of the dice in a theme. @param {string} type - `d4` to `d100` @param {any} theme */
+	export async function picture(type, theme) {
+		await ready;
+		return (pictures ??= diePictures(diceBox, colourSet)).of(type, theme);
+	}
+	onDestroy(() => pictures?.close());
 
 	/**
 	 * Roll the dice of a result and resolve once they have stopped, or a press skips them.

@@ -65,6 +65,13 @@
     background-color: var(--dc-surface-page);
     color: var(--dc-text-body);
     font: var(--dc-type-body);
+    /* Buttons and labels are said in the text's own face, as they are written. The brush face is for titles */
+    --dc-type-button: 600 0.9375rem / 1.25 var(--dc-font-body);
+    --dc-button-text-case: none;
+    --dc-button-tracking: normal;
+    --dc-type-label: 600 0.9375rem / 1.4 var(--dc-font-body);
+    --dc-type-label-case: none;
+    --dc-type-label-tracking: normal;
 }
 
 /* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
@@ -90,6 +97,14 @@
 }
 :where(.portal-container) h2 {
     font: var(--dc-type-heading);
+}
+/* A part of a panel or a card is named plainly, under its title in the brush face */
+:where(.portal-container) h3 {
+    font: 700 var(--dc-size-3) / 1.4 var(--dc-font-body);
+    color: var(--dc-text-strong);
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-transform: none;
 }
 
 :where(.portal-container) small {
@@ -119,6 +134,67 @@
 }
 .portal-container :is(.link, .dcg-quiet-link):not(:hover) {
     text-decoration: none;
+}
+
+
+/* A question's title is said as it is written, like its buttons */
+.portal-container h2.dcg-dialog__title {
+    font: 700 var(--dc-size-5) / 1.3 var(--dc-font-body);
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-transform: none;
+}
+
+/* Cancel has the room of the filled button's plate under it: their faces start and end on one line */
+.portal-container .dcg-dialog__footer > .dc-button--outline {
+    margin-block-end: var(--dc-button-plate-offset);
+}
+
+/* A line of a panel: what it is at the start, its control at the end */
+.portal-container .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-sm);
+    min-block-size: var(--dc-target-min);
+    color: var(--dc-text-label);
+    font: var(--dc-type-label);
+}
+.portal-container :is(.line :is(input, select), input.short) {
+    block-size: var(--dc-button-height);
+    padding: 0 var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    border-radius: 0;
+    background: var(--dc-surface-page);
+    color: var(--dc-text-strong);
+}
+.portal-container :is(.line input[type='number'], input.short) {
+    inline-size: 4rem;
+    text-align: end;
+    appearance: textfield;
+}
+.portal-container .line input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+}
+.portal-container .line select {
+    inline-size: 8rem;
+}
+.portal-container .line input[type='color'] {
+    inline-size: 4rem;
+    padding: 0;
+}
+.portal-container .line input::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+.portal-container .line input::-webkit-color-swatch {
+    border: 0;
+}
+.portal-container :is(.line input, input.short)[aria-invalid] {
+    border-color: var(--dc-danger);
+}
+.portal-container .error {
+    color: var(--dc-danger);
 }
 
 

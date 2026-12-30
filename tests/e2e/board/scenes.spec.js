@@ -87,7 +87,7 @@ test('the host prepares a scene alone, then shows it: each scene keeps its own d
 	await expect.poll(() => elements(host)).toEqual([]);
 	await expect.poll(() => fogOf(host)).toBe(0);
 	await expect(host.getByText('Nothing is on this scene yet.')).toBeVisible();
-	await expect(prepared(host)).toContainText('Only you see this scene.');
+	await expect(prepared(host)).toContainText('Only you see this.');
 	await drawStroke(host, [[300, 300], [350, 380]]);
 	await drawStroke(host, [[600, 300], [650, 380]]);
 	await chooseTool(host, 'Fog of war');
@@ -288,7 +288,7 @@ test('a scene file opened on an empty scene fills it and names it; on one in use
 	await expect(prepared(host)).toBeVisible();
 	expect(await strokes(ari)).toBe(2);
 	// The first is untouched
-	await prepared(host).getByRole('button', { name: 'Back to the table' }).click();
+	await prepared(host).getByRole('button', { name: 'Back' }).click();
 	await expect(opener(host)).toHaveAccessibleName('Scenes: The docks');
 	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(2);
 
@@ -413,7 +413,7 @@ test('the token of a player removed while the host prepares a scene goes once th
 	await host.getByRole('region', { name: 'Players' }).getByRole('button', { name: 'Ari', exact: true }).click();
 	await host.getByRole('menuitem', { name: 'Remove' }).click();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
-	await prepared(host).getByRole('button', { name: 'Back to the table' }).click();
+	await prepared(host).getByRole('button', { name: 'Back' }).click();
 	await expect.poll(() => strokes(host)).toBe(1);
 	await expect.poll(async () => (await elements(host)).some((e) => e.id === token)).toBe(false);
 });

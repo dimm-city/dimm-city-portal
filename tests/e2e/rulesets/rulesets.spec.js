@@ -76,7 +76,7 @@ async function enter(participant, name, url) {
 }
 
 const value = (page, field) => page.locator(`[data-target="rook"] [data-value="${field}"]`);
-/** Open a closed part of the character: Actions, Correct a value, Share my sheet. */
+/** Open a closed part of the character: a list, Actions. */
 const openPart = (page, name) => page.locator('[data-target="rook"] summary').filter({ hasText: name }).click();
 
 test('a player spends and uses a card, a refusal says why, and the host awards: each result arrives at the seats that may see it', async ({ participant, app }) => {
@@ -100,8 +100,8 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 
 	// One list of the forms the owner may use; the keyboard alone: choose, type, Enter.
 	const actions = (page) => page.locator('[data-target="rook"]').getByLabel('Action', { exact: true });
-	await openPart(ana, 'Actions (3)');
-	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Use at another cost']);
+	await openPart(ana, 'Actions');
+	await expect(actions(ana).locator('option')).toHaveText(['Damage', 'Spend', 'Use at another cost', 'Correct a value']);
 	await actions(ana).selectOption('Spend');
 	await expect(ana.getByText('For anything your cards don\u2019t cover.')).toBeVisible();
 	await ana.getByLabel('AP', { exact: true }).first().fill('1');
@@ -128,7 +128,7 @@ test('a player spends and uses a card, a refusal says why, and the host awards: 
 	await expect(value(ana, 'ap')).toHaveText('1');
 
 	// The host adds to a value; the owner's page shows it at once. Each seat is offered the forms it may use, no other.
-	await openPart(host, 'Actions (4)');
+	await openPart(host, 'Actions');
 	await expect(actions(host).locator('option')).toHaveText(['Damage', 'Change values', 'Add a card', 'Add an effect']);
 	await actions(host).selectOption('Change values');
 	await host.getByLabel('Dream Credits', { exact: true }).fill('2');
@@ -162,7 +162,8 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await openPanel(ana, 'characters');
 	await ana.getByText('Abilities (1)').click();
-	await openPart(ana, 'Correct a value');
+	await openPart(ana, 'Actions');
+	await actionsOf(ana).selectOption('Correct a value');
 	expect((await layoutProblems(ana)).problems).toEqual([]);
 	const small = await ana.evaluate(() =>
 		[...document.querySelectorAll('.side-panel :is(button, summary, input:not([type="radio"]), select, a)')]
@@ -181,15 +182,15 @@ test('at 375px with the text twice its size the panel fits the window, every con
 	await expect(ana.locator('[data-target="rook"] [data-value="hp"]')).toHaveText('6');
 });
 
-test('a character opens on its values alone: lists, actions, a correction and sharing are each closed until opened', async ({ participant, app }) => {
+test('a character opens on its values alone: its lists and the actions are each closed until opened', async ({ participant, app }) => {
 	const links = await setUp(app, 't9');
 	const ana = await enter(participant, 'ana', links.ana);
 	const rook = ana.locator('[data-target="rook"]');
 	for (const field of ['hp', 'ap', 'dreamCredits']) await expect(value(ana, field)).toBeVisible();
 	const parts = rook.locator('details');
-	await expect(parts.locator('summary')).toHaveText([/Abilities \(1\)/, /Gear \(1\)/, /Actions \(3\)/, /Correct a value/, /Share my sheet/]);
+	await expect(parts.locator('summary')).toHaveText([/Abilities \(1\)/, /Gear \(1\)/, /Actions/]);
 	for (const part of await parts.all()) await expect(part).not.toHaveAttribute('open');
-	await expect(rook.getByRole('button')).toHaveCount(0);
+	await expect(rook.getByRole('button')).toHaveCount(1); // its menu
 	// The values and the way to the actions are in the panel without scrolling
 	const [actions, panels] = [await parts.filter({ hasText: 'Actions' }).boundingBox(), await panelOf(ana).boundingBox()];
 	expect(actions.y + actions.height).toBeLessThanOrEqual(panels.y + panels.height);
@@ -202,7 +203,8 @@ test('on a phone an open sheet leaves the board in view above it, and its name a
 	await expect.poll(async () => (await state(ana)).inSession).toBe(true);
 	await openPanel(ana, 'characters');
 	await ana.getByText('Abilities (1)').click();
-	await openPart(ana, 'Correct a value');
+	await openPart(ana, 'Actions');
+	await actionsOf(ana).selectOption('Correct a value');
 	const [bar, sheet, tabs] = await Promise.all([ana.locator('.bar'), panelOf(ana), ana.locator('.tab-bar')].map((l) => l.boundingBox()));
 	expect(sheet.y - (bar.y + bar.height)).toBeGreaterThan(250);
 	expect(sheet.y + sheet.height).toBeLessThanOrEqual(tabs.y + 1);
@@ -382,6 +384,6 @@ test('the host\u2019s open sheet fits a short window: one list of actions, one f
 		expect(small, form).toEqual([]);
 	}
 	// The actions are one fold, not one each
-	await expect(rook.locator('summary')).toHaveText([/Abilities/, /Gear/, /Actions \(4\)/]);
+	await expect(rook.locator('summary')).toHaveText([/Abilities/, /Gear/, /Actions/]);
 	expect(await host.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

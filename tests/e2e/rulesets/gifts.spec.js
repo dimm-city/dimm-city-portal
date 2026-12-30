@@ -57,13 +57,15 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 
 	// Ana shows her sheet; Bo sees it. A second gift, a second Show: Bo sees the changed sheet.
 	await openPanel(anaPage, 'characters');
-	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
-	const show = anaPage.getByRole('button', { name: 'Show my sheet to the table' });
-	await show.click();
+	const sheetMenu = async (entry) => {
+		await anaPage.getByRole('button', { name: 'Rook', exact: true }).click();
+		await anaPage.getByRole('menuitem', { name: entry, exact: true }).click();
+	};
+	await sheetMenu('Show the sheet to the table');
 	await expect.poll(() => gear(bo)).toEqual(['Lantern']);
 	await expect.poll(async () => (await toasts(bo)).includes('Rook\u2019s sheet was shown: it is under Characters.')).toBe(true);
 	// The owner is told once, on the sheet, since when; the receiver by whom and when
-	await expect(anaPage.getByRole('status').filter({ hasText: /Shown as it was at .+\. Show again after changes\./ })).toBeVisible();
+	await expect(anaPage.getByRole('status').filter({ hasText: /^Shown to the table as it was at .+\.$/ })).toBeVisible();
 	expect((await toasts(anaPage)).some((t) => /sheet was shown|Shown to the table/.test(t))).toBe(false);
 	await openPanel(bo, 'characters');
 	await expect(bo.getByText(/^Shown by Ana at .+\.$/)).toBeVisible();
@@ -78,24 +80,22 @@ test('a gift given from the panel reaches the sheet, a second Show reaches a pee
 	await openPanel(host, 'items');
 	await expect(host.locator('[data-gift="lantern"]').getByRole('status')).toHaveText('Given to Rook.');
 	await expect(host.locator('[data-gift="rope"]').getByRole('status')).toHaveText('Given to Rook.');
-	await anaPage.getByRole('button', { name: 'Show again' }).click();
+	await sheetMenu('Show the sheet again');
 	await expect.poll(() => gear(bo)).toEqual(['Lantern', 'Rope']);
 	// The mark stands after the owner's reload; Hide takes the sheet from Bo at once, and stays hidden after a reload (M23)
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
 	await openPanel(anaPage, 'characters');
-	// Said on the closed part too
-	await expect(anaPage.locator('summary').filter({ hasText: 'Share my sheet' })).toContainText('Shown to the table');
-	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
-	await expect(anaPage.getByRole('status').filter({ hasText: /Shown as it was at .+\. Show again after changes\./ })).toBeVisible();
-	await anaPage.getByRole('button', { name: 'Hide my sheet' }).click();
+	await expect(anaPage.getByRole('status').filter({ hasText: /^Shown to the table as it was at .+\.$/ })).toBeVisible();
+	await sheetMenu('Hide the sheet');
 	await expect.poll(() => gear(bo)).toBeNull();
 	await expect(bo.getByText('Shown by Ana')).toHaveCount(0);
 	await anaPage.reload();
 	await expect.poll(async () => (await state(anaPage)).inSession).toBe(true);
 	await openPanel(anaPage, 'characters');
-	await anaPage.locator('summary').filter({ hasText: 'Share my sheet' }).click();
-	await expect(anaPage.getByRole('button', { name: 'Show my sheet to the table' })).toBeVisible();
+	await anaPage.getByRole('button', { name: 'Rook', exact: true }).click();
+	await expect(anaPage.getByRole('menuitem', { name: 'Show the sheet to the table' })).toBeVisible();
+	await anaPage.keyboard.press('Escape');
 
 	// Bo's page embeds the Portal with onSitting (the same module the page uses, connected again with the callback).
 	await inApp(bo, ({ m }, id) => {

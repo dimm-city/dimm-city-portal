@@ -442,8 +442,8 @@ There is no other trigger.
 
 A player's Show (`targetShow { target }`) marks the sheet shown to the table until its owner hides it (`targetHide { target }`):
 the hub keeps when that was in memory with the table, never stored, and sends it to the owner alone as `shownToTable` (a time in
-ms) on the participation (in the join payload and in `targetChanged`), so the owner's page says since when the sheet is shown, with
-Show again and Hide my sheet, after a reload too. The answer to a Show carries the same time (`{ ok: true, at }`). Hide sends `targetHidden({ id })` to every other seat connected now, which drops its copy at
+ms) on the participation (in the join payload and in `targetChanged`), so the owner's page says since when the sheet is shown, after a
+reload too; the menu beside the character's name has Show the sheet to the table, then Show the sheet again and Hide the sheet. The answer to a Show carries the same time (`{ ok: true, at }`). Hide sends `targetHidden({ id })` to every other seat connected now, which drops its copy at
 once; a new sitting starts with nothing shown.
 
 `targetNotice({ target, text })` goes to the seat that plays a participation, and to it alone, when someone else changed it: the
@@ -453,13 +453,13 @@ The one who did it is sent nothing. What an action or a correction did is also a
 The characters panel draws each participation from the rule set's view: its values, its lists (Remove beside an entry's name, behind
 the question "Remove <entry>?", where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
 ("Action"), one form at a time, with its sentence where it has one. What an action did stands under the character's name, in the numbers that
-changed ("Rook lost 3 HP."), until the next one. Only the name, the values and the link to the site's sheet stand open: each list, the
-actions, the owner's Correct a value and Share my sheet are each closed until opened. A form's inputs are the library's fields, selects and choice; what the
+changed ("Rook lost 3 HP."), until the next one. Only the name, the values and the link to the site's sheet stand open: each list and
+Actions are closed until opened. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
 said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
 with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
 there is none; changing that other input clears the card chosen. The keyboard goes to the first field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
-"Forms"); the owner's Correct a value (`valuesCorrect`) is a form of the Portal's own, in a part of its own. After a Remove the keyboard goes to the entry that took its
+"Forms"); the owner's Correct a value (`valuesCorrect`) is a form of the Portal's own, the last in the list. After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
@@ -1495,13 +1495,14 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.5 Dice
 
-- The dice tray (`DiceTray.svelte`) is a small box on the board, at any time beside whatever panel is open; its button in the bar opens it and puts
-  it away. It lists `diceOptions`; choosing one requests that expression. With the common dice it takes how many and a number to add. A plain
+- The dice tray (`DiceTray.svelte`) is a small box in the board's corner, at any time beside whatever panel is open; its button in the bar opens it and
+  puts it away. It lists `diceOptions`, each a die to press, which requests that expression. The dice are pictures the dice box itself draws, in the look
+  this person's dice have (`diePictures.js`). With the common dice it takes how many and a number to add. A plain
   `d100` is thrown as two dice, one of tens and one of ones, and the two show the number that is told (`thrown`, `rolls.js`).
 - My dice, in the tray (`DiceLook.svelte`, `diceLooks.js`), is how this person's dice look: one of the ready-made looks, or their own colours and
   finish, and one of three sizes. It is kept in the browser and goes with each roll (`diceTheme`), and every page draws the roll with it
   (`DiceRoller.svelte`). A page takes from a theme it is sent only what is one of these looks, finishes and sizes or a colour, and the Portal's own
-  dice for the rest. Results over the board, there too, turns off this page's toasts of rolls: they are in the chat either way.
+  dice for the rest.
 - Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
   and what a Dimm City check adds. With Secret roll on, a player's roll goes to the host and themselves, the host's to the host alone (`to`, 4.10).
 - The rolls stay as lines of the chat, among its messages in the order they came (`ChatPanel.svelte`, from the store `diceRolls`, seeded from
@@ -1610,7 +1611,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   goes with its element (its label), so everyone's page and a scene file have it.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
-  players and Back to the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
+  players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
   scene file and Save this scene to a file.
 - **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear. A player
   is told that the host has put nothing on it yet.

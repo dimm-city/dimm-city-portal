@@ -4,8 +4,8 @@
 	// SheetForm, which sends exactly what the declaration says (docs/rulesets.md, "Forms").
 	// At a table opened in the browser its people write the characters too: a player their own, the host anyone's.
 	import { tick } from 'svelte';
-	import { Button, ButtonRow, Field } from '@dimm-city/ui';
-	import { Fold, Menu, Notice } from '@dimm-city/ui/game';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Fold, IconButton, Menu, Notice } from '@dimm-city/ui/game';
 	import { randomId } from '../id.js';
 	import { apiTable, copySessionUrl, correctValues, gifts, hideSheet, isHost, players, putCharacter, removeCharacter, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
@@ -13,6 +13,7 @@
 	import { changeInWords, entriesAt, fileIdOf, optionsOf, refOf, removalOf, sheetHref, valueAt } from './participationView.js';
 	import Picture from './Picture.svelte';
 	import SheetForm from './SheetForm.svelte';
+	import SpriteIcon from './SpriteIcon.svelte';
 	import { timeOf } from './time.js';
 	import { click } from './attach.js';
 
@@ -51,9 +52,7 @@
 
 	/** Show or hide this seat's own sheet to the table. @param {string} id @param {boolean} on */
 	async function show(id, on = true) {
-		busy = `${id}|show`;
 		const result = await (on ? showSheet(id) : hideSheet(id));
-		busy = '';
 		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
 	}
 
@@ -94,17 +93,19 @@
 			label: textAt(a, list.actions.label),
 			ref: refOf(list, entry, a),
 			inputs: ranged.map(([name, c]) => ({ name, label: valueLabels[name] ?? name, kind: 'whole', min: /** @type {any} */ (c).min, max: /** @type {any} */ (c).max })),
-			actions: [{ action: list.actions.use, label: `Use ${textAt(a, list.actions.label)}` }]
+			actions: [{ action: list.actions.use, label: 'Use', name: `Use ${textAt(a, list.actions.label)}` }]
 		};
 	};
 	/** Whether a form has something to choose from: a sheet with no cards has none to use at another cost, and only a site prepares gifts. @param {any} form @param {any} target */
 	const offers = (form, target) =>
 		(form.inputs ?? []).every((/** @type {any} */ i) => (i.kind === 'entry' ? optionsOf(i, { sheet: target.sheet, lists: view.lists }).length : i.from !== 'gifts' || $apiTable));
-	/** The rule set's forms a seat may use on a character, each with the actions the seat may take. @param {any} target */
-	const formsOf = (target) =>
-		(view?.forms ?? [])
+	/** The forms a seat may use on a character: the rule set's, each with the actions the seat may take, and the Portal's own correction. @param {any} target */
+	const formsOf = (target) => [
+		...(view?.forms ?? [])
 			.map((/** @type {any} */ f) => ({ ...f, actions: f.actions.filter((/** @type {any} */ a) => may(a.action, target)) }))
-			.filter((/** @type {any} */ f) => f.actions.length && offers(f, target));
+			.filter((/** @type {any} */ f) => f.actions.length && offers(f, target)),
+		...(mayCorrect(target) && view?.values?.length ? [correction(target)] : [])
+	];
 
 	/** At a table opened in the browser a character is its player's and the host's to change; elsewhere the site's. */
 	const mayWrite = (/** @type {any} */ target) => !$apiTable && ($isHost || target.mine === true);
@@ -140,6 +141,15 @@
 		if (result.ok) close(`[data-target="${CSS.escape(id)}"] [data-name]`);
 		return result;
 	}
+	/** What the menu beside a character's name offers this seat. @param {any} target */
+	const menuOf = (target) => [
+		...(target.mine
+			? target.shownToTable
+				? [{ label: 'Show the sheet again', onselect: () => show(target.id) }, { label: 'Hide the sheet', onselect: () => show(target.id, false) }]
+				: [{ label: 'Show the sheet to the table', onselect: () => show(target.id) }]
+			: []),
+		...(mayWrite(target) ? [{ label: 'Rename', onselect: () => write(target.id) }, { label: 'Remove character', onselect: () => takeAway(target) }] : [])
+	];
 	/** @param {any} target */
 	async function takeAway(target) {
 		if (!(await ask({ title: `Remove ${nameOf(target)}?`, message: 'The character and its sheet are deleted. This can’t be undone.', yes: 'Remove' }))) return;
@@ -221,15 +231,7 @@
 					<div class="sheet-head">
 						<div class="name">
 							<strong data-name tabindex="-1">{nameOf(target)}</strong>
-							{#if mayWrite(target)}
-								<Menu
-									label={nameOf(target)}
-									items={[
-										{ label: 'Rename', onselect: () => write(target.id) },
-										{ label: 'Remove character', onselect: () => takeAway(target) }
-									]}
-								/>
-							{/if}
+							{#if menuOf(target).length}<Menu label={nameOf(target)} items={menuOf(target)} />{/if}
 						</div>
 						{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
 						{#each (view.basics ?? []).slice(1) as field (field.field)}
@@ -244,6 +246,7 @@
 								{/each}
 							</dl>
 						{/if}
+						{#if target.shownToTable}<small role="status">Shown to the table as it was at {timeOf(target.shownToTable)}.</small>{/if}
 						{#if notice.target === target.id}
 							<div class="done">
 								<Notice tone="success" role="status">{notice.text}</Notice>
@@ -273,25 +276,32 @@
 										{#if removal.at === `${target.id}|${list.path}` && removal.error}<Notice tone="warning" role="alert">{removal.error}</Notice>{/if}
 										<ul class="entries">
 											{#each entries as entry, i (i)}
+												{@const uses = list.actions ? entriesAt(entry, list.actions.path) : []}
+												<!-- An ability that is one action is one line: its name, its cost, Use -->
+												{@const single = uses.length === 1 && textAt(uses[0], list.actions.label) === textAt(entry, list.label)}
 												<li>
 													{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
+													{#snippet actions()}
+														{#each uses as a, j (j)}
+															{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
+															<div class="action" data-action={textAt(a, list.actions.key)}>
+																{#if !single}<span>{textAt(a, list.actions.label)}</span>{/if}
+																{#if cost}<small>{cost}</small>{/if}
+																{#if may(list.actions.use, target)}
+																	{@const form = useForm(list, entry, a)}
+																	<SheetForm {form} send={sender(target, form)} />
+																{/if}
+															</div>
+														{/each}
+													{/snippet}
 													<div class="entry-head">
 														<strong>{textAt(entry, list.label)}</strong>
+														{#if single}{@render actions()}{/if}
 														{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
-															<Button variant="outline" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</Button>
+															<IconButton data-remove="" label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}><SpriteIcon name="trash3" /></IconButton>
 														{/if}
 													</div>
-													{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
-														{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
-														<div class="action" data-action={textAt(a, list.actions.key)}>
-															{#if textAt(a, list.actions.label) !== textAt(entry, list.label)}<span>{textAt(a, list.actions.label)}</span>{/if}
-															{#if cost}<small>{cost}</small>{/if}
-															{#if may(list.actions.use, target)}
-																{@const form = useForm(list, entry, a)}
-																<SheetForm {form} send={sender(target, form)} />
-															{/if}
-														</div>
-													{/each}
+													{#if !single}{@render actions()}{/if}
 												</li>
 											{/each}
 										</ul>
@@ -303,7 +313,7 @@
 						{@const forms = formsOf(target)}
 						{#if forms.length}
 							{@const form = forms.find((/** @type {any} */ f) => f.label === picked[target.id]) ?? forms[0]}
-							<Fold title="Actions ({forms.length})">
+							<Fold title="Actions">
 								<div class="forms">
 									{#if forms.length > 1}
 										<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
@@ -314,26 +324,6 @@
 										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} main />
 									{/key}
 								</div>
-							</Fold>
-						{/if}
-						{#if mayCorrect(target) && view.values?.length}
-							{@const form = correction(target)}
-							<Fold title={form.label}>
-								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} />
-							</Fold>
-						{/if}
-
-						{#if target.mine}
-							<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
-								{#if target.shownToTable}
-									<small role="status">Shown as it was at {timeOf(target.shownToTable)}. Show again after changes.</small>
-									<ButtonRow>
-										<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
-										<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
-									</ButtonRow>
-								{:else}
-									<Button type="button" variant="outline" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
-								{/if}
 							</Fold>
 						{/if}
 					{/if}
@@ -399,6 +389,10 @@
 		gap: var(--dc-space-xs);
 		overflow-wrap: anywhere;
 	}
+	/* The first name stands as high in the panel as any other first line: the menu beside it is taller */
+	li:first-child > .sheet-head {
+		margin-block-start: calc(-1 * var(--dc-space-sm));
+	}
 	.sheet-head {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -414,28 +408,6 @@
 			/* The panel's edge, over its own inset */
 			top: calc(-1px - var(--dc-space-md));
 			z-index: 1;
-		}
-	}
-	/* Under the board of a phone the panel is low: the name, the values and the menu share a line */
-	@container portal (max-width: 37.5em) {
-		.sheet-head {
-			grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
-			align-items: center;
-			column-gap: var(--dc-space-md);
-		}
-		.sheet-head > :global(*) {
-			grid-column: 1 / -1;
-		}
-		.name {
-			display: contents;
-		}
-		.name > :global(*),
-		.sheet-head > .values {
-			grid-column: auto;
-			grid-row: 1;
-		}
-		.name > :global([data-dc='menu']) {
-			grid-column: 3;
 		}
 	}
 	@media (forced-colors: active) {
@@ -458,20 +430,28 @@
 		font-weight: bold;
 		margin: 0;
 	}
-	/* An entry's name and its Remove on one line, its actions set in under them */
-	.entry-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0 var(--dc-space-md);
-	}
+	/* An entry's name with its Remove at the end of the line, each of its actions with its cost and Use at the end of its own */
+	.entry-head,
 	.action {
+		display: flex;
+		align-items: center;
+		gap: var(--dc-space-xs) var(--dc-space-md);
+	}
+	.entry-head > strong,
+	.action > span {
+		flex: 1;
+	}
+	/* The glyph ends where the lines and the fields do, not the room around it */
+	.entry-head > :global([data-remove]) {
+		margin-inline: -0.75rem;
+	}
+	/* What Use asks for has the lines under it */
+	.entry-head:has(:global(input)) {
+		flex-wrap: wrap;
+	}
+	.action:has(:global(input)) {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-sm);
-		padding-inline-start: var(--dc-space-md);
-		border-inline-start: var(--dc-hairline-width) solid var(--dc-border-strong);
+		flex: 1 0 100%;
 	}
 	.forms {
 		display: grid;

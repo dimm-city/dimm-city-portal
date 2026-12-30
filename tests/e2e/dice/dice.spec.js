@@ -59,14 +59,14 @@ test('with no rule set the dice menu offers d4 to d100 and how many, and rolls t
 	await joinSession(ari, app.url, id, 'Ari');
 	await openPanel(host, 'dice');
 	const menu = host.locator('.dice-tray');
-	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
+	await expect(menu.getByRole('button')).toHaveText(['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100']);
 	const count = menu.getByLabel('How many');
 	// Out of the hub's limits: told at the field, and nothing is rolled
 	await count.fill('51');
 	await menu.getByRole('button', { name: '51d6', exact: true }).or(menu.getByRole('button', { name: '1d6', exact: true })).click();
-	await expect(count).toHaveAccessibleDescription(/Enter 1 to 50\./);
+	await expect(count).toHaveAccessibleDescription('How many: enter 1 to 50.');
 	await count.fill('3');
-	await expect(count).not.toHaveAccessibleDescription(/Enter/);
+	await expect(count).not.toHaveAccessibleDescription(/enter/);
 	await expect(menu.getByRole('button')).toHaveText(['3d4', '3d6', '3d8', '3d10', '3d12', '3d20', '3d100']);
 	await menu.getByRole('button', { name: '3d6', exact: true }).click();
 	// The hub rolled three six-sided dice, and the other seat is told
@@ -85,7 +85,7 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 	// Not a whole number: told at the field, and nothing is rolled
 	await field.fill('2.5');
 	await menu.getByRole('button', { name: '2d6', exact: true }).click();
-	await expect(field).toHaveAccessibleDescription(/Enter -1000 to 1000, or leave it empty\./);
+	await expect(field).toHaveAccessibleDescription('Modifier: enter -1000 to 1000, or leave it empty.');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await field.fill('-1');
 	await expect(menu.getByRole('button', { name: '2d6-1', exact: true })).toBeVisible();
@@ -736,8 +736,13 @@ test('the dice a person picks are the ones everyone sees them roll, and are kept
 	}
 	for (const page of [host, ari]) await openPanel(page, 'dice');
 	await host.getByText('My dice').click();
-	await host.getByRole('radio', { name: 'Dark Royalty' }).check();
+	// The dice to press are pictures of the dice that roll, in the look picked
+	const d6 = host.locator('.dice-tray .choices img').nth(1);
+	await expect(d6).toHaveAttribute('src', /^data:image\/png/);
+	const before = await d6.getAttribute('src');
+	await host.getByRole('radio', { name: 'Dark Royalty' }).check({ force: true });
 	await host.getByLabel('Size', { exact: true }).selectOption('Large');
+	await expect(d6).not.toHaveAttribute('src', before);
 	await roll(host, 1);
 	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#4b1b40', '#fbd40e', 'none', 190]);
 	// Ari's own are still the Portal's
@@ -745,9 +750,9 @@ test('the dice a person picks are the ones everyone sees them roll, and are kept
 	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#ef1ebf', '#ffffff', 'none', 150]);
 
 	// Colours of their own start from the look they had
-	await host.getByRole('radio', { name: 'My own' }).check();
-	await expect(host.getByLabel('Numbers')).toHaveValue('#fbd40e');
-	await host.getByLabel('Dice', { exact: true }).and(host.locator('input')).fill('#0a7d4f');
+	await host.getByRole('radio', { name: 'My own colours' }).check({ force: true });
+	await expect(host.getByLabel('Number colour')).toHaveValue('#fbd40e');
+	await host.getByLabel('Dice colour').fill('#0a7d4f');
 	await host.getByLabel('Finish').selectOption('Metal');
 	await roll(host, 3);
 	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#0a7d4f', '#fbd40e', 'Stainless Steel', 190]);
@@ -755,21 +760,9 @@ test('the dice a person picks are the ones everyone sees them roll, and are kept
 	await host.reload();
 	await openPanel(host, 'dice');
 	await host.getByText('My dice').click();
-	await expect(host.getByRole('radio', { name: 'My own' })).toBeChecked();
+	await expect(host.getByRole('radio', { name: 'My own colours' })).toBeChecked();
 	await expect(host.getByLabel('Finish')).toHaveValue('Metal');
 	await expect(host.getByLabel('Size', { exact: true })).toHaveValue('large');
-});
-
-test('with results over the board turned off a roll is told in the chat alone', async ({ participant, app }) => {
-	const host = await participant('host');
-	await createSession(host, app.url, 'Dana', 'Plain Game');
-	await openPanel(host, 'dice');
-	await host.getByText('My dice').click();
-	await host.getByRole('switch', { name: 'Results over the board' }).click();
-	await host.getByRole('button', { name: '1d6', exact: true }).click();
-	await openPanel(host, 'chat');
-	await expect(host.locator('.side-panel:visible')).toContainText(/rolled 1d6: \d/, { timeout: 45_000 });
-	expect((await toasts(host)).filter((t) => /rolled/.test(t))).toEqual([]);
 });
 
 test('the dice stay on the board to be read beside the result, then go; a press takes them off and tells the result at once', async ({ participant, app }) => {

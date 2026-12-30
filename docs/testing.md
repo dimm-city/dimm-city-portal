@@ -30,7 +30,7 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 | `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 109 tests, 12 s | 106 tests, 3 min |
 | `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 68 tests, 63 s | 17 tests, 45 s |
 | `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 28 tests, 4 s | 30 tests, 35 s |
-| `dice` | rolls, dice rules of a rule set, how each person's dice look | 57 tests, 7 s | 23 tests, 75 s |
+| `dice` | rolls, dice rules of a rule set, how each person's dice look | 57 tests, 7 s | 22 tests, 75 s |
 | `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 51 tests, 1 s | 14 tests, 15 s |
 | `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 63 tests, 12 s | 22 tests, 45 s |
 | `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 132 tests, 25 s | 5 tests, 15 s |

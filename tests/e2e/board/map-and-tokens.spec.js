@@ -234,9 +234,9 @@ test('a token has a picture of the host’s choosing; one that is no picture is 
 	const { host, ari } = await table(participant, app);
 	await barButton(host, 'Add a token').click();
 	const form = host.getByRole('form', { name: 'New token' });
-	await choose(host, form.getByRole('button', { name: 'Choose a picture' }), { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
+	await choose(host, form.getByRole('button', { name: 'Choose picture' }), { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
 	await expect(host.locator('.dcg-toast', { hasText: 'Choose a PNG, JPEG, WebP or GIF' })).toBeVisible();
-	await choose(host, form.getByRole('button', { name: 'Choose a picture' }), await picture(host, '#22aa66', 90, 60));
+	await choose(host, form.getByRole('button', { name: 'Choose picture' }), await picture(host, '#22aa66', 90, 60));
 	await expect(form.getByRole('img', { name: 'The new token' })).toBeVisible();
 	await form.getByLabel('Name').fill('Cart');
 	await form.getByRole('button', { name: 'Add token' }).click();
@@ -351,7 +351,7 @@ test('a press points and a drag measures in squares of the map, for everyone at 
 
 	// The player's: from anywhere in a square to anywhere in another
 	await barButton(ari, 'Point and measure').click();
-	await expect(ari.getByText('Press to point, or drag to measure.')).toBeVisible();
+	await expect(ari.getByText('Press to point, drag to measure.')).toBeVisible();
 	const [from, to] = [await square(ari, 1, 1, 0.3), await square(ari, 4, 5, -0.3)];
 	await ari.mouse.move(...from);
 	await ari.mouse.down();
