@@ -16,36 +16,29 @@
 </div>
 
 <style>
-	/* The tabs are their card's title to the eye; its heading is read out */
-	:global([data-dc='card']):has(.modes) :global(h2) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
+	/* The head of the panel they stand in, from edge to edge */
 	.modes {
 		display: grid;
+		flex: 1;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		/* The space the card keeps under its title */
-		margin-block-start: calc(-1 * var(--dc-space-md));
-		border-block-end: var(--dc-hairline-width) solid var(--dc-border);
+		align-self: stretch;
+		margin-block: calc(-1 * var(--dcg-head-padding-block));
+		margin-inline: calc(-1 * var(--dcg-panel-padding));
 	}
 	button {
-		min-height: var(--dc-target-min);
 		padding: var(--dc-space-sm);
-		margin-block-end: calc(-1 * var(--dc-hairline-width));
 		border-block-end: 3px solid transparent;
-		font: var(--dc-type-button);
-		color: var(--dc-text-body);
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
+		color: var(--dc-text-muted);
 	}
 	button:hover {
-		color: var(--dc-link-hover);
+		color: var(--dc-text-strong);
 	}
 	button[aria-pressed='true'] {
 		border-block-end-color: var(--dc-accent);
-		color: var(--dc-accent);
+		color: var(--dc-text-strong);
 	}
 	@media (forced-colors: active) {
 		/* These colours show a see-through line too */

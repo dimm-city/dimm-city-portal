@@ -1,5 +1,6 @@
 <script>
 	// A page that is not here, or that failed: said in words, with the way on.
+	import { Button } from '@dimm-city/ui';
 	import { page } from '$app/state';
 	import Shell from './manage/Shell.svelte';
 
@@ -13,4 +14,5 @@
 
 <Shell {title}>
 	<p>{missing ? 'There is no page at this address.' : 'This page could not be shown. Try again in a moment.'}</p>
+	<div><Button href="/">Your tables</Button></div>
 </Shell>

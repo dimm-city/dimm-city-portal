@@ -2,19 +2,21 @@
 	// One table, as its operator or its host manages it. Every button is one API command (api.js): the screen decides nothing
 	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
 	import { onMount, tick } from 'svelte';
-	import { Button, ButtonRow, Card, Field, Switch } from '@dimm-city/ui';
-	import { Menu, Notice } from '@dimm-city/ui/game';
+	import { Button, Field, Switch } from '@dimm-city/ui';
+	import { Dialog, List, ListRow, Menu, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import CopyField from './CopyField.svelte';
-	import { call, hostLink, opId, playLink, readText, write } from './api.js';
+	import PageTitle from './PageTitle.svelte';
+	import { sharing } from '../sharing.js';
+	import { call, freeId, hostLink, inviteLink, opId, playLink, readText, write } from './api.js';
 	import { deleting } from '../../lib/components/confirm.js';
-	import { endMessage, keptWords, stateWords, when } from './words.js';
+	import { day, endMessage, keptWords, stateWords, time, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
-	/** `name`, `note` and `kept`: the table's name, its state in words, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, note?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
-	let { room, role, name = $bindable(''), note = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
+	/** `name` and `kept`: the table's name, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
+	let { room, role, name = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
 	const operator = $derived(role === 'operator');
 
 	/** @type {any} */
@@ -36,14 +38,16 @@
 
 	let seatName = $state('');
 	let seatNameError = $state('');
-	/** The links just made, shown once at their seat: what it is sent. @type {{ seat: string, said: string, play: string, manage?: string }|null} */
+	/** The links just made, shown once: whose they are and what they are sent. @type {{ name: string, said: string, play: string, manage?: string }|null} */
 	let links = $state(null);
-	/** The seat whose Rename is open, by id; the new name typed there, and what is wrong with it. */
-	let renaming = $state('');
+	/** Whose name is being changed. @type {{ id: string, name: string }|null} */
+	let renaming = $state(null);
+	/** The dialog that is open, '' for none: what it says stays on it while it fades out. @type {''|'links'|'rename'} */
+	let open = $state('');
 	let newName = $state('');
 	let renameError = $state('');
 
-	const LOG_PAGE = 20;
+	const LOG_PAGE = 10;
 	/** What was said and rolled at the table, as this caller may see it (`GET …/events`), newest first. @type {any[]} */
 	let events = $state([]);
 	let eventsShown = $state(LOG_PAGE);
@@ -64,7 +68,6 @@
 		}
 		view = answer;
 		name = answer.name;
-		note = stateWords(answer);
 		kept = answer.kept;
 		record = null;
 		// A closed table is its name, its state and the close's receipt, nothing more: there is nothing else to read.
@@ -105,7 +108,6 @@
 		if (answer.state !== view.state || answer.sitting !== view.sitting) return load();
 		view = answer;
 		name = answer.name;
-		note = stateWords(answer);
 		readSettings(answer);
 		await readEvents();
 	}
@@ -183,25 +185,13 @@
 		});
 	}
 
-	/**
-	 * A new seat's id, made from its name: its letters and digits, with a number after it when another seat has that id.
-	 * @param {string} typed
-	 */
-	function seatIdFor(typed) {
-		const plain = typed.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-		const base = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'seat';
-		const taken = new Set(view.seats.map((/** @type {{ id: string }} */ s) => s.id));
-		let id = base;
-		for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-		return id;
-	}
-
 	/** @param {SubmitEvent} event */
 	async function addSeat(event) {
 		event.preventDefault();
 		seatNameError = seatName.trim() ? '' : 'Enter a name.';
 		if (seatNameError) return;
-		const seat = { id: seatIdFor(seatName.trim()), name: seatName.trim(), host: false };
+		const taken = view.seats.map((/** @type {{ id: string }} */ s) => s.id);
+		const seat = { id: freeId(seatName, taken, 'seat'), name: seatName.trim(), host: false };
 		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name: seat.name }));
 		if (!answer?.ok) return;
 		seatName = '';
@@ -211,41 +201,46 @@
 
 	/** @param {{ id: string, name: string }} seat */
 	async function openRename(seat) {
-		renaming = renaming === seat.id ? '' : seat.id;
+		renaming = seat;
 		newName = seat.name;
 		renameError = '';
+		open = 'rename';
 		await tick();
 		/** @type {HTMLInputElement | null} */ (document.querySelector('[data-rename]'))?.select();
 	}
 
-	/** @param {{ id: string, name: string }} seat */
-	async function rename(seat) {
+	async function rename() {
+		if (!renaming) return;
+		const seat = renaming;
 		const name = newName.trim();
 		renameError = name ? '' : 'Enter the new name.';
 		if (renameError) return;
 		const answer = await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, view, { name }), `${seat.name} is now called ${name}.`);
-		if (answer?.ok) renaming = '';
+		if (answer?.ok) open = '';
+		else if (answer) {
+			// Said in the dialog, which stands over the page
+			renameError = error;
+			error = '';
+		}
 	}
 
 	/** @param {{ id: string, name: string }} seat */
 	async function dropSeat(seat) {
 		const yes = await ask.confirm({
-			title: 'Remove this seat?',
+			title: `Remove ${seat.name}?`,
 			message: `${seat.name} leaves now and loses their items and characters.${view.settings.invites ? ' They can rejoin with the table’s invite link.' : ''}`,
 			yes: 'Remove'
 		});
 		if (!yes) return;
-		const answer = await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
-		// The link shown for a removed seat no longer opens anything
-		if (answer?.ok && links?.seat === seat.id) links = null;
+		await act('remove', () => write('DELETE', `${base}/seats/${encodeURIComponent(seat.id)}`, view), `${seat.name} is removed.`);
 	}
 
 	/** A new link for a seat, which ends the one it has: asked first. @param {{ id: string, name: string, host: boolean }} seat */
 	async function invite(seat) {
 		const yes = await ask.confirm({
-			title: seat.host ? 'New host links?' : 'New link?',
+			title: `New ${seat.host ? 'links' : 'link'} for ${seat.name}?`,
 			message: `${seat.name}’s old ${seat.host ? 'links stop' : 'link stops'} working at once.`,
-			yes: seat.host ? 'Make new host links' : 'Make a new link',
+			yes: seat.host ? 'Make new links' : 'Make a new link',
 			undoable: true
 		});
 		if (yes) await makeLink(seat, `Copy ${seat.name}’s new link${seat.host ? 's' : ''} now. The old one${seat.host ? 's' : ''} no longer work${seat.host ? '' : 's'}.`);
@@ -255,11 +250,8 @@
 	async function makeLink(seat, said) {
 		const answer = await act('invite', () => write('POST', `${base}/seats/${encodeURIComponent(seat.id)}/invite`, view), '');
 		if (!answer?.ok) return;
-		links = { seat: seat.id, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
-		await tick();
-		// A scroll still under way would carry on past a link that is in view right now, so it is stopped first
-		scrollTo({ top: scrollY, behavior: 'instant' });
-		document.querySelector('[data-links]')?.scrollIntoView({ block: 'nearest' });
+		links = { name: seat.name, said, play: playLink(room, seat.id, answer.secret), ...(seat.host ? { manage: hostLink(room, seat.id, answer.secret) } : {}) };
+		open = 'links';
 	}
 
 	/** @param {string} text @param {string} type @param {string} name */
@@ -279,14 +271,24 @@
 
 	/** What a line of the log says: a roll as the table tells it. @param {any} event */
 	const said = (event) => (event.type === 'roll' ? rollText(rollParts({ ...event.data, playerName: event.name })) : event.data.sheet ? event.data.text : `${event.name}${event.type === 'note' ? '' : ':'} ${event.data.text}`);
-	/** When, and who did what the line does not say. @param {any} event */
-	const about = (event) => `${when(event.at)}${event.data.sheet ? `, by ${event.name}` : ''}${event.data.to ? ', private' : ''}`;
+	/** Who did what the line does not say. @param {any} event */
+	const aside = (event) => `${event.data.sheet ? `, by ${event.name}` : ''}${event.data.to ? ', private' : ''}`;
+	/** The part of the log that is shown, by the day it happened. @type {{ day: string, events: any[] }[]} */
+	const days = $derived.by(() => {
+		/** @type {{ day: string, events: any[] }[]} */
+		const all = [];
+		for (const event of events.slice(0, eventsShown)) {
+			if (all.at(-1)?.day !== day(event.at)) all.push({ day: day(event.at), events: [] });
+			all.at(-1)?.events.push(event);
+		}
+		return all;
+	});
 	/** The whole log as a text file, in the order it happened. */
 	const saveLog = () =>
 		saveFile(
 			events
 				.toReversed()
-				.map((event) => `${about(event)}\n${said(event)}\n`)
+				.map((event) => `${when(event.at)}${aside(event)}\n${said(event)}\n`)
 				.join('\n'),
 			'text/plain',
 			`${view.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || room}-log.txt`
@@ -296,13 +298,19 @@
 		act('ack', () => call('POST', `${base}/sittings/${view.sitting}/ack`, { op: opId(), generation: record.generation, finalSeq: record.finalSeq, digest: record.digest }), 'The record is marked as read.');
 
 	const sitting = $derived(view?.state);
+	const between = $derived(sitting === 'none' || sitting === 'ended');
 	const canSeat = $derived(sitting === 'active');
 	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
-	const canLink = $derived(sitting === 'active' || sitting === 'none' || sitting === 'ended');
+	const canLink = $derived(sitting === 'active' || between);
+	// On the host's own computer, before their friends can reach it, no link leads here
+	const unreached = $derived(!!$sharing?.state && $sharing.state !== 'on');
+
+	/** Who a player is at the table, and whether they are there. @param {{ name: string, host: boolean, connected: boolean }} seat */
+	const place = ({ name, host, connected }) => (host && connected ? 'Host, at the table' : connected ? 'At the table' : host && name !== 'Host' ? 'Host' : '');
 
 	/** What can be done with a seat now. @param {{ id: string, name: string, host: boolean }} seat */
 	const actions = (seat) => [
-		...(canLink && (operator || !seat.host) ? [{ label: seat.host ? 'New host links' : 'New link', onselect: () => invite(seat) }] : []),
+		...(canLink && (operator || !seat.host) ? [{ label: seat.host ? 'New links' : 'New link', onselect: () => invite(seat) }] : []),
 		...(canSeat ? [{ label: 'Rename', onselect: () => openRename(seat) }] : []),
 		...(canSeat && !seat.host ? [{ label: 'Remove', onselect: () => dropSeat(seat) }] : [])
 	];
@@ -315,167 +323,195 @@
 {:else if !view}
 	{#if error}<Notice tone="danger" role="alert">{error}</Notice>{:else}<p class="loading" role="status">Loading…</p>{/if}
 {:else}
-	<div class="manager" data-table={room}>
-		{#if error}<div class="told"><Notice tone="danger" role="alert">{error}</Notice></div>{/if}
-		{#if notice}<div class="told"><Notice tone="success" role="status">{notice}</Notice></div>{/if}
-
-		{#if sitting !== 'closed'}
-			<Card title="Session" headingLevel={2}>
-				{#if view.managed && sitting !== 'active'}
-					<p>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</p>
-				{/if}
-				<div class="do">
-					{#if (sitting === 'none' || sitting === 'ended') && !view.managed}
-						<Button variant="primary" busy={busy === 'start'} {...click(start)}>Start a session</Button>
-					{:else if sitting === 'paused' && !view.managed}
-						<Button variant="primary" busy={busy === 'active'} {...click(() => change('active', 'The session is running again.'))}>Resume</Button>
-					{/if}
-					<!-- The host's way back to the table, as Your tables opens it -->
-					{#if !operator}<Button variant={sitting === 'active' ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Go to the table</Button>{/if}
-					{#if sitting === 'active'}
-						<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
-					{/if}
-					{#if view.kept && (sitting === 'active' || sitting === 'paused')}
-						<Button variant="outline" tone="danger" busy={busy === 'ended'} {...click(end)}>End session</Button>
-					{/if}
-				</div>
-			</Card>
-
-			<Card title="Seats" headingLevel={2}>
-				{#if !canSeat}<p>{sitting === 'paused' ? 'Resume the session' : 'Start a session'} to add or change seats.</p>{/if}
-				<ul class="rows">
-					{#each view.seats as seat (seat.id)}
-						<li data-seat={seat.id}>
-							<div class="what">
-								<strong>{seat.name}</strong>
-								{#if seat.host || seat.connected}<small>{seat.host ? (seat.connected ? 'Host, at the table' : 'Host') : 'At the table'}</small>{/if}
-							</div>
-							{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
-							{#if links?.seat === seat.id}
-								<div class="under" data-links={links.seat}>
-									<p role="status">{links.said}</p>
-									<CopyField label="Invite link" name="Invite link for {seat.name}" value={links.play} action="Copy invite link" />
-									{#if links.manage}<CopyField label="Host link" value={links.manage} action="Copy host link" />{/if}
-								</div>
-							{/if}
-							{#if canSeat && renaming === seat.id}
-								<form
-									class="under"
-									novalidate
-									onsubmit={(event) => {
-										event.preventDefault();
-										rename(seat);
-									}}
-								>
-									<Field
-										label="New name"
-										aria-label="New name for {seat.name}"
-										data-rename=""
-										hint={nameHint(newName)}
-										maxlength={NAME_MAX}
-										autocomplete="off"
-										bind:value={newName}
-										error={renameError}
-										oninput={() => (renameError = '')}
-										required
-									>
-										{#snippet beside()}<Button type="submit" variant="outline" aria-label="Save the new name of {seat.name}" busy={busy === 'rename'}>Save name</Button>{/snippet}
-									</Field>
-									{#if operator}<p><small>Seat ID: <code>{seat.id}</code></small></p>{/if}
-								</form>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-				{#if canSeat}
-					<form novalidate onsubmit={addSeat}>
-						<Field label="New seat" hint={nameHint(seatName)} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
-							{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add seat</Button>{/snippet}
-						</Field>
-					</form>
-				{/if}
-			</Card>
-
-			<Card title="Log" headingLevel={2}>
-				{#if logFailed}<Notice tone="danger" role="alert">The log could not be loaded.</Notice>
-				{:else if !events.length}<p>Nothing has happened yet.</p>{/if}
-				{#if events.length}
-					<ol class="lines" aria-label="Log, newest first">
-						{#each events.slice(0, eventsShown) as event (event.id)}
-							<li>
-								{#if event.type === 'chat'}<span><strong>{event.name}</strong> {event.data.text}</span>{:else}<span>{said(event)}</span>{/if}
-								<small>{about(event)}</small>
-							</li>
-						{/each}
-					</ol>
-					<ButtonRow>
-						{#if events.length > eventsShown}<Button variant="outline" {...click(() => (eventsShown += LOG_PAGE))}>Show more</Button>{/if}
-						<Button variant="outline" {...click(saveLog)}>Save the log</Button>
-					</ButtonRow>
-				{/if}
-			</Card>
-		{/if}
-
-		{#if (operator || !view.kept) && sitting !== 'closed'}
-			<Card title="Settings" headingLevel={2}>
-				<form class="settings" novalidate onsubmit={saveSettings}>
-					<Field label="Table name" hint={nameHint(settings.name)} maxlength={NAME_MAX} autocomplete="off" bind:value={settings.name} error={settingsErrors.name} oninput={() => (settingsErrors.name = '')} required />
-					<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice and the characters.'} bind:value={settings.ruleset}>
-						<option value="">No rule set (plain dice)</option>
-						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
-					</Field>
-					{#if operator}
-						<Field label="End a session after days without play" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
-						<Field label="Delete the table after days without change" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
-						<Switch label="Let people join by invite link" bind:checked={settings.invites} layout="row" />
-						{#if view.managed}
-							<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
-						{/if}
-					{/if}
-					<Button type="submit" variant="outline" busy={busy === 'settings'}>{busy === 'settings' ? 'Saving…' : 'Save settings'}</Button>
-				</form>
-				{#if operator}<p><small>Table ID: <code>{room}</code></small></p>{/if}
-			</Card>
-
-			{#if view.kept && operator && sitting === 'active'}
-				<Card title="Record of the session" headingLevel={2}>
-					<p>Pause or end the session to read its record and to export the table.</p>
-				</Card>
-			{:else if record}
-				<Card title="Record of the session" headingLevel={2}>
-					<p data-record={record.state}>{record.state === 'paused' ? 'Paused' : 'Ended'} on {when(record.at)}{record.state === 'acknowledged' ? ', marked as read' : ''}.</p>
-					<div class="do">
-						{#if record.state !== 'acknowledged'}<Button variant="outline" {...click(exportTable)}>Export the table</Button>{/if}
-						{#if record.state === 'ended'}<Button variant="outline" busy={busy === 'ack'} {...click(acknowledge)}>Mark as read</Button>{/if}
-					</div>
-				</Card>
+	<PageTitle title={view.name} named note={stateWords(view)}>
+		{#snippet actions()}
+			{#if view.kept && (sitting === 'active' || sitting === 'paused')}
+				<Button variant="outline" tone="danger" busy={busy === 'ended'} {...click(end)}>End session</Button>
 			{/if}
-		{/if}
+			{#if sitting === 'active'}
+				<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
+			{/if}
+			<!-- The host's way back to the table, as Your tables opens it -->
+			{#if !operator && sitting !== 'closed'}<Button variant={sitting === 'active' || view.managed ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open table</Button>{/if}
+			{#if between && !view.managed}
+				<Button busy={busy === 'start'} {...click(start)}>Start a session</Button>
+			{:else if sitting === 'paused' && !view.managed}
+				<Button busy={busy === 'active'} {...click(() => change('active', 'The session is running again.'))}>Resume</Button>
+			{/if}
+		{/snippet}
+	</PageTitle>
+	{#if error}<div class="told"><Notice tone="danger" role="alert">{error}</Notice></div>{/if}
+	{#if notice}<div class="told"><Notice tone="success" role="status">{notice}</Notice></div>{/if}
+	{#if view.managed && (between || sitting === 'paused')}
+		<Notice>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</Notice>
+	{/if}
 
-		{#if sitting === 'closed'}
-			<Card title="Table closed" headingLevel={2}>
-				<p data-receipt={room}>Closed on {when(view.receipt?.at)}. Nobody can play here any more.</p>
-				{#if operator}<ButtonRow><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button></ButtonRow>{/if}
-			</Card>
-		{:else if !view.kept}
-			<Card title="Delete table" headingLevel={2}>
-				<p>{keptWords(view) || 'The table stays until you delete it.'}</p>
-				<ButtonRow><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" busy={busy === 'ended'} {...click(remove)}>Delete table</Button></ButtonRow>
-			</Card>
-		{:else if operator}
-			<Card title="Close or delete" headingLevel={2}>
-				<p>A closed table keeps its name and nothing else. A deleted one is gone.</p>
-				<ButtonRow>
-					<Button variant="outline" tone="danger" aria-label="Close table {view.name}" {...click(close)}>Close table</Button>
-					<Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button>
-				</ButtonRow>
-			</Card>
-		{/if}
-	</div>
+	{#if sitting === 'closed'}
+		<Panel title="Table closed">
+			<p data-receipt={room}>Closed on {when(view.receipt?.at)}. Nobody can play here any more.</p>
+			{#if operator}<div class="do"><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button></div>{/if}
+		</Panel>
+	{:else}
+		<div class="manager" data-table={room}>
+			<div class="column">
+				{#if view.settings.invites && !view.managed}
+					<Panel title="Invite players">
+						{#if unreached}
+							<p>Your friends can’t reach this computer yet. {#if operator}<a href="/settings">Set up playing online</a> first, then send them the invite link.{/if}</p>
+						{:else}
+							<CopyField label="Invite link" hint="Anyone you send it to can join." value={inviteLink(room)} action="Copy link" />
+						{/if}
+					</Panel>
+				{/if}
+
+				<Panel title="Players" flush foot={canSeat || !view.managed ? addPlayer : undefined}>
+					<List>
+						{#each view.seats as seat (seat.id)}
+							<ListRow title={seat.name} line={place(seat)}>
+								{#snippet trail()}
+									{#if operator && seat.host && sitting === 'none'}
+										<!-- A table made here waits for its host: their links are what comes next -->
+										<Button variant="outline" busy={busy === 'invite'} {...click(() => makeLink(seat, 'Send these to the host now. You can’t see them again.'))}>Get the host’s links</Button>
+									{:else if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
+								{/snippet}
+							</ListRow>
+						{/each}
+					</List>
+				</Panel>
+
+				<Panel title="Log" foot={events.length ? logFoot : undefined}>
+					{#if logFailed}<Notice tone="danger" role="alert">The log could not be loaded.</Notice>
+					{:else if !events.length}<p>Chat and dice rolls from the table are kept here.</p>{/if}
+					{#each days as { day, events } (day)}
+						<section class="day">
+							<h3>{day}</h3>
+							<ol aria-label="{day}, newest first">
+								{#each events as event (event.id)}
+									<li>
+										<small>{time(event.at)}</small>
+										<span>{#if event.type === 'chat'}<strong>{event.name}</strong> {event.data.text}{:else}{said(event)}{/if}<small>{aside(event)}</small></span>
+									</li>
+								{/each}
+							</ol>
+						</section>
+					{/each}
+				</Panel>
+			</div>
+
+			<div class="column">
+				{#if operator || !view.kept}
+					<Panel title="Table settings">
+						<form class="fields" novalidate onsubmit={saveSettings}>
+							<Field label="Table name" hint={nameHint(settings.name)} maxlength={NAME_MAX} autocomplete="off" bind:value={settings.name} error={settingsErrors.name} oninput={() => (settingsErrors.name = '')} required />
+							<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice and the characters.'} bind:value={settings.ruleset}>
+								<option value="">No rule set (plain dice)</option>
+								{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
+							</Field>
+							{#if operator}
+								<Switch label="Let people join by invite link" bind:checked={settings.invites} layout="row" />
+								{#if view.managed}
+									<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
+								{/if}
+								<Field label="End a session after days without play" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
+								<Field label="Delete the table after days without change" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
+							{/if}
+							<div class="do"><Button type="submit" variant="outline" busy={busy === 'settings'}>{busy === 'settings' ? 'Saving…' : 'Save settings'}</Button></div>
+						</form>
+						{#if operator}<p><small>Table ID: <code>{room}</code></small></p>{/if}
+					</Panel>
+				{/if}
+
+				{#if operator && view.kept && sitting !== 'none'}
+					<Panel title="Session record">
+						{#if record}
+							<p data-record={record.state}>{record.state === 'paused' ? 'Paused' : 'Ended'} on {when(record.at)}{record.state === 'acknowledged' ? ', marked as read' : ''}.</p>
+							<div class="do">
+								{#if record.state !== 'acknowledged'}<Button variant="outline" {...click(exportTable)}>Export the table</Button>{/if}
+								{#if record.state === 'ended'}<Button variant="outline" busy={busy === 'ack'} {...click(acknowledge)}>Mark as read</Button>{/if}
+							</div>
+						{:else}
+							<p>Pause or end the session to export the table.</p>
+						{/if}
+					</Panel>
+				{/if}
+
+				{#if !view.kept}
+					<Panel title="Delete table">
+						<p>{keptWords(view) || 'The table stays until you delete it.'}</p>
+						<div class="do"><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" busy={busy === 'ended'} {...click(remove)}>Delete table</Button></div>
+					</Panel>
+				{:else if operator}
+					<Panel title="Close or delete">
+						<p>A closed table keeps its name and nothing else. A deleted one is gone.</p>
+						<div class="do">
+							<Button variant="outline" tone="danger" aria-label="Close table {view.name}" {...click(close)}>Close table</Button>
+							<Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button>
+						</div>
+					</Panel>
+				{/if}
+			</div>
+		</div>
+	{/if}
 {/if}
 
+{#snippet addPlayer()}
+	{#if canSeat}
+		<form class="fields add" novalidate onsubmit={addSeat}>
+			<Field label="Add a player" hint={nameHint(seatName) ?? 'Keeps a seat for them, with a link that is only theirs.'} maxlength={NAME_MAX} autocomplete="off" bind:value={seatName} error={seatNameError} oninput={() => (seatNameError = '')} required>
+				{#snippet beside()}<Button type="submit" variant="outline" busy={busy === 'seat'}>Add</Button>{/snippet}
+			</Field>
+		</form>
+	{:else}
+		<p><small>{sitting === 'paused' ? 'Resume the session' : 'Start a session'} to add, rename or remove players.</small></p>
+	{/if}
+{/snippet}
+{#snippet logFoot()}
+	{#if events.length > eventsShown}<Button variant="outline" {...click(() => (eventsShown += LOG_PAGE))}>Show more</Button>{/if}
+	<Button variant="outline" {...click(saveLog)}>Save the log</Button>
+{/snippet}
+
+<Dialog open={open === 'links'} size="compact" title={links?.manage ? 'The host’s links' : `Link for ${links?.name ?? ''}`} onclose={() => (open = '')}>
+	{#if links}
+		<div class="fields">
+			<p role="status">{links.said}</p>
+			{#if links.manage}<CopyField label="Host link" hint="Opens this page, to start and manage the table." value={links.manage} action="Copy link" />{/if}
+			<CopyField label="Link to play" hint={links.manage ? 'Takes the host to their seat at the table.' : 'Takes them to their own seat, on any device.'} value={links.play} action="Copy link" />
+		</div>
+	{/if}
+</Dialog>
+<Dialog open={open === 'rename'} size="compact" title="Rename {renaming?.name ?? ''}" onclose={() => (open = '')}>
+	<form
+		id="rename"
+		class="fields"
+		novalidate
+		onsubmit={(event) => {
+			event.preventDefault();
+			rename();
+		}}
+	>
+		<Field label="New name" data-rename="" hint={nameHint(newName)} maxlength={NAME_MAX} autocomplete="off" bind:value={newName} error={renameError} oninput={() => (renameError = '')} required />
+		{#if operator}<p><small>Seat ID: <code>{renaming?.id}</code></small></p>{/if}
+	</form>
+	{#snippet footer()}
+		<Button variant="outline" {...click(() => (open = ''))}>Cancel</Button>
+		<Button type="submit" form="rename" busy={busy === 'rename'}>Save</Button>
+	{/snippet}
+</Dialog>
+
 <style>
+	/* Who plays and what happened, and beside them what is set once; one under another in a narrow window */
 	.manager {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: start;
+		gap: var(--dc-space-lg);
+	}
+	@media (min-width: 56rem) {
+		.manager {
+			grid-template-columns: minmax(0, 1fr) 21rem;
+		}
+	}
+	.column {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
@@ -486,37 +522,23 @@
 		inset-block-start: var(--dc-space-sm);
 		z-index: 1;
 	}
-	.lines {
+	/* The hour before each line, all of them in one column */
+	.day ol {
 		list-style: none;
 		display: grid;
-		gap: var(--dc-space-md);
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: var(--dc-space-xs) var(--dc-space-md);
+		margin-block-start: var(--dc-space-xs);
 	}
-	.lines li {
+	.day li {
 		display: grid;
+		grid-template-columns: subgrid;
+		grid-column: 1 / -1;
+		align-items: baseline;
 		overflow-wrap: anywhere;
 	}
-	form,
-	.under {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-md);
-	}
-	/* A new seat is not part of the last one in the list */
-	.rows + form {
-		padding-block-start: var(--dc-space-md);
-		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
-	}
-	/* What a seat's menu opens takes the row under it */
-	.under {
-		flex-basis: 100%;
-		margin-block: var(--dc-space-sm);
-	}
-	/* Two fields to a line where there is room */
-	.settings {
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-		align-items: start;
-	}
-	.settings > :global(button) {
-		grid-column: 1 / -1;
+	/* It fills its panel's foot */
+	.add {
+		flex: 1;
 	}
 </style>

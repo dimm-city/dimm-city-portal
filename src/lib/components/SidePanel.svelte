@@ -45,7 +45,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="side-panel" aria-label={title} tabindex="-1" hidden={!shown} onkeydown={keydown} bind:this={root}>
 	<header>
-		<h2>{title}</h2>
+		<h2 class="panel-title">{title}</h2>
 		<IconButton label="Close {title.toLowerCase()}" {...click(close)}><X /></IconButton>
 	</header>
 	{#if log}
@@ -82,10 +82,8 @@
 		justify-content: space-between;
 		align-items: center;
 		padding-inline: var(--dc-space-md) var(--dc-space-xs);
-		border-block-end: var(--dc-hairline-width) solid var(--dc-border);
-	}
-	h2 {
-		font: var(--dc-type-subheading);
+		border-block-end: var(--dc-hairline-width) solid var(--dcg-line);
+		background: var(--portal-panel-head);
 	}
 	.body {
 		flex: 1;

@@ -2,8 +2,7 @@
 	// The host's page for their table, reached by the host link (`/tables/<table>#<seat>:<secret>`): the link is exchanged for a
 	// sign-in cookie and taken out of the address at once.
 	import { onMount } from 'svelte';
-	import { Button, ButtonRow, Card } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Notice, Panel } from '@dimm-city/ui/game';
 	import { page } from '$app/state';
 	import { call } from '../../manage/api.js';
 	import { providersOn, whoAmI } from '../../manage/account.js';
@@ -15,8 +14,6 @@
 	/** What lets this browser manage the table: its host link, or who sits at it (the operator, or a person whose table it is). '' for nothing, `null` while it is not known. @type {'link'|'person'|''|null} */
 	let access = $state(null);
 	let name = $state('');
-	/** The table's state in words. */
-	let note = $state('');
 	/** Its host link came from who opened it for them. A table opened in this browser is on its front page: signing out would keep nobody out. */
 	let kept = $state(false);
 	let expired = $state(false);
@@ -57,23 +54,22 @@
 	<title>{name || 'Your table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={name || 'Your table'} named={!!name} {note} onsignout={access === 'link' && kept ? signOut : undefined}>
+<Shell title={access && !gone ? '' : 'Your table'} back={{ href: '/', text: 'Your tables' }} onsignout={access === 'link' && kept ? signOut : undefined}>
 	{#if access === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if gone}
 		<Notice role="status">The table is deleted.</Notice>
-		<ButtonRow><Button variant="outline" href="/">Home</Button></ButtonRow>
 	{:else if access}
-		<TableManager {room} role="host" bind:name bind:note bind:kept onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />
+		<TableManager {room} role="host" bind:name bind:kept onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />
 	{:else}
 		{#if refused}<Notice tone="danger" role="alert">This host link doesn’t work for this table. Ask for a new one.</Notice>{/if}
 		{#if expired}<Notice tone="warning" role="status">You were signed out. Open your host link again.</Notice>{/if}
-		<Card title="Open your table" headingLevel={2}>
+		<Panel title="Open your table">
 			<p>Open the host link you were given: it lets this browser manage the table.</p>
 			{#if providers.length > 0}
 				<p>Or sign in, if this table is in your account.</p>
 				<SignInLinks {providers} next="/tables/{encodeURIComponent(room)}" />
 			{/if}
-		</Card>
+		</Panel>
 	{/if}
 </Shell>

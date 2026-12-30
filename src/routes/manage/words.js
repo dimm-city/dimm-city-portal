@@ -3,6 +3,8 @@
 /** A table's state as people read it. @type {Record<string, string>} */
 export const STATE_WORDS = { none: 'Not started', active: 'Running', paused: 'Paused', ended: 'Ended', closed: 'Closed' };
 
+export const NOBODY = 'Nobody at the table';
+
 /**
  * How a table stands now: a table opened in the browser has the one session, so what tells is who is there.
  * @param {{ state: string, kept: boolean, seats: { connected: boolean }[] }} table
@@ -10,11 +12,16 @@ export const STATE_WORDS = { none: 'Not started', active: 'Running', paused: 'Pa
 export function stateWords({ state, kept, seats }) {
 	if (kept || state !== 'active') return STATE_WORDS[state] ?? state;
 	const here = seats.filter((s) => s.connected).length;
-	return here ? `${here} at the table` : 'Nobody at the table';
+	return here ? `${here} at the table` : NOBODY;
 }
 
 /** A moment, in the reader's own way of writing it. @param {string|undefined} at */
 export const when = (at) => (at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+/** The day of a moment, and its hour. @param {string} at */
+export const day = (at) => new Date(at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+/** @param {string} at */
+export const time = (at) => new Date(at).toLocaleTimeString(undefined, { timeStyle: 'short' });
 
 /** What ending the session at a table does. @param {{ name: string }} table */
 export const endMessage = ({ name }) => `Play at “${name}” stops for everyone. Seats and handouts stay.`;

@@ -2,8 +2,8 @@
 	// The account page: who is signed in, their name, and sign-out; for a guest, the ways to sign in the operator has turned on.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { Button, ButtonRow, Card, Field } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Notice, Panel } from '@dimm-city/ui/game';
 	import Shell from '../manage/Shell.svelte';
 	import { click } from '../../lib/components/attach.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
@@ -70,44 +70,37 @@
 	<title>Your account · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Your account">
+<Shell title={$me || !asked ? 'Your account' : 'Sign in'} note={$me ? `Signed in with ${PROVIDERS[$me.provider] ?? $me.provider}` : ''}>
+	{#snippet actions()}
+		{#if $me}<Button variant="outline" {...click(leave)}>Sign out</Button>{/if}
+	{/snippet}
 	{#if !asked}
 		<p class="loading" role="status">Loading…</p>
 	{:else if $me}
 		{#if notice.text}<Notice tone={notice.tone} role="status">{notice.text}</Notice>{/if}
-		<Card title="Signed in with {PROVIDERS[$me.provider] ?? $me.provider}" headingLevel={2}>
-			<form onsubmit={rename}>
-				<Field label="Name" hint={nameHint(name) ?? 'Shown to everyone at your tables.'} maxlength={NAME_MAX} autocomplete="off" bind:value={name} {error} oninput={() => (error = '')} required />
-				<div class="do">
-					<Button type="submit" variant="outline" {busy} disabled={!busy && name.trim() === $me.name}>{busy ? 'Saving…' : 'Save name'}</Button>
-					<Button variant="outline" {...click(leave)}>Sign out</Button>
-				</div>
+		<Panel title="At the table">
+			<form class="fields short" onsubmit={rename}>
+				<Field label="Your name" hint={nameHint(name) ?? 'Shown to everyone at your tables.'} maxlength={NAME_MAX} autocomplete="off" bind:value={name} {error} oninput={() => (error = '')} required>
+					{#snippet beside()}<Button type="submit" variant="outline" {busy}>Save</Button>{/snippet}
+				</Field>
 			</form>
-		</Card>
+		</Panel>
 		{#if held > 0}
-			<Card title="Tables in this browser" headingLevel={2}>
+			<Panel title="Tables in this browser">
 				<p>You joined {held === 1 ? 'a table' : `${held} tables`} here as a guest. Add {held === 1 ? 'it' : 'them'} to the account of <strong>{$me.name}</strong>?</p>
-				<ButtonRow><Button variant="primary" busy={keeping} {...click(keep)}>{keeping ? 'Adding…' : 'Add to my account'}</Button></ButtonRow>
-			</Card>
+				<div class="do"><Button busy={keeping} {...click(keep)}>{keeping ? 'Adding…' : 'Add to my account'}</Button></div>
+			</Panel>
 		{/if}
 	{:else}
 		{#if outcome === 'failed'}<Notice tone="danger" role="alert">That sign-in did not work. Try again.</Notice>{/if}
 		{#if outcome === 'off'}<Notice tone="danger" role="alert">That way of signing in is not turned on here.</Notice>{/if}
-		<Card title="Sign in" headingLevel={2}>
+		<Panel title={$providers.length > 0 ? 'Your tables on any device' : 'No sign-in here'}>
 			{#if $providers.length > 0}
-				<p>Sign in to see your tables on any device. You can always play as a guest.</p>
+				<p>Sign in and your tables follow you from one device to the next. You can always play as a guest.</p>
 				<SignInLinks providers={$providers} next="/account" />
 			{:else}
-				<p>Signing in is not turned on here. You can play as a guest.</p>
+				<p>This Portal has no accounts. You play as a guest.</p>
 			{/if}
-		</Card>
+		</Panel>
 	{/if}
 </Shell>
-
-<style>
-	form {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-md);
-	}
-</style>

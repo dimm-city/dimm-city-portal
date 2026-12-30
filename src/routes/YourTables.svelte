@@ -3,21 +3,23 @@
 	// The browser already keeps each seat it was given (the Portal page keeps them to rejoin); each is asked about with the API's
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list or to say it is not there.
-	import { Button, ButtonRow, Card } from '@dimm-city/ui';
-	import { Menu, Notice } from '@dimm-city/ui/game';
+	import { Button } from '@dimm-city/ui';
+	import { List, ListRow, Menu, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import Ask from './manage/Ask.svelte';
 	import { call, hostLink, hostPage, opId } from './manage/api.js';
 	import { me } from './manage/account.js';
 	import { deleting } from '../lib/components/confirm.js';
-	import { endMessage, keptWords, stateWords } from './manage/words.js';
+	import { endMessage, keptWords, NOBODY, stateWords } from './manage/words.js';
 
-	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` the host's page, for its host alone. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, managed: boolean, kept: boolean, stored: boolean, deletes: string|null, seats: { connected: boolean }[], as?: string, manage?: string }[]} */
+	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` the host's page, for its host alone. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, managed: boolean, kept: boolean, stored: boolean, deletes: string|null, seats: { name: string, host: boolean, connected: boolean }[], as?: string, manage?: string }[]} */
 	let tables = $state([]);
+	/** `any`: whether there is a table to list, for the page round it; `null` until that is known. @type {{ any?: boolean|null }} */
+	let { any = $bindable(null) } = $props();
 	let error = $state('');
 	let notice = $state('');
-	/** The command under way and its table, '' for none: a second press does nothing. */
+	/** The command under way, '' for none: a second press does nothing. */
 	let busy = $state('');
 	const PAGE = 8;
 	let shown = $state(PAGE);
@@ -53,6 +55,7 @@
 			)
 		).filter((t) => t !== null);
 		tables = [...held, ...theirs];
+		any = tables.length > 0;
 	}
 
 	/**
@@ -78,9 +81,17 @@
 	const ended = (table) => table.state === 'none' || table.state === 'ended';
 	/** What else its host can do with a table. @param {(typeof tables)[number]} table */
 	const actions = (table) => [
-		{ label: 'Manage', href: table.manage },
-		...(!table.kept || !ended(table) ? [{ label: table.kept ? 'End session' : 'Delete', onselect: () => end(table) }] : [])
+		{ label: 'Manage table', href: table.manage },
+		...(ended(table) && !table.managed ? [{ label: 'Start a session', onselect: () => start(table) }] : []),
+		...(!table.kept || !ended(table) ? [{ label: table.kept ? 'End session' : 'Delete table', onselect: () => end(table) }] : [])
 	];
+
+	/** Whose table it is, and what goes on there. @param {(typeof tables)[number]} table */
+	const about = (table) => {
+		const host = table.manage ? 'You are the host' : `Hosted by ${table.seats.find((s) => s.host)?.name ?? 'somebody else'}`;
+		const now = stateWords(table);
+		return now === NOBODY ? host : `${host}, ${now.charAt(0).toLowerCase()}${now.slice(1)}`;
+	};
 
 	/** Ends the session, which deletes a table opened in the browser. @param {(typeof tables)[number]} table */
 	async function end(table) {
@@ -92,33 +103,21 @@
 </script>
 
 <Ask bind:this={ask} />
-{#if tables.length || notice || error}
-	<div class="page-column">
-		<Card title="Your tables" headingLevel={2}>
-			{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-			{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
-			<ul class="rows" aria-label="Your tables">
-				{#each tables.slice(0, shown) as table (table.room)}
-					<li data-table={table.room}>
-						<div class="what">
-							<strong>{table.name}</strong>
-							<small>{stateWords(table)}{table.manage ? '' : ', you play here'}</small>
-							{#if table.manage && keptWords(table, 30)}<small>{keptWords(table, 30)}</small>{/if}
-						</div>
-						<!-- The table's name stands before it; its accessible name repeats it. Open loads the page anew: the Portal reads the
-							 table to join when the page loads, and this is that page already. -->
-						<div class="do">
-							{#if ended(table) && table.manage && !table.managed}
-								<Button variant="outline" aria-label="Start a session at {table.name}" busy={busy === `start${table.room}`} {...click(() => start(table))}>Start a session</Button>
-							{:else}
-								<Button variant="outline" aria-label="Open {table.name}" href="/?mode=join&session={encodeURIComponent(table.room)}" data-sveltekit-reload="">Open</Button>
-							{/if}
-							{#if table.manage}<Menu label={table.name} items={actions(table)} />{/if}
-						</div>
-					</li>
-				{/each}
-			</ul>
-			{#if tables.length > shown}<ButtonRow><Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button></ButtonRow>{/if}
-		</Card>
-	</div>
+{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
+{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
+{#if tables.length}
+	<Panel title="Your tables" flush foot={tables.length > shown ? more : undefined}>
+		<List>
+			{#each tables.slice(0, shown) as table (table.room)}
+				<ListRow title={table.name} line={about(table)} says={table.manage ? keptWords(table, 30) : ''}>
+					{#snippet trail()}
+						<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
+						<Button variant="outline" href="/?mode=join&session={encodeURIComponent(table.room)}" aria-label="Open {table.name}" data-sveltekit-reload="">Open</Button>
+						{#if table.manage}<Menu label="More for {table.name}" items={actions(table)} />{/if}
+					{/snippet}
+				</ListRow>
+			{/each}
+		</List>
+	</Panel>
 {/if}
+{#snippet more()}<Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button>{/snippet}

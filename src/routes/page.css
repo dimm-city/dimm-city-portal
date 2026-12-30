@@ -1,6 +1,6 @@
 /* The standalone page. `app.html` marks `<body>` as `.portal-container`, so the portal's theme
-   (colours, fonts, reset) covers the whole page, not only the portal. What follows is the part of
-   the old base stylesheet that belongs to a page and not to a component. */
+   (colours, fonts, reset) covers the whole page, not only the portal. What follows belongs to a
+   page and not to a component. */
 
 html {
 	line-height: 1.5;
@@ -9,9 +9,19 @@ html {
 	min-height: 100dvh;
 }
 
+/* Every page lies on the squares of an empty board */
 body {
 	display: grid;
 	margin: 0;
+}
+body::before {
+	content: '';
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	background-image: var(--dcg-void-grid);
+	background-size: var(--dcg-void-grid-size) var(--dcg-void-grid-size);
+	opacity: var(--dcg-void-grid-strength);
 }
 
 /* What a page says while it waits for the Portal's answer: nothing at first, as most answers come at once */
@@ -25,61 +35,44 @@ body {
 	}
 }
 
-/* A list of tables, sites or seats: a line between two, what it is at the start and what can be done at the end */
-.rows {
-	list-style: none;
+/* The one column of every page but the board: the bar, the title, the panels and the footer start and end on its edges */
+.page-column {
+	inline-size: min(100% - 2 * var(--dc-space-md), 68rem);
+	margin-inline: auto;
 }
-.rows > li {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--dc-space-xs) var(--dc-space-md);
-	padding-block: var(--dc-space-sm);
-	overflow-wrap: anywhere;
+/* A narrow window with large text (up to 312 px at the browser's default text size): the side room goes to the text */
+@media (max-width: 19.5em) {
+	.page-column {
+		inline-size: min(100% - 2 * var(--dc-space-xs), 68rem);
+	}
 }
-.rows > li:first-child {
-	padding-block-start: 0;
+
+main,
+dialog {
+	/* A button beside a field stays there on a phone too */
+	--dc-field-control-basis: 8rem;
+	/* Rows and forms run a panel's whole width; only running text is held to a line that reads well */
+	--dc-measure: none;
 }
-.rows > li:last-child {
-	padding-block-end: 0;
+main p {
+	max-inline-size: 70ch;
 }
-.rows > li + li {
-	border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+/* The brush face starts each letter a little in: the title's ink stands on the column's edge */
+main h1:not(.named) {
+	text-indent: -0.1em;
 }
-/* The buttons beside it stay as wide as they are; on a line of their own they have the whole line */
-.rows .what {
+
+/* A form's fields, one under another */
+.fields {
 	display: grid;
-	flex: 1000 1 8rem;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--dc-space-md);
 }
-.rows .do {
-	flex: 1 0 auto;
-	max-inline-size: 100%;
+/* A field that has a wide panel to itself is no longer than what is typed in it */
+form.short {
+	inline-size: min(100%, 32rem);
 }
-/* A menu's glyph stands on the row's end, not its button's edge */
-.rows [data-dc='menu'] {
-	margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
-}
-/* A row that leads somewhere is the link, edge to edge */
-.rows a.what {
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-content: center;
-	align-items: center;
-	min-block-size: var(--dc-target-min);
-	color: var(--dc-text-body);
-	text-decoration: none;
-}
-.rows a.what::after {
-	content: '›' / '';
-	grid-row: 1 / span 2;
-	grid-column: 2;
-	font-size: var(--dc-size-5);
-	color: var(--dc-link);
-}
-.rows a.what:hover strong {
-	color: var(--dc-link-hover);
-	text-decoration: underline;
-}
+
 /* Buttons, in one line where there is room */
 .do {
 	display: flex;
@@ -87,73 +80,42 @@ body {
 	gap: var(--dc-space-sm);
 }
 /* An outline button beside a filled one keeps the room of that one's plate under it: their faces start and end on one line */
-.do:has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
+:is(.do, .dcg-panel__foot):has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
 	margin-block-end: var(--dc-button-plate-offset);
 }
 /* With no filled button beside them they need none: the room would only be a gap under the row */
 main .dc-button-row:not(:has(> .dc-button:not(.dc-button--outline))) > .dc-button--outline {
 	margin-block-end: 0;
 }
-main form > .dc-button {
-	justify-self: start;
-}
 /* On a phone the buttons fill the line, as they do in a row of buttons, and leave out their mark to share it */
 @media (max-width: 30rem) {
-	.do > .dc-button {
+	:is(.do, .dcg-panel__foot) > .dc-button {
 		flex: 1 1 auto;
 		--dc-button-mark-display: none;
 		--dc-button-mark-gap: 0px;
 	}
-	main form > .dc-button {
-		justify-self: stretch;
-	}
-	main .dc-field__line > .dc-field__beside:has(> .dc-button) {
-		flex-grow: 1;
-	}
-	main .dc-field__beside > .dc-button {
-		inline-size: 100%;
-	}
-	/* What can be done with one table or seat stays on one line */
-	.rows .do {
-		--dc-button-padding-inline: var(--dc-space-md);
+}
+/* A row's own button or menu, as high as its lines */
+main .dcg-row[class] {
+	align-items: center;
+}
+main .dcg-row__trail[class] {
+	--dc-button-height: 2.25rem;
+	--dc-button-face-height: 2.25rem;
+	--dc-button-padding-block: 0;
+	--dc-button-padding-inline: var(--dc-space-md);
+	block-size: auto;
+	/* The dots stand on the row's edge, not their button's */
+	> [data-dc='menu'] {
+		margin-block: calc(-1 * var(--dc-space-xs));
+		margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
 	}
 }
 
-/* The one column of every page but the board: the way back, the title, the cards and the footer start and end on its edges.
-   The form of the front page is the Portal's own and keeps to the same measures (SessionManager.svelte). */
-.page-column {
-	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
-	margin-inline: auto;
-}
-main h1,
-h1.page-column {
-	margin-block-start: var(--dc-space-lg);
-}
-/* The brush face leans: its first letter is drawn a little inside its line, and starts on the column's edge with this */
-main h1:not(.named),
-h1.page-column,
-main [data-dc='card'] h2 {
-	text-indent: -0.1em;
-}
-/* In a card, rows and forms run its whole width; only running text is held to a line that reads well */
-main {
-	--dc-measure: none;
-	--dc-gap-actions: var(--dc-space-md);
-	--dc-button-row-gap: var(--dc-space-sm);
-}
 /* The browser's own button in a file field is drawn as every other outline button */
-main input.dc-field__control--file[type='file']::file-selector-button {
+:is(main, dialog) input.dc-field__control--file[type='file']::file-selector-button {
 	border: var(--dc-button-outline-border);
 	background: none;
 	clip-path: none;
 	color: var(--dc-link);
-}
-main [data-dc='card'] p {
-	max-width: 70ch;
-}
-/* A narrow window with large text (up to 312 px at the browser's default text size): the side room goes to the text */
-@media (max-width: 19.5em) {
-	.page-column {
-		inline-size: min(100% - 2 * var(--dc-space-xs), 46rem);
-	}
 }

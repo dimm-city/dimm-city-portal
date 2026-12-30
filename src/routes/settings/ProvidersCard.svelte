@@ -2,8 +2,8 @@
 	// The operator's sign-in providers: each is off until the operator enters what the provider issued. A saved secret is never shown
 	// again: the page says only that one is set, and lets it be replaced, or the provider turned off.
 	import { onMount } from 'svelte';
-	import { Button, Card, Field } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Dialog, List, ListRow, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from '../manage/Ask.svelte';
 	import CopyField from '../manage/CopyField.svelte';
@@ -16,8 +16,10 @@
 	let typed = $state({ google: { clientId: '', clientSecret: '' }, itch: { clientId: '', clientSecret: '' } });
 	let error = $state('');
 	let notice = $state('');
-	/** The provider whose form is open, '' for none. */
-	let open = $state('');
+	/** The provider that is being set up, and whether its steps are open: they stay on the dialog while it fades out. */
+	let setting = $state('');
+	let open = $state(false);
+	const p = $derived(state?.providers?.[setting]);
 	/** What is being sent, '' for nothing: a second press does not send it again. */
 	let busy = $state('');
 	/** @type {Ask} */
@@ -45,7 +47,7 @@
 		const answer = await send();
 		if (answer.ok) {
 			await read();
-			open = '';
+			open = false;
 			notice = done;
 		} else error = answer.error;
 		busy = '';
@@ -64,69 +66,117 @@
 		if (yes) await act(`off-${name}`, () => call('DELETE', `/accounts/providers/${name}`), `Sign-in with ${label} is off.`);
 	}
 
+	/** @param {string} name */
+	function setUp(name) {
+		error = notice = '';
+		setting = name;
+		open = true;
+	}
+
 	/** The address to register with the provider: where it sends the person back. @param {string} name @param {string} portal */
 	const redirect = (name, portal = location.origin) => `${portal}${BASE}/accounts/${name}/callback`;
 </script>
 
 <Ask bind:this={ask} />
-<Card title="Sign-in" headingLevel={2}>
-	{#if state === null}
-		{#if !error}<p class="loading" role="status">Loading…</p>{/if}
-	{:else if !state.kept}
-		<p data-accounts-off>{WHY[state.why ?? 'memory']}</p>
-	{:else}
-		<p>People can sign in to see their tables on any device. No email address is kept.</p>
-	{/if}
-	{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-	{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
+<Panel title="Sign-in" flush>
+	<div class="about">
+		{#if state === null}
+			{#if !error}<p class="loading" role="status">Loading…</p>{/if}
+		{:else if !state.kept}
+			<p data-accounts-off>{WHY[state.why ?? 'memory']}</p>
+		{:else}
+			<p>Let people sign in, so that their tables follow them to any device. Guests can play all the same. No email address is kept.</p>
+		{/if}
+		{#if error && !open}<Notice tone="danger" role="alert">{error}</Notice>{/if}
+		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
+	</div>
 	{#if state?.kept}
-		<ul class="rows">
+		<List label="Sign-in">
 			{#each Object.entries(state.providers ?? {}) as [name, p] (name)}
-				<li data-provider={name}>
-					<div class="what">
-						<strong>{p.label}</strong>
-						{#if p.on}<small>On</small>{/if}
-					</div>
-					<div class="do">
-						<Button variant="outline" aria-label="{p.on ? 'Change' : 'Set up'} {p.label}" aria-expanded={open === name} {...click(() => (open = open === name ? '' : name))}>{p.on ? 'Change' : 'Set up'}</Button>
+				<ListRow title={p.label} line={p.on ? 'On' : 'Off'}>
+					{#snippet trail()}
+						<Button variant="outline" aria-label="{p.on ? 'Change' : 'Set up'} {p.label}" {...click(() => setUp(name))}>{p.on ? 'Change' : 'Set up'}</Button>
 						{#if p.on}<Button variant="outline" tone="danger" aria-label="Turn off {p.label}" busy={busy === `off-${name}`} {...click(() => turnOff(name, p.label))}>Turn off</Button>{/if}
-					</div>
-					{#if open === name}
-						<form onsubmit={(e) => save(name, p.label, e)}>
-							{#if $sharing?.state === 'on'}
-								<CopyField label="Redirect address for your friends" hint="Register this address with {p.label}." value={redirect(name, $sharing.url)} action="Copy address" />
-								<CopyField label="Redirect address for this computer" hint="Register this one too, to sign in here yourself." value={redirect(name)} action="Copy address" />
-							{:else}
-								<CopyField label="Redirect address" hint="Register this address with {p.label}." value={redirect(name)} action="Copy address" />
-							{/if}
-							<Field label="Client ID" maxlength={512} autocomplete="off" bind:value={typed[name].clientId} required />
-							{#if name === 'google'}
-								<Field
-									label="Client secret"
-									hint={p.secretSet ? 'Leave this empty to keep the secret you saved.' : 'You can’t see it again after saving.'}
-									type="password"
-									maxlength={512}
-									autocomplete="off"
-									spellcheck={false}
-									bind:value={typed[name].clientSecret}
-									required={!p.secretSet}
-								/>
-							{/if}
-							<Button type="submit" busy={busy === `save-${name}`}>{busy === `save-${name}` ? 'Saving…' : p.on ? 'Save' : 'Turn on'}</Button>
-						</form>
+					{/snippet}
+				</ListRow>
+			{/each}
+		</List>
+	{/if}
+</Panel>
+
+<Dialog {open} title="Sign-in with {p?.label ?? ''}" onclose={() => (open = false)}>
+	{#if p}
+		<form id="provider" onsubmit={(e) => save(setting, p.label, e)}>
+			{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
+			<ol>
+				<li>
+					<p>
+						{#if setting === 'google'}
+							In the <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, make an <strong>OAuth client ID</strong> for a <strong>Web application</strong>.
+						{:else}
+							In your <a href="https://itch.io/user/settings/oauth-apps" target="_blank" rel="noopener noreferrer">itch.io settings</a>, make a new <strong>OAuth application</strong>.
+						{/if}
+					</p>
+				</li>
+				<li>
+					<p>Give it {$sharing?.state === 'on' ? 'these redirect addresses' : 'this redirect address'}.</p>
+					{#if $sharing?.state === 'on'}
+						<CopyField label="For your friends" value={redirect(setting, $sharing.url)} action="Copy" />
+						<CopyField label="For this computer" value={redirect(setting)} action="Copy" />
+					{:else}
+						<CopyField label="Redirect address" value={redirect(setting)} action="Copy" />
 					{/if}
 				</li>
-			{/each}
-		</ul>
+				<li>
+					<p>Copy what {p.label} gives you to here.</p>
+					<Field label="Client ID" maxlength={512} autocomplete="off" bind:value={typed[setting].clientId} required />
+					{#if setting === 'google'}
+						<Field
+							label="Client secret"
+							hint={p.secretSet ? 'Leave this empty to keep the secret you saved.' : 'You can’t see it again after saving.'}
+							type="password"
+							maxlength={512}
+							autocomplete="off"
+							spellcheck={false}
+							bind:value={typed[setting].clientSecret}
+							required={!p.secretSet}
+						/>
+					{/if}
+				</li>
+			</ol>
+		</form>
 	{/if}
-</Card>
+	{#snippet footer()}
+		<Button variant="outline" {...click(() => (open = false))}>Cancel</Button>
+		<Button type="submit" form="provider" busy={busy === `save-${setting}`}>{busy === `save-${setting}` ? 'Saving…' : p?.on ? 'Save' : 'Turn on'}</Button>
+	{/snippet}
+</Dialog>
 
 <style>
+	.about {
+		display: grid;
+		gap: var(--dc-space-md);
+		padding: var(--dcg-panel-padding);
+		border-block-end: var(--dc-hairline-width) solid var(--dcg-line);
+	}
 	form {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		flex-basis: 100%;
 		gap: var(--dc-space-md);
-		margin-block: var(--dc-space-md);
+	}
+	/* The steps, one after another, each under its number */
+	ol {
+		display: grid;
+		gap: var(--dc-space-lg);
+		padding-inline-start: 1.5rem;
+	}
+	ol > li::marker {
+		font-weight: bold;
+		color: var(--dc-text-strong);
+	}
+	ol > li {
+		padding-inline-start: var(--dc-space-xs);
+	}
+	ol > li > :global(* + *) {
+		margin-block-start: var(--dc-space-md);
 	}
 </style>

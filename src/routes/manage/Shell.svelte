@@ -1,23 +1,31 @@
 <script>
-	// The frame of a built-in screen: the way back, a title, and Sign out for a host by their link (a person signs out on their account page).
-	import { Button } from '@dimm-city/ui';
-	import '@dimm-city/ui/game/theme.css';
-	import { click } from '../../lib/components/attach.js';
+	// The frame of a built-in screen: the bar, the way back, the title, and for the operator's settings the tabs they are parted in.
+	import { ChevronLeft } from '@dimm-city/ui/icons';
+	import { LinkTabs } from '@dimm-city/ui/game';
+	import { page } from '$app/state';
 	import Nav from './Nav.svelte';
+	import PageTitle from './PageTitle.svelte';
 
-	/** `named`: the title is a name somebody typed, and is set as they typed it; `note` stands under it; `operator`: the page is the operator's. @type {{ title: string, named?: boolean, note?: string, operator?: boolean, back?: { href: string, text: string }, onsignout?: () => void, children: import('svelte').Snippet }} */
-	let { title, named = false, note = '', operator = false, back = { href: '/', text: 'Home' }, onsignout, children } = $props();
+	/**
+	 * `title`: '' where the page has its own; `operator`: the page is the operator's; `settings`: it is one of the tabs of the settings;
+	 * `back`: the page this one is reached from.
+	 * @type {{ title?: string, note?: string, operator?: boolean, settings?: boolean, back?: { href: string, text: string }, onsignout?: () => void, actions?: import('svelte').Snippet, children: import('svelte').Snippet }}
+	 */
+	let { title = '', note = '', operator = false, settings = false, back, onsignout, actions, children } = $props();
+	const TABS = [
+		{ href: '/settings', label: 'General' },
+		{ href: '/admin', label: 'Tables' },
+		{ href: '/admin/sites', label: 'Sites' }
+	];
 </script>
 
-<Nav {back} {operator} />
+<Nav {operator} {onsignout} />
 <main class="page-column">
-	<header>
-		<div class="title">
-			<h1 class:named>{title}</h1>
-			{#if note}<p>{note}</p>{/if}
-		</div>
-		{#if onsignout}<Button variant="outline" {...click(onsignout)}>Sign out</Button>{/if}
-	</header>
+	{#if back}<a class="link back" href={back.href}><ChevronLeft /> {back.text}</a>{/if}
+	{#if title}<PageTitle {title} {note} {actions} />{/if}
+	{#if settings && operator}
+		<LinkTabs label="Settings" items={TABS} current={page.url.pathname} />
+	{/if}
 	{@render children()}
 </main>
 
@@ -25,30 +33,20 @@
 	main {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
+		align-content: start;
 		gap: var(--dc-space-lg);
-		/* The grid's gap alone stands between two cards */
-		--dc-gap-card: 0px;
+		padding-block-start: var(--dc-space-xl);
 	}
-	/* The title at the start, Sign out at the end; under the title in a narrow window */
-	header {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--dc-space-sm) var(--dc-space-md);
+	.back {
+		justify-self: start;
+		/* It belongs to the title under it */
+		margin-block: calc(-1 * var(--dc-space-md));
 	}
-	.title {
-		overflow-wrap: anywhere;
-	}
-	.title p {
-		font-weight: bold;
-	}
-	/* The brush face has only capitals and few letters of other languages */
-	h1.named {
-		font-family: var(--dc-font-body);
-		font-weight: bold;
-		letter-spacing: normal;
-		word-spacing: normal;
-		text-transform: none;
+	/* The arrow's own room round it hangs outside the column */
+	.back :global(svg) {
+		flex: none;
+		margin-inline-start: -0.35em;
+		inline-size: 1em;
+		block-size: 1em;
 	}
 </style>

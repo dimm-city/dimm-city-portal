@@ -11,21 +11,19 @@
 	/** `null` while it is not known. @type {boolean|null} */
 	let operator = $state(null);
 	let name = $state('');
-	/** The table's state in words. */
-	let note = $state('');
 
 	onMount(async () => (operator = (await call('GET', '/session')).role === 'operator'));
 </script>
 
 <svelte:head>
-	<title>{name || 'Table'} · Portal admin</title>
+	<title>{name || 'Table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={name || 'Table'} named={!!name} {note} operator={!!operator} back={{ href: '/admin', text: 'All tables' }}>
+<Shell title={operator === false ? 'Settings' : ''} operator={!!operator} back={operator ? { href: '/admin', text: 'All tables' } : undefined}>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}
-		<TableManager {room} role="operator" bind:name bind:note onleft={() => goto('/admin')} />
+		<TableManager {room} role="operator" bind:name onleft={() => goto('/admin')} />
 	{:else}
 		<OperatorOnly />
 	{/if}

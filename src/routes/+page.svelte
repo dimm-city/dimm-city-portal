@@ -1,6 +1,6 @@
 <script>
-	import { Button, Card } from '@dimm-city/ui';
-	import { Dialog, Notice } from '@dimm-city/ui/game';
+	import { Button } from '@dimm-city/ui';
+	import { Dialog, Notice, Panel } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import ModeTabs from '../lib/components/ModeTabs.svelte';
 	import { click } from '../lib/components/attach.js';
@@ -50,6 +50,10 @@
 	const mayNotCreate = $derived(
 		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && $me === null))
 	);
+	/** Whether this browser, or who is signed in, has a table to go back to; `null` until that is known. @type {boolean|null} */
+	let any = $state(null);
+	// Who came by an invite link came for that table
+	const invited = $derived(!!$invitedPortalId || !!$rejoining);
 	const waiting = $derived(!inSession && !$rejoining && $connectionStatus === 'connected' && (!asked || (whoMayOpen === 'people' && $me === undefined)));
 	// Keep the address bar in step with the page: the invite link in a session, else whether the form creates or joins.
 	let ready = $state(false);
@@ -93,38 +97,45 @@
 	<title>{inSession && $sessionName ? `${$sessionName} · Dimm City Portal` : 'Dimm City Portal'}</title>
 </svelte:head>
 {#if !inSession}<Nav />{/if}
-<main class:in-session={inSession}>
+<main class:in-session={inSession} class:page-column={!inSession} class:invited>
 	{#if inSession}
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
-		<h1 class="table-name">{$sessionName}</h1>
+		<h1 class="unseen">{$sessionName}</h1>
+	{:else if invited}
+		<h1 class="unseen">Dimm City Portal</h1>
 	{:else}
-		<h1 class="page-column">Dimm City Portal</h1>
-	{/if}
-	{#if ready && !inSession && !$rejoining}<YourTables />{/if}
-	{#if turnedAway || mayNotCreate || waiting}
-		<div class="page-column">
-			{#if turnedAway}
-				<Card title="You need an invite link" headingLevel={2}><p>Ask your host for the link to their table and open it.</p></Card>
-			{:else if mayNotCreate}
-				<Card title="Create a table" headingLevel={2}>
-					<ModeTabs />
-					{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
-					{#if whoMayOpen === 'sites'}
-						<p>You can’t create a table here. To join one, open its invite link.</p>
-					{:else}
-						<p>Sign in to create a table.</p>
-						<SignInLinks providers={$providers} next="/" />
-					{/if}
-				</Card>
-			{:else}
-				<p class="loading" role="status">Loading…</p>
+		<div class="tables">
+			{#if any}<h1 class="unseen">Dimm City Portal</h1>{/if}
+			{#if any === false}
+				<h1>Play together online</h1>
+				<p class="lead">One table in the browser for any tabletop roleplaying game: maps and tokens, dice, handouts and chat.</p>
+				<p>Create a table, send your players its link, and play. There is nothing to install and no account to make.</p>
 			{/if}
+			{#if ready}<YourTables bind:any />{/if}
 		</div>
 	{/if}
-	<div hidden={turnedAway || mayNotCreate || waiting}>
-		<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
+	<div class="enter">
+		{#if turnedAway}
+			<Panel title="You need an invite link"><p>Ask your host for the link to their table and open it.</p></Panel>
+		{:else if mayNotCreate}
+			<Panel lit region={false} above={modes}>
+				{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
+				{#if whoMayOpen === 'sites'}
+					<p>You can’t create a table here. To join one, open its invite link.</p>
+				{:else}
+					<p>Sign in to create a table.</p>
+					<SignInLinks providers={$providers} next="/" />
+				{/if}
+			</Panel>
+		{:else if waiting}
+			<p class="loading" role="status">Loading…</p>
+		{/if}
+		<div hidden={turnedAway || mayNotCreate || waiting}>
+			<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
+		</div>
 	</div>
 </main>
+{#snippet modes()}<ModeTabs />{/snippet}
 {#if $sharing}
 	<Dialog bind:open={lettingIn} title="Invite your friends">
 		<Sharing />
@@ -134,20 +145,47 @@
 {/if}
 
 <style>
-	/* The space between the title, your tables and the form */
-	main:not(.in-session) {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-lg);
-		--dc-gap-card: 0px;
-	}
 	main {
 		position: relative;
 	}
 	main.in-session {
 		min-height: 100dvh;
 	}
-	.table-name {
+	/* The tables there are, and beside them the form for one more; the form under them in a narrow window */
+	main:not(.in-session) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: start;
+		gap: var(--dc-space-xl) var(--dc-space-3xl);
+		padding-block-start: var(--dc-space-xl);
+	}
+	/* Who was invited has the one thing to do */
+	main.invited:not(.in-session) {
+		justify-content: center;
+		grid-template-columns: minmax(0, 28rem);
+	}
+	@media (min-width: 56rem) {
+		main:not(.in-session, .invited) {
+			grid-template-columns: minmax(0, 1fr) 25rem;
+		}
+	}
+	.tables {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-md);
+	}
+	.tables p {
+		max-inline-size: 36rem;
+	}
+	.lead {
+		font: var(--dc-type-lead);
+		color: var(--dc-text-strong);
+	}
+	/* The Portal's own form keeps to the page's column */
+	.enter :global(.session-form-container[class]) {
+		inline-size: auto;
+	}
+	.unseen {
 		position: absolute;
 		width: 1px;
 		height: 1px;

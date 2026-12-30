@@ -125,7 +125,7 @@
 	{#if open}
 		<section id="scene-list" aria-label="Scenes" data-dc-focus-room>
 			<header>
-				<h2>Scenes</h2>
+				<h2 class="panel-title">Scenes</h2>
 				<IconButton label="Close scenes" {...click(close)}><X /></IconButton>
 			</header>
 			<ul>
@@ -221,9 +221,6 @@
 		align-items: center;
 		justify-content: space-between;
 		padding-inline: var(--dc-space-md) var(--dc-space-xs);
-	}
-	h2 {
-		font: var(--dc-type-subheading);
 	}
 	ul {
 		list-style: none;

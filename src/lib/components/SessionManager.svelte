@@ -1,6 +1,7 @@
 <script>
-	import { Button, Card, Field } from '@dimm-city/ui';
-	import { Notice } from '@dimm-city/ui/game';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Notice, Panel } from '@dimm-city/ui/game';
+	import '@dimm-city/ui/game/theme.css';
 	import ModeTabs from './ModeTabs.svelte';
 	import {
 		acceptInvite,
@@ -82,11 +83,12 @@
 </script>
 
 <div class="session-form-container">
-	<Card title={invitedView || $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={2}>
+	<!-- Who was invited reads the table's name over the form; else the two uses of the form are its title -->
+	<Panel lit title={invitedView ? 'Join a table' : undefined} region={invitedView} above={invitedView ? undefined : modes}>
 		{#if invitedName}
 			<p class="invited">{invitedName}</p>
 			{#if $invitedTable.paused}<p>The session is paused. You can join and wait for the host.</p>{/if}
-		{:else if !invitedView}<ModeTabs />{/if}
+		{/if}
 		{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
 		{#if $connectionStatus === 'refused'}
 			<Notice tone="danger" role="status">The Portal refused the connection{$refusal ? `: ${$refusal}` : ''}.</Notice>
@@ -143,13 +145,14 @@
 			{/if}
 			<Button type="submit" busy={$entering}>{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>
 		</form>
-	</Card>
+	</Panel>
 </div>
+{#snippet modes()}<ModeTabs />{/snippet}
 
 <style>
 	/* One width in both modes, that of the page it stands on (page.css), and no wider than the screen */
 	.session-form-container {
-		inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
+		inline-size: min(100% - 2 * var(--dc-space-md), 28rem);
 		margin-inline: auto;
 		/* The fields run the card's width: they are not held at the measure of running text */
 		--dc-measure: none;
@@ -158,28 +161,18 @@
 	   it): the page's side room goes to the card */
 	@media (max-width: 19.5em) {
 		.session-form-container {
-			inline-size: min(100% - 2 * var(--dc-space-xs), 46rem);
+			inline-size: min(100% - 2 * var(--dc-space-xs), 28rem);
 		}
 	}
-	/* Two fields to a line where there is room, and the button under them */
 	form {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-		align-items: start;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
-	}
-	form > :global(.dc-button) {
-		grid-column: 1 / -1;
-		justify-self: start;
-	}
-	@media (max-width: 30rem) {
-		form > :global(.dc-button) {
-			justify-self: stretch;
-		}
 	}
 	/* The table's name, as its host typed it */
 	.invited {
-		font-weight: bold;
+		font: 700 var(--dc-size-6) / 1.2 var(--dc-font-body);
+		color: var(--dc-text-strong);
 		overflow-wrap: anywhere;
 	}
 </style>

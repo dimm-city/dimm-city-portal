@@ -1,9 +1,10 @@
 <script>
 	// In place of the operator's screens, in a browser that is not the operator's: they open on the computer the Portal runs on.
-	import { Button, ButtonRow, Card } from '@dimm-city/ui';
+	import { Button } from '@dimm-city/ui';
+	import { Panel } from '@dimm-city/ui/game';
 </script>
 
-<Card title="Not from here" headingLevel={2}>
-	<p>This page opens only on the computer the Portal runs on.</p>
-	<ButtonRow><Button variant="outline" href="/">Home</Button></ButtonRow>
-</Card>
+<Panel title="Not from here">
+	<p>The settings open only on the computer the Portal runs on.</p>
+	<div class="do"><Button variant="outline" href="/">Your tables</Button></div>
+</Panel>

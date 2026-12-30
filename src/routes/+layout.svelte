@@ -8,6 +8,8 @@
 	import '@dimm-city/ui/tokens.css';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/focus.css';
+	import '@dimm-city/ui/game/theme.css';
+	import '@dimm-city/ui/game/fonts.css';
 	import '../lib/components/styles.css';
 	import './page.css';
 	let { children } = $props();

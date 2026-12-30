@@ -1,7 +1,7 @@
 <script>
-	// The Portal's settings, which are the operator's: how friends reach a Portal on the host's own computer, and the ways to sign in.
+	// The Portal's own settings, which are the operator's: how friends reach a Portal on the host's own computer, and the ways to sign in.
 	import { onMount } from 'svelte';
-	import { Card } from '@dimm-city/ui';
+	import { Panel } from '@dimm-city/ui/game';
 	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
 	import { call } from '../manage/api.js';
@@ -19,13 +19,25 @@
 	<title>Settings · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Settings" operator={!!operator}>
+<Shell title="Settings" operator={!!operator} settings>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}
-		{#if $sharing?.state}<Card title="Playing online" headingLevel={2}><Sharing /></Card>{/if}
-		<ProvidersCard />
+		<div class="parts">
+			{#if $sharing?.state}<Panel title="Playing online"><Sharing /></Panel>{/if}
+			<ProvidersCard />
+		</div>
 	{:else}
 		<OperatorOnly />
 	{/if}
 </Shell>
+
+<style>
+	/* Side by side where two fit */
+	.parts {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+		align-items: start;
+		gap: var(--dc-space-lg);
+	}
+</style>

@@ -48,6 +48,21 @@ export const write = (method, path, room, body = {}) => call(method, path, { op:
 export const playLink = (room, seat, secret) =>
 	`${get(inviteOrigin) || location.origin}/?mode=join&session=${encodeURIComponent(room)}#seat=${encodeURIComponent(seat)}&secret=${encodeURIComponent(secret)}`;
 
+/** Where anyone the host sends it to can join: the table's own link. @param {string} room */
+export const inviteLink = (room) => `${get(inviteOrigin) || location.origin}/?mode=join&session=${encodeURIComponent(room)}`;
+
+/**
+ * An id for something new, made from its name: its letters and digits, with a number after it when another has that id.
+ * @param {string} name @param {string[]} taken @param {string} fallback - for a name with neither
+ */
+export function freeId(name, taken, fallback) {
+	const plain = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+	const base = plain.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || fallback;
+	let id = base;
+	for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+	return id;
+}
+
 /** The address of the host's page for a table: the one builder of it, which the Portal's config is given as `hostPage`. @param {string} room */
 export const hostPage = (room) => `/tables/${encodeURIComponent(room)}`;
 
