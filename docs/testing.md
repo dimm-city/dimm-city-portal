@@ -8,14 +8,14 @@ a change can be checked by the part it touches before the whole suite runs.
 
 | Command | What it runs | Time on 4 cores |
 | --- | --- | --- |
-| `npm run test:quick` | lint, type check and every hub test: the check to run while working | about 35 s |
-| `npm run test:server -- <area> [<area>…]` | the hub tests of those areas | 1 to 22 s an area |
-| `npm test` (or `npm run test:server`) | every hub test | about 29 s |
+| `npm run test:quick` | lint, type check and every hub test: the check to run while working | about 2 min |
+| `npm run test:server -- <area> [<area>…]` | the hub tests of those areas | 1 to 60 s an area |
+| `npm test` (or `npm run test:server`) | every hub test | about 95 s |
 | `npm run test:e2e:smoke` | ten end-to-end tests of the main paths (tagged `@smoke`) | about 35 s |
-| `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | 25 s to 2.5 min an area |
-| `npm run test:e2e` | every end-to-end test: the dev project, then the built app | about 7 min |
+| `npm run test:e2e -- <area>/` | the end-to-end tests of one area (several may be named) | 15 s to 3 min an area |
+| `npm run test:e2e` | every end-to-end test: the dev project, then the built app | about 11 min |
 | `npm run test:e2e:production` | the built app alone (`vite build` and `node server.js`) | about 40 s |
-| `npm run test:all` | lint, type check, every hub test and every end-to-end test | about 8 min |
+| `npm run test:all` | lint, type check, every hub test and every end-to-end test | about 13 min |
 
 `npm run test:server` takes a file too (`npm run test:server -- tests/server/dice/dice.test.js`) and passes
 any argument that starts with `-` to `node --test` (`npm run test:server -- session --test-name-pattern="operation ids"`).
@@ -26,22 +26,23 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 
 | Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
 | --- | --- | --- | --- |
-| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 74 tests, 8 s | 21 tests, 50 s |
-| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 87 tests, 9 s | 62 tests, 2.5 min |
-| `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 76 tests, 8 s | 17 tests, 55 s |
-| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 25 tests, 4 s | 17 tests, 31 s |
-| `dice` | rolls, dice rules of a rule set | 50 tests, 6 s | 14 tests, 60 s |
-| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 32 tests, 1 s | 4 tests, 20 s |
-| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 11 s | 22 tests, 52 s |
-| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 129 tests, 22 s | 5 tests, 25 s |
-| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 77 tests, 4 s | |
-| `records` | the lasting record of a sitting, acknowledgement and forced close, export and import, files, sheets, gifts, values and rule-set actions: the step 4 fixtures of `docs/fixtures.md` | 95 tests, 2 s | |
-| `admin` | the built-in screens: the operator in their own browser and nowhere else, the sign-in cookie for a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 15 tests, 2 s | 11 tests, 25 s |
-| `pictures` | pictures as files: the board names a file by id, a data URL or an address is refused (board, items, targets), reads by seat and the protection of a file the board names, a player's token pictures (replaced, at most 3 held, the players' half of the table's files) and what a player may place, a table from before (data URLs replay, erase, are not added again) and a board stored over the bound; the client's fitting of a picture (`pictureFit.test.js`); the board's pictures end-to-end are in `board`, item views in `rulesets` | 14 tests, 1 s | |
-| `sharing` | hub tests only: sharing a Portal from home (`sharing.js`) with stand-ins for `cloudflared` and Tailscale: each step, a restart, a lost connection, who is the host and who a visitor; the page is in `production` | 8 tests, 7 s | |
-| `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 6 tests, 1 s | 16 tests, 27 s |
-| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 41 tests, 56 s |
-| `production` | end-to-end only: the built app behind `server.js` | | 12 tests, 50 s (`npm run test:e2e:production`) |
+| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 81 tests, 9 s | 36 tests, 50 s |
+| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 101 tests, 12 s | 91 tests, 3 min |
+| `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 75 tests, 63 s | 17 tests, 45 s |
+| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 27 tests, 4 s | 25 tests, 35 s |
+| `dice` | rolls, dice rules of a rule set | 55 tests, 7 s | 21 tests, 70 s |
+| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 46 tests, 1 s | 12 tests, 15 s |
+| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 12 s | 22 tests, 45 s |
+| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 131 tests, 25 s | 5 tests, 15 s |
+| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 95 tests, 4 s | |
+| `records` | the lasting record of a sitting, acknowledgement and forced close, export and import, files, sheets, gifts, values and rule-set actions: the step 4 fixtures of `docs/fixtures.md` | 193 tests, 61 s | |
+| `admin` | the built-in screens: the operator in their own browser and nowhere else, the sign-in cookie for a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 32 tests, 1 s | 25 tests, 30 s |
+| `accounts` | signing in with Google or itch.io: the providers and their settings, the sign-in and its cookie, a person's name and tables | 76 tests, 4 s | 9 tests, 15 s |
+| `pictures` | pictures as files: the board names a file by id, a data URL or an address is refused (board, items, targets), reads by seat and the protection of a file the board names, a player's token pictures (replaced, at most 3 held, the players' half of the table's files) and what a player may place, a table from before (data URLs replay, erase, are not added again) and a board stored over the bound; the client's fitting of a picture (`pictureFit.test.js`); the board's pictures end-to-end are in `board`, item views in `rulesets` | 46 tests, 2 s | |
+| `sharing` | hub tests only: sharing a Portal from home (`sharing.js`) with stand-ins for `cloudflared` and Tailscale: each step, a restart, a lost connection, who is the host and who a visitor; the page is in `production` | 8 tests, 8 s | |
+| `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 8 tests, 3 s | 18 tests, 15 s |
+| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 77 tests, 65 s |
+| `production` | end-to-end only: the built app behind `server.js` | | 12 tests, 45 s (`npm run test:e2e:production`) |
 
 A hub test file that is not in an area folder still runs with `npm test`; put it in a folder.
 
