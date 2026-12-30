@@ -1,17 +1,19 @@
 <script>
 	// Something said on the board that stays until it is over, with what can be done about it.
 	/**
+	 * `yours`: it is this seat's to act on now, and stands out.
 	 * @type {{
 	 *   label: string,
 	 *   actions?: { label: string, main?: boolean, onpress?: () => unknown, href?: string }[],
 	 *   busy?: boolean,
+	 *   yours?: boolean,
 	 *   children: import('svelte').Snippet
 	 * }}
 	 */
-	let { label, actions = [], busy = false, children } = $props();
+	let { label, actions = [], busy = false, yours = false, children } = $props();
 </script>
 
-<div class="note plate" role="group" aria-label={label}>
+<div class={["note plate", { yours }]} role="group" aria-label={label}>
 	<p role="status">{@render children()}</p>
 	{#if actions.length}
 		<div>
@@ -38,6 +40,14 @@
 		--plate-edge: var(--dc-accent);
 		padding: var(--dc-space-xs) var(--dc-space-md);
 		color: var(--dc-text-strong);
+	}
+	/* What is the case now has this colour all through the app: here all of the plate */
+	.note.yours {
+		--plate-edge: var(--portal-on-edge);
+		color: var(--dc-text-on-accent);
+		&::after {
+			content: none;
+		}
 	}
 	/* Its last button by the edge */
 	.note.plate:has(.act) {

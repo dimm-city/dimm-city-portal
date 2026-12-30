@@ -252,27 +252,36 @@
 		position: absolute;
 		inset-block-start: 0;
 		inset-inline: 0;
-		z-index: 1;
+		/* Over the dice (DiceRoller.svelte): what they came to is said here */
+		z-index: 3;
 		container: board / inline-size;
 		display: grid;
 		justify-items: center;
 		/* Words over the board: what is drawn under them is not lost */
 		pointer-events: none;
 	}
+	/* As far to the left as a row of them needs, where a panel has made the board narrow */
 	.on-board > :global(.options) {
 		justify-self: start;
-		margin-inline-start: var(--portal-tools-start);
+		margin-inline-start: min(var(--portal-tools-start), max(var(--dc-space-sm), 100cqi - 44rem));
+	}
+	/* The map's are the scene's, whose menu is at the start of the bar */
+	.on-board > :global(.of-scene) {
+		margin-inline-start: var(--dc-space-sm);
 	}
 	/* A player's buttons are at the bar's other end */
 	.on-board > :global(.players) {
 		justify-self: end;
 		padding-inline-start: var(--dc-space-sm);
 	}
-	/* As wide as the words, and no wider than reads well */
+	/* Side by side where there is room */
 	.notices {
-		display: grid;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
 		gap: var(--dc-space-sm);
-		max-width: min(40rem, 100% - 2 * var(--dc-space-sm));
+		max-width: calc(100% - 2 * var(--dc-space-sm));
 		margin-block-start: var(--dc-space-sm);
 	}
 	.notices:empty {

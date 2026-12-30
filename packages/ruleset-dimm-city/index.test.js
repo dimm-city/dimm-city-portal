@@ -151,14 +151,15 @@ describe('views', () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(dimmCity.views)), dimmCity.views);
 	});
 	test('every action a form or a list names is one of the rule set\u2019s', () => {
-		const named = [...view.forms.flatMap((f) => f.actions.map((a) => a.action)), ...view.lists.flatMap((l) => [l.actions?.use, l.remove?.action].filter(Boolean))];
+		const named = [...view.values.flatMap((v) => [v.less.action, v.more.action]), ...view.forms.flatMap((f) => f.actions.map((a) => a.action)), ...view.lists.flatMap((l) => [l.actions?.use, l.remove?.action].filter(Boolean))];
 		for (const name of named) assert.ok(Object.hasOwn(dimmCity.actions, name), name);
 		assert.deepEqual(new Set(named), new Set(Object.keys(dimmCity.actions)), 'and every action has a way to be taken');
 	});
-	test('the host\u2019s forms are few, and what a label leaves open is a full sentence; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
+	test('the host\u2019s forms are few, one that adds to a list stands at it, and what a label leaves open is a full sentence; nothing asks for an id or a kind word typed by hand (M19, M20)', () => {
 		const host = view.forms.filter((f) => f.actions.some((a) => dimmCity.actions[a.action].who.includes('host')));
-		assert.deepEqual(host.map((f) => f.label), ['Damage', 'Change values', 'Add a card', 'Add an effect']);
+		assert.deepEqual(host.map((f) => f.label), ['Add an effect', 'Change values', 'Add a card']);
 		for (const said of view.forms.flatMap((f) => [f.about, ...(f.inputs ?? []).map((i) => i.hint)])) if (said !== undefined) assert.match(said, /^[A-Z].*\.$/);
+		assert.deepEqual(view.forms.filter((f) => f.list).map((f) => [f.label, f.list]), [['Add an effect', 'effects'], ['Add an ability', 'cards'], ['Add gear', 'gear'], ['Add an aug', 'augs']]);
 		const add = view.forms.find((f) => f.label === 'Add a card');
 		assert.deepEqual(add.inputs.map((i) => [i.name, i.kind]), [['kind', 'choice'], ['ref', 'choice']]);
 		assert.equal(add.inputs[1].from, 'gifts');

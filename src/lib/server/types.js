@@ -20,6 +20,7 @@
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} [person] - the person the seat's invite secret stands for (`linkPerson`, seats.js): a site's ticket named them while `personSecret` was the seat's secret; null when nobody is, or when tickets under that secret named two people. Never sent to a client, never exported
  * @property {string|null} [personSecret] - the `secretHash` under which `person` was remembered: a new invite makes it stale, so the new link stands for nobody until a ticket names someone
+ * @property {number} colour - which of the seats' colours a player has, by number, for as long as the seat stands (`freeColour`, seats.js); 0 and unused for the host
  * @property {string|null} tokenComponentId
  * @property {number} [tokenScene] - the scene (`SessionRecord.scene`) this seat last placed its token on; none before its first
  * @property {number} connections

@@ -2,9 +2,9 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { MAX_TURNS } from '../../../src/lib/server/turns.js';
+import { MAX_TURNS, turnsWithout } from '../../../src/lib/server/turns.js';
 import { atTurn, nextTurn, withoutTurn, withTurn } from '../../../src/lib/components/turns.js';
-import { caughtUp, emitAck, hostAndPlayer, joinSession, received, startHub } from '../fixtures.js';
+import { caughtUp, emitAck, hostAndPlayer, joinSession, received, removeSeat, startHub } from '../fixtures.js';
 import { rejoin, removeTmpDirs, tmpDir } from '../storeFixtures.js';
 
 const names = (turns) => turns.order.map((t) => t.name).join(' ');
@@ -36,6 +36,23 @@ describe('the turn order on the host’s page', () => {
 		const none = withoutTurn(alone, 'ana');
 		assert.deepEqual([none.now, none.order], ['', []]);
 		assert.equal(withTurn(none, turn('cy', 1)).now, 'cy', 'the first to come back in has the turn');
+	});
+});
+
+describe('a player who has gone', () => {
+	const [ana, ogre, bo] = [turn('ana', 9, { seat: 's1' }), turn('ogre', 5), turn('bo', 3, { seat: 's2' })];
+	const order = [ana, ogre, bo];
+	test('is in the order no more, and their turn is the next one’s', () => {
+		assert.deepEqual(turnsWithout({ round: 2, now: 'ogre', order }, 's1'), { round: 2, now: 'ogre', order: [ogre, bo] });
+		assert.deepEqual(turnsWithout({ round: 2, now: 'ana', order }, 's1'), { round: 2, now: 'ogre', order: [ogre, bo] });
+		assert.deepEqual(turnsWithout({ round: 2, now: 'bo', order }, 's2'), { round: 3, now: 'ana', order: [ana, ogre] });
+		assert.deepEqual(turnsWithout({ round: 0, now: '', order }, 's2'), { round: 0, now: '', order: [ana, ogre] });
+		assert.deepEqual(turnsWithout({ round: 1, now: 'bo', order: [bo] }, 's2'), { round: 2, now: '', order: [] });
+	});
+	test('changes nothing when they were not in it', () => {
+		const turns = { round: 1, now: 'ogre', order };
+		assert.equal(turnsWithout(turns, 's9'), turns);
+		assert.equal(turnsWithout(null, 's1'), null);
 	});
 });
 
@@ -73,6 +90,18 @@ describe('the turn order at a table', () => {
 		assert.deepEqual(await set(again.socket, null), { ok: true });
 		await caughtUp(back.socket);
 		assert.equal(last(back.socket), null);
+	});
+
+	test('a player the host removes leaves the order, for everybody', async () => {
+		const first = await start();
+		const { host, player, created, joined } = await hostAndPlayer(first);
+		const other = await first.connect();
+		await joinSession(other, created.sessionId, 'Other');
+		await set(host, { round: 1, now: 'a', order: [turn('a', 17, { seat: joined.player.id }), turn('b', 3)] });
+		await removeSeat(host, joined.player.id);
+		await caughtUp(other);
+		for (const page of [host, other]) assert.deepEqual(last(page), { round: 1, now: 'b', order: [turn('b', 3)] });
+		assert.equal(player.connected, false);
 	});
 
 	test('a player, a paused session and what is no turn order change nothing', async () => {

@@ -93,6 +93,7 @@ export function createWriters({ storage }) {
 				host: p.host,
 				secretHash: p.secretHash,
 				userId: p.userId,
+				...(p.host ? {} : { colour: p.colour }),
 				...(p.personSecret ? { person: p.person ?? null, personSecret: p.personSecret } : {}),
 				diceState: p.diceState,
 				...(p.tokenScene ? { tokenScene: p.tokenScene } : {})

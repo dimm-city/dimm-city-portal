@@ -1,11 +1,11 @@
-/** The colours of the seats, a player each, in the order they are listed; the host's is none of them. */
+/** The colours of the seats, by the number the hub gives each player's; the host's is none of them. */
 const COLOURS = ['#e5383b', '#2f9bff', '#2fb457', '#ffd60a', '#a855f7', '#f77f00', '#14b8a6', '#ec4899'];
 export const HOST_COLOUR = '#4b5563';
 
-/** The colour of a player at a table, by their place in its list; the host's for anybody who is not in it. @param {{ id: string }[]} players @param {string | undefined} id */
+/** The colour of a player at a table, theirs for as long as they have the seat; the host's for anybody who is not one. @param {{ id: string, colour?: number }[]} players @param {string | undefined} id */
 export function colourOf(players, id) {
-	const at = players.findIndex((p) => p.id === id);
-	return at < 0 ? HOST_COLOUR : COLOURS[at % COLOURS.length];
+	const colour = players.find((p) => p.id === id)?.colour;
+	return colour === undefined ? HOST_COLOUR : COLOURS[colour % COLOURS.length];
 }
 
 /** The first letters of a name. @param {string} name */

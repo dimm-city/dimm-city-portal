@@ -49,6 +49,12 @@
 	/** A whole number's label says its range when it has both ends ("AP (1 to 4)"). @param {any} input */
 	const labelOf = (input) => (input.kind === 'whole' && input.min !== undefined && input.max !== undefined ? `${input.label} (${rangeOf(input)})` : input.label);
 
+	/** Numbers stand two to a line, and the last of an odd number has the line to itself. @param {any} input */
+	const alone = (input) => {
+		const numbers = (form.inputs ?? []).filter((i) => i.kind === 'whole');
+		return numbers.length % 2 === 1 && numbers.at(-1) === input;
+	};
+
 	/** Say what is wrong at each field, and put the keyboard in the first. @param {Record<string, string>} wrong */
 	function refuse(wrong) {
 		errors = wrong;
@@ -104,7 +110,7 @@
 				{#each shown.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 			</Field>
 		{:else}
-			<div class={{ number: input.kind === 'whole' }}>
+			<div class={{ number: input.kind === 'whole' && !alone(input) }}>
 				<Field
 					id="{uid}-{input.name}"
 					label={labelOf(input)}
@@ -126,7 +132,6 @@
 </form>
 
 <style>
-	/* Numbers stand two to a row, everything else has a row of its own */
 	form {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));

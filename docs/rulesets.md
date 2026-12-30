@@ -86,8 +86,9 @@ the data holds, and it never fetches anything: an action can only use what the s
 character's participation, with live values. The Portal refuses at startup views of any other shape; every
 text is 1 to 200 characters:
 
-- `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label }]` — the tracked values, for
-  those who may read them; `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
+- `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label, less?, more? }]` — the tracked values, for
+  those who may read them, with what a press on one sends to lower and to raise it: `{ action, input }`, the amount going to the input path `input`
+  (without them only a correction changes it, for whoever may make one); `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
   or a path of this site, with no white space or backslash, and opened with `rel="noopener noreferrer"`).
 - `lists`: `[{ title, path, label, key?, revision?, actions?, remove?, picture? }]` — lists in the sheet (`path`), each
   entry named by `label`. `actions` is `{ path, key, label, cost, use }` (it needs the list's `key` and `revision`): `use` is
@@ -98,11 +99,13 @@ text is 1 to 200 characters:
 ### Forms
 
 A form is data: what it asks and which action it sends. The Portal draws it with the UI library's controls and knows no
-game word. A seat sees a form when it may take one of its actions; with more than one form, it picks one from a list.
+game word. A seat sees a form when it may take one of its actions. A form with a `list` (the path of one of the view's lists) adds to that list and is
+opened there; from the others, when there are more than one, the seat picks one.
 
 ```js
 forms: [{
   label: 'Change values',                         // the form's name, in the list of forms
+  // list: 'gear',                                // optional: it adds to this list, and stands at it
   about: 'Adds to or takes away from the values.', // optional: a plain sentence under it, where the name does not say enough
   inputs: [                                       // the controls, in order; `name` is the input's path (dotted: `a.b`)
     { name: 'hp', label: 'HP', kind: 'whole', min: 1, max: 99 }, // a whole number; min and max optional
@@ -161,7 +164,7 @@ the viewer's own view of it (`targetChanged`, with `mine` for its owner): values
 audience, basics for the others. The seat runs an action with the socket event `actionUse`
 (`{ target, action, ref?, input }`) or `api.actions.use`; the result is applied and recorded as one operation and
 delivered as a values change to the seats that may read the participation. A refusal goes to the caller alone.
-The owner's "Correct a value" is the existing `values.correct`, drawn as the last form of the list.
+The owner's "Correct the values" is the existing `values.correct`, drawn as the last form of the list.
 
 ## Characters written at the table
 

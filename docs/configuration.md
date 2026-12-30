@@ -195,7 +195,7 @@ The portal reads the roles of the Dimm City core, `@dimm-city/ui/tokens.css`, di
 
 - **Fonts:** none of the portal's own. Headings, buttons and body text use the library's roles (`--dc-type-*`, `--dc-font-*`), and the faces (Titillium Web, Tomorrow, Creaturepunk) come from `@dimm-city/ui/fonts.css`, which the portal's component imports: your bundler serves them from the package, so no font file is copied and `assetsBase` does not apply to them.
 - **Washes:** `--color-bg-transparent` and `--color-bg-secondary-transparent`, made from `--dc-surface-page` and `--dc-text-body`.
-- **Borders:** `--border-width`. Times are the library's: `--dc-dur-state` for hovers.
+- **Borders:** `--border-width`; `--dcg-radius` and `--dcg-radius-tight`, the library's corners, are 0. Times are the library's: `--dc-dur-state` for hovers.
 - **Toasts:** the library's `--dcg-toast-*` properties (`game/theme.css`).
 
 The editor's own colours (`--background-color-1` and so on, from js-draw) are set from these in `src/lib/components/editor/Editor.css`, so changing the `--dc-*` roles themes what it draws over the board too.

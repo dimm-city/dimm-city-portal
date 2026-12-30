@@ -43,20 +43,24 @@
 		{/each}
 	</div>
 	{#if own}
-		<label class="line">Dice colour <input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></label>
-		<label class="line">Number colour <input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></label>
+		<label class="line">Dice colour <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></span></label>
+		<label class="line">Number colour <span data-dc-focus="within"><input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></span></label>
 		<label class="line">
 			Finish
-			<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
-				{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
-			</select>
+			<span data-dc-focus="within"><span class="pick">
+				<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
+					{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
+				</select>
+			</span></span>
 		</label>
 	{/if}
 	<label class="line">
 		Size
-		<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
-			{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
-		</select>
+		<span data-dc-focus="within"><span class="pick">
+			<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
+				{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
+			</select>
+		</span></span>
 	</label>
 </div>
 
@@ -100,6 +104,25 @@
 	.looks input {
 		position: absolute;
 		opacity: 0;
+	}
+	/* With the arrow of the library's own */
+	.pick {
+		position: relative;
+		display: block;
+	}
+	.pick::after {
+		content: '';
+		position: absolute;
+		inset: 0 var(--dc-space-sm) 0 auto;
+		margin-block: auto;
+		inline-size: var(--dc-field-chevron-size);
+		block-size: calc(var(--dc-field-chevron-size) * 0.6);
+		background: var(--dc-text-body);
+		clip-path: var(--dc-field-chevron-shape);
+		pointer-events: none;
+	}
+	select {
+		appearance: none;
 	}
 	/* The picture has its room before it is there */
 	img {

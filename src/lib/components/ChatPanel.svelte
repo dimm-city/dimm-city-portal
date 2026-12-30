@@ -10,8 +10,9 @@
 	import SeatDisc from './SeatDisc.svelte';
 	import SidePanel from './SidePanel.svelte';
 	import SpriteIcon from './SpriteIcon.svelte';
+	import Throw from './Throw.svelte';
 	import { timeOf } from './time.js';
-	import { rollNumbers, rollWords } from './rolls.js';
+	import { rollWords } from './rolls.js';
 	import { chatAnnouncement, chatMessages, chatUnread, connectionStatus, deleteMessage, diceRolls, host, isHost, panel, playStopped, player, players, sendChat, sittingEnded } from './PortalStore.js';
 
 	const MAX_LENGTH = 500;
@@ -47,7 +48,8 @@
 		if ($panel !== 'chat') return;
 		chatUnread.set(0);
 		chatAnnouncement.set('');
-		input?.focus();
+		// Under a finger the keyboard would cover what there is to read
+		if (matchMedia('(pointer: fine)').matches) input?.focus();
 	});
 
 	/** What was said and what was thrown, in the order it came. */
@@ -118,15 +120,9 @@
 						<time class={{ unseen: line.more }} datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
 						{#if line.only}<small>{line.only}</small>{/if}
 						{#if line.roll}
-							{@const { name, note, kept, outcome, description, next } = line.roll}
 							<!-- Read out as the sentence it is -->
 							<span class="unseen">{line.text}</span>
-							<div class="throw" aria-hidden="true">
-								<p class="what">{name}{#if note}{' '}({note}){/if}</p>
-								{#if rollNumbers(line.roll)}<p>{rollNumbers(line.roll)}</p>{/if}
-								{#if outcome || description}<p>{#if outcome}<strong>{outcome}.</strong>{/if} {description}{description ? '.' : ''}{#if next && outcome}{' '}Next roll is {next}.{/if}</p>{/if}
-								<b>{kept}</b>
-							</div>
+							<div class="throw"><Throw roll={line.roll} /></div>
 						{:else}
 							<p>{#each linked(line.text) as part, i (i)}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
 						{/if}
@@ -141,7 +137,7 @@
 		{/each}
 	</ol>
 	{#snippet foot()}
-		<form onsubmit={submit}>
+		<form class={{ everyone: !to }} onsubmit={submit}>
 			{#if others.length}
 				<Field label="To" control="select" layout="row" disabled={closed} bind:value={to}>
 					<option value="">Everyone</option>
@@ -247,34 +243,11 @@
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
 	}
-	/* A throw: what was thrown and what fell, and beside them what it comes to */
 	.throw {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-content: center;
-		column-gap: var(--dc-space-md);
 		margin-block-start: var(--dc-space-xs);
 		padding: var(--dc-space-sm) var(--dc-space-md);
 		border: var(--dc-hairline-width) solid var(--dcg-line);
 		background: var(--portal-panel-head);
-		p {
-			grid-column: 1;
-			white-space: normal;
-		}
-		.what {
-			color: var(--dc-text-muted);
-			font: var(--dcg-type-mono-small);
-			letter-spacing: var(--dcg-tracking-mono);
-			text-transform: uppercase;
-		}
-		b {
-			grid-area: 1 / 2 / span 3;
-			align-self: center;
-			min-inline-size: 2ch;
-			color: var(--dc-accent);
-			font: 700 var(--dc-size-7) / 1 var(--dc-font-label);
-			text-align: end;
-		}
 	}
 	/* What not everyone sees */
 	.private {
@@ -292,6 +265,12 @@
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
+	}
+	/* Over a phone's keyboard the messages have its room, unless it says that only one person is meant */
+	@media (max-height: 30rem) and (max-width: 37.5em) {
+		.everyone > :global(.dc-field--row) {
+			display: none;
+		}
 	}
 	/* The field says in itself whom the message goes to */
 	form > :global(:last-child .dc-field__label) {

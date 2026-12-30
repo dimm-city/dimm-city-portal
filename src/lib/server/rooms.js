@@ -363,7 +363,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
 			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.api ? session.ruleSetName : (session.ruleset?.name ?? null) },
-			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
+			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(p.host ? {} : { colour: p.colour }), ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
 			...(compact && staff ? { retiredSeats: retiredSeats(session), hostRemovedSeats: hostRemovedSeats(session) } : {}),
 			...(compact || !staff ? {} : { gifts: session.gifts ?? [] }),

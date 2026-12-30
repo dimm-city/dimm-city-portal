@@ -445,7 +445,7 @@ describe('authenticate: seats', () => {
 			await settle();
 			const roster = received(host, 'playersUpdated').at(-1)[0];
 			assert.ok(received(host, 'playersUpdated').length > beforeLeave);
-			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token', guest: false }]);
+			assert.deepEqual(roster.players, [{ id: joined.player.id, name: 'Bo', connected: false, tokenComponentId: 'bo-token', colour: 0, guest: false }]);
 			// both are unbound: they can no longer act in the session
 			const refused = await post(bo, placeToken('x'));
 			assert.equal(refused.ok, false);

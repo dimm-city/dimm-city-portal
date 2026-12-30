@@ -100,8 +100,8 @@
 		</ul>
 		{#if plain}
 			<div class="fields">
-				<label class="line">How many <input type="number" autocomplete="off" aria-invalid={!!countError || undefined} aria-describedby="{uid}-error" bind:value={() => count, (v) => (count = String(v ?? ''))} oninput={() => (countError = '')} /></label>
-				<label class="line">Modifier <input type="number" autocomplete="off" aria-invalid={!!modifierError || undefined} placeholder="0" aria-describedby="{uid}-error" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} oninput={() => (modifierError = '')} /></label>
+				<label class="line">How many <span data-dc-focus="within"><input type="number" autocomplete="off" aria-invalid={!!countError || undefined} aria-describedby="{uid}-error" bind:value={() => count, (v) => (count = String(v ?? ''))} oninput={() => (countError = '')} /></span></label>
+				<label class="line">Modifier <span data-dc-focus="within"><input type="number" autocomplete="off" aria-invalid={!!modifierError || undefined} placeholder="0" aria-describedby="{uid}-error" bind:value={() => modifier, (v) => (modifier = String(v ?? ''))} oninput={() => (modifierError = '')} /></span></label>
 				<small id="{uid}-error" class="error" role="alert">{countError || modifierError}</small>
 			</div>
 		{/if}
@@ -162,21 +162,24 @@
 	}
 	/* The picture has its room before it is there */
 	.choices img {
-		width: 3.25rem;
-		height: 3.25rem;
+		width: min(3.25rem, 100%);
+		height: auto;
+		aspect-ratio: 1;
 	}
 	.choices span {
 		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		width: 100%;
 	}
 	/* Two dice, one a little behind the other, in the room of a button */
 	.two img {
-		width: 2.625rem;
-		height: 2.625rem;
-		margin-block: 0.625rem 0;
+		width: min(2.625rem, 58%);
+		margin-block-start: 0.625rem;
 	}
 	.two img + img {
-		margin-block: 0 0.625rem;
-		margin-inline-start: -0.625rem;
+		margin-block-start: 0;
+		margin-inline-start: max(-0.625rem, -16%);
 	}
 	.choices img:not([src]) {
 		visibility: hidden;
@@ -217,6 +220,11 @@
 	@container portal (max-width: 18em) {
 		.choices {
 			grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr));
+		}
+	}
+	@container portal (max-width: 23em) {
+		.choices button {
+			letter-spacing: 0;
 		}
 	}
 	/* A phone: over the tabs, as wide as the screen */

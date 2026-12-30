@@ -3,6 +3,13 @@
    page that hosts the portal. */
 @import url('./theme.css');
 
+/* A length of the portal's own width (Portal.svelte): the same wherever it is read, in a container of its own too */
+@property --portal-tools-start {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
 /* The library's duration tokens are not zeroed for reduced motion (its components honour it themselves).
    The portal's own transitions and the dialog's slide read them, so under reduced motion they are 0 here. */
 @media (prefers-reduced-motion: reduce) {
@@ -168,6 +175,11 @@
     border-radius: 0;
     background: var(--dc-surface-page);
     color: var(--dc-text-strong);
+}
+/* The marks of the field in hand stand round it */
+.portal-container :is(.line, label) > [data-dc-focus='within'] {
+    position: relative;
+    display: block;
 }
 .portal-container :is(.line input[type='number'], input.short) {
     inline-size: 4rem;

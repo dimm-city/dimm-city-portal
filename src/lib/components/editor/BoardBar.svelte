@@ -78,7 +78,7 @@
 <style>
 	.bar {
 		position: relative;
-		z-index: 3;
+		z-index: 4;
 		display: grid;
 		/* The tools start in one place, whatever the scene is called */
 		grid-template-columns: calc(var(--portal-tools-start) - var(--dc-space-sm)) auto minmax(0, 1fr);

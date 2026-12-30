@@ -21,7 +21,8 @@ export function publicPlayer(p) {
 		id: p.id,
 		name: p.name,
 		connected: p.connections > 0,
-		tokenComponentId: p.host ? null : p.tokenComponentId
+		tokenComponentId: p.host ? null : p.tokenComponentId,
+		...(p.host ? {} : { colour: p.colour })
 	};
 }
 

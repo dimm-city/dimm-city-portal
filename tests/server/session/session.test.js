@@ -144,7 +144,7 @@ describe('identity and payload shapes', () => {
 		}
 		// Only the host is told which seats are guests' (the Remove question needs it): a player learns nobody's.
 		assert.deepEqual(joined.host, { id: created.player.id, name: 'Host', connected: true, tokenComponentId: null });
-		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }]);
+		assert.deepEqual(joined.players, [{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null, colour: 0 }]);
 		assert.deepEqual(created.players, []);
 		assert.equal(created.host.guest, true);
 	});
@@ -186,7 +186,7 @@ describe('identity and payload shapes', () => {
 		// The stored fields are exactly the public ones, and the host's roster also says which seats are guests'.
 		for (const e of received(host, 'playersUpdated')) {
 			for (const p of [e[0].host, ...e[0].players]) {
-				assert.deepEqual(Object.keys(p).sort(), ['connected', 'guest', 'id', 'name', 'tokenComponentId']);
+				assert.deepEqual(Object.keys(p).sort(), [...(p === e[0].host ? [] : ['colour']), 'connected', 'guest', 'id', 'name', 'tokenComponentId']);
 			}
 		}
 	});
@@ -213,7 +213,7 @@ describe('identity and payload shapes', () => {
 		const joined = await p;
 		assert.notEqual(joined.player.id, 'forged');
 		assert.equal(joined.player.host, false);
-		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['connected', 'id', 'name', 'tokenComponentId']);
+		assert.deepEqual(Object.keys(joined.players[0]).sort(), ['colour', 'connected', 'id', 'name', 'tokenComponentId']);
 		assert.equal(joined.host.id, created.player.id);
 	});
 
@@ -347,7 +347,7 @@ describe('presence, rejoin and cleanup', () => {
 		const update = await once(host, 'playersUpdated');
 		assert.equal(received(host, 'playersUpdated').length, before + 1);
 		assert.equal(update.sessionId, created.sessionId);
-		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null, guest: true }]);
+		assert.deepEqual(update.players, [{ id: joined.player.id, name: 'Ghost', connected: false, tokenComponentId: null, colour: 0, guest: true }]);
 		assert.equal(update.host.connected, true);
 
 		// Someone joining later still sees the record, marked disconnected.

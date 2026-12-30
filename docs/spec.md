@@ -254,9 +254,11 @@ command goes through one gate, `api` → `dispatch` (`dispatch.js`) → `authori
 ### 4.2 Shapes
 
 ```
-PublicPlayer = { id, name, connected, tokenComponentId, guest? }
+PublicPlayer = { id, name, connected, tokenComponentId, colour?, guest? }
                                                   // connected = at least one socket bound;
                                                   // tokenComponentId = the player's token element, null when none (always null for the host);
+                                                  // colour = which of the seats' colours a player has, by number: the first no other seat had when it was made, and theirs
+                                                  // for as long as they have it (none for the host);
                                                   // guest = the seat has no user (not signed in, no site's user), in the host's roster only
                                                   // (join payload and playersUpdated): the host's Remove question needs it; nobody else is told
 SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], turns: Turns|null, sceneId, scenes?, fog: FogOp[] }
@@ -450,16 +452,18 @@ once; a new sitting starts with nothing shown.
 rule set's `notice` for an action, "Received <gift>." for a Give. The page shows it once as a toast, under the character's name.
 The one who did it is sent nothing. What an action or a correction did is also a line of the chat, for those who may see the sheet (4.9, "notes").
 
-The characters panel draws each participation from the rule set's view: its values, its lists (Remove beside an entry's name, behind
-the question "Remove <entry>?", where the list declares `remove` and the seat may take that action) and its forms, which the seat chooses from one list
-("Action"), one form at a time, with its sentence where it has one. What an action did stands under the character's name, in the numbers that
-changed ("Rook lost 3 HP."), until the next one. Only the name, the values and the link to the site's sheet stand open: each list and
-Actions are closed until opened. A form's inputs are the library's fields, selects and choice; what the
+The characters panel draws each participation from the rule set's view (`CharacterSheet.svelte`). A value the seat may change is
+pressed for it (`ValueStrip.svelte`): how much, and Lose or Gain right under it, sent as the value's `less` or `more` where the seat may take that action, else as a
+correction (4.3). Each list stands under its name (`SheetPart.svelte`): on the seat's own characters open, on the others' closed, and what somebody opens or closes stays so on that
+device. An entry's name has its cost under it, Use and Remove (behind the question "Remove <entry>?", where the list declares `remove` and the seat may take that action)
+at the end; Add at the list's name opens the form that adds to it, and closes it once it is done. The other forms are under More actions, chosen from one list
+("What to do"), one at a time, each with its sentence where it has one. What an action did stands under the values, in the numbers that
+changed ("Lost 3 HP."), with Undo for whoever may correct them, until the next one. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
 said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
 with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
 there is none; changing that other input clears the card chosen. The keyboard goes to the first field that says what is wrong. The command is `actionUse { target, action, ref?, input }` exactly as declared ([rulesets.md](rulesets.md),
-"Forms"); the owner's Correct a value (`valuesCorrect`) is a form of the Portal's own, the last in the list. After a Remove the keyboard goes to the entry that took its
+"Forms"); the owner's Correct the values (`valuesCorrect`) is a form of the Portal's own, the last in the list. After a Remove the keyboard goes to the entry that took its
 place, else the one before, else the character's name.
 
 There are no separate joined and left events: `playersUpdated` carries the whole roster, token ids included.
@@ -806,7 +810,8 @@ The host keeps one at any table: who takes turns, what each rolled for it, and w
 back reads it in `JoinPayload.turns`. `order` holds at most 100 names, each with an id of its own, a `roll` (a whole number from -9999 to 9999,
 or `null` for none yet) and, for a player or their character, their `seat`. `round` is 0, with `now` the empty string, until the first turn; from
 then on `now` is the id of whose turn it is. Anything else is refused, as is a change while the session is paused or over. The hub keeps the order
-it is sent: sorting, going round and counting the rounds are the page's (`turns.js`). It is stored with the table, is in no record and no export,
+it is sent: sorting, going round and counting the rounds are the page's (`turns.js`); but a seat that is taken away leaves the order with it, and a
+turn of theirs is the next one's (`turnsWithout`). It is stored with the table, is in no record and no export,
 and is gone when another session starts.
 
 ### 4.10 Items and who sees what
@@ -1504,7 +1509,7 @@ Code: `src/lib/server/accounts/`.
   finish, and one of three sizes. It is kept in the browser and goes with each roll (`diceTheme`), and every page draws the roll with it
   (`DiceRoller.svelte`). A page takes from a theme it is sent only what is one of these looks, finishes and sizes or a colour, and the Portal's own
   dice for the rest.
-- Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
+- Everyone sees who rolled what, said once per roll over the board (`RollNotes.svelte`), in the toasts' place: the result large, then who rolled what. Section 5.5.1 says how a roll is named
   and what a Dimm City check adds. With Secret roll on (Only the host sees it, in a player's tray), a player's roll goes to the host and themselves, the host's to the host alone (`to`, 4.10).
 - The rolls stay as lines of the chat, among its messages in the order they came (`ChatPanel.svelte`, from the store `diceRolls`, seeded from
   `JoinPayload.diceRolls`, max 50). A roll in the join payload whose age (`JoinPayload.now`
@@ -1513,7 +1518,7 @@ Code: `src/lib/server/accounts/`.
   dice have landed for the others. Older rolls are listed at once, and so is a roll the page already
   lists when it rejoins: only rolls the page has not yet listed are held back.
 - The Dimm City rules live in their own module (5.5.1).
-- A failure in the 3D roller must not stop the toast and the chat's line.
+- A failure in the 3D roller must not stop the note on the board and the chat's line.
 - The dice stay on the board for 4 seconds after they have stopped, to be read beside the result. A press anywhere, or Escape, takes
   them off at once, rolling or at rest, and the result is told; the press does its own work too.
 
@@ -1534,17 +1539,17 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   releases them. This is the only restriction on rolling: do not add others.
 - A roll is rendered from the fields the hub sends (4.7): its `name`, the `dice` thrown, the
   `kept` value, and when present the `outcome`, its `description`, a `note`, and `next`. One
-  toast per roll, for everyone, and the same sentence in the list: who rolled, the name, any note,
+  note on the board per roll, for everyone, and the same sentence in the list: who rolled, the name, any note,
   the dice when more than one was thrown ("a, b, kept X" when `picked` is true, otherwise
   "a + b = X"; the kept value alone for one die), the outcome, the description, then "Next roll is <next>." **only on a roll that has an
   outcome**: a plain roll made while a state is pending must not read as if it caused the state.
   A roll with no outcome shows its dice and total.
-- Toasts appear in the order the hub rolled them. Rolls from different participants overlap, and
+- Rolls are told in the order the hub rolled them. Rolls from different participants overlap, and
   each roll is revealed after its own animation (or after 6 seconds if the 3D roller does not
-  finish), so a later roll can land first: a roll's toast is held until every earlier roll has
+  finish), so a later roll can land first: a roll's note is held until every earlier roll has
   been shown.
 - The dice control shows the local player "Your next roll is <label>." (the rulebook's wording;
-  the toast uses the same word) from the server: the
+  the note uses the same word) from the server: the
   `player.diceNext` value in the join payload, then the `next` of their own most recent roll
   (the one the hub made last) once it has been revealed. While a roll of the player's own is held back after a join (5.5), the join
   payload's value is not used (it is what that roll made): the control keeps what it showed before the
@@ -1609,10 +1614,10 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   pointer is down only this page shows it; when it is lifted it is shown here and, with the name of who did it, on every other page at the scene for four seconds
   (`point`, 4.3). It is drawn over the board and its fog and is no part of the drawing. A place outside a page's view is marked at the view's edge with an arrow towards it. A player's
   button puts the tool down again; meanwhile a drag does not move their view, but two fingers and the wheel do.
-- **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Move or resize. The host says how many
+- **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Resize. The host says how many
   squares it is across and whether they are drawn (`GridOverlay.js`); a token then fills whole squares and stands on them, also when it is moved with the pointer or an arrow key. What the map is
-  goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Has a border and drags a box round the
-  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there. While the host sets them the squares are drawn on their own page, whether or not the table sees them.
+  goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Border and drags a box round the
+  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there. While the host sets them (their number, or the box) the squares are drawn on their own page, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
   players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
@@ -1622,7 +1627,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **Undo** (`keptHistory.js`). The host's last 50 steps on a scene can be undone after they opened another scene and came back, or reloaded the page: they are written to the
   browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. What an undo takes off the board is not selected any more. A canvas that had to be rebuilt (5.3) starts with none.
 - **Turn order** (`TurnOrder.svelte`, `TurnNote.svelte`; 4.9.1). The host starts one in the Players panel, with every player's characters, or the player who has none, in it; writes what each rolled, which puts the highest
-  first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("your turn" to the player whose it is), and has the host's First turn and Next turn.
+  first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("Your turn" to the player whose it is, on a plate in the colour of what is current), and has the host's First turn and Next turn.
 - **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause session, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
   player's has Leave table. Leaving asks nothing: the seat is kept. Manage table is
   there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
@@ -1656,7 +1661,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - One token per player, placed in the middle of their view, or on the spot nearest to it where no other player's token stands. The token image is downscaled so its longest side is at most 256px before
   it is placed. A player can choose their own image file for the token; the choice is remembered
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
-  path, else a plain one: a disc in the player's colour with the first letters of their name (`plainToken`). A player moves their token and does nothing else to it: no key, handle or menu takes it off
+  path, else a plain one: a disc in the player's own colour (`colour`, 4.2; `seats.js`) with the first letters of their name (`plainToken`). A player moves their token and does nothing else to it: no key, handle or menu takes it off
   the board, turns it, sizes it or copies it.
 - **The host's tokens.** Add a token puts one on the scene, named, with a picture or a plain disc, in the middle of the view, as large as a square of the map or as the other tokens. The host selects, renames,
   duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. The letters of a plain one follow its name. Copy, cut and paste work on tokens, pictures and drawings alike, on this scene and the table's others, and what is pasted is as large as what was copied. Tokens stay above everything else on the board.

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { table, SAMPLES, opId } from './rulesetFixtures.js';
-import { commandOf, optionsOf, removalOf } from '../../../src/lib/components/participationView.js';
+import { commandOf, optionsOf, removalOf, stepOf } from '../../../src/lib/components/participationView.js';
 
 const dc = SAMPLES['dimm-city'];
 const GIFTS = [
@@ -55,7 +55,7 @@ test('the forms the Dimm City rule set declares send exactly those commands', ()
 	const send = (label, typed, chosen = 0) => commandOf(form(label), chosen, typed, options(form(label)));
 	const removeFrom = (path, entry) => removalOf(view.lists.find((l) => l.path === path).remove, entry);
 	const sent = [
-		send('Damage', { amount: '2' }),
+		stepOf(view.values.find((v) => v.field === 'hp').less, 2),
 		send('Change values', { dreamCredits: '2', note: 'a clever plan' }, 0),
 		send('Change values', { ap: '1', note: 'house rule' }, 1),
 		send('Add a card', { kind: 'ability', ref: 'ab-9' }),

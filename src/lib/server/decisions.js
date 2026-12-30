@@ -13,8 +13,9 @@ import { MAX_PLAYERS } from './limits.js';
 import { hidesItem, narrowsTarget, restrictsNothing } from './records.js';
 import { MAX_SEAT_IDS } from './roomExport.js';
 import { decideAction, whoMay } from './rulesets.js';
-import { newPlayer, newSecret } from './seats.js';
+import { freeColour, newPlayer, newSecret } from './seats.js';
 import { decideTarget, mayRead, targetFiles, writtenOf } from './targets.js';
+import { turnsWithout } from './turns.js';
 import { cleanName, countJsonNodes, hashSecret } from './values.js';
 import { giftsView, viewer } from './views.js';
 import { randomInt } from 'crypto';
@@ -31,7 +32,7 @@ import { randomInt } from 'crypto';
  * }} deps
  */
 export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
-	const { note, broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner } = sockets;
+	const { note, broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner, sendWhere } = sockets;
 
 	/**
 	 * A decision, with what the seat did said in the chat (`note`): stored with the change and sent once it is applied. A site or an
@@ -171,7 +172,7 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
 			// Every seat id the table has had is kept, and an export carries them all: past MAX_SEAT_IDS no new one is taken.
 			if (!session.epochs.has(id) && session.epochs.size >= MAX_SEAT_IDS) return { error: `A table has at most ${MAX_SEAT_IDS} seat ids over its life.`, status: 409 };
 			const incarnation = (session.epochs.get(id) ?? 0) + 1;
-			const player = newPlayer(name, false, null, newSecret(), { id, incarnation });
+			const player = newPlayer(name, false, null, newSecret(), { id, incarnation, colour: freeColour(session) });
 			const epochs = new Map(session.epochs).set(id, incarnation);
 			return {
 				change: { players: [...session.players.values(), player], epochs },
@@ -201,20 +202,23 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
 			// again (the table's lock is for them). The newest MAX_SEAT_IDS are kept. An API table's seats are its caller's to make.
 			const userId = byHost && !session.api ? seat.userId : null;
 			const removed = userId ? [...session.removed.filter((r) => r.userId !== userId), { seat: id, name: seat.name, userId }].slice(-MAX_SEAT_IDS) : session.removed;
+			const turns = turnsWithout(session.turns, id);
+			const turned = turns !== session.turns;
 			const taken = {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed },
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed, turns },
 				answer: { ok: true, seat: id },
 				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				reduction: true,
 				apply() {
 					session.players.delete(id);
-					Object.assign(session, { epochs, chat, diceRolls, targets, removed });
+					Object.assign(session, { epochs, chat, diceRolls, targets, removed, turns });
 					for (const t of leaving) tellTarget(session, t, /** @type {any} */ (targets.get(t.id)));
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
 					const reason = byHost ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';
 					for (const s of socketsInRoom(session.sessionId)) if (s.data.playerId === id) dropSocket(session, s, 'seatRemoved', reason);
 					seat.connections = 0;
 					broadcastPlayers(session);
+					if (turned) sendWhere(session, 'turnsChanged', { sessionId: session.sessionId, turns }, () => true);
 					if (userId) tellRemoved(session);
 					startEmptyTimerIfNeeded(session);
 				}

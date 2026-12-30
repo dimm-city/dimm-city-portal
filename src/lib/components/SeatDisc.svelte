@@ -3,7 +3,7 @@
 	import { players } from './PortalStore.js';
 	import { colourOf, initials, inkOn } from './seats.js';
 
-	/** `among`: the players of a table that is not the one this page plays at. @type {{ id: string | undefined, name: string, among?: { id: string }[] }} */
+	/** `among`: the players of a table that is not the one this page plays at. @type {{ id: string | undefined, name: string, among?: { id: string, colour?: number }[] }} */
 	let { id, name, among } = $props();
 	const colour = $derived(colourOf(among ?? $players, id));
 </script>

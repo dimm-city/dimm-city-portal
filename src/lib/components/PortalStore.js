@@ -6,7 +6,7 @@ import { io } from 'socket.io-client';
 import { itemParts, nameOf } from './participationView.js';
 import { createOutbox } from './commandOutbox.js';
 import { inWords } from './refusals.js';
-import { rollParts, rollText } from './rolls.js';
+import { rollParts } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
 import { derived, get, writable } from 'svelte/store';
 
@@ -684,6 +684,7 @@ function resetSession() {
 	fog.set([]);
 	host.set(null);
 	diceRolls.set([]);
+	rollsSaid.set([]);
 	chatMessages.set([]);
 	items.set([]);
 	targets.set([]);
@@ -1845,6 +1846,11 @@ function describeRoll(roll) {
 /** The hub's order, which a page's own numbering loses when it rejoins while a roll is being shown. */
 const newestFirst = (/** @type {any} */ a, /** @type {any} */ b) => (b.at ?? 0) - (a.at ?? 0) || b.seq - a.seq;
 
+/** The rolls that are said over the board, each for a few seconds, the newest first. @type {import('svelte/store').Writable<any[]>} */
+export const rollsSaid = writable([]);
+/** @param {string} key */
+export const dropRoll = (key) => rollsSaid.update((said) => said.filter((r) => r.key !== key));
+
 /** Show every settled roll at the front of the queue, so toasts follow the order the hub rolled them. */
 function flushReveals() {
 	for (const [seq, entry] of reveals) {
@@ -1854,7 +1860,8 @@ function flushReveals() {
 		releaseShowing(seq);
 		if (!entry) continue;
 		if (entry.playerId !== get(player)?.id && get(panel) !== 'chat') chatUnread.update((n) => n + 1);
-		toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
+		rollsSaid.update((said) => [entry, ...said].slice(0, 2));
+		setTimeout(() => dropRoll(entry.key), 6000);
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
 			diceNext.set(entry.next);

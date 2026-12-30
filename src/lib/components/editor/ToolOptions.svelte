@@ -1,6 +1,7 @@
 <script>
 	// The options of the tool in hand, one row under the bar: each is one press. Nothing stands here for a tool that has none.
 	import { tick } from 'svelte';
+	import { Switch } from '@dimm-city/ui';
 	import { on } from 'svelte/events';
 	import { changeFog, editor, player, playStopped } from '../PortalStore.js';
 	import { attach } from '../attach.js';
@@ -62,12 +63,16 @@
 		if (typed && typed !== $selection.token) controls.renameToken(typed);
 		else currentTarget.value = $selection.token ?? '';
 	}
+	/** What was typed is no number of squares. */
+	let badAcross = $state(false);
 	/** @param {Event & { currentTarget: HTMLInputElement }} event */
 	function setAcross({ currentTarget }) {
-		const typed = currentTarget.value.trim() === '' ? null : Number(currentTarget.value);
-		if (typed === null || (typed >= 1 && typed <= MAX_ACROSS)) map.set({ across: typed });
-		else currentTarget.value = String($squares?.across ?? '');
+		const typed = currentTarget.value.trim() === '' ? null : Number(currentTarget.value.replace(',', '.'));
+		badAcross = typed !== null && !(typed >= 1 && typed <= MAX_ACROSS);
+		if (!badAcross) map.set({ across: typed });
 	}
+	/** The squares are shown while they are being set: their number, the box round them, or that there are none yet. */
+	let counting = $state(false);
 	/** A map with a border: the squares are where the host drags a box round them, or all over the map again. */
 	async function setBorder() {
 		if ($squares?.part) return map.mark(null);
@@ -76,7 +81,7 @@
 		await tick();
 		strip = 'map';
 	}
-	$effect(() => controls.previewSquares(strip === 'map' || $tool === 'box'));
+	$effect(() => controls.previewSquares($tool === 'box' || (strip === 'map' && (counting || !$squares?.across))));
 	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 	/** So is a press on the board, before it picks up something else. @param {HTMLInputElement} field */
@@ -104,8 +109,8 @@
 	</div>
 {/snippet}
 
-{#snippet words(/** @type {string} */ label, /** @type {() => void} */ onclick, /** @type {boolean | undefined} */ pressed = undefined)}
-	<button type="button" class="words" aria-pressed={pressed} data-dc-focus {onclick}>{label}</button>
+{#snippet words(/** @type {string} */ label, /** @type {() => void} */ onclick, /** @type {boolean | undefined} */ pressed = undefined, /** @type {string | undefined} */ title = undefined)}
+	<button type="button" class="words" aria-pressed={pressed} aria-label={title} {title} data-dc-focus {onclick}>{label}</button>
 {/snippet}
 
 {#snippet cross()}<span class="close"><BarButton name="Close" icon="x-lg" onclick={() => (strip = '')} /></span>{/snippet}
@@ -125,7 +130,9 @@
 {:else if strip === 'token' && hostTokens}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form class="options plate closable" aria-label="New token" onsubmit={addToken} onkeydown={closeOnEscape}>
-		<label class="field">Name <input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></label>
+		<label class="field name">
+			Name <span data-dc-focus="within"><input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></span>
+		</label>
 		<div class="group wide">
 			{#if $picture}<img src={$picture} alt="The new token" />{/if}
 			{@render words($picture ? 'Change picture' : 'Choose picture', () => hostTokens.choosePicture())}
@@ -136,16 +143,32 @@
 	</form>
 {:else if strip === 'map'}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div class="options plate closable" role="group" aria-label="Map" onkeydown={closeOnEscape}>
+	<div class="options plate closable of-scene" role="group" aria-label="Map" onkeydown={closeOnEscape}>
 		{#if $squares}
 			<label class="field">
 				Squares across
-				<input type="number" min="1" max={MAX_ACROSS} step="any" value={$squares.across ?? ''} onchange={setAcross} onkeydown={leaveOnEnter} />
+				<span data-dc-focus="within">
+					<input
+						type="text"
+						inputmode="decimal"
+						autocomplete="off"
+						value={$squares.across ?? ''}
+						aria-invalid={badAcross || undefined}
+						aria-describedby={badAcross ? 'across-error' : undefined}
+						onfocus={() => (counting = true)}
+						onblur={() => (counting = false)}
+						oninput={() => (badAcross = false)}
+						onchange={setAcross}
+						onkeydown={leaveOnEnter}
+						{...attach(leaveOnPress)}
+					/>
+				</span>
 			</label>
+			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
+			{#if $squares.across}<Switch label="Draw the squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
 			<div class="group wide">
-				{@render words('Has a border', setBorder, !!$squares.part)}
-				{#if $squares.across}{@render words('Draw the squares', () => map.set({ lines: !$squares.lines }), $squares.lines)}{/if}
-				{@render words('Move or resize', () => (map.take(), (strip = '')))}
+				{@render words($squares.part ? 'No border' : 'Border', setBorder, undefined, $squares.part ? 'No border: squares all over the map' : 'Leave out a border')}
+				{@render words('Resize', () => (map.take(), (strip = '')), undefined, 'Resize or move the map')}
 				{@render words('Replace', addMap)}
 				{@render words('Remove', map.remove)}
 			</div>
@@ -203,7 +226,9 @@
 		{:else}
 			{#if $selection.colour}{@render colours($selection.colour, controls.colourSelection)}{/if}
 			{#if $selection.token !== null}
-				<label class="field">Name <input type="text" maxlength="60" autocomplete="off" value={$selection.token} onchange={rename} onkeydown={leaveOnEnter} {...attach(leaveOnPress)} /></label>
+				<label class="field name">
+					Name <span data-dc-focus="within"><input type="text" maxlength="60" autocomplete="off" value={$selection.token} onchange={rename} onkeydown={leaveOnEnter} {...attach(leaveOnPress)} /></span>
+				</label>
 			{/if}
 			<div class="group">
 				<BarButton name="Duplicate" icon="copy" onclick={controls.duplicateSelection} />
@@ -284,9 +309,9 @@
 	}
 	@container board (max-width: 37.5em) {
 		/* Beside the cross stands the field, and what can be done has the whole line under it */
-		.closable > .field:has([type='text']),
+		.closable > .name,
 		.group.wide {
-			flex-basis: 100%;
+			flex: 1 0 100%;
 		}
 		.group.wide {
 			margin-inline-end: calc(-1 * var(--bar-button));
@@ -315,8 +340,15 @@
 		letter-spacing: var(--dc-type-label-tracking);
 		text-transform: uppercase;
 	}
-	.field input {
+	.field > span {
+		position: relative;
+		inline-size: 4rem;
+	}
+	.name > span {
 		inline-size: 10rem;
+	}
+	.field input {
+		inline-size: 100%;
 		block-size: calc(var(--bar-button) - 0.25rem);
 		padding-inline: var(--dc-space-sm);
 		border: var(--dc-hairline-width) solid var(--dc-border-strong);
@@ -325,17 +357,17 @@
 		font: var(--dc-type-body);
 		letter-spacing: normal;
 	}
-	.field input[type='number'] {
-		inline-size: 5rem;
+	.field input[aria-invalid] {
+		border-color: var(--dc-danger);
 	}
 	/* On a phone a name takes the room its line has left, so that it shares the line with what is done to the token */
 	@container board (max-width: 37.5em) {
-		.field:has([type='text']),
-		.field [type='text'] {
+		.name,
+		.name > span {
 			flex: 1;
 		}
-		.field [type='text'] {
-			inline-size: 5rem;
+		.name > span {
+			min-inline-size: 5rem;
 		}
 	}
 	.swatch {

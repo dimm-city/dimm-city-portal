@@ -48,8 +48,9 @@
 		max-height: 12rem;
 		object-fit: contain;
 	}
+	/* All of it at once, between the head of the dialog and its foot, and a small one no larger than it is */
 	.large {
-		width: 100%;
-		max-height: 75dvh;
+		margin-inline: auto;
+		max-height: calc(88dvh - 13.5rem);
 	}
 </style>

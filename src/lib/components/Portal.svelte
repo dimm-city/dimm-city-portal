@@ -6,6 +6,7 @@
 	import '@dimm-city/ui/game/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import BoardNote from './BoardNote.svelte';
+	import RollNotes from './RollNotes.svelte';
 	import SessionManager from './SessionManager.svelte';
 	import ItemsPanel from './ItemsPanel.svelte';
 	import GiftsPanel from './GiftsPanel.svelte';
@@ -153,6 +154,7 @@
 				{#if $turns && !$sittingEnded}<TurnNote />{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
 				{#if !$isHost && hidden}<BoardNote label="Map">The host has hidden the map.</BoardNote>{/if}
+				<RollNotes />
 			{/snippet}
 		</Editor>
 		<fieldset disabled={$playStopped}><DiceTray onroll={rolled} /></fieldset>
@@ -204,9 +206,9 @@
 		height: 100dvh;
 		container: portal / inline-size;
 	}
-	/* Where the tools start in the bar, and their options under them */
+	/* Where the tools start in the bar, in the middle of it, and their options under them */
 	.in-session > :global(*) {
-		--portal-tools-start: 15rem;
+		--portal-tools-start: calc(50cqi - 14.25rem);
 	}
 	@container portal (max-width: 61.5em) {
 		.in-session > :global(*) {

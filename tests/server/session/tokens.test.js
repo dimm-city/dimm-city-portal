@@ -44,11 +44,27 @@ describe('token ids in the roster', () => {
 		assert.equal(other.zSlot, 0);
 	});
 
+	test('a player has their colour for as long as they have the seat, whoever goes; a new one has the first that is free', async () => {
+		const host = await t.connect();
+		const { sessionId, host: { id: hostId } } = await createSession(host);
+		const seats = [];
+		for (const name of ['One', 'Two', 'Three']) seats.push(await joinSession(await t.connect(), sessionId, name));
+		const colours = () => Object.fromEntries(lastRoster(host).map((p) => [p.name, p.colour]));
+		await settle();
+		assert.deepEqual(colours(), { One: 0, Two: 1, Three: 2 });
+		await removeSeat(host, seats[0].player.id);
+		await settle();
+		assert.deepEqual(colours(), { Two: 1, Three: 2 }, 'nobody changes colour');
+		const four = await joinSession(await t.connect(), sessionId, 'Four');
+		assert.deepEqual(four.players.map((p) => [p.name, p.colour]), [['Two', 1], ['Three', 2], ['Four', 0]]);
+		assert.ok(!four.players.some((p) => p.id === hostId) && !('colour' in four.host));
+	});
+
 	test('the join payload and playersUpdated carry token ids; the host is always null', async () => {
 		const { host, player, created, joined } = await hostAndPlayer(t);
 		assert.equal(created.host.tokenComponentId, null);
 		assert.deepEqual(joined.players, [
-			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null }
+			{ id: joined.player.id, name: 'Pip', connected: true, tokenComponentId: null, colour: 0 }
 		]);
 		await post(player, placeToken('tok1'));
 		await settle();

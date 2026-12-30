@@ -28,6 +28,8 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
 export function restoreSession(sessionId, { meta, snapshot: snap = null, commands = [], record = null }, { maxLogBytes }) {
 	/** @type {Map<string, PlayerRecord>} */
 	const players = new Map();
+	// A table kept before a seat had a colour of its own shows its players in the colours of their places, as it did
+	let place = 0;
 	for (const p of meta.players) {
 		players.set(p.id, {
 			id: p.id,
@@ -36,6 +38,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			host: p.host === true,
 			secretHash: p.secretHash,
 			userId: p.userId,
+			colour: p.host ? 0 : (p.colour ?? place++),
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
 			tokenComponentId: null,

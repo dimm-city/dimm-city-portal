@@ -36,6 +36,19 @@ export function readTurns(value) {
 }
 
 /**
+ * The turn order without a player who has gone: when it was their turn, it is the next one's.
+ * @param {Turns|null} turns @param {string} seat @returns {Turns|null} the same one when they are not in it
+ */
+export function turnsWithout(turns, seat) {
+	if (!turns?.order.some((e) => e.seat === seat)) return turns;
+	const order = turns.order.filter((e) => e.seat !== seat);
+	const at = turns.order.findIndex((e) => e.id === turns.now);
+	if (at < 0 || turns.order[at].seat !== seat) return { ...turns, order };
+	const next = turns.order.slice(at).find((e) => e.seat !== seat);
+	return next ? { ...turns, now: next.id, order } : { round: Math.min(turns.round + 1, MAX_ROUND), now: order[0]?.id ?? '', order };
+}
+
+/**
  * @param {{
  *   sockets: Pick<ReturnType<typeof import('./roomSockets.js').createRoomSockets>, 'context' | 'sendWhere'>,
  *   writing: ReturnType<typeof import('./writers.js').createWriters>,

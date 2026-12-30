@@ -10,7 +10,7 @@ import { refusal } from './limitsOption.js';
 import { LIST_FULL, MAX_PLAYERS } from './limits.js';
 import { newestPin } from './rulesets.js';
 import { FIRST_SCENE, firstScenes } from './scenes.js';
-import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
+import { freeColour, newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
 import { cleanName } from './values.js';
 import { randomBytes } from 'crypto';
 
@@ -226,6 +226,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 					if (!user && nameTaken(session, playerName)) return sendError(NAME_TAKEN, { field: 'name' });
+					player.colour = freeColour(session);
 					const line = note(session, player, 'joined the table.');
 					return store(
 						session,

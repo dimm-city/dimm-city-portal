@@ -53,7 +53,7 @@ export function remembered(player, person) {
  * @param {boolean} host
  * @param {string|null} userId
  * @param {string} secret - given to the client once; only its hash is kept
- * @param {{ id?: string, incarnation?: number }} [seat] - an id and incarnation chosen by the API
+ * @param {{ id?: string, incarnation?: number, colour?: number }} [seat] - an id and incarnation chosen by the API, and a player's colour
  * @returns {PlayerRecord}
  */
 export function newPlayer(name, host, userId, secret, seat = {}) {
@@ -64,6 +64,7 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 		host,
 		secretHash: hashSecret(secret),
 		userId,
+		colour: seat.colour ?? 0,
 		person: null,
 		personSecret: null,
 		tokenComponentId: null,
@@ -71,6 +72,14 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 		connections: 0,
 		sequences: new Map()
 	};
+}
+
+/** The colour of a new player's seat, by its number: the lowest that no other player at the table has. It is the seat's for good. @param {SessionRecord} session */
+export function freeColour(session) {
+	const taken = new Set([...session.players.values()].filter((p) => !p.host).map((p) => p.colour));
+	let colour = 0;
+	while (taken.has(colour)) colour += 1;
+	return colour;
 }
 
 /**

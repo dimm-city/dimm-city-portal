@@ -113,6 +113,10 @@ const isObject = (v, need, may = []) =>
 const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map((x) => x[key])).size === v.length;
 /** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
+/** What a press on a value sends to lower or to raise it: an action, and the input path the amount goes to. @param {any} s */
+const stepOk = (s) => s === undefined || (isObject(s, ['action', 'input']) && word(s.action) && word(s.input));
+/** A tracked value, and what lowers and raises it. */
+const valueOk = (/** @type {any} */ v) => isObject(v, ['field', 'label'], ['less', 'more']) && word(v.field) && word(v.label) && stepOk(v.less) && stepOk(v.more);
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
 /** A whole number a form's input may be bounded by. @param {unknown} n */
 const bound = (n) => n === undefined || Number.isSafeInteger(n);
@@ -153,10 +157,11 @@ const matchedOk = (i, inputs) => {
 	const by = inputs.find((o) => o.name === i.match.input && o.options);
 	return !!by && by.options.length === Object.keys(i.match.when).length && by.options.every((/** @type {any} */ o) => Object.hasOwn(i.match.when, o.value));
 };
-/** A form: its name, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
+/** A form: its name, the list it adds to and stands at, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
 const formOk = (f) =>
-	isObject(f, ['label', 'actions'], ['about', 'inputs']) &&
+	isObject(f, ['label', 'actions'], ['about', 'inputs', 'list']) &&
 	word(f.label) &&
+	(f.list === undefined || word(f.list)) &&
 	(f.about === undefined || word(f.about)) &&
 	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1 && f.inputs.every((/** @type {any} */ i) => matchedOk(i, f.inputs)))) &&
 	Array.isArray(f.actions) &&
@@ -187,10 +192,12 @@ const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArra
 const participationOk = (p) =>
 	isObject(p, [], ['basics', 'values', 'link', 'lists', 'forms']) &&
 	(p.basics === undefined || listOf(p.basics, fieldOk, 'field')) &&
-	(p.values === undefined || listOf(p.values, fieldOk, 'field')) &&
+	(p.values === undefined || listOf(p.values, valueOk, 'field')) &&
 	(p.link === undefined || fieldOk(p.link)) &&
 	(p.lists === undefined || listOf(p.lists, listOk, 'path')) &&
 	(p.forms === undefined || listOf(p.forms, formOk, 'label')) &&
+	// A form at a list names one of the view's
+	(p.forms ?? []).every((/** @type {any} */ f) => f.list === undefined || (p.lists ?? []).some((/** @type {any} */ l) => l.path === f.list)) &&
 	// An `entry` input names a list of the view that has actions
 	(p.forms ?? []).every((/** @type {any} */ f) => (f.inputs ?? []).every((/** @type {any} */ i) => i.kind !== 'entry' || (p.lists ?? []).some((/** @type {any} */ l) => l.path === i.list && l.actions)));
 

@@ -167,6 +167,14 @@ export function changeInWords(values, before, after) {
 	return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}.` : 'The sheet is updated.';
 }
 
+/** What a press on a value sends (its `less` or `more`): the action with the amount at its input path. @param {{ action: string, input: string }} step @param {number} amount */
+export function stepOf(step, amount) {
+	/** @type {Record<string, any>} */
+	const input = {};
+	put(input, step.input, amount);
+	return { action: step.action, input };
+}
+
 /**
  * What Remove on an entry sends (a list's `remove`): the action with its fixed values and, for each input path, the first of the
  * entry's fields that has a value. Null when the entry has none of them: it has no Remove.

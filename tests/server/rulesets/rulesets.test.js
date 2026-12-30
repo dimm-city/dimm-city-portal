@@ -381,6 +381,9 @@ describe('what the Portal holds a rule set to at the table', () => {
 		const views = [
 			{ participation: { values: [{ field: 'hp' }] } },
 			{ participation: { values: [{ field: 'hp', label: 'HP' }, { field: 'hp', label: 'HP again' }] } },
+			{ participation: { values: [{ field: 'hp', label: 'HP', less: { action: 'g/x' } }] } },
+			{ participation: { values: [{ field: 'hp', label: 'HP', more: 'g/x' }] } },
+			{ participation: { forms: [{ label: 'X', list: 'gear', actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'html' }], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [{ name: 'n', label: 'N', kind: 'text', hint: 5 }], actions: [{ action: 'g/x', label: 'X' }] }] } },
 			{ participation: { forms: [{ label: 'X', inputs: [null], actions: [{ action: 'g/x', label: 'X' }] }] } },

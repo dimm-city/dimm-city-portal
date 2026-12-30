@@ -96,25 +96,27 @@
 							{#if $isHost}
 								<label for="{uid}-{turn.id}">{turn.name}</label>
 								<!-- Enter or leaving the field writes the roll, and the order follows it -->
-								<input
-									id="{uid}-{turn.id}"
-									class="short"
-									type="text"
-									inputmode="numeric"
-									autocomplete="off"
-									placeholder="Roll"
-									aria-label="What {turn.name} rolled"
-									aria-invalid={wrong === turn.id || undefined}
-									aria-describedby={wrong === turn.id ? `${uid}-wrong` : undefined}
-									disabled={$playStopped}
-									value={turn.roll ?? ''}
-									onchange={(event) => writeRoll(turn, event.currentTarget)}
-									onkeydown={(event) => {
-										if (event.key !== 'Enter') return;
-										event.preventDefault();
-										writeRoll(turn, event.currentTarget, true);
-									}}
-								/>
+								<span class="box" data-dc-focus="within">
+									<input
+										id="{uid}-{turn.id}"
+										class="short"
+										type="text"
+										inputmode="numeric"
+										autocomplete="off"
+										placeholder="Roll"
+										aria-label="What {turn.name} rolled"
+										aria-invalid={wrong === turn.id || undefined}
+										aria-describedby={wrong === turn.id ? `${uid}-wrong` : undefined}
+										disabled={$playStopped}
+										value={turn.roll ?? ''}
+										onchange={(event) => writeRoll(turn, event.currentTarget)}
+										onkeydown={(event) => {
+											if (event.key !== 'Enter') return;
+											event.preventDefault();
+											writeRoll(turn, event.currentTarget, true);
+										}}
+									/>
+								</span>
 								{#if !$playStopped}<Menu label={turn.name} items={actions(turn)} />{/if}
 								{#if wrong === turn.id}<small id="{uid}-wrong" role="alert">Enter a whole number, up to 9999.</small>{/if}
 							{:else}
@@ -162,7 +164,10 @@
 	li + li {
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
-	li > span:last-child {
+	.box {
+		position: relative;
+	}
+	li > span:last-child:not(.box) {
 		grid-column: 2 / -1;
 		text-align: end;
 	}
