@@ -163,10 +163,6 @@
 	.find {
 		inline-size: min(100%, 32rem);
 	}
-	/* The panel's own edge, or its foot's, ends the last row */
-	main :global([data-dc='table'] tbody tr:last-child > *) {
-		border-block-end: 0;
-	}
 	@media (max-width: 30rem) {
 		.do {
 			flex: 1;
