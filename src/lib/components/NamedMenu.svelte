@@ -22,6 +22,11 @@
 		border: var(--dc-button-outline-border);
 		color: var(--dc-link);
 	}
+	/* From the button's edge to the panel's at the most */
+	.named-menu :global(.dcg-menu__list) {
+		max-inline-size: min(20rem, calc(100vw - 2 * var(--dc-space-md)));
+		margin-inline: 0;
+	}
 	.text {
 		display: flex;
 		align-items: center;

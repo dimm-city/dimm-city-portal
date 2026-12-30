@@ -135,7 +135,15 @@ function nameOf(token, to) {
 	const { middle, across, down } = token.getReach(to);
 	const [one, ...more] = selected();
 	const under = one === token && !more.length ? frameRoom(2 * Math.min(across, down)) + HANDLE : 0;
-	return placed({ token, text, at: middle.x, half: Math.min(measure(text).w, WIDEST) * (LETTERS / 2), plate: new Rect2(0, middle.y + down + under, 0, LETTERS * PLATE) });
+	const half = Math.min(measure(text).w, WIDEST) * (LETTERS / 2);
+	return placed({ token, text, at: inView(middle.x, across, half + BESIDE * LETTERS), half, plate: new Rect2(0, middle.y + down + under, 0, LETTERS * PLATE) });
+}
+
+/** The middle of a name that reaches `wide` to each side: under its token's, or as far to the side as keeps it on the screen and under the token still. @param {number} at @param {number} across @param {number} wide */
+function inView(at, across, wide) {
+	const { x } = /** @type {import('js-draw').Editor} */ (board).viewport.getScreenRectSize();
+	const most = Math.max(0, wide - across);
+	return at + Math.max(-most, Math.min(most, Math.max(0, wide - at) - Math.max(0, at + wide - x)));
 }
 
 /** The same name with its letters cut to the room it has, and its plate behind them. @param {Name} name @returns {Name} */

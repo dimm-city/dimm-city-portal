@@ -192,7 +192,7 @@
 	</ol>
 	{#snippet foot()}
 		{#if missed}<div class="missed plate"><button type="button" data-dc-focus onclick={toEnd}>New messages <SpriteIcon name="arrow-down" /></button></div>{/if}
-		<form class={{ everyone: !to }} onsubmit={submit}>
+		<form onsubmit={submit}>
 			{#if others.length}
 				<Field label="To" control="select" layout="row" disabled={closed} bind:value={to}>
 					<option value="">Everyone</option>
@@ -201,7 +201,7 @@
 			{/if}
 			<Field
 				label="Message"
-				placeholder={to ? `Message to ${nameOf(to)}` : 'Message to everyone'}
+				placeholder={to ? `Message to ${nameOf(to)}` : 'Message'}
 				id="chat-text"
 				control="textarea"
 				rows={1}
@@ -417,10 +417,24 @@
 		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
 	}
-	/* Over a phone's keyboard the messages have its room, unless it says that only one person is meant */
-	@media (max-height: 30rem) and (max-width: 37.5em) {
-		.everyone > :global(.dc-field--row) {
-			display: none;
+	/* On a phone, either way up, it is on the line that is written in: the messages have the room */
+	@media (max-width: 37.5em), (max-height: 30rem) {
+		form:has(> :global(.dc-field--row)) {
+			grid-template-columns: minmax(0, 6.75rem) minmax(0, 1fr);
+			align-items: end;
+		}
+		form > :global(.dc-field--row) {
+			display: block;
+		}
+		form > :global(:last-child .dc-field__line) {
+			flex-wrap: nowrap;
+		}
+		form > :global(.dc-field--row .dc-field__label) {
+			position: absolute;
+			inline-size: 1px;
+			block-size: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
 	}
 	/* As high as what is written, up to five lines */
@@ -428,6 +442,12 @@
 		field-sizing: content;
 		max-block-size: calc(5lh + 2 * var(--dc-field-padding-block) + 2px);
 		resize: none;
+	}
+	/* What it asks for has one line, cut where a name is longer */
+	form :global(textarea[class]:placeholder-shown) {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	@supports not (field-sizing: content) {
 		form :global(textarea) {

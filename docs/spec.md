@@ -458,8 +458,8 @@ pressed for it (`ValueStrip.svelte`): how much, and Lose or Gain right under it,
 correction (4.3). Each list stands under its name (`SheetPart.svelte`): on the seat's own characters open, on the others' closed, and what somebody opens or closes stays so on that
 device. An entry's name has its cost under it, Use and Remove (behind the question "Remove <entry>?", where the list declares `remove` and the seat may take that action)
 at the end; Add at the list's name opens the form that adds to it, and closes it once it is done. The other forms are under More actions, chosen from one list
-("What to do"), one at a time, each with its sentence where it has one. What an action did stands under the values, in the numbers that
-changed ("Lost 3 HP."), with Undo for whoever may correct them, until the next one. A form's inputs are the library's fields, selects and choice; what the
+("What to do"), one at a time, each with its sentence where it has one. What an action did stands at the sheet's foot, in the numbers that
+changed ("Lost 3 HP."), with Undo for whoever may correct them, until the next one: nothing on the sheet moves for it. A form's inputs are the library's fields, selects and choice; what the
 Portal can check (a whole number, its range, a choice) is said at the field before anything is sent, and the action's refusal is
 said at the input it names (its `field`, by the path the action is sent it at), else in the form. A choice from the prepared gifts
 with a `match` offers only the gifts whose data has the field the other input's chosen value names, with the rule set's words when
@@ -875,8 +875,8 @@ in all (deleted ones count).
   (a seat with no site user); the default is on.
 - The board, fog and the command log stay public: nothing secret may be put there.
 - The built-in view calls them handouts (`ItemsPanel`). It draws an item's `data.title` and `data.text` as text, never as HTML, and its picture
-  (a file of the table, `picture`) under the title. The host's panel lists the handouts by title and who sees them, each a row that opens to its content with "Who sees
-  it" (everyone, one player or several, or only the host), Edit (one written here) and Delete, and writes one with New handout: a title, a text and a picture. A new one is seen by
+  (a file of the table, `picture`) under the title. The host's panel lists the handouts by title and who sees them, each a row that opens to its content with Show to everyone
+  (or Hide from everyone), Choose who (one player or several), Edit (one written here) and Delete, and writes one with New handout: a title, a text and a picture. A new one is seen by
   the host alone. A player's list holds the handouts shown to them; one that has just come is marked New, counted on the panel's button
   and told in a toast that opens it, and with none shown yet the button is not there.
 
@@ -1618,11 +1618,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   must give a working canvas and bar without a page reload.
 - **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is more than 61.5em wide: the scene under the table's name, the host's tools, and at the end, for a player,
   Point and measure and Player token, then the dice, the panels and the Table menu. A player has the table's name alone in that place. Icons alone, each with its
-  name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
+  name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools. The pen's arrow has a head of its own (`arrow.js`).
 - **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, in groups with a line between them, the one in hand marked in magenta as every open panel is; Add a token and Add a picture
   do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
   colour, the eraser's width, the text's size and colour (Enter goes to its next line; a press elsewhere on the board, or Escape, ends the text and does no more, and it stays where it was written: `textBox.js`), the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
-  map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross or Escape. Escape lets go of what is selected, and with nothing selected puts any other tool down for Select (Pan, for a player). The number keys choose the tools as js-draw has them, and the bar keeps in step; they, Escape, Delete, Undo and Redo work too
+  map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross, or with Escape wherever the keyboard is. Opening one for a token puts the tool in hand down. Escape lets go of what is selected, and with nothing selected puts any other tool down for Select (Pan, for a player). The number keys 1 to 7 choose the tools in the bar's order (`TOOLS`, `tools.js`), and a tool's tooltip has its key; they, Escape, Delete, Undo and Redo work too
   while the focus is on nothing or on a button or a panel, but not in a field, a menu or a dialog. A thing is picked up
   where it is pressed (`PickTool.js`).
 - **The pointer** (`pointer.js`) says which tool is in hand: a hand for Pan, closed while it holds the board; a text cursor for Text; a cross for the pen, pointing and the box round a map's squares; with Select an arrow, over a thing that can be
@@ -1654,9 +1654,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   id to its address; the standalone app passes `/tables/<table>`'s): it opens that address in the same tab
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
-  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
+  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board (on a phone under it), which makes room
   for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options on the board are put away there while a panel is open, and what is asked for on the board closes the panel. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
-  other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
+  other panel is open; else it is counted on the button and its toast has Open, until Handouts is opened. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet, end the turn order) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
   `window.confirm`. Its title is the question ("Delete handout?"), its message what follows from a yes (a player who is removed: which characters are deleted with them), and its two buttons are Cancel and the yes by its name
@@ -1690,7 +1690,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - Two people who drag the same token: the first to put it down moves it, and the other's drag is let go (`giveWay`, `layers.js`), as it is when somebody deletes what is being dragged.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
   picture are told apart. The name belongs to the token (an image labelled `Token: …`, `SafeImageComponent.js`), so it moves with it, but it stays level under the picture when that is turned, and under the frame when it is selected. The names are drawn with js-draw's text rendering, over every token, in the library's name type on its panel surface (`.portal-token-label`, Editor.css), 13px high at every zoom and on everybody's screen. A name is cut with an ellipsis after some twenty letters, but for the number of one of several (Go… 2). Tokens side by side share the room between
-  them, and one right under another has the name between the two. Where the tokens are so small or so close that a name would lie over another or over a token's face it is left out, but never that of the seat's own token or of one that is selected, which are there in full.
+  them, and one right under another has the name between the two. Where the tokens are so small or so close that a name would lie over another or over a token's face it is left out, but never that of the seat's own token or of one that is selected, which are there in full. At the window's edge a name moves in as far as it can and stay under its token.
   A token that fog hides from a player has no name on their screen, and none gives way to it. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
@@ -1750,8 +1750,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     The pixels are those of drawing the list directly once the view has been still for 150 ms; in between, a cache
     that is scaled or turned is resampled, so edge pixels can differ (by up to about half in alpha at a zoom of 1.35). It draws the list in canvas coordinates through the viewport's own matrix, so it follows pan,
     zoom and rotation: `cover` fills the visible area, `paint` and `erase` stroke the points with round caps and
-    joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. It
-    is black. Players see it at full opacity. The host's layer has CSS opacity 0.5, so it is translucent as a
+    joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. A
+    player's is painted, once per picture and at full opacity, as the empty space round the scene is (`paintVoid`), and again when the look changes from light to dark. The host's
+    is black with CSS opacity 0.5, so it is translucent as a
     whole and overlapping strokes do not darken each other. The fog is drawn over tokens, but a player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
   - The host's tool: `FogTool`, a js-draw `BaseTool` added to the host's tool controller as a primary tool (choosing it
     switches the pen off). It receives canvas coordinates, keeps a stroke's points that are at least an eighth of the
@@ -1760,7 +1761,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
   - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Hide all (`fogAdd` of
     `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one. After Hide all the brush is Reveal, and after Reveal all it is Hide.
-    "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing.
+    "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing. While it is hidden and the brush is not in hand a notice says so, with Show fog.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.
   - Scene files carry the fog (below).

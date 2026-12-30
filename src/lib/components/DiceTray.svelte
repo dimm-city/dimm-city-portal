@@ -5,7 +5,7 @@
 	import { ChevronDown } from '@dimm-city/ui/icons';
 	import DiceLook from './DiceLook.svelte';
 	import { roller, selectedDiceTheme } from './DiceStore.js';
-	import { PLAIN_DICE, diceNext, diceOpen, diceOptions, isHost, requestDiceRoll, rollBusy } from './PortalStore.js';
+	import { PLAIN_DICE, diceNext, diceOpen, diceOptions, diceTray, isHost, requestDiceRoll, rollBusy } from './PortalStore.js';
 	/** `onroll`: a roll was asked for. @type {{ onroll: () => void }} */
 	let { onroll } = $props();
 
@@ -78,7 +78,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="dice-tray plate lit" aria-label="Dice" tabindex="-1" hidden={!$diceOpen} onkeydown={keydown} bind:this={root}>
+<section class="dice-tray plate lit" aria-label="Dice" tabindex="-1" hidden={!$diceOpen} onkeydown={keydown} bind:this={root} bind:offsetHeight={$diceTray}>
 	<!-- The frame stands still where what is in it has to scroll -->
 	<div class="in" data-dc-focus-room>
 		{#if $diceNext}
@@ -151,8 +151,11 @@
 		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
 		position: relative;
 		display: grid;
+		align-content: space-between;
 		justify-items: center;
 		width: 100%;
+		/* Their names on one line, however large the pictures are */
+		height: 100%;
 		gap: var(--dc-space-xs);
 		padding-block: var(--dc-space-xs);
 		color: var(--dc-text-strong);
@@ -231,7 +234,7 @@
 	@container portal (max-width: 37.5em) {
 		.dice-tray {
 			width: auto;
-			max-height: calc(100% - 2 * var(--dc-space-sm));
+			max-height: calc(100% - 4.5rem);
 		}
 	}
 </style>

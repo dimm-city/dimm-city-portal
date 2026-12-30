@@ -149,6 +149,8 @@ export const ruleSet = writable(null);
 export const panel = writable('');
 /** The dice are out: a small tray on the board, whatever panel is open beside it. */
 export const diceOpen = writable(false);
+/** How high the dice tray stands on the board, in pixels; 0 while it is put away. */
+export const diceTray = writable(0);
 
 /** The scene this page shows: the one on the table, or for the host one they prepare. */
 export const sceneId = writable('');
@@ -906,9 +908,13 @@ function onItemChanged(item) {
 	// What the host shows a player is news: its panel opens, unless they are in another one
 	itemsNew.update((ids) => [...ids, item.id]);
 	const elsewhere = !['', 'items'].includes(get(panel));
-	itemToasts.set(item.id, toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {}));
 	if (!elsewhere) panel.set('items');
+	itemToasts.set(item.id, toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {}));
 }
+// Seen without its button, the offer is over
+panel.subscribe((name) => {
+	if (name === 'items') for (const id of itemToasts.values()) toasts.dismiss(id);
+});
 
 /** @param {any} item */
 const itemTitle = (item) => itemParts(get(ruleSet)?.views?.items?.[item.type], item).title;

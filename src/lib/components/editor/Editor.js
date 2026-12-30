@@ -53,7 +53,7 @@ import { BoxTool } from './BoxTool.js';
 import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
 import { showPointer } from './pointer.js';
-import { createBoardControls, keysFromPage } from './tools.js';
+import { TOOLS, createBoardControls, keysFromPage } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
 import { partOf } from './squares.js';
 import { createView } from './view.js';
@@ -550,8 +550,14 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					map,
 					putDown: () => controls.choose('select'),
 					things: () => contents().filter((comp) => comp.isSelectable()),
-					// With the fog brush in hand Undo is the fog's, as the button's is, and there is no Redo (js-draw's own name for that key)
 					keeps: (event) => {
+						// js-draw counts its tools as it made them, the bar from its start
+						if (/^\d$/.test(event.key)) {
+							const one = TOOLS.flat()[Number(event.key) - 1];
+							if (one) controls.choose(one.name);
+							return true;
+						}
+						// With the fog brush in hand Undo is the fog's, as the button's is, and there is no Redo (js-draw's own name for that key)
 						if (!fogTool?.isEnabled()) return false;
 						if (pressed('undo', event)) controls.undo();
 						else if (!_editor.shortcuts.matchesShortcut('jsdaw.tools.redo', event)) return false;

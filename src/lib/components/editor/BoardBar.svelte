@@ -1,12 +1,13 @@
 <script>
 	// The table's bar: the scene, the tools, and the panels and people of the table. One line on a wide window; two where it is
 	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs).
+	import { tick } from 'svelte';
 	import { isHost, playStopped, sessionName } from '../PortalStore.js';
 	import PanelTabs from '../PanelTabs.svelte';
 	import ScenePicker from '../ScenePicker.svelte';
 	import TableMenu from '../TableMenu.svelte';
 	import BarButton from './BarButton.svelte';
-	import { keysToBoard } from './tools.js';
+	import { TOOLS, keysToBoard } from './tools.js';
 	import { attach } from '../attach.js';
 
 	/**
@@ -18,24 +19,13 @@
 	let { settings, board, openSceneFile, addPicture, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
-	const toggleToken = () => (strip = strip === 'token' ? '' : 'token');
-
-	/** The host's, in groups: move about, draw on the board, hide parts of it and show the way. @type {{ name: import('./tools.js').ToolName, label: string, icon: string }[][]} */
-	const TOOLS = [
-		[
-			{ name: 'select', label: 'Select', icon: 'cursor' },
-			{ name: 'pan', label: 'Pan', icon: 'arrows-move' }
-		],
-		[
-			{ name: 'pen', label: 'Pen', icon: 'pencil' },
-			{ name: 'eraser', label: 'Eraser', icon: 'eraser' },
-			{ name: 'text', label: 'Text', icon: 'type' }
-		],
-		[
-			{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
-			{ name: 'point', label: 'Point and measure', icon: '' }
-		]
-	];
+	async function toggleToken() {
+		if (strip === 'token') return void (strip = '');
+		// A tool with options of its own is put down: closed with them, the row opens after that
+		controls.choose($isHost ? 'select' : 'pan');
+		await tick();
+		strip = 'token';
+	}
 
 	/** @param {import('./tools.js').ToolName} name */
 	function choose(name) {
@@ -58,7 +48,7 @@
 			{#each TOOLS as group, i (i)}
 				<div>
 					{#each group as { name, label, icon } (name)}
-						<BarButton name={label} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
 					{/each}
 				</div>
 			{/each}
@@ -160,6 +150,14 @@
 			}
 			.tools {
 				grid-area: auto;
+				> div + div {
+					margin-inline-start: var(--dc-space-xs);
+					padding-inline-start: var(--dc-space-xs);
+				}
+			}
+			/* The scene's name has the room */
+			.start :global(.current > svg:first-child) {
+				display: none;
 			}
 		}
 	}

@@ -83,8 +83,10 @@ export function createView(editor, { contents, over, fitted = false }) {
 	}
 
 	/** A panel opened beside the board, or the window changed: what was in the middle stays there, and a fitted board is fitted again. */
-	const { remove } = editor.notifier.on(EditorEventType.DisplayResized, () => {
+	const { remove } = editor.notifier.on(EditorEventType.DisplayResized, (/** @type {any} */ { newSize }) => {
 		const before = size;
+		// Told in the middle of a drawing, the viewport does not know of it yet
+		editor.viewport.updateScreenSize(newSize);
 		size = editor.viewport.getScreenRectSize();
 		if (isFitted()) fit();
 		else if (before.x && before.y) editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(editor.viewport.screenToCanvasTransform.transformVec3(size.minus(before).times(0.5)))));

@@ -46,13 +46,21 @@
 		if ($selection.count) strip = '';
 	});
 
-	/** A row that was asked for is put away with Escape too. @param {KeyboardEvent} event */
-	function closeOnEscape(event) {
-		if (event.key !== 'Escape') return;
-		event.stopPropagation();
-		strip = '';
-		$editor?.focus();
-	}
+	// A row that was asked for is put away with Escape too, wherever the keys are but in something that closes with it itself
+	$effect(() => {
+		if (!strip) return;
+		return on(
+			document,
+			'keydown',
+			(event) => {
+				if (event.key !== 'Escape' || !(event.target instanceof Element) || event.target.closest('dialog, [role="menu"], .side-panel, .dice-tray, [aria-haspopup][aria-expanded="true"]')) return;
+				event.stopPropagation();
+				strip = '';
+				$editor?.focus();
+			},
+			{ capture: true }
+		);
+	});
 
 	/** The name of the host's next token. */
 	let name = $state('');
@@ -123,8 +131,7 @@
 {#if $playStopped}
 	<!-- Nothing can be drawn or placed -->
 {:else if strip === 'token' && tokens}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div class="options plate players closable" role="group" aria-label="Player token" onkeydown={closeOnEscape}>
+	<div class="options plate players closable" role="group" aria-label="Player token">
 		<img src={$preview} alt="Your token" />
 		<!-- One token to a player: once it is on the board the button finds it there -->
 		{@render words($player?.tokenComponentId ? 'Select my token' : 'Place my token', () => withToken(() => tokens.placeOrSelect()))}
@@ -133,8 +140,7 @@
 		{@render cross()}
 	</div>
 {:else if strip === 'token' && hostTokens}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<form class="options plate closable" aria-label="New token" onsubmit={addToken} onkeydown={closeOnEscape}>
+	<form class="options plate closable" aria-label="New token" onsubmit={addToken}>
 		<label class="field name">
 			Name <span data-dc-focus="within"><input type="text" maxlength="60" autocomplete="off" bind:value={name} oninput={(event) => hostTokens.named(event.currentTarget.value)} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></span>
 		</label>
@@ -147,8 +153,7 @@
 		{@render cross()}
 	</form>
 {:else if strip === 'map'}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div class="options plate closable of-scene" role="group" aria-label="Map" onkeydown={closeOnEscape}>
+	<div class="options plate closable of-scene" role="group" aria-label="Map">
 		{#if $squares}
 			<label class="field">
 				Squares across

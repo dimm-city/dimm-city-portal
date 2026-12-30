@@ -80,8 +80,8 @@
 		background: var(--dc-accent);
 		color: var(--dc-text-on-accent);
 	}
-	/* What is said and what can be done about it share the line of a phone, each at its end */
-	@container portal (max-width: 37.5em) {
+	/* What is said and what can be done about it share the line of a narrow board, each at its end */
+	@container board (max-width: 37.5em) {
 		.note {
 			justify-content: space-between;
 			gap: var(--dc-space-sm);

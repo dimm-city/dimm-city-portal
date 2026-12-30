@@ -251,8 +251,8 @@
 		}
 		.side.open {
 			width: auto;
-			/* Half the screen, more of it with large text or in a short window */
-			height: max(45dvh, min(18rem, 60dvh));
+			/* More than half the screen where that leaves the board enough to see a map on, and more of it with large text or in a short window */
+			height: max(min(55dvh, 100dvh - 22rem), min(18rem, 60dvh));
 			/* and no more than the bar and the tabs leave */
 			max-height: 100%;
 			overflow: clip;

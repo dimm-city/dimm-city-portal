@@ -5,9 +5,10 @@
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
 	import { Rect2 } from 'js-draw';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, diceTray, fog, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
 	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
+	import BoardNote from '../BoardNote.svelte';
 	import BarButton from './BarButton.svelte';
 	import BoardBar from './BoardBar.svelte';
 	import Steps from './Steps.svelte';
@@ -47,7 +48,7 @@
 	const ONE_LINE = 79;
 	const PHONE = 37.5;
 	const settings = createToolSettings(!!hosting);
-	const { tool } = settings;
+	const { tool, fog: brush } = settings;
 	/** The scene this board is of. */
 	let shown = '';
 	const table = String(get(sessionId));
@@ -102,9 +103,14 @@
 	$effect(() => {
 		if ($tool) strip = '';
 	});
-	// On a phone the panel is under the board, and what is asked for on the board takes its place
+	// On a phone the panel is under the board, and the options that are asked for on the board, or come with a tool, take its place
 	$effect(() => {
-		if (strip && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
+		if ((strip || !['select', 'pan'].includes($tool)) && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
+	});
+	// The dice tray takes the foot of a narrow board, or gives it back: a board that is seen whole stays so
+	$effect(() => {
+		$diceTray;
+		tick().then(() => board?.refit());
 	});
 
 	/** Open a scene file: on this board when nothing is on it, else in a new scene, which the host sees first. */
@@ -233,7 +239,13 @@
 	<div class="on-board" bind:this={onBoard} {...attach(keysToBoard)}>
 		<div class="row" class:hosting bind:this={row}>
 			{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
-			<div class="notices" bind:this={notices}>{@render children?.(hidden, empty)}</div>
+			<div class="notices" bind:this={notices}>
+				{@render children?.(hidden, empty)}
+				<!-- With the brush in hand its options say so -->
+				{#if $brush.hidden && $tool !== 'fog' && $fog.length}
+					<BoardNote label="Fog of war" actions={[{ label: 'Show fog', onpress: () => ($brush.hidden = false) }]}>The fog is hidden on your screen.</BoardNote>
+				{/if}
+			</div>
 		</div>
 		<RollNotes />
 	</div>
@@ -252,7 +264,7 @@
 	{/if}
 	{#if board}
 		{@const { controls } = board}
-		<div class="corner plate" {...attach(keysToBoard)}>
+		<div class="corner plate" style:--tray={$diceTray ? `calc(${$diceTray}px + var(--dc-space-sm))` : '0px'} {...attach(keysToBoard)}>
 			{#if $isHost}<Steps {controls} />{/if}
 			<div role="group" aria-label="View">
 				<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
@@ -266,6 +278,7 @@
 
 <style>
 	.editor-container {
+		container: board / size;
 		position: relative;
 		min-width: 0;
 		min-height: 0;
@@ -287,8 +300,8 @@
 		inset-inline: 0;
 		/* Over the dice (DiceRoller.svelte): what they came to is said here */
 		z-index: 3;
-		container: board / inline-size;
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		/* Words over the board: what is drawn under them is not lost */
 		pointer-events: none;
 	}
@@ -310,6 +323,7 @@
 		align-items: flex-end;
 		> .notices {
 			justify-content: flex-start;
+			max-inline-size: calc(100% - 2 * var(--dc-space-sm));
 			margin-inline-start: auto;
 		}
 		&:has(> .notices > :global(*)) {
@@ -340,6 +354,7 @@
 		.row[class] > .notices {
 			align-self: stretch;
 			flex: 1 1 calc(100% - 2 * var(--dc-space-sm));
+			min-inline-size: 0;
 			margin-inline-start: var(--dc-space-sm);
 			gap: var(--dc-space-xs);
 			> :global(*) {
@@ -379,6 +394,28 @@
 	}
 	.corner > :global(div) {
 		display: flex;
+	}
+	/* The dice tray is as low, from the other side: where the board has no room for both beside each other the buttons go over it */
+	@container board (max-width: 41.4em) {
+		.corner {
+			inset-block-end: calc(var(--tray) + var(--dc-space-sm));
+		}
+	}
+	/* and where it is not high enough for that either they, and the tool's options, come back when the tray is put away */
+	@container board (max-width: 41.4em) and (max-height: 19.5em) {
+		:global(.in-session:has(.dice-tray:not([hidden]))) .corner {
+			display: none;
+		}
+	}
+	@container board (max-width: 41.4em) and (max-height: 42em) {
+		:global(.in-session:has(.dice-tray:not([hidden]) [aria-expanded='true'])) .corner {
+			display: none;
+		}
+	}
+	@container board ((max-width: 37.5em) and (max-height: 42em)) or (max-height: 24em) {
+		:global(.in-session:has(.dice-tray:not([hidden]))) .row > :global(.options) {
+			display: none;
+		}
 	}
 	/* Over a phone's keyboard what is left of the board is left clear */
 	@media (max-height: 30rem) {

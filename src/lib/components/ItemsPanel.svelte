@@ -2,7 +2,7 @@
 	// The handouts: what the host shows the players, a letter, a picture, a clue. The host has a row for each, which opens on what it
 	// holds and who sees it, and keeps the ones nobody sees yet as notes; a player reads those they were shown.
 	import { Button, Field } from '@dimm-city/ui';
-	import { Fold, Menu } from '@dimm-city/ui/game';
+	import { Chip, Fold, Menu } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
 	import { randomId } from '../id.js';
 	import { deleteItem, hideItem, isHost, items, itemsNew, panel, players, putItem, putPicture, ruleSet, showItem, updateItem } from './PortalStore.js';
@@ -134,7 +134,7 @@
 		const seats = seatsOf(item);
 		return seats.length ? `Shown to ${seats.map(nameOf).join(', ')}` : 'Only you see it';
 	};
-	/** Who may be shown an item, or have it hidden from them again: one press each. @param {any} item */
+	/** Who may be shown an item, or have it hidden from them again, one press each: everybody has a button of their own. @param {any} item */
 	const audienceOf = (item) => {
 		const everyone = item.audience === 'everyone';
 		const all = $players.map((p) => p.id);
@@ -142,10 +142,7 @@
 		/** @param {string[]} to */
 		const show = (to) => done(to.length ? showItem(item.id, to) : hideItem(item.id));
 		return [
-			everyone || seats.length
-				? { label: 'Hide from everyone', onselect: () => done(hideItem(item.id)) }
-				: { label: 'Show to everyone', onselect: () => done(showItem(item.id, 'everyone')) },
-			...(!everyone && seats.length ? [{ label: 'Show to everyone', onselect: () => done(showItem(item.id, 'everyone')) }] : []),
+			...(!everyone && seats.length ? [{ label: 'Hide from everyone', onselect: () => done(hideItem(item.id)) }] : []),
 			...$players.map((p) =>
 				seats.includes(p.id)
 					? { label: `Hide from ${p.name}`, onselect: () => show(seats.filter((id) => id !== p.id)) }
@@ -202,7 +199,9 @@
 								{@render content(parts)}
 								<div class="actions">
 									<WhilePlaying>
-										<NamedMenu text="Who sees it" label="Who sees it: {parts.title}" items={audienceOf(item)} />
+										{@const everyone = item.audience === 'everyone'}
+										<Button variant="outline" {...click(() => done(everyone ? hideItem(item.id) : showItem(item.id, 'everyone')))}>{everyone ? 'Hide from everyone' : 'Show to everyone'}</Button>
+										{#if $players.length}<NamedMenu text="Choose who" label="Choose who sees {parts.title}" items={audienceOf(item)} />{/if}
 										<span class="more"><Menu label={parts.title} items={actions(item)} /></span>
 									</WhilePlaying>
 								</div>
@@ -220,7 +219,7 @@
 				{@const parts = partsOf(item)}
 				{@const isNew = $itemsNew.includes(item.id)}
 				<li class="shown" data-item={item.id} data-new={isNew || undefined}>
-					<div><strong>{parts.title}</strong>{#if isNew}{' '}<small>New</small>{/if}</div>
+					<div class="title"><strong>{parts.title}</strong>{#if isNew}<Chip label="New" tone="info" />{/if}</div>
 					{@render content(parts)}
 				</li>
 			{/each}
@@ -260,6 +259,12 @@
 	.shown + .shown {
 		padding-block-start: var(--dc-space-md);
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--dc-space-xs) var(--dc-space-sm);
 	}
 	p {
 		white-space: pre-wrap;

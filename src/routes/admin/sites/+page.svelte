@@ -115,8 +115,10 @@
 <Dialog open={given} size="compact" title="Key for {issued?.name ?? ''}" onclose={() => (given = false)}>
 	<div class="fields">
 		<p role="status">Copy it now. You can’t see it again.</p>
-		<CopyField label="Site key" value={issued?.key ?? ''} action="Copy key" />
+		<CopyField label="Site key" value={issued?.key ?? ''} action="Copy key" main />
 	</div>
+	<!-- The dialog's own would be the brightest button, over the key that is to be copied -->
+	{#snippet footer()}<Button variant="outline" {...click(() => (given = false))}>Done</Button>{/snippet}
 </Dialog>
 
 <style>

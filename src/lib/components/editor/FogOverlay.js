@@ -2,7 +2,10 @@ import { CanvasRenderer, EditorEventType } from 'js-draw';
 import { fog } from '../PortalStore.js';
 import { hiddenAt } from './fogAt.js';
 
+/** What it is drawn with; a player's is given the colours of the void round the scene after that. */
 const COLOR = '#000';
+/** The void's two lights reach so far from their corners, in rem (Editor.svelte). */
+const LIGHT = [60, 36];
 /** What the host sees: the fog over the map, with the map showing through. */
 const HOST_OPACITY = '0.5';
 
@@ -141,6 +144,24 @@ export function addFogOverlay(editor, { translucent, own }) {
 		cached = ops;
 	}
 
+	/** What a player does not see is the void that is round the scene, in its colours (Editor.css). @param {number} w @param {number} h @param {number} dpr */
+	function paintVoid(w, h, dpr) {
+		const { color, borderBottomColor, borderTopColor } = getComputedStyle(layer);
+		const rem = dpr * parseFloat(getComputedStyle(document.documentElement).fontSize);
+		ctx.globalCompositeOperation = 'source-atop';
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, w, h);
+		for (const [x, y, light] of /** @type {[number, number, string][]} */ ([[0, h, borderBottomColor], [w, 0, borderTopColor]])) {
+			const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+			glow.addColorStop(0, light);
+			glow.addColorStop(0.7, 'transparent');
+			ctx.setTransform(LIGHT[0] * rem, 0, 0, LIGHT[1] * rem, x, y);
+			ctx.fillStyle = glow;
+			ctx.fillRect(-1, -1, 2, 2);
+		}
+	}
+
 	/** The viewport's canvas-to-screen matrix, in CSS pixels. */
 	function currentView() {
 		const m = editor.viewport.transform.toArray(); // row-major 3x3: screen = M * canvas
@@ -178,6 +199,7 @@ export function addFogOverlay(editor, { translucent, own }) {
 		}
 		prepare(ctx, new DOMMatrix().scale(dpr).multiply(view));
 		for (const op of pending) paintOp(ctx, op);
+		if (!translucent) paintVoid(w, h, dpr);
 		const token = own();
 		const at = token && /** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).getReach().middle;
 		if (!token || !at || !hiddenAt(ops, at.x, at.y)) return;
@@ -229,6 +251,8 @@ export function addFogOverlay(editor, { translucent, own }) {
 		draw();
 	});
 	observer?.observe(canvas);
+	const theme = matchMedia('(prefers-color-scheme: dark)');
+	theme.addEventListener('change', schedule);
 	return {
 		update: schedule,
 		remove() {
@@ -236,6 +260,7 @@ export function addFogOverlay(editor, { translucent, own }) {
 			clearTimeout(settleTimer);
 			unsubscribe();
 			observer?.disconnect();
+			theme.removeEventListener('change', schedule);
 			listeners.forEach((listener) => listener.remove());
 			layer.remove();
 		},

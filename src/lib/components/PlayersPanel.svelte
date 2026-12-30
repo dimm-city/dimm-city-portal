@@ -137,6 +137,7 @@
 		align-items: center;
 		column-gap: var(--dc-space-md);
 		min-height: 3.5rem;
+		padding-block: var(--dc-space-xs);
 	}
 	li + li {
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);

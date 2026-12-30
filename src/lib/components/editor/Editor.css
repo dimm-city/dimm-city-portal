@@ -22,6 +22,13 @@
     background: none;
 }
 
+/* The colours of the void round the scene, for the fog that hides it from a player (FogOverlay.js) */
+.portal-container .dc-fog-overlay {
+    color: var(--dc-surface-page);
+    border: 0 solid;
+    border-color: color-mix(in srgb, var(--dc-link) 10%, transparent) transparent color-mix(in srgb, var(--dc-accent-alt) 12%, transparent);
+}
+
 /* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges, and
    so does the library's backing line (data-dc-focus-backing, 1px further out than the marks) */
 .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {

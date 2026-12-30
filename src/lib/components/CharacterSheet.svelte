@@ -189,12 +189,6 @@
 				{change}
 			/>
 		</WhilePlaying>
-		{#if notice.text}
-			<div class="done">
-				<Notice tone="success" role="status">{notice.text}</Notice>
-				{#if notice.undo}<WhilePlaying><Button variant="outline" aria-label="Undo: {notice.text}" {...click(notice.undo)}>Undo</Button></WhilePlaying>{/if}
-			</div>
-		{/if}
 	</div>
 	{#if target.shownToTable}<small role="status">Shown to the table as it was at {timeOf(target.shownToTable)}.</small>{/if}
 	{#if target.shown}<small>Shown by {target.shown.by} at {timeOf(target.shown.at)}.</small>{/if}
@@ -278,6 +272,13 @@
 			</div>
 		</SheetPart>
 	{/if}
+
+	{#if notice.text}
+		<div class="done">
+			<Notice tone="success" role="status">{notice.text}</Notice>
+			{#if notice.undo}<WhilePlaying><Button variant="outline" aria-label="Undo: {notice.text}" {...click(notice.undo)}>Undo</Button></WhilePlaying>{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -316,14 +317,19 @@
 			background: Canvas;
 		}
 	}
-	/* What was done, and Undo beside it */
+	/* What was done, and Undo beside it: at the foot, so that nothing moves from under the pointer */
 	.done {
+		position: sticky;
+		inset-block-end: calc(-1 * var(--dc-space-md));
+		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--dc-space-sm);
-		margin-block-start: var(--dc-space-xs);
+		padding-block: var(--dc-space-sm);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+		background: var(--portal-panel);
 	}
 	ul {
 		display: grid;

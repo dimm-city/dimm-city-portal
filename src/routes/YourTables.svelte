@@ -150,6 +150,10 @@
 			}
 		}
 	}
+	/* The library's inset on a phone is as deep as the frame's notch: a name would touch it */
+	.cards :global(.dcg-game-card__body) {
+		padding: var(--dc-space-lg);
+	}
 	/* The filled button is a little higher than an outline: the line under the buttons is the same in every card of a row */
 	.cards :global(.dcg-game-card__actions) {
 		align-self: stretch;

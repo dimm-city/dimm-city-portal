@@ -13,7 +13,6 @@ import {
 	TextTool,
 	Vec2,
 	isRestylableComponent,
-	makeArrowBuilder,
 	makeFreehandLineBuilder,
 	makeLineBuilder,
 	makeOutlinedCircleBuilder,
@@ -25,6 +24,7 @@ import { on } from 'svelte/events';
 import { changeFog, editor as tableEditor, fog as fogOnBoard, ownZ } from '../PortalStore.js';
 import { showError } from '../StoreUtils.js';
 import { raised, toBack, toFront, tokensOf } from './layers.js';
+import { makeArrowBuilder } from './arrow.js';
 import { createMapControls } from './map.js';
 import { isMap, isToken, seatOfToken, tokenName } from './SafeImageComponent.js';
 import { NO_PICTURE, select as selectThings } from './tokens.js';
@@ -103,6 +103,23 @@ const AMONG = 1 / 3;
 const BESIDE = 24;
 
 /** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'|'box'} ToolName */
+
+/** The host's tools in the bar, in groups: move about, draw on the board, hide parts of it and show the way. The keys 1 to 7 take them up. @type {{ name: ToolName, label: string, icon: string }[][]} */
+export const TOOLS = [
+	[
+		{ name: 'select', label: 'Select', icon: 'cursor' },
+		{ name: 'pan', label: 'Pan', icon: 'arrows-move' }
+	],
+	[
+		{ name: 'pen', label: 'Pen', icon: 'pencil' },
+		{ name: 'eraser', label: 'Eraser', icon: 'eraser' },
+		{ name: 'text', label: 'Text', icon: 'type' }
+	],
+	[
+		{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
+		{ name: 'point', label: 'Point and measure', icon: '' }
+	]
+];
 
 /**
  * The tool in hand and how each one is set. Made once for the time at the table: a board that is built again (another scene, a

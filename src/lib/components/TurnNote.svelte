@@ -35,8 +35,8 @@
 	small {
 		margin-inline-start: var(--dc-space-sm);
 	}
-	/* On a phone what comes next is under whose turn it is, each on one line */
-	@container portal (max-width: 37.5em) {
+	/* On a narrow board what comes next is under whose turn it is, each on one line */
+	@container board (max-width: 37.5em) {
 		strong,
 		small {
 			display: block;
