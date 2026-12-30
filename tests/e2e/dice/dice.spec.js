@@ -9,6 +9,7 @@ import {
 	expectSameCanvas,
 	inApp,
 	joinSession,
+	joinWithoutToken,
 	openPanel,
 	recordDiceButtons,
 	state,
@@ -147,7 +148,7 @@ test('a stroke drawn while dice are on screen is drawn, kept and seen by the oth
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game', 'dimm-city');
 	const ari = await participant('ari');
-	await joinSession(ari, app.url, id, 'Ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
 
 	// A real roll: the layer is on screen above the canvas, and it takes no pointer input.
 	await host.evaluate(() => {
@@ -690,17 +691,15 @@ test('the dice stay on the board to be read beside the result, then go; a press 
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const dice = host.locator('.dice-container.on-board');
 	const rolled = async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length;
-	const roll = async () => {
-		await openPanel(host, 'dice');
-		await host.getByRole('button', { name: '1d20', exact: true }).click();
-	};
+	const roll = () => host.getByRole('button', { name: '1d20', exact: true }).click();
+	await openPanel(host, 'dice');
 	await roll();
 	await expect(dice).toHaveCount(1, { timeout: 15_000 });
 	await expect.poll(rolled, { timeout: 45_000 }).toBe(1);
 	await expect(dice).toHaveCount(1);
 	await expect(dice).toHaveCount(0, { timeout: 8_000 });
 
-	// Escape while they roll: the dice go and the result is there long before they would have settled
+	// The panel is still open for the next roll. Escape while they roll: the dice go and the result is there long before they would have settled
 	await roll();
 	await expect(dice).toHaveCount(1, { timeout: 15_000 });
 	await host.keyboard.press('Escape');

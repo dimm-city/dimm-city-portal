@@ -258,7 +258,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		await host.getByLabel('Your Name').fill('Dana');
 		await host.getByLabel('Table Name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create table' }).click();
-		await host.getByRole('button', { name: 'Copy invite link' }).click();
+		await host.getByRole('button', { name: 'Invite', exact: true }).click();
 		const dialog = host.getByRole('dialog', { name: 'Invite your friends' });
 		await dialog.getByRole('button', { name: 'Use a quick link' }).click();
 		await dialog.getByRole('button', { name: 'Copy invite link' }).click();
@@ -278,7 +278,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		await expect(stranger.getByRole('heading', { name: 'You need an invite link' })).toBeVisible();
 		await expect(stranger.getByRole('button', { name: 'Create table' })).toBeHidden();
 		await stranger.goto(`${door}/settings`);
-		await expect(stranger.getByRole('heading', { name: 'Sign-in', exact: true })).toBeVisible();
+		await expect(stranger.getByRole('heading', { name: 'Not from here' })).toBeVisible();
 		await expect(stranger.getByText('Playing online')).toHaveCount(0);
 		const socket = connectClient(door, { path: '/portal-hub', forceNew: true, transports: ['websocket'] });
 		const said = await new Promise((resolve) => {
