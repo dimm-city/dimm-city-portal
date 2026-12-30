@@ -25,8 +25,11 @@ const FINGER = 44;
 const MIN_PLACED_SIDE = 24;
 /** How long to wait for a token the hub says exists to show up on the canvas (a replay may still be running). */
 const TOKEN_WAIT_MS = 2500;
-/** How many spots along the top of the board a token placed on joining tries before it stands on another. */
-const MAX_SPOTS = 10;
+/** How many spots at the top of the board a token placed on joining tries before it stands on another, and how many are in a row on a board with no edge. */
+const MAX_SPOTS = 40;
+const ROW = 10;
+/** On a map whose squares are not set, so many of the first token go along its shorter side. */
+const ALONG = 16;
 /** Where a token the player places is tried, in steps of a little over its own size from the middle of their view, the nearest first. */
 const STEPS = [0, 1, -1, 2, -2, 3, -3];
 const SPOTS = STEPS.flatMap((y) => STEPS.map((x) => ({ x: x * 1.15, y: y * 1.15 }))).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
@@ -227,17 +230,19 @@ const mapOn = (editor) => mapOf(editor.image.getAllComponents());
 
 /**
  * How much a token is scaled when placed: to a square of the map; where the map has none, as large as the others on the board,
- * whatever the zoom each person sees it at, and the first one a tenth of the view's shorter side, no smaller than a finger. Never
- * under MIN_PLACED_SIDE there.
+ * whatever the zoom each person sees it at. The first one goes by the map, else by the view: a tenth of its shorter side, no smaller than a
+ * finger. Never under MIN_PLACED_SIDE there.
  * @param {import('js-draw').Editor} editor @param {SafeImageComponent} comp
  */
 function scaleOf(editor, comp) {
 	const bbox = comp.getPictureBBox();
-	const square = squareSide(mapOn(editor));
+	const map = mapOn(editor);
+	const square = squareSide(map);
 	if (square) return square / Math.max(bbox.width, bbox.height);
 	const visible = editor.viewport.visibleRect;
 	const others = tokensOn(editor).map((token) => Math.max(token.getPictureBBox().width, token.getPictureBBox().height));
-	const wanted = others.length ? Math.min(...others) : Math.max(Math.min(visible.width, visible.height) / 10, FINGER / editor.viewport.getScaleFactor());
+	const first = map ? map.getBBox().minDimension / ALONG : Math.max(Math.min(visible.width, visible.height) / 10, FINGER / editor.viewport.getScaleFactor());
+	const wanted = others.length ? Math.min(...others) : first;
 	const longest = Math.max(bbox.width, bbox.height);
 	const shortest = Math.max(1, Math.min(bbox.width, bbox.height));
 	const scale = wanted > 0 && longest > 0 ? wanted / longest : 1;
@@ -251,12 +256,12 @@ function scaleOf(editor, comp) {
  */
 function freeSpot(editor, view, comp, scale = scaleOf(editor, comp), around = view.middle()) {
 	const others = tokensOn(editor).map((token) => token.getRoom());
-	const own = comp.getRoom();
 	const { middle } = comp.getReach();
 	const at = Mat33.translation(around.minus(middle)).rightMul(Mat33.scaling2D(scale, middle));
+	const { w, h } = comp.getRoom(at);
 	const spots = SPOTS.map((s) => {
-		const there = toSquares(mapOn(editor), comp, Mat33.translation(Vec2.of(s.x * own.w * scale, s.y * own.h * scale)).rightMul(at));
-		return { at: there.transformVec2(middle), room: own.transformedBoundingBox(there) };
+		const there = toSquares(mapOn(editor), comp, Mat33.translation(Vec2.of(s.x * w, s.y * h)).rightMul(at));
+		return { at: there.transformVec2(middle), room: comp.getRoom(there) };
 	}).filter(({ room }) => !others.some((box) => box.intersects(room)));
 	return (spots.find(({ room }) => view.clear(room)) ?? spots[0])?.at ?? around;
 }
@@ -441,8 +446,8 @@ export class TokenController {
 	}
 
 	/**
-	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot along the top of the
-	 * board's contents, from its left edge, unless the seat has one already. Where fog hides those, it stands in what the host has
+	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot of the rows from the board's
+	 * upper left, which end where the map does, unless the seat has one already. Where fog hides those, it stands in what the host has
 	 * revealed, the latest first: a player sees the token they are given.
 	 * @param {import('js-draw').Rect2} board - the map's squares; what the board holds where it has no map
 	 */
@@ -452,14 +457,15 @@ export class TokenController {
 		try {
 			const comp = await this.#makeComponent();
 			if (!comp || this.getToken()) return;
-			const others = tokensOn(this.editor).map((token) => token.getBBox());
-			const scale = scaleOf(this.editor, comp);
-			// Room for a name between one and the next, and the row itself along the edge
-			const [apart, down] = [comp.getBBox().width * scale, (comp.getPictureBBox().height * scale) / 2];
+			const side = comp.getPictureBBox().maxDimension * scaleOf(this.editor, comp);
+			const others = tokensOn(this.editor).map((token) => token.getPictureBBox().grownBy(side / 2));
+			// Room for a name beside each and under it
+			const [row, rows] = mapOn(this.editor) ? [(board.w / side + 1) / 3, board.h / side / 2].map((n) => Math.max(1, Math.floor(n))) : [ROW, MAX_SPOTS / ROW];
+			const spots = Math.min(MAX_SPOTS, row * rows);
 			const ops = get(fog);
 			// Everyone at the table is asked at once when a scene comes: each starts from the spot that is their place in the list of players
 			const place = Math.max(0, get(players).findIndex((p) => p.id === get(player).id));
-			const along = Array.from({ length: MAX_SPOTS }, (_, i) => board.topLeft.plus(Vec2.of(apart * (0.5 + ((place + i) % MAX_SPOTS) * 1.25), down)));
+			const along = Array.from({ length: spots }, (_, i) => (place + i) % spots).map((spot) => board.topLeft.plus(Vec2.of(1.5 + (spot % row) * 3, 0.5 + Math.floor(spot / row) * 2).times(side)));
 			const revealed = ops.filter((op) => op.op === 'erase').reverse().flatMap((op) => op.points.map((/** @type {[number, number]} */ [x, y]) => Vec2.of(x, y)));
 			const free = [...along, ...revealed].filter((spot) => !others.some((box) => box.containsPoint(spot)));
 			const at = free.find((spot) => !hiddenAt(ops, spot.x, spot.y)) ?? free[0] ?? along[0];

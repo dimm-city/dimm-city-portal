@@ -21,13 +21,13 @@ export class PickTool extends BaseTool {
 	 *   things: () => import('js-draw').AbstractComponent[], map: () => import('./SafeImageComponent.js').SafeImageComponent | null,
 	 *   keeps?: (event: import('js-draw').KeyPressEvent) => boolean, released?: (event: import('js-draw').KeyUpEvent) => boolean,
 	 *   copied?: (event: import('js-draw').CopyEvent) => boolean, pasted?: (event: import('js-draw').PasteEvent) => boolean,
-	 *   otherwise?: import('js-draw').BaseTool
+	 *   putDown: () => void, otherwise?: import('js-draw').BaseTool
 	 * }} options
 	 *   `things`: what can be picked up, the lowest first; `map`: the scene's; `keeps`: a key that js-draw is not to have; `released`: does
 	 *   what the table has in place of js-draw's own for a key that is let go, and says whether it did; `copied` and `pasted`: the same for
-	 *   what goes to the clipboard and comes from it; `otherwise`: the tool for a press on anything else, for a player, who needs no tool in hand to move their token. Without it a thing is picked up only with the selection tool in hand.
+	 *   what goes to the clipboard and comes from it; `putDown`: Escape with nothing selected; `otherwise`: the tool for a press on anything else, for a player, who needs no tool in hand to move their token. Without it a thing is picked up only with the selection tool in hand.
 	 */
-	constructor(editor, { things, map, keeps = () => false, released = () => false, copied = () => false, pasted = () => false, otherwise }) {
+	constructor(editor, { things, map, keeps = () => false, released = () => false, copied = () => false, pasted = () => false, putDown, otherwise }) {
 		super(editor.notifier, 'Pick up');
 		this.editor = editor;
 		this.things = things;
@@ -36,6 +36,7 @@ export class PickTool extends BaseTool {
 		this.released = released;
 		this.onCopy = copied;
 		this.onPaste = pasted;
+		this.putDown = putDown;
 		this.otherwise = otherwise;
 	}
 
@@ -45,11 +46,12 @@ export class PickTool extends BaseTool {
 		return this.keeps(event) || this.#letGo(event) || this.#step(event);
 	}
 
-	/** Escape lets go of what is selected. @param {import('js-draw').KeyPressEvent} event */
+	/** Escape lets go of what is selected, or else of the tool in hand. @param {import('js-draw').KeyPressEvent} event */
 	#letGo({ key }) {
+		if (key !== 'Escape') return false;
 		const select = this.editor.toolController.getMatchingTools(SelectionTool)[0];
-		if (key !== 'Escape' || !select?.getSelection()) return false;
-		select.clearSelection();
+		if (select?.getSelection()) select.clearSelection();
+		else this.putDown();
 		return true;
 	}
 

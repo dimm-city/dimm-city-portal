@@ -27,12 +27,14 @@
 
 <style>
 	.note {
+		/* As high with a button as without */
+		--act: 2.25rem;
 		position: relative;
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
-		gap: var(--dc-space-xs) var(--dc-space-md);
+		gap: var(--dc-space-md);
+		min-block-size: calc(var(--act) + 2 * var(--dc-space-xs));
 		font: var(--dc-type-body);
 		pointer-events: auto;
 	}
@@ -54,18 +56,19 @@
 		padding-inline-end: var(--dc-space-sm);
 	}
 	p {
+		min-inline-size: 0;
 		overflow-wrap: anywhere;
 	}
 	.note div {
 		display: flex;
-		flex-wrap: wrap;
+		flex: none;
 	}
 	.act {
 		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
 		position: relative;
 		display: grid;
 		place-items: center;
-		min-block-size: 2.25rem;
+		min-block-size: var(--act);
 		padding-inline: var(--dc-space-md);
 		color: var(--dc-link);
 		font: var(--dcg-type-tab);
@@ -77,15 +80,20 @@
 		background: var(--dc-accent);
 		color: var(--dc-text-on-accent);
 	}
-	/* What is said and what can be done about it share the line of a phone */
+	/* What is said and what can be done about it share the line of a phone, each at its end */
 	@container portal (max-width: 37.5em) {
+		.note {
+			justify-content: space-between;
+			gap: var(--dc-space-sm);
+			font: var(--dc-type-small);
+		}
 		.act {
 			padding-inline: var(--dc-space-sm);
 		}
 	}
 	@media (pointer: coarse) {
-		.act {
-			min-block-size: var(--dc-target-min);
+		.note {
+			--act: var(--dc-target-min);
 		}
 	}
 	@media (hover: hover) {

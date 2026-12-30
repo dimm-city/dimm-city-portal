@@ -313,6 +313,19 @@
 			color: var(--dc-text-strong);
 		}
 	}
+	/* A player's token, and beside it what can be done with it, one under another on a phone */
+	@container board (max-width: 37.5em) {
+		.players.closable {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr);
+			justify-items: start;
+			> img {
+				grid-row: 1 / span 3;
+				align-self: start;
+				margin-block-start: calc((var(--bar-button) - 2.25rem) / 2);
+			}
+		}
+	}
 	/* The cross stays in the corner, however many rows there are */
 	.options.closable {
 		padding-inline-end: calc(var(--bar-button) + var(--dc-space-sm));

@@ -33,7 +33,7 @@
 		],
 		[
 			{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
-			{ name: 'point', label: 'Point and measure', icon: 'rulers' }
+			{ name: 'point', label: 'Point and measure', icon: '' }
 		]
 	];
 
@@ -44,6 +44,11 @@
 	}
 </script>
 
+<!-- The sprite's ruler is a solid block among outlines -->
+{#snippet ruler()}
+	<svg viewBox="0 0 16 16" width="1.25em" height="1.25em" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 11 11 1.5 14.5 5 5 14.5ZM3.9 8.6l1.6 1.6M6.25 6.25l2.2 2.2M8.6 3.9l1.6 1.6" /></svg>
+{/snippet}
+
 <div class="bar" data-dc-focus-bar>
 	<div class="start">
 		{#if $isHost}<ScenePicker {board} {openSceneFile} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
@@ -53,7 +58,7 @@
 			{#each TOOLS as group, i (i)}
 				<div>
 					{#each group as { name, label, icon } (name)}
-						<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+						<BarButton name={label} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
 					{/each}
 				</div>
 			{/each}
@@ -66,7 +71,7 @@
 	<div class="end">
 		{#if !$isHost}
 			<div {...attach(keysToBoard)}>
-				<BarButton name="Point and measure" icon="rulers" pressed={$tool === 'point'} disabled={$playStopped} onclick={() => choose($tool === 'point' ? 'pan' : 'point')} />
+				<BarButton name="Point and measure" children={ruler} pressed={$tool === 'point'} disabled={$playStopped} onclick={() => choose($tool === 'point' ? 'pan' : 'point')} />
 			</div>
 		{/if}
 		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
@@ -102,6 +107,7 @@
 	}
 	.start {
 		min-width: 0;
+		padding-inline-end: var(--dc-space-sm);
 	}
 	strong {
 		display: block;

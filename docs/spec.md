@@ -607,7 +607,7 @@ loop forever.
   seat adds is accepted. The join payload says `tokenWanted: true`, at every join and reconnect until a token is placed, and
   `sceneChanged` and `sceneLoaded` tell the seats seated then. The page then places the token itself once its canvas has caught up and there
   is something on the board, with the same placement as Player token (`TokenController.placeOnScene`): from the top left of the map's
-  squares, or of the board's contents where it has no map, at the first spot along the top that no other token stands on. Its picture is the person's chosen or configured token,
+  squares, or of the board's contents where it has no map, at the first spot, in rows from its upper left, that no other token stands on. Its picture is the person's chosen or configured token,
   else the core's neutral token. The host moves or removes it as any token; a removed one is not asked for again on that showing. An empty
   board has no tokens: they come with the first thing the host puts on it. A scene shown again has the tokens that stood on it.
 - A compaction never forgets or changes an entry (not for an erased element, not for a player who
@@ -1299,7 +1299,8 @@ Code: `src/lib/server/accounts/`.
   store, so an embedding site passes its user in.
 - `assetsBase` (default `''`) is put in front of every asset path the library uses (`/assets/...`,
   `/dice/...`): the icon sprite, the token placeholder, the dice textures and
-  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). The fonts do not use it: they are the library's (`@dimm-city/ui/fonts.css`, imported by `Portal.svelte` and by the standalone layout), and the bundler serves them from the package. The sprite is used with
+  sounds. `connectPortal` sets it (`assets.js`: `setAssetsBase`, `assetUrl`). The fonts do not use it: they are the library's (`@dimm-city/ui/fonts.css`, imported by `Portal.svelte` and by the standalone layout), and the bundler serves them from the package; the standalone app's pages
+  have those of their first words fetched with them (`src/hooks.server.js`). The sprite is used with
   an SVG `<use>` and so has to be on the page's own origin.
 - `Portal.svelte` renders everything the client needs: the session form or the editor, the 3D dice
   roller (bound to the `roller` store) and the toast container. It imports its own stylesheet.
@@ -1484,7 +1485,7 @@ Code: `src/lib/server/accounts/`.
 - A text being edited: js-draw takes the text off the canvas while its input is open. Escape on an input that was
   emptied cancels the edit and js-draw puts the text back (on an input that still has text, Escape commits it,
   as js-draw does). When the edit ends with the input empty by any other way
-  (focus lost, a click elsewhere, Enter) the removal is shared like any command, one microtask after
+  (focus lost, a click elsewhere) the removal is shared like any command, one microtask after
   a blur so that Escape, which blurs the input first, can cancel it. The canvas is not quiet until it
   has been shared or undone.
 - There are no ack timeouts. A large map on a slow uplink took longer than any reasonable timeout
@@ -1596,13 +1597,15 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `New chat message from NAME. N unread.` into it (N is the count the button names; NAME is set as text, never
   markup). Opening the panel (or forgetting the session) empties it. Nothing is announced while the panel is
   open (its list is a `role="log"`), nor for the page's own messages, nor for the history of a join or rejoin.
-- The panel shows each message as the sender's name, the time and the text, a private one with who it is for, and each note as one small line. New lines come into view at the end of the list, unless the reader
-  has gone back in it: then it stays where they read. The
+- The panel shows each message as the sender's name, the time and the text, a private one with who it is for, and each note as one small line. What one person goes on to say to the
+  same people within five minutes stands under their name, a private word in the same frame. Three or more changes one person makes on end to one character's sheet are one line but for the last ("Vex Marrow: 5 earlier changes"), which opens them.
+  New lines come into view at the end of the list, unless the reader
+  has gone back in it: then it stays where they read, and New messages, over the box, takes them to the end. The
   text is rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML; the `http` and `https` addresses in it are links that
   open in a new tab (`links.js`). A message the seat may delete (4.9) has a button for it, which asks first.
 - To (everyone, or one person) stands over the box, and stays as it was set until it is changed or that person goes.
 - The text box is named "Message" and says in itself who reads it ("Message to everyone"), allows 500 characters (it says how many are left from 100 down), and Enter or the Send
-  button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
+  button sends; Shift and Enter goes to the next line, and the box grows with what is written, up to five lines. After sending, the box is empty and keeps the focus. Opening the panel focuses the
   box; Escape or the close button closes it and the focus goes back to the button that opened it (on a phone, the tab).
   The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
 - While the connection is down (`connectionStatus` is not `connected`) the box and the Send
@@ -1618,12 +1621,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
 - **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, in groups with a line between them, the one in hand marked in magenta as every open panel is; Add a token and Add a picture
   do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
-  colour, the eraser's width, the text's size and colour (a press elsewhere on the board ends the text and does no more, and it stays where it was written: `textBox.js`), the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
-  map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross or Escape. The number keys choose the tools as js-draw has them, and the bar keeps in step; they, Delete, Undo and Redo work too
+  colour, the eraser's width, the text's size and colour (Enter goes to its next line; a press elsewhere on the board, or Escape, ends the text and does no more, and it stays where it was written: `textBox.js`), the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
+  map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross or Escape. Escape lets go of what is selected, and with nothing selected puts any other tool down for Select (Pan, for a player). The number keys choose the tools as js-draw has them, and the bar keeps in step; they, Escape, Delete, Undo and Redo work too
   while the focus is on nothing or on a button or a panel, but not in a field, a menu or a dialog. A thing is picked up
   where it is pressed (`PickTool.js`).
 - **The pointer** (`pointer.js`) says which tool is in hand: a hand for Pan, closed while it holds the board; a text cursor for Text; a cross for the pen, pointing and the box round a map's squares; with Select an arrow, over a thing that can be
-  moved the move cursor, and on the frame's handles those for sizing and turning. The eraser and the fog brush have an outline round the cross as large as what they take at the present zoom, square for the eraser, as js-draw's is, and round for the brush; a finger has none. While play stands still only the hand is left.
+  moved the move cursor, and on the frame's handles those for sizing and turning (that one stands over the frame, so that a small token is seen whole). The frame, its handles and the box that is dragged round things are in the accent with an edge in the page's colour, so that they are seen on any map. The eraser and the fog brush have an outline round the cross as large as what they take at the present zoom, square for the eraser, as js-draw's is, and round for the brush; a finger has none. While play stands still only the hand is left.
 - **Pointing and measuring** (`PointTool.js`, `PointOverlay.js`). With the tool in hand, a press points at a place and a drag measures from the middle of one square of
   the map to the middle of another, straight, in squares; on a board with no map the squares are the grid's, and on a map with none a line has no number. While the
   pointer is down only this page shows it; when it is lifted it is shown here and, with the name of who did it, on every other page at the scene for four seconds
@@ -1643,7 +1646,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **Undo** (`keptHistory.js`). The host's last 50 steps on a scene can be undone after they opened another scene and came back, or reloaded the page: they are written to the
   browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. What an undo takes off the board is not selected any more. A canvas that had to be rebuilt (5.3) starts with none.
 - **Turn order** (`TurnOrder.svelte`, `TurnNote.svelte`; 4.9.1). The host starts one in the Players panel, with every player's characters, or the player who has none, in it; writes what each rolled, which puts the highest
-  first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("Your turn" to the player whose it is, on a plate in the colour of what is current), and has the host's First turn and Next turn.
+  first; adds anyone else by name; and can take one out, make it their turn, or end the order (asked first). While there is one it stands first in the panel, over who is at the table. The board says to everybody which round it is, whose turn and who is next ("Your turn" to the player whose it is, on a plate in the colour of what is current), and has the host's First turn and Next turn. What the table says there (this, a scene that only the host sees, a paused table) has one place, whatever tool is in hand: for the host the end of the options' line, or the line over them where
+  the board is too narrow for both; for a player the middle; on a phone a line from edge to edge. A board that is seen whole stays so as they come and go.
 - **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause table, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
   player's has Leave table. Leaving asks nothing: the seat is kept. Manage table is
   there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
@@ -1653,9 +1657,9 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
   for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options on the board are put away there while a panel is open, and what is asked for on the board closes the panel. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
-- **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet) are asked
+- **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet, end the turn order) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
-  `window.confirm`. Its title is the question ("Delete handout?"), its message what follows from a yes, and its two buttons are Cancel and the yes by its name
+  `window.confirm`. Its title is the question ("Delete handout?"), its message what follows from a yes (a player who is removed: which characters are deleted with them), and its two buttons are Cancel and the yes by its name
   (Delete handout). Yes is the last button only, in the danger colour unless it can be undone; the first button (Cancel, the quiet outline with the back mark), Escape, a
   click on the backdrop and the close button ("Close") are no. Focus is on Cancel when it opens (the library's ConfirmDialog) and returns to where it
   was when it closes. One question is shown at a time; later ones wait and are shown in the order asked. When the page leaves
@@ -1685,9 +1689,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. The letters of a plain one follow its name. Copy, cut and paste work on tokens, pictures and drawings alike, on this scene and the table's others, and what is pasted is as large as what was copied. Tokens stay above everything else on the board.
 - Two people who drag the same token: the first to put it down moves it, and the other's drag is let go (`giveWay`, `layers.js`), as it is when somebody deletes what is being dragged.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
-  picture are told apart. The name belongs to the token (an image labelled `Token: …`, `SafeImageComponent.js`; the box of one takes in the room for its name, the same at every zoom), so it moves and
-  scales with it, but it stays level under the picture when that is turned. The names are drawn with js-draw's text rendering, over every token, in the library's name type on its panel surface (`.portal-token-label`, Editor.css), a third as high as
-  the token and never under 12px on anybody's screen. A name is cut with an ellipsis when it is wider than two and a half tokens, but for the number of one of several (Go… 2). Tokens side by side share the room between
+  picture are told apart. The name belongs to the token (an image labelled `Token: …`, `SafeImageComponent.js`), so it moves with it, but it stays level under the picture when that is turned, and under the frame when it is selected. The names are drawn with js-draw's text rendering, over every token, in the library's name type on its panel surface (`.portal-token-label`, Editor.css), 13px high at every zoom and on everybody's screen. A name is cut with an ellipsis after some twenty letters, but for the number of one of several (Go… 2). Tokens side by side share the room between
   them, and one right under another has the name between the two. Where the tokens are so small or so close that a name would lie over another or over a token's face it is left out, but never that of the seat's own token or of one that is selected, which are there in full.
   A token that fog hides from a player has no name on their screen, and none gives way to it. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
@@ -1860,7 +1862,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
   `limits.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
-  run-time assets from where they are: `static/dice` and `static/assets/bootstrap-icons.svg`;
+  run-time assets from where they are: `static/dice` and `static/assets/bootstrap-icons.svg` (`server.js` lets the browser keep both for a day, so that an icon first shown while the
+  connection is down is there);
   files only the standalone page uses (the banner images) stay out.
   `npm pack` gives a tarball that installs; the embedding site copies the assets (see
   `docs/configuration.md`). The tarball is attached to each GitHub Release (README, "Releasing"); the package is not on npm.

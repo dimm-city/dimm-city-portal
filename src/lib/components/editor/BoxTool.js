@@ -3,19 +3,35 @@ import { BaseTool, Rect2 } from 'js-draw';
 /** A box with a side under this, in pixels on the screen, was a press and no box. */
 const LEAST = 12;
 
+/** The frame that is seen while a box is dragged over the board. @param {import('js-draw').Editor} editor */
+export function boxFrame(editor) {
+	const frame = document.createElement('div');
+	frame.className = 'portal-box';
+	return {
+		/** @param {Rect2} box - on the board */
+		show(box) {
+			const { x, y, w, h } = box.transformedBoundingBox(editor.viewport.canvasToScreenTransform);
+			Object.assign(frame.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+			if (!frame.isConnected) editor.getRootElement().querySelector('canvas.dryInkCanvas')?.parentElement?.append(frame);
+		},
+		hide: () => frame.remove()
+	};
+}
+
 /** Lets the host drag one box on the board, and leaves nothing on it: `ask` is answered with it. */
 export class BoxTool extends BaseTool {
 	/** @type {((box: Rect2 | null) => void) | null} */
 	#answer = null;
 	/** Where the pointer went down; null while it is up. @type {import('js-draw').Point2 | null} */
 	#from = null;
-	#frame = document.createElement('div');
+	/** @type {ReturnType<typeof boxFrame> | undefined} */
+	#frame;
 
 	/** @param {import('js-draw').Editor} editor */
 	constructor(editor) {
 		super(editor.notifier, 'Box');
 		this.editor = editor;
-		this.#frame.className = 'portal-box';
+		this.#frame = boxFrame(editor);
 	}
 
 	/** The box the host drags next; none when they take up another tool instead. @returns {Promise<Rect2 | null>} */
@@ -41,16 +57,13 @@ export class BoxTool extends BaseTool {
 	onPointerDown({ current, allPointers }) {
 		if (allPointers.length !== 1) return false;
 		this.#from = current.canvasPos;
-		this.editor.getRootElement().querySelector('canvas.dryInkCanvas')?.parentElement?.append(this.#frame);
 		this.onPointerMove({ current });
 		return true;
 	}
 
 	/** @param {{ current: import('js-draw').Pointer }} event */
 	onPointerMove({ current }) {
-		if (!this.#from) return;
-		const { topLeft, size } = Rect2.fromCorners(this.editor.viewport.canvasToScreen(this.#from), current.screenPos);
-		Object.assign(this.#frame.style, { left: `${topLeft.x}px`, top: `${topLeft.y}px`, width: `${size.x}px`, height: `${size.y}px` });
+		if (this.#from) this.#frame?.show(Rect2.fromCorners(this.#from, current.canvasPos));
 	}
 
 	/** @param {import('js-draw').PointerUpEvt} event */
@@ -63,6 +76,6 @@ export class BoxTool extends BaseTool {
 
 	onGestureCancel() {
 		this.#from = null;
-		this.#frame?.remove();
+		this.#frame?.hide();
 	}
 }

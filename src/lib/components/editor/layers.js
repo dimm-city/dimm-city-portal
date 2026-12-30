@@ -1,16 +1,14 @@
 // What lies on what at a table: the map under everything, the tokens over everything, and in between the pictures, drawings and texts
 // in the order they came. js-draw knows only that order, and brings what is moved to the top of it: here a thing that is moved stays
 // where it is in it, and what is put on the board goes under the tokens.
-import { Mat33, Rect2, SelectionTool, Viewport, uniteCommands } from 'js-draw';
+import { Mat33, Rect2, SelectionTool, Vec2, Viewport, uniteCommands } from 'js-draw';
 import { ownZ } from '../PortalStore.js';
-import { isMap, isToken } from './SafeImageComponent.js';
+import { boxFrame } from './BoxTool.js';
+import { frameRoom, isMap, isToken } from './SafeImageComponent.js';
 import { squareSide, squaresOf, toSquares } from './squares.js';
 
 /** @typedef {import('js-draw').AbstractComponent} Component */
 /** @typedef {import('./SafeImageComponent.js').SafeImageComponent} SafeImageComponent */
-
-/** Under this side, in pixels on the screen, a frame's handles would lie over what it is round: half of it is a handle's room. */
-const SMALL = 40;
 
 /** @param {Component[]} contents - what is on the board */
 export const tokensOf = (contents) => /** @type {SafeImageComponent[]} */ (contents.filter(isToken));
@@ -51,6 +49,8 @@ export function keepTokensOnTop(editor) {
 	};
 }
 
+/** How far over the frame the middle of the handle stands that turns what is selected, in pixels on the screen. */
+const HANDLE_OVER = 14;
 /** Whether what is selected is in the hand: moved, turned or sized, and not put down yet. @param {any} selection */
 const inHand = (selection) => !!selection && (selection.backgroundDragging || !!selection.activeHandle);
 
@@ -105,8 +105,8 @@ export function tableSelections(editor, { contents, handles }) {
 		const overAll = selection.getDeltaZIndexToMoveSelectionToTop.bind(selection);
 		selection.getDeltaZIndexToMoveSelectionToTop = () => {
 			const things = selection.getSelectedObjects();
-			// A token that is moved under a drawing made since goes over it
-			const under = things.every(isToken) && editor.image.getComponentsIntersecting(selection.region).some((comp) => !isToken(comp) && comp.getZIndex() > things[0].getZIndex());
+			// A token that is moved under another, or under a drawing made since, goes over it
+			const under = things.every(isToken) && editor.image.getComponentsIntersecting(selection.region).some((comp) => !things.includes(comp) && comp.getZIndex() > things[0].getZIndex());
 			return under ? overAll() : 0;
 		};
 		const finalize = selection.finalizeTransform.bind(selection);
@@ -131,28 +131,25 @@ export function tableSelections(editor, { contents, handles }) {
 		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches(none));
 		for (const widget of selection.childwidgets) if (!kept.includes(widget)) widget.remove();
 		selection.childwidgets = kept;
-		// The frame is round a token's picture: the room for its name under it is not the token
+		// What turns it stands over the frame, not on it: a small token is seen whole
+		const turn = kept.find((/** @type {any} */ widget) => widget.element.matches('.selection-tool-rotate'));
+		if (turn) Object.defineProperty(turn, 'parentSide', { get: () => Vec2.of(0.5, -HANDLE_OVER / selection.getScreenRegion().h) });
+		// The frame is close round what is selected, and has handles
 		selection.computeTightBoundingBox = () => Rect2.union(...selection.getSelectedObjects().map((/** @type {Component} */ thing) => (isToken(thing) ? /** @type {SafeImageComponent} */ (thing).getPictureBBox() : thing.getBBox())));
-		/** The room round what is selected, for its handles. */
-		let room = 0;
-		// Something small has room for its handles, and so has a token: the one at the top and the one at the lower right stand clear of
-		// it and of its name, at any zoom; js-draw keeps far more, also after a zoom in
+		const tight = () => /** @type {Rect2} */ (selection.selectionTightBoundingBox ?? selection.originalRegion);
+		// As far from it at every zoom, and while it grows; js-draw keeps far more, also after a zoom in
+		const room = () => {
+			const pixel = editor.viewport.getSizeOfPixelOnCanvas();
+			return frameRoom(tight().minDimension / pixel) * pixel;
+		};
 		selection.padRegion = () => {
-			const box = selection.selectionTightBoundingBox ?? selection.originalRegion;
-			const small = SMALL * editor.viewport.getSizeOfPixelOnCanvas();
-			const tokens = tokensOf(selection.getSelectedObjects());
-			const all = Rect2.union(box, ...tokens.map((token) => token.getNameBBox()));
-			const beyond = all.bottomRight.minus(box.bottomRight);
-			const names = Math.max(box.y - all.y, Math.min(beyond.x, beyond.y));
-			room = handles && (tokens.length || Math.min(box.w, box.h) < small) ? small / 2 + names : 0;
-			selection.originalRegion = box.grownBy(room);
+			selection.originalRegion = tight().grownBy(room());
 			selection.updateUI();
 		};
-		// The room is as wide while the thing grows: the frame stays what it is once that is let go
 		Object.defineProperty(selection, 'region', {
 			get: () => {
 				const upright = selection.getTransform().rightMul(Mat33.zRotation(-selection.regionRotation, selection.preTransformRegion.center));
-				return (selection.selectionTightBoundingBox ?? selection.preTransformRegion).transformedBoundingBox(upright).grownBy(room);
+				return tight().transformedBoundingBox(upright).grownBy(room());
 			}
 		});
 		// It grows from its own corner, not from that of the frame round it
@@ -183,11 +180,23 @@ export function tableSelections(editor, { contents, handles }) {
 			make(things);
 			settle(tool.getSelection());
 		};
+		// The box that is dragged round things has the frame of the host's other one; js-draw fills it and draws no edge
+		const frame = boxFrame(editor);
+		/** @type {any} */
+		let box = null;
+		Object.defineProperty(tool, 'selectionBuilder', {
+			get: () => box,
+			set(next) {
+				box = next;
+				frame.hide();
+				if (box) box.render = () => frame.show(box.previewPath().bbox);
+			}
+		});
 		// What is selected comes into view where nothing of it is, and is never made larger or smaller
 		tool.zoomToSelection = () => {
 			const { visibleRect } = editor.viewport;
-			const box = tool.getSelection()?.region;
-			if (box && !visibleRect.intersects(box)) editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(visibleRect.center.minus(box.center))));
+			const region = tool.getSelection()?.region;
+			if (region && !visibleRect.intersects(region)) editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(visibleRect.center.minus(region.center))));
 		};
 	}
 }

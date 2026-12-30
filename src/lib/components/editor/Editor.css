@@ -51,16 +51,18 @@
     height: calc(var(--text-box-height, 100%) + 2 * var(--dc-focus-room) + 2px);
 }
 
-/* What is selected: a frame and handles in the accent, solid, whatever is under them */
+/* What is selected: a frame and handles in the accent, solid, edged so that they are seen on any map */
 .portal-container .selection-tool-selection-background {
     outline: 2px solid var(--dc-accent);
     background: none;
+    box-shadow: 0 0 0 4px var(--dc-surface-page);
     opacity: 1;
 }
 
 .portal-container .selection-tool-content {
     border: 1px solid var(--dc-accent);
     background: var(--dc-surface-page);
+    box-shadow: 0 0 0 2px var(--dc-surface-page);
     color: var(--dc-text-strong);
     opacity: 1;
 }
@@ -78,10 +80,11 @@
     background-color: var(--dcg-surface-panel);
 }
 
-/* The box the host drags round a map's squares (BoxTool.js) */
+/* The box that is dragged round a map's squares, or round what is to be selected (BoxTool.js) */
 .portal-container .portal-box {
     position: absolute;
     outline: 2px solid var(--dc-accent);
+    box-shadow: 0 0 0 4px var(--dc-surface-page);
     background: color-mix(in srgb, var(--dc-accent) 15%, transparent);
     pointer-events: none;
 }

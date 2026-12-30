@@ -42,7 +42,7 @@ export const keysToBoard = (node) =>
 /** What takes its keys itself: something that is typed in, a menu, a dialog. */
 const TAKES_KEYS = 'input, textarea, select, [contenteditable], [role="menu"], dialog';
 /** The keys the board has also while a button or a panel has the focus, with those of Undo and Redo: the others are theirs, or the browser's. */
-const BOARD_KEYS = /^(\d|Delete|Backspace|Shift|Control|Meta)$/;
+const BOARD_KEYS = /^(\d|Delete|Backspace|Escape|Shift|Control|Meta)$/;
 
 /**
  * The board's keys work without a press on it first: all of them while the focus is on nothing, as after a reload, and those of

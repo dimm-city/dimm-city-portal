@@ -6,7 +6,6 @@
 	import '@dimm-city/ui/game/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import BoardNote from './BoardNote.svelte';
-	import RollNotes from './RollNotes.svelte';
 	import SessionManager from './SessionManager.svelte';
 	import ItemsPanel from './ItemsPanel.svelte';
 	import GiftsPanel from './GiftsPanel.svelte';
@@ -142,7 +141,9 @@
 	{:else}
 		<!-- The bar and the board. What stands between the seat and the board is said on it, whatever panel is open -->
 		<Editor backgroundImageUrl={config.backgroundImageUrl}>
-			{#snippet children(/** @type {boolean} */ hidden)}
+			{#snippet children(/** @type {boolean} */ hidden, /** @type {boolean} */ empty)}
+				<!-- First, so that it keeps its place whatever else is said -->
+				{#if $turns && !$sittingEnded}<TurnNote {empty} />{/if}
 				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
 				{#if $connectionStatus === 'offline'}<BoardNote label="Connection">You are offline. Reconnecting…</BoardNote>{/if}
 				{#if $playStopped}
@@ -152,11 +153,9 @@
 					</BoardNote>
 				{/if}
 				<!-- The host prepares a scene that is not on the table -->
-				{#if $preparing}<PreparedScene />{/if}
-				{#if $turns && !$sittingEnded}<TurnNote />{/if}
+				{#if $preparing}<PreparedScene {empty} />{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
 				{#if !$isHost && hidden}<BoardNote label="Map">The host has hidden the map.</BoardNote>{/if}
-				<RollNotes />
 			{/snippet}
 		</Editor>
 		<WhilePlaying><DiceTray onroll={rolled} /></WhilePlaying>
@@ -170,8 +169,7 @@
 			<SidePanel name="characters" title="Characters"><ParticipationsPanel /></SidePanel>
 			<ChatPanel />
 			<SidePanel name="players" title="Players">
-				<PlayersPanel />
-				<TurnOrder />
+				<TurnOrder><PlayersPanel /></TurnOrder>
 			</SidePanel>
 		</div>
 	{/if}

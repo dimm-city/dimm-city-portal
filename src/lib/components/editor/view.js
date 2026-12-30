@@ -9,9 +9,10 @@ import { squareSide } from './squares.js';
 const ZOOM = 1.25;
 /** How large the board's contents are drawn at most when they are fitted to the window. */
 const LARGEST = 2;
-/** What is kept free over the board's contents, in rem: one row of options, or a notice. It always is, so that the view need not move as one comes and goes. */
+/** What is kept free over the board's contents, in rem, for each line of options or notices. It always is, so that the view need not move as options come and go. */
 const ROW = 3.25;
-/** Round the contents: to what stands over the board, and to the window's edges, in pixels on the screen. */
+/** Round the contents: to what stands over the board, with room for the handle over a token that is selected there, to the corner's buttons, and to the window's edges, in pixels on the screen. */
+const TOP = 28;
 const GAP = 8;
 const EDGE = 16;
 /** A square, or a token where there are none, is too small to play by under so many pixels, and is made so many: a target a finger can press. */
@@ -23,8 +24,8 @@ const within = (wanted, from, room, size) => Math.min(Math.max(wanted, from + Ma
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], over: () => { top: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
- *   what is on the board; `over`: what stands over it, in pixels on the screen: how far down the options and the notices reach, and the buttons in its corner; `fitted`: the view it starts
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], over: () => { top: number, lines: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ *   what is on the board; `over`: what stands over it, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for them, and the buttons in its corner; `fitted`: the view it starts
  *   with is the one that shows all of it
  */
 export function createView(editor, { contents, over, fitted = false }) {
@@ -36,8 +37,8 @@ export function createView(editor, { contents, over, fitted = false }) {
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
-		const { top, corner } = over();
-		const from = Math.min(y / 2, Math.max(top, ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + GAP);
+		const { top, lines, corner } = over();
+		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
 		return { area: new Rect2(EDGE, from, x - 2 * EDGE, y - from - EDGE), corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
@@ -95,6 +96,8 @@ export function createView(editor, { contents, over, fitted = false }) {
 	return {
 		contentsBox,
 		fit,
+		/** Room was given or taken over a board that is seen whole. */
+		refit: () => isFitted() && fit(),
 		isFitted,
 		zoomIn: () => zoom(ZOOM),
 		zoomOut: () => zoom(1 / ZOOM),

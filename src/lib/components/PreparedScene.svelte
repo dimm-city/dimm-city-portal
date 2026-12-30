@@ -4,6 +4,9 @@
 	import BoardNote from './BoardNote.svelte';
 	import { toast } from './toast.js';
 
+	/** `empty`: there is nothing on it to show yet. @type {{ empty: boolean }} */
+	let { empty } = $props();
+
 	let busy = $state(false);
 
 	/** @param {Promise<{ ok: boolean, error?: string }>} change */
@@ -14,7 +17,7 @@
 		if (!ok) toast.push(error ?? '', { classes: ['warning'] });
 	}
 	const actions = $derived([
-		...($playStopped ? [] : [{ label: 'Show to players', main: true, onpress: () => go(showScene($sceneId)) }]),
+		...($playStopped ? [] : [{ label: 'Show to players', main: !empty, onpress: () => go(showScene($sceneId)) }]),
 		{ label: 'Back', onpress: () => go(openScene($tableScene)) }
 	]);
 </script>

@@ -19,13 +19,12 @@
 </div>
 
 <style>
-	/* Under what else is said on the board */
 	.rolls {
 		display: flex;
-		flex: 1 0 100%;
 		flex-wrap: wrap;
 		justify-content: center;
 		gap: var(--dc-space-sm);
+		margin: var(--dc-space-sm) var(--dc-space-sm) 0;
 	}
 	.rolls:empty {
 		display: none;

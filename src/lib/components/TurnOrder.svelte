@@ -1,18 +1,22 @@
 <script>
-	// The turn order in the Players panel. The host starts one with who is at the table, writes what each rolled, adds whoever else
-	// takes turns, and ends it; everybody reads it, the highest roll first.
+	// The turn order in the Players panel, over who is at the table (`children`) while there is one. The host starts one with who is at the
+	// table, writes what each rolled, adds whoever else takes turns, and ends it; everybody reads it, the highest roll first.
 	import { tick } from 'svelte';
 	import { Button, Field } from '@dimm-city/ui';
 	import { Menu } from '@dimm-city/ui/game';
 	import { randomId } from '../id.js';
 	import { isHost, players, playStopped, ruleSet, setTurns, targets, turns } from './PortalStore.js';
 	import { click } from './attach.js';
+	import { ask } from './confirm.js';
 	import { NAME_MAX, nameHint } from './names.js';
 	import { nameOf } from './participationView.js';
 	import { toast } from './toast.js';
 	import { withoutTurn, withTurn } from './turns.js';
 
 	/** @typedef {import('./turns.js').Turn} Turn */
+
+	/** @type {{ children: import('svelte').Snippet }} */
+	let { children } = $props();
 
 	const uid = $props.id();
 	/** @type {HTMLElement | undefined} */
@@ -41,6 +45,7 @@
 		if (await set({ round: 0, now: '', order })) goOn();
 	}
 	async function end() {
+		if (!(await ask({ title: 'End the turn order?', message: 'The order and its rolls are deleted. This can’t be undone.', yes: 'End turn order' }))) return;
 		if (await set(null)) focus('[data-start]');
 	}
 
@@ -82,12 +87,10 @@
 	];
 </script>
 
-{#if $turns || $isHost}
-	<section bind:this={root}>
-		<h3 id="turns-heading">Turn order</h3>
-		{#if !$turns}
-			<div><Button variant="outline" disabled={$playStopped} data-start="" {...click(start)}>Start a turn order</Button></div>
-		{:else}
+<div class="turns" bind:this={root}>
+	{#if $turns}
+		<section>
+			<h3 id="turns-heading">Turn order</h3>
 			{#if $turns.order.length}
 				<ol aria-labelledby="turns-heading">
 					{#each $turns.order as turn (turn.id)}
@@ -134,18 +137,31 @@
 				</form>
 				<div><Button variant="outline" {...click(end)}>End the turn order</Button></div>
 			{/if}
-		{/if}
-	</section>
-{/if}
+		</section>
+	{/if}
+	{#if $turns}<h3>At the table</h3>{/if}
+	{@render children()}
+	{#if !$turns && $isHost}
+		<section>
+			<h3>Turn order</h3>
+			<div><Button variant="outline" disabled={$playStopped} data-start="" {...click(start)}>Start a turn order</Button></div>
+		</section>
+	{/if}
+</div>
 
 <style>
 	section {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
-		margin-block-start: var(--dc-space-lg);
 		/* The mark of whose turn it is stands behind its line */
 		isolation: isolate;
+	}
+	.turns > :global(* + :is(section, h3)) {
+		margin-block-start: var(--dc-space-lg);
+	}
+	.turns > h3 {
+		margin-block-end: var(--dc-space-sm);
 	}
 	ol {
 		list-style: none;

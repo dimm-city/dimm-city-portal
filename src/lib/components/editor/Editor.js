@@ -548,6 +548,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		isHost
 			? {
 					map,
+					putDown: () => controls.choose('select'),
 					things: () => contents().filter((comp) => comp.isSelectable()),
 					// With the fog brush in hand Undo is the fog's, as the button's is, and there is no Redo (js-draw's own name for that key)
 					keeps: (event) => {
@@ -568,6 +569,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 				}
 			: {
 					map,
+					putDown: () => controls.choose('pan'),
 					things: () => [tokens?.getToken()].filter((token) => !!token),
 					keeps: (event) =>
 						['Delete', 'Backspace'].includes(event.key) || (pressed('undo', event) && _editor.history.undoStackSize <= (tokens?.placedAt ?? 0)),
@@ -676,6 +678,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		loadScene: (scene) => loadScene(_editor, chrome, scene, loader),
 		/** Give the board a colour of its own. @param {string} colour */
 		setBackground,
+		/** What stands over the board takes more room, or less. */
+		refit: () => !destroyed && view.refit(),
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;

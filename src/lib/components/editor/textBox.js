@@ -1,5 +1,5 @@
 // The box a text is typed in, where js-draw's own is not as people expect: the letters stand in it where they are once they are on the
-// board, and a press elsewhere on the board ends the writing and does nothing else.
+// board, Enter goes to the next line, and Escape or a press elsewhere on the board ends the writing and does nothing else.
 import { TextComponent, TextTool } from 'js-draw';
 
 /** @param {import('js-draw').Editor} editor */
@@ -13,6 +13,15 @@ export function steadyTextBox(editor) {
 			const { fontBoundingBoxAscent, fontBoundingBoxDescent } = tool.textMeasuringCtx.measureText(text);
 			const [above, below] = [Math.round(fontBoundingBoxAscent), Math.round(fontBoundingBoxDescent)];
 			return above + Math.floor((Math.floor(style.size) - above - below) / 2);
+		};
+		const start = tool.startTextInput.bind(tool);
+		tool.startTextInput = (/** @type {import('js-draw').Point2} */ at, /** @type {string} */ words) => {
+			start(at, words);
+			tool.textInputElem.onkeyup = (/** @type {KeyboardEvent} */ event) => {
+				if (event.key !== 'Escape' || event.isComposing) return;
+				tool.flushInput();
+				editor.focus();
+			};
 		};
 		const press = tool.onPointerDown.bind(tool);
 		tool.onPointerDown = (/** @type {import('js-draw').PointerDownEvt} */ event) => {

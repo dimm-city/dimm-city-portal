@@ -11,6 +11,7 @@
 	import BarButton from './BarButton.svelte';
 	import BoardBar from './BoardBar.svelte';
 	import Steps from './Steps.svelte';
+	import RollNotes from '../RollNotes.svelte';
 	import ToolOptions from './ToolOptions.svelte';
 	import { createPortalEditor } from './Editor.js';
 	import { pickScene } from './scene.js';
@@ -20,14 +21,18 @@
 	import { forgetSteps, keepSteps, keptSteps } from './keptHistory.js';
 
 	/**
-	 * `children` stand on the board, under the bar: what the table says on it, told whether fog hides all of the board.
-	 * @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet<[boolean]> }}
+	 * `children` stand on the board, under the bar: what the table says on it, told whether fog hides all of the board, and whether there is nothing on it.
+	 * @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet<[boolean, boolean]> }}
 	 */
 	let { backgroundImageUrl, children } = $props();
 	/** @type {HTMLElement} */
 	let editorElement = $state();
 	/** @type {HTMLElement} */
 	let onBoard = $state();
+	/** @type {HTMLElement} */
+	let row = $state();
+	/** @type {HTMLElement} */
+	let notices = $state();
 
 	/** @type {ReturnType<typeof createPortalEditor> | null} */
 	let board = $state.raw(null);
@@ -38,6 +43,9 @@
 	let strip = $state('');
 	// The role is the seat's for as long as this stands
 	const hosting = get(isHost);
+	/** A board this wide, in rem, has the host's options and a notice on one line (`--from`, below). */
+	const ONE_LINE = 79;
+	const PHONE = 37.5;
 	const settings = createToolSettings(!!hosting);
 	const { tool } = settings;
 	/** The scene this board is of. */
@@ -161,11 +169,16 @@
 		});
 	}
 
-	/** What stands over the board, in its own pixels: how far down the options and the notices reach, and the buttons in its corner. */
+	/**
+	 * What stands over the board, in its own pixels: how far down the options and the notices reach, the lines that are theirs (the host's
+	 * options go under a notice where the board is too narrow for both, and are put away beside a panel on a phone), and the buttons in its corner.
+	 */
 	function over() {
 		const { top, left } = editorElement.getBoundingClientRect();
+		const wide = onBoard.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const lines = wide <= PHONE && get(panel) ? 0 : hosting && notices.offsetHeight && wide < ONE_LINE ? 2 : 1;
 		const { width, height, x, y } = editorElement.parentElement?.querySelector('.corner')?.getBoundingClientRect() ?? new DOMRect();
-		return { top: onBoard.getBoundingClientRect().bottom - top, corner: width ? new Rect2(x - left, y - top, width, height) : null };
+		return { top: row.getBoundingClientRect().bottom - top, lines, corner: width ? new Rect2(x - left, y - top, width, height) : null };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
@@ -189,6 +202,9 @@
 		const sizes = new ResizeObserver(placeToasts);
 		sizes.observe(editorElement);
 		sizes.observe(onBoard);
+		// A board that is seen whole stays so under a notice that came, or that has gone
+		const said = new ResizeObserver(() => board?.refit());
+		said.observe(notices);
 		// Any scroll that moves the board in the window (the page around the portal, or a scroller in it)
 		addEventListener('scroll', placeToasts, { capture: true, passive: true });
 		addEventListener('resize', placeToasts);
@@ -198,6 +214,7 @@
 			stopScenes();
 			observer.disconnect();
 			sizes.disconnect();
+			said.disconnect();
 			removeEventListener('scroll', placeToasts, { capture: true });
 			removeEventListener('resize', placeToasts);
 			removeEventListener('pagehide', keep);
@@ -214,8 +231,11 @@
 <div class="editor-container">
 	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard} {...attach(keysToBoard)}>
-		{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
-		<div class="notices">{@render children?.(hidden)}</div>
+		<div class="row" class:hosting bind:this={row}>
+			{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
+			<div class="notices" bind:this={notices}>{@render children?.(hidden, empty)}</div>
+		</div>
+		<RollNotes />
 	</div>
 	<!-- With something to draw with in hand the board is left clear -->
 	{#if empty && !$playStopped && ($tool === 'select' || $tool === 'pan')}
@@ -260,7 +280,7 @@
 		position: relative;
 		height: 100%;
 	}
-	/* The tool's options under the tools, and below them what the table says, centred on the board */
+	/* The tool's options and what the table says, and under them what was thrown */
 	.on-board {
 		position: absolute;
 		inset-block-start: 0;
@@ -269,43 +289,66 @@
 		z-index: 3;
 		container: board / inline-size;
 		display: grid;
-		justify-items: center;
 		/* Words over the board: what is drawn under them is not lost */
 		pointer-events: none;
 	}
-	/* As far to the left as a row of them needs, where a panel has made the board narrow */
-	.on-board > :global(.options) {
-		justify-self: start;
-		margin-inline-start: min(var(--portal-tools-start), max(var(--dc-space-sm), 100cqi - 44rem));
+	/* What the table says has one place, whatever is in hand: for a player in the middle, over the options, which are under the buttons
+	   at the bar's end */
+	.row {
+		display: flex;
+		flex-direction: column-reverse;
+		align-items: center;
 	}
-	/* The map's are the scene's, whose menu is at the start of the bar */
-	.on-board > :global(.of-scene) {
+	.row > :global(.players) {
+		align-self: end;
 		margin-inline-start: var(--dc-space-sm);
 	}
-	/* A player's buttons are at the bar's other end */
-	.on-board > :global(.players) {
-		justify-self: end;
-		padding-inline-start: var(--dc-space-sm);
+	/* For the host at the end of the line whose start is the options', under the tools; where that is too short it is the line over them */
+	.row.hosting {
+		--from: 44rem;
+		flex-flow: row wrap-reverse;
+		align-items: flex-end;
+		> .notices {
+			justify-content: flex-start;
+			margin-inline-start: auto;
+		}
+		&:has(> .notices > :global(*)) {
+			--from: 79rem;
+		}
 	}
-	/* Side by side where there is room */
+	/* As far to the left as a row of them needs, where a panel has made the board narrow */
+	.hosting > :global(.options) {
+		margin-inline-start: min(var(--portal-tools-start), max(var(--dc-space-sm), 100cqi - var(--from)));
+	}
+	/* The map's are the scene's, whose menu is at the start of the bar */
+	.hosting > :global(.of-scene) {
+		margin-inline-start: var(--dc-space-sm);
+	}
+	/* Side by side where there is room, the first of them at the end */
 	.notices {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
+		flex-flow: row-reverse wrap;
 		justify-content: center;
 		gap: var(--dc-space-sm);
-		max-width: calc(100% - 2 * var(--dc-space-sm));
-		margin-block-start: var(--dc-space-sm);
+		margin: var(--dc-space-sm) var(--dc-space-sm) 0;
 	}
-	.notices:empty {
-		margin: 0;
+	.notices:not(:has(> :global(*))) {
+		display: none;
+	}
+	/* On a phone each is a line from edge to edge */
+	@container board (max-width: 37.5em) {
+		.row[class] > .notices {
+			align-self: stretch;
+			flex: 1 1 calc(100% - 2 * var(--dc-space-sm));
+			margin-inline-start: var(--dc-space-sm);
+			gap: var(--dc-space-xs);
+			> :global(*) {
+				inline-size: 100%;
+			}
+		}
 	}
 	.notices :global(:is(a, button)) {
 		pointer-events: auto;
-	}
-	/* A button in the words is a whole target high, and its line no higher than the others */
-	.notices :global(.dcg-notice button) {
-		margin-block: calc((1lh - var(--dc-target-min)) / 2);
 	}
 	.empty {
 		position: absolute;
