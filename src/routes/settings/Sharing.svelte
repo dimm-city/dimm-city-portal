@@ -95,6 +95,8 @@
 
 <style>
 	.sharing {
+		/* The buttons stand as far from the words as the words from each other */
+		--dc-gap-actions: 0px;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
@@ -122,7 +124,9 @@
 	.by {
 		font: var(--dc-type-small);
 	}
+	/* On a line of its own where it does not fit beside the words, broken only where that is too narrow for it as well */
 	.address {
+		display: inline-block;
 		overflow-wrap: anywhere;
 	}
 </style>

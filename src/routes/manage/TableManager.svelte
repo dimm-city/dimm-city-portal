@@ -3,7 +3,7 @@
 	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
 	import { onMount, tick } from 'svelte';
 	import { Button, Field, Switch } from '@dimm-city/ui';
-	import { Dialog, List, ListRow, Menu, Notice, Panel, ToastRegion } from '@dimm-city/ui/game';
+	import { Dialog, List, ListRow, Menu, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import CopyField from './CopyField.svelte';
@@ -14,7 +14,7 @@
 	import { day, endMessage, keptWords, stateWords, time, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
-	import { tellNews, toasts } from '../../lib/components/toast.js';
+	import { tellNews } from '../../lib/components/toast.js';
 
 	/** `name` and `kept`: the table's name, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
 	let { room, role, name = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
@@ -320,8 +320,6 @@
 </script>
 
 <Ask bind:this={ask} />
-<!-- What was done is said as it is at the table, over the page: nothing on it moves -->
-<ToastRegion {toasts} placement="top" max={2} />
 
 {#if missing}
 	<Notice tone="danger" role="alert">There is no such table here.</Notice>

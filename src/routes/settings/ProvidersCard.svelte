@@ -9,13 +9,13 @@
 	import CopyField from '../manage/CopyField.svelte';
 	import { BASE, call } from '../manage/api.js';
 	import { sharing } from '../sharing.js';
+	import { tellNews } from '../../lib/components/toast.js';
 
 	/** `null` until read. @type {{ kept: boolean, why?: string, providers?: Record<string, { label: string, on: boolean, clientId: string, secretSet?: boolean }> }|null} */
 	let state = $state(null);
 	/** What is typed for each provider; the secret is cleared as soon as it is sent. @type {Record<string, { clientId: string, clientSecret: string }>} */
 	let typed = $state({ google: { clientId: '', clientSecret: '' }, itch: { clientId: '', clientSecret: '' } });
 	let error = $state('');
-	let notice = $state('');
 	/** The provider that is being set up, and whether its steps are open: they stay on the dialog while it fades out. */
 	let setting = $state('');
 	let open = $state(false);
@@ -43,12 +43,12 @@
 	async function act(what, send, done) {
 		if (busy) return;
 		busy = what;
-		error = notice = '';
+		error = '';
 		const answer = await send();
 		if (answer.ok) {
 			await read();
 			open = false;
-			notice = done;
+			tellNews(done);
 		} else error = answer.error;
 		busy = '';
 	}
@@ -68,7 +68,7 @@
 
 	/** @param {string} name */
 	function setUp(name) {
-		error = notice = '';
+		error = '';
 		setting = name;
 		open = true;
 	}
@@ -88,7 +88,6 @@
 			<p>Let people sign in, so that their tables follow them to any device. Guests can play all the same. No email address is kept.</p>
 		{/if}
 		{#if error && !open}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 	</div>
 	{#if state?.kept}
 		<List label="Sign-in">

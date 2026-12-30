@@ -1,8 +1,9 @@
 <script>
 	// The frame of a built-in screen: the bar, the way back, the title, and for the operator's settings the tabs they are parted in.
 	import { ChevronLeft } from '@dimm-city/ui/icons';
-	import { LinkTabs } from '@dimm-city/ui/game';
+	import { LinkTabs, ToastRegion } from '@dimm-city/ui/game';
 	import { page } from '$app/state';
+	import { toasts } from '../../lib/components/toast.js';
 	import Nav from './Nav.svelte';
 	import PageTitle from './PageTitle.svelte';
 
@@ -20,6 +21,8 @@
 </script>
 
 <Nav {operator} {onsignout} />
+<!-- What was done is said as it is at the table, over the page: nothing on it moves -->
+<ToastRegion {toasts} placement="top" max={2} />
 <main class="page-column">
 	{#if back}<a class="link back" href={back.href}><ChevronLeft /> {back.text}</a>{/if}
 	{#if title}<PageTitle {title} {note} {actions} />{/if}
