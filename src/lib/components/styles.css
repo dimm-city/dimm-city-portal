@@ -236,8 +236,9 @@
 }
 
 /* What lies over the board: a plate with two corners cut, as the library cuts its lit panel's (the edge and the fill are two layers
-   behind what it holds, so nothing in it is clipped). `lit`: with that panel's bright frame. It needs a `position` of its own */
-.portal-container .plate {
+   behind what it holds, so nothing in it is clipped). `lit`: with that panel's bright frame; `float`: a plate where the map has the whole
+   window (Portal.svelte), and plain in the bar. It needs a `position` of its own */
+:is(.portal-container .plate, .portal-container.free .float) {
     --plate-edge: var(--dc-border-strong);
     --plate-line: 1px;
     --plate-cut: 10px;
@@ -249,8 +250,8 @@
     --plate-edge: var(--dcg-frame-border);
     --plate-line: 2px;
 }
-.portal-container .plate::before,
-.portal-container .plate::after {
+:is(.portal-container .plate, .portal-container.free .float)::before,
+:is(.portal-container .plate, .portal-container.free .float)::after {
     --cut: var(--plate-cut);
     content: '';
     position: absolute;
@@ -259,17 +260,17 @@
     background: var(--plate-edge);
     clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
 }
-.portal-container .plate::after {
+:is(.portal-container .plate, .portal-container.free .float)::after {
     --cut: calc(var(--plate-cut) - 0.5858 * var(--plate-line));
     inset: var(--plate-line);
     background: var(--portal-panel);
 }
 @media (forced-colors: active) {
-    .portal-container .plate {
+    :is(.portal-container .plate, .portal-container.free .float) {
         border: 1px solid CanvasText;
     }
-    .portal-container .plate::before,
-    .portal-container .plate::after {
+    :is(.portal-container .plate, .portal-container.free .float)::before,
+    :is(.portal-container .plate, .portal-container.free .float)::after {
         content: none;
     }
 }

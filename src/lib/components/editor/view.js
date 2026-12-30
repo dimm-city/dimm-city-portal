@@ -35,9 +35,9 @@ function clearOf(room, box) {
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, under: boolean, start: number, end: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
  *   what is on the board; `seen`: the part of what that takes up which fog leaves this seat to see; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
- *   them, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
+ *   them, whether a map that is seen whole may go on under the buttons in the corner, what the tools take at the start and a panel at the end, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
 export function createView(editor, { contents, seen = (all) => all, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
@@ -55,9 +55,9 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
-		const { top, lines, tray, corner } = over();
+		const { top, lines, under, start, end, tray, corner } = over();
 		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
-		return { area: new Rect2(EDGE, from, x - 2 * EDGE, Math.max(FINGER, y - from - EDGE)), tray: tray?.grownBy(GAP) ?? null, corner: corner?.grownBy(GAP) ?? null };
+		return { area: new Rect2(EDGE + start, from, Math.max(FINGER, x - 2 * EDGE - start - end), Math.max(FINGER, y - from - EDGE)), under, tray: tray?.grownBy(GAP) ?? null, corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
 	const show = (scale, place, at) =>
@@ -72,7 +72,8 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 
 	/** How the board's contents stand as large as the window takes them, and in its middle, or as near to it as nothing stands over them. @param {Rect2} box */
 	function whole(box) {
-		const { area, tray, corner } = free();
+		const { area, under, tray, corner: buttons } = free();
+		const corner = under ? null : buttons;
 		const laid = (/** @type {Rect2} */ room) => {
 			const scale = Math.min(LARGEST, room.w / box.w, room.h / box.h);
 			const [w, h] = [box.w * scale, box.h * scale];

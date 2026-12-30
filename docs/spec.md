@@ -1515,7 +1515,7 @@ Code: `src/lib/server/accounts/`.
 
 ### 5.5 Dice
 
-- The dice tray (`DiceTray.svelte`) is a small box in the board's corner, at any time beside whatever panel is open; its button in the bar opens it and
+- The dice tray (`DiceTray.svelte`) is a small box in the board's lower left corner, at any time beside whatever panel is open; its button, in that corner or in the bar, opens it and
   puts it away. It lists `diceOptions` in one row, each a die to press, which requests that expression. The dice are pictures the dice box itself draws, in the look
   this person's dice have (`diePictures.js`). With the common dice it takes how many and a number to add. A plain
   `d100` is thrown as two dice, one of tens and one of ones, and the two show the number that is told (`thrown`, `rolls.js`).
@@ -1616,11 +1616,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and bar without a page reload.
-- **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is more than 61.5em wide: the scene under the table's name, the host's tools, and at the end, for a player,
-  Point and measure and Player token, then the dice, the panels and the Table menu. A player has the table's name alone in that place. Icons alone, each with its
+- **The bar** (`BoardBar.svelte`). From 48rem wide and 34rem high (`free`, `Portal.svelte`) the map has the whole window and everything else floats over it: the scene under the table's
+  name at the upper left (a player has the table's name alone there), under it the host's tools one under another, or a player's Point and measure and Player token, the dice in the lower left corner, and the panels' buttons with the Table menu at the
+  upper right. In a smaller window the same stand in a bar over the board, in one line where the portal is more than 61.5em wide. Icons alone, each with its
   name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools. The pen's arrow has a head of its own (`arrow.js`).
 - **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, in groups with a line between them, the one in hand marked in magenta as every open panel is; Add a token and Add a picture
-  do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
+  do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row at the board's upper edge, from 80rem wide between the scene and the panels' buttons (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
   colour, the eraser's width, the text's size and colour (Enter goes to its next line; a press elsewhere on the board, or Escape, ends the text and does no more, and it stays where it was written: `textBox.js`), the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
   map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross, or with Escape wherever the keyboard is. Opening one for a token puts the tool in hand down. Escape lets go of what is selected, and with nothing selected puts any other tool down for Select (Pan, for a player). The number keys 1 to 7 choose the tools in the bar's order (`TOOLS`, `tools.js`), and a tool's tooltip has its key; they, Escape, Delete, Undo and Redo work too
   while the focus is on nothing or on a button or a panel, but not in a field, a menu or a dialog. A thing is picked up
@@ -1654,7 +1655,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   id to its address; the standalone app passes `/tables/<table>`'s): it opens that address in the same tab
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
-  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board (on a phone under it), which makes room
+  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, over the map at its right, beside the board in a low window, and on a phone under it, and the board makes room
   for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options on the board are put away there while a panel is open, and what is asked for on the board closes the panel. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and a toast has Open, until Handouts is opened. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet, end the turn order) are asked
@@ -1674,7 +1675,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   view is brought to the board's contents once its canvas has caught up with the hub (a rebuild keeps the view it had) and, where they are not in it already, when
   somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything. Where a square of the map (or, with none, the token) would be under 28px that way, a player's first view is instead near
   their own token with a square 44px wide, no further than the board goes. Select my token brings the token into view where it is not or something stands over it, and makes a square 44px wide where it is smaller; else the view stays.
-  When the board's room changes (a panel opened beside it, the dice tray over its corner, or a phone's whole foot, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had and under 320px, as
+  When the board's room changes (a panel opened, the dice tray over its corner, or a phone's whole foot, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had and under 320px, as
   behind a panel on a phone, it keeps its size and shows the part round the token this seat holds (a player's own, the one the host has selected), or with none the middle, until there is room for the whole again. Any other view
   keeps what was in the middle, and that token in view, also when a notice or the dice tray comes over it; when the room is as it was, so is the view.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
@@ -1728,7 +1729,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **A narrow window.** At 61.5em and under the bar has two lines, the tools on the second (one, with smaller buttons, on a phone on its side). Under 37.5em (600 px at the usual text size, wider with larger text), a phone's:
+- **A narrow or low window.** Where there is a bar, it has two lines at 61.5em and under, the tools on the second (one, with smaller buttons, on a phone on its side). Under 37.5em (600 px at the usual text size, wider with larger text), a phone's:
   - the tools share the line's width, from 320 px up; with large text the scene has a line of its own, and a tool's options are one
     line that moves sideways;
   - the panels' buttons stand in a bar of tabs with their names under the board, and a panel opens over at most the lower half of the

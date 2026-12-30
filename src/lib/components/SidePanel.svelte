@@ -43,7 +43,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="side-panel" aria-label={title} tabindex="-1" hidden={!shown} onkeydown={keydown} bind:this={root}>
+<section class="side-panel float" aria-label={title} tabindex="-1" hidden={!shown} onkeydown={keydown} bind:this={root}>
 	<header>
 		<h2 class="panel-title">{title}</h2>
 		<IconButton label="Close {title.toLowerCase()}" {...click(close)}><X /></IconButton>
@@ -130,6 +130,18 @@
 	/* A row's menu under the panel's Close, its dots by the panel's edge like a fold's arrow */
 	.body :global([data-dc='menu']:not(.named-menu > *)) {
 		margin-inline-end: calc(var(--dc-space-xs) - var(--dc-space-md));
+	}
+	/* Over the map it is a plate of its own */
+	:global(.free) .side-panel {
+		position: relative;
+		border: 0;
+		background: none;
+		> header {
+			clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px);
+		}
+		> footer {
+			clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+		}
 	}
 	@container portal (max-width: 37.5em) {
 		.side-panel {

@@ -59,6 +59,8 @@
 	/** What the host's options take of a line, in rem: a tool's, and the map's. */
 	const OPTIONS = 45;
 	const OF_MAP = 55;
+	/** From this wide the options stand between the scene and the panels, on their line. */
+	const ROOMY = 80;
 	const PHONE = 37.5;
 	/** A board this low, as a phone's on its side, has no room for the options beside the dice (below). */
 	const LOW = 24;
@@ -139,6 +141,7 @@
 	// The dice tray takes the foot of a narrow board, or gives it back, and the map's options a line of it: a board that is seen whole stays so
 	$effect(() => {
 		$diceTray;
+		$panel;
 		strip;
 		tick().then(() => board?.refit());
 	});
@@ -223,8 +226,16 @@
 		const phone = wide <= PHONE * rem;
 		const low = high <= LOW * rem;
 		const options = (strip === 'map' ? OF_MAP : OPTIONS) * rem;
+		const root = editorElement.closest('.portal-container');
+		const side = boxOf(root?.querySelector('.side.open'));
+		if (root?.classList.contains('free')) {
+			// The scene and the panels have the first line, with the options between them where it is long enough, and the tools the start
+			const dock = boxOf(root.querySelector('.bar :is(.tools, .mine)'));
+			const lines = (wide >= ROOMY * rem ? 1 : 2) + (hosting && notices.offsetHeight ? 1 : 0);
+			return { top: row.getBoundingClientRect().bottom - top, lines, under: true, start: dock ? dock.x + dock.w : 0, end: side ? wide - side.x : 0, said: boxOf(notices), tray, corner: boxOf(editorElement.parentElement?.querySelector('.corner')) };
+		}
 		const lines = (phone && get(panel)) || (tray && (phone || low)) ? 0 : !low && hosting && notices.offsetHeight && wide < options + notices.offsetWidth ? 2 : 1;
-		return { top: row.getBoundingClientRect().bottom - top, lines, said: boxOf(notices), tray, corner: boxOf(editorElement.parentElement?.querySelector('.corner')) };
+		return { top: row.getBoundingClientRect().bottom - top, lines, under: false, start: 0, end: 0, said: boxOf(notices), tray, corner: boxOf(editorElement.parentElement?.querySelector('.corner')) };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
@@ -498,6 +509,55 @@
 	@container portal (max-width: 18em) {
 		.empty ~ .corner {
 			display: none;
+		}
+	}
+	/* The map has the whole window: what is said stands in the middle, under the scene and the panels, and with room for them between
+	   those the options of the tool in hand */
+	:global(.free) > .editor-container {
+		.on-board {
+			inset: var(--floats) var(--panel) auto var(--floats);
+		}
+		.row {
+			flex-flow: column;
+			align-items: center;
+			> .notices {
+				align-self: center;
+				max-inline-size: 100%;
+				margin-inline: var(--dc-space-sm);
+			}
+			> :global(.options) {
+				align-self: center;
+				margin-inline: var(--dc-space-sm);
+			}
+		}
+		.corner {
+			inset-inline-end: calc(var(--panel) + var(--dc-space-sm));
+		}
+		> .empty {
+			inset-inline-start: calc(50% + (var(--floats) - var(--panel)) / 2);
+		}
+	}
+	@container board (min-width: 80em) {
+		:global(.free) .on-board[class] {
+			inset: 0 15.5rem auto 17rem;
+		}
+		/* A panel is wider than the buttons over it */
+		:global(.free) .row > :global(.options[class]) {
+			margin-inline: 0;
+		}
+		:global(.free) .row > .notices[class] {
+			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15.5rem);
+		}
+	}
+	/* The view's buttons go over the dice tray where the window has no room for both beside each other */
+	@container board (max-width: 47em) {
+		:global(.free) .corner[class] {
+			inset-block-end: calc(var(--tray) + var(--dc-space-sm));
+		}
+	}
+	@container board (max-width: 70em) {
+		:global(.free:has(> .side.open)) .corner[class] {
+			inset-block-end: calc(var(--tray) + var(--dc-space-sm));
 		}
 	}
 	/* Read out, never seen, and out of the layout. */

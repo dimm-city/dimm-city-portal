@@ -112,6 +112,12 @@
 		const table = hostPageLink();
 		return table ? [{ label: 'Start the next one', main: true, href: table }] : [];
 	}
+	/** With the room for it the map has the whole window, and all else floats over it: the tools at the left, the panels at the right. */
+	let [wide, high] = $state([0, 0]);
+	const free = $derived.by(() => {
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		return wide >= 48 * rem && high >= 34 * rem;
+	});
 	let asking = $state(false);
 	// The question stays on the dialog while it fades out, after the store has let go of it
 	/** @type {import('./confirm.js').Question | null} */
@@ -122,7 +128,7 @@
 	});
 </script>
 
-<div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
+<div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost} class:free={mounted && $inSession && free} bind:clientWidth={wide} bind:clientHeight={high}>
 	<!-- Over the board under its bar; on a page at the foot of the window, as on the Portal's other pages -->
 	<ToastRegion {toasts} placement={$inSession ? 'top' : 'bottom'} max={2} />
 	<ConfirmDialog
@@ -213,6 +219,35 @@
 	@container portal (max-width: 61.5em) {
 		.in-session > :global(*) {
 			--portal-tools-start: var(--dc-space-sm);
+		}
+	}
+	/* All in one place, over the map */
+	.in-session.free {
+		--floats: calc(var(--dc-target-min) + 2 * var(--dc-space-sm) + 2px);
+		--panel: 0px;
+		&:has(> .side.open) {
+			--panel: calc(22rem + var(--dc-space-sm));
+		}
+		> :global(:is(.bar, .editor-container, .dice-container)),
+		:global(.dice-tray),
+		> .side {
+			grid-area: 1 / 1 / -1 / -1;
+		}
+		> :global(.dice-container[id]) {
+			inset: var(--floats) var(--panel) 0 var(--floats);
+		}
+		/* Beside the button that opens it */
+		:global(.dice-tray[class]) {
+			max-width: calc(100% - var(--floats) - var(--panel) - var(--dc-space-sm));
+			margin-inline-start: var(--floats);
+		}
+		> .side {
+			z-index: 3;
+			justify-self: end;
+			margin: var(--floats) var(--dc-space-sm) var(--dc-space-sm) 0;
+		}
+		> :global(.dcg-toasts) {
+			inset-inline-end: var(--panel);
 		}
 	}
 	.in-session > .portal-loading {

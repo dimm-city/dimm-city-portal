@@ -56,7 +56,7 @@
 	/* In hand, chosen or open: as the library draws the current one of its tabs */
 	button:is([aria-expanded='true'], [aria-pressed='true']) {
 		background: var(--portal-on);
-		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
+		box-shadow: var(--bar-mark, inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge));
 		color: var(--dc-text-strong);
 	}
 	.swatch {

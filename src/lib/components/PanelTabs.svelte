@@ -6,8 +6,8 @@
 	import BarButton from './editor/BarButton.svelte';
 	import UnreadCount from './UnreadCount.svelte';
 
-	/** `named`: the phone's tabs. @type {{ named?: boolean }} */
-	let { named = false } = $props();
+	/** `named`: the phone's tabs; `dice`: the dice alone, or the panels without them. @type {{ named?: boolean, dice?: boolean }} */
+	let { named = false, dice } = $props();
 
 	const PANELS = [
 		{ name: 'dice', label: 'Dice', icon: 'dice-5' },
@@ -18,7 +18,7 @@
 	];
 	/** A table opened in the browser has its characters written there, so the panel is there before the first. */
 	const characters = $derived(!!$ruleSet?.views?.participation && ($targets.length > 0 || !$apiTable));
-	const here = $derived(PANELS.filter(({ name }) => (name === 'items' ? $isHost || $items.length : name === 'characters' ? characters : true)));
+	const here = $derived(PANELS.filter(({ name }) => (dice === undefined || dice === (name === 'dice')) && (name === 'items' ? $isHost || $items.length : name === 'characters' ? characters : true)));
 	/** @param {string} name */
 	const press = (name) => (name === 'dice' ? ($diceOpen = !$diceOpen) : ($panel = $panel === name ? '' : name));
 	/** What came in a panel that is not open. @param {string} name */
@@ -27,7 +27,7 @@
 	const isOpen = (name) => (name === 'dice' ? $diceOpen : $panel === name);
 	// A panel that has gone (the last item was taken back) is not left open on nothing
 	$effect(() => {
-		if ($panel && !here.some((p) => p.name === $panel)) $panel = '';
+		if (!dice && $panel && !here.some((p) => p.name === $panel)) $panel = '';
 	});
 </script>
 

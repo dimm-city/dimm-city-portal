@@ -40,11 +40,11 @@
 {/snippet}
 
 <div class="bar" data-dc-focus-bar>
-	<div class="start">
+	<div class="start float">
 		{#if $isHost}<ScenePicker {board} {openSceneFile} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
-		<div class="tools" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
+		<div class="tools float" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
 			{#each TOOLS as group, i (i)}
 				<div>
 					{#each group as { name, label, icon } (name)}
@@ -60,13 +60,16 @@
 	{/if}
 	<div class="end">
 		{#if !$isHost}
-			<div {...attach(keysToBoard)}>
+			<div class="mine float" {...attach(keysToBoard)}>
 				<BarButton name="Point and measure" children={ruler} pressed={$tool === 'point'} disabled={$playStopped} onclick={() => choose($tool === 'point' ? 'pan' : 'point')} />
+				{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 			</div>
 		{/if}
-		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
-		<div class="panels"><PanelTabs /></div>
-		<TableMenu />
+		<div class="dice float"><PanelTabs dice /></div>
+		<div class="table float">
+			<div class="panels"><PanelTabs dice={false} /></div>
+			<TableMenu />
+		</div>
 	</div>
 </div>
 
@@ -123,7 +126,9 @@
 		padding-inline-start: var(--dc-space-sm);
 		border-inline-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
-	.panels {
+	.panels,
+	.mine,
+	.table {
 		display: flex;
 		gap: 2px;
 	}
@@ -162,7 +167,8 @@
 		}
 	}
 	@container portal (max-width: 37.5em) {
-		.panels {
+		.panels,
+		.dice {
 			display: none;
 		}
 		/* Every tool in one row, on the narrowest phone and with large text too */
@@ -198,6 +204,79 @@
 				flex: 0 1 auto;
 				min-width: 0;
 			}
+		}
+	}
+	/* Over the map: the scene at its corner and under it the tools, the dice in the corner at their foot, and the panels opposite */
+	:global(.free) > .bar {
+		display: block;
+		min-block-size: 0;
+		padding: 0;
+		background: none;
+		pointer-events: none;
+		&::after {
+			content: none;
+		}
+		.end {
+			display: contents;
+		}
+		.float {
+			position: absolute;
+			pointer-events: auto;
+		}
+		.start {
+			inset: var(--dc-space-sm) auto auto var(--dc-space-sm);
+			/* Its list opens over the tools */
+			z-index: 1;
+			max-inline-size: 16rem;
+			min-block-size: calc(var(--dc-target-min) + 2px);
+			display: grid;
+			align-items: center;
+		}
+		.tools,
+		.mine,
+		.dice {
+			--bar-mark: inset var(--dc-pick-edge) 0 var(--portal-on-edge);
+		}
+		/* A lit button leaves its plate's cut corners cut */
+		:is(.mine, .dice, .tools > div:first-child) :global(button:first-child) {
+			border-start-start-radius: 9px;
+		}
+		:is(.mine, .dice, .tools > div:last-child) :global(button:last-child) {
+			border-end-end-radius: 9px;
+		}
+		.start :global(.current),
+		.panels :global(button:first-child) {
+			border-start-start-radius: 9px;
+		}
+		.start :global(.current) {
+			border-end-end-radius: 9px;
+		}
+		.tools,
+		.mine {
+			inset: calc(var(--floats) + var(--dc-space-xs)) auto auto var(--dc-space-sm);
+			flex-direction: column;
+			gap: 0;
+		}
+		.tools > div {
+			flex-direction: column;
+			gap: 0;
+			& + div {
+				margin: 0;
+				padding: 0;
+				border-inline-start: 0;
+				border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+			}
+		}
+		.dice {
+			inset: auto auto var(--dc-space-sm) var(--dc-space-sm);
+		}
+		.table {
+			inset: var(--dc-space-sm) var(--dc-space-sm) auto auto;
+		}
+		/* Their names stand beside them, over the map */
+		:is(.tools, .mine, .dice) :global(.name) {
+			inset: 50% auto auto calc(100% + var(--dc-space-sm));
+			translate: 0 -50%;
 		}
 	}
 </style>
