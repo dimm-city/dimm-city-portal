@@ -592,6 +592,12 @@
 			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15rem + var(--dc-space-sm));
 		}
 	}
+	/* A second line of the options would go under the panel */
+	@container board (min-width: 80em) and (max-width: 89em) {
+		:global(.free:has(> .side.open)) .row > :global(.options[class]) {
+			margin-inline-end: calc(var(--panel) - 15rem + var(--dc-space-sm));
+		}
+	}
 	/* The view's buttons go over the dice tray where the window has no room for both beside each other */
 	@container board (max-width: 47em) {
 		:global(.free) .corner[class] {
