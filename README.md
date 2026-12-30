@@ -129,10 +129,9 @@ Another Svelte or SvelteKit site can render `<Portal>` from this package and get
 
 ### Releasing
 
-1. Set the version with `npm version <version> --no-git-tag-version`, and the same version in `src/lib/server/limits.js` (`VERSION`; a test compares them). Merge that to `main`.
-2. Tag that commit on `main` and push the tag: `git tag v<version> && git push origin v<version>`.
+Set the version with `npm version <version> --no-git-tag-version`, and the same version in `src/lib/server/limits.js` (`VERSION`; a test compares them). Merge that to `main`.
 
-Once every CI job has passed for the tag, the `publish` job in [ci.yml](.github/workflows/ci.yml) pushes the Docker image to `ghcr.io/dimm-city/dimm-city-portal` (as `latest` and `v<version>`) and creates the GitHub Release with the npm package. It publishes nothing when the tag is not on `main` or does not match `package.json`.
+A version on `main` that has no tag yet is released once every other CI job has passed: the `publish` job in [ci.yml](.github/workflows/ci.yml) pushes the Docker image to `ghcr.io/dimm-city/dimm-city-portal` (as `latest` and `v<version>`) and creates the GitHub Release, with its tag and the npm package. A version like `0.2.0-beta.1` is not released.
 
 ### Things to know
 
