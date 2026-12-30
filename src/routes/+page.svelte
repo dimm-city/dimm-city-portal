@@ -1,8 +1,9 @@
 <script>
-	import { Card } from '@dimm-city/ui';
+	import { Button, Card } from '@dimm-city/ui';
 	import { Dialog, Notice } from '@dimm-city/ui/game';
 	import { Portal, invitedPortalId, sessionId } from '../lib/index.js';
 	import ModeTabs from '../lib/components/ModeTabs.svelte';
+	import { click } from '../lib/components/attach.js';
 	import { acceptInvite, connectionStatus, inviteBlocked, notice, rejoining, sessionMode, sessionName, signedIn } from '../lib/components/PortalStore.js';
 	import Nav from './manage/Nav.svelte';
 	import SignInLinks from './manage/SignInLinks.svelte';
@@ -124,7 +125,13 @@
 		<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
 	</div>
 </main>
-{#if $sharing}<Dialog bind:open={lettingIn} title="Invite your friends" closeLabel="Close"><Sharing /></Dialog>{/if}
+{#if $sharing}
+	<Dialog bind:open={lettingIn} title="Invite your friends">
+		<Sharing />
+		<!-- The dialog's own would be the brightest button, over the two ways to choose from -->
+		{#snippet footer()}<Button variant="outline" {...click(() => (lettingIn = false))}>Close</Button>{/snippet}
+	</Dialog>
+{/if}
 
 <style>
 	/* The space between the title, your tables and the form */

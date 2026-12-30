@@ -112,7 +112,7 @@
 	<span class="person">{name}{#if !connected}{' '}<small>not connected</small>{/if}</span>
 {/snippet}
 
-<Dialog bind:open={$showPlayerList} title="Players" closeLabel="Close">
+<Dialog bind:open={$showPlayerList} title="Players">
 	<div class="content" bind:this={content}>
 		<ul>
 			<li>{@render person(`${$host?.name} (host)`, $host?.connected !== false)}</li>
@@ -152,6 +152,7 @@
 			<p>The host has locked this table: nobody new can join.</p>
 		{/if}
 	</div>
+	{#snippet footer()}<Button variant="outline" {...click(() => ($showPlayerList = false))}>Close</Button>{/snippet}
 </Dialog>
 
 <style>
