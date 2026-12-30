@@ -7,6 +7,7 @@ import {
 	createSession,
 	drag,
 	drawStroke,
+	editorReady,
 	elements,
 	elementsOfKind,
 	expectSameCanvas,
@@ -88,7 +89,7 @@ test('a player who leaves keeps their token on the board, and has it again by th
 	await expectSameCanvas([host, bo], 1);
 
 	await ari.goto(`${app.url}/?mode=join&session=${id}`);
-	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+	await editorReady(ari);
 	expect((await state(ari)).player.id).toBe(seat);
 	expect((await tokenInfo(ari)).tokenComponentId).toBe(tokenComponentId);
 	await expectSameCanvas([host, ari, bo], 1);
