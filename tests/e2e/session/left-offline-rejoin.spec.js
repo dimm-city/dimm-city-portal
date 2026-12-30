@@ -19,16 +19,16 @@ test('left offline, joined the same portal again, then the connection drops: bac
 	await chooseEntry(ari, 'Leave table');
 	await expect.poll(async () => (await status(ari)).inSession).toBe(false);
 	await expect.poll(async () => (await status(ari)).connected, { timeout: 10_000 }).toBe(true);
-	await expect.poll(async () => (await state(host)).players.length, { timeout: 10_000 }).toBe(0);
+	await expect.poll(async () => (await state(host)).players.map((p) => p.connected), { timeout: 10_000 }).toEqual([false]);
 	const fns = app.hub.io.of('/')._fns;
 	fns.splice(fns.indexOf(slow), 1);
 	// Ari changes their mind and joins the same portal again, without reloading.
 	await inApp(ari, ({ m }, sid) => m.handleJoinSession({ sessionId: sid, player: { name: 'Ari' } }), id);
 	await expect.poll(async () => (await status(ari)).inSession, { timeout: 10_000 }).toBe(true);
-	await expect.poll(async () => (await state(host)).players.length).toBe(1);
-	const ariId2 = (await state(ari)).player.id;
+	expect((await state(ari)).player.id).toBe(ariId);
+	await expect.poll(async () => (await state(host)).players.map((p) => p.connected)).toEqual([true]);
 	// The connection drops once more.
-	dropAll(app, ariId2);
+	dropAll(app, ariId);
 	await ari.waitForTimeout(6000); // it reconnects by itself and its rejoin is answered
 
 	expect(await status(ari)).toMatchObject({ inSession: true, connection: 'connected', connected: true });

@@ -99,7 +99,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 				return roomView(session, caller, p.view === 'access');
 			}
 			case 'rooms.put':
-				return updateRoom(session, p);
+				return updateRoom(session, caller, p);
 			case 'events.read': {
 				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 				const wait = seat ? seatWait(seat, 'read', readRule) : 0;

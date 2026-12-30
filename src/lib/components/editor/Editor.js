@@ -38,7 +38,6 @@ import {
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { inWords } from '../refusals.js';
-import { toast, toasts } from '../toast.js';
 import { derived, get } from 'svelte/store';
 import { keepInkReadable } from './ink.js';
 import { SafeImageComponent, drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
@@ -58,10 +57,6 @@ import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, 
 const DATA_IMAGE = /^data:image\//;
 /** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
 const SNAPSHOT_POLL_MS = 500;
-
-/** "Ari", "Ari and Bo", "Ari, Bo and Cy". @param {string[]} names */
-const nameList = (names) =>
-	names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /** What js-draw's keys do to a selection and a player's do not. */
 const PLAYER_HAS_NOT = ['duplicateSelection', 'sendToBack', 'rotateCCW', 'rotateCW', ...['shrink', 'stretch'].flatMap((change) => ['x', 'y', 'xy'].map((side) => `${change}.${side}`))].map(
@@ -385,41 +380,15 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	}
 
 	if (isHost) {
-		// Players left for good: one toast names every leaver not yet dealt with and offers to take their tokens off the
-		// board, once the canvas is the table's and has caught up with the hub (a fresh editor is empty until then). A further leaver
-		// replaces that toast with one that names them too; a toast with an action stays until it is answered, so one
-		// toast for all of them leaves room for the table's other toasts. Offered once: the store is emptied as it is
-		// read, and answering or dismissing the toast deals with everyone it named. The toast goes with the editor.
+		// The token of a player who was removed leaves the board with them, once play goes on and the canvas is the table's and
+		// has caught up with the hub (a fresh editor is empty until then). The host can undo it; with two host tabs the first one may already have done it.
 		canvasCurrent.set(false);
-		/** @type {{ name: string, tokenComponentId: string }[]} */
-		let leavers = [];
-		/** @type {number | null} */
-		let offerId = null;
-		listeners.push({ remove: () => offerId !== null && toasts.dismiss(offerId) });
-		const unsubscribe = derived([departures, canvasCurrent, preparing], ([left, current, aside]) => (current && !aside ? left : [])).subscribe(
+		const unsubscribe = derived([departures, canvasCurrent, preparing, playStopped], ([left, current, aside, stopped]) => (current && !aside && !stopped ? left : [])).subscribe(
 			(left) => {
 				if (left.length === 0) return;
 				departures.set([]);
-				if (destroyed) return;
-				// The toast was answered or dismissed: those it named are dealt with.
-				if (!toasts.items.some((item) => item.id === offerId)) leavers = [];
-				// With two host tabs the first one may already have removed a token.
-				const added = left.filter(({ tokenComponentId }) => _editor.image.lookupElement(tokenComponentId));
-				if (added.length === 0) return;
-				leavers = [...leavers, ...added];
-				const named = leavers;
-				const offer = () => {
-					leavers = [];
-					// Pressed while the page went on: a token may be gone.
-					const still = named
-						.map(({ tokenComponentId }) => _editor.image.lookupElement(tokenComponentId))
-						.filter((comp) => comp !== null);
-					if (!destroyed && still.length) _editor.dispatch(new Erase(still));
-				};
-				if (offerId !== null) toasts.dismiss(offerId);
-				offerId = toast.push(`${nameList(named.map(({ name }) => name))} left the table.`, {
-					action: { label: named.length === 1 ? 'Remove token' : 'Remove tokens', onaction: offer }
-				});
+				const tokens = left.map((id) => _editor.image.lookupElement(id)).filter((comp) => comp !== null);
+				if (!destroyed && tokens.length) _editor.dispatch(new Erase(tokens));
 			}
 		);
 		listeners.push({ remove: unsubscribe });

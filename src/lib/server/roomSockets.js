@@ -377,8 +377,26 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * What happens when a socket goes: it leaves its table's room before Socket.IO keeps the rooms of a lost connection, and its seat
-	 * counts one connection less (the last seat of an API table leaving is stored as activity).
+	 * A socket gets up from its seat: its page closed, or its person pressed Leave. The seat stays, for whoever holds it to come back
+	 * to, and counts one connection less.
+	 * @param {import('socket.io').Socket} socket
+	 */
+	function getUp(socket) {
+		const ctx = context(socket);
+		unbind(socket);
+		if (!ctx) return;
+		const { session, player } = ctx;
+		if (session.upload?.socket === socket) session.upload = null;
+		player.connections = Math.max(0, player.connections - 1);
+		if (player.connections === 0) broadcastPlayers(session);
+		// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
+		if (!hasBoundSockets(session)) persistMeta(session);
+		startEmptyTimerIfNeeded(session);
+	}
+
+	/**
+	 * What happens when a socket goes: it leaves its table's room before Socket.IO keeps the rooms of a lost connection, and gets up
+	 * from its seat.
 	 * @param {import('socket.io').Socket} socket
 	 */
 	function watchDisconnect(socket) {
@@ -395,23 +413,12 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 
 		socket.on('disconnect', () => {
 			try {
-				const sessionId = socket.data.sessionId;
-				const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
-				const player = session?.players.get(socket.data.playerId);
-				delete socket.data.sessionId;
-				delete socket.data.playerId;
-				if (!session || !player) return;
-				if (session.upload?.socket === socket) session.upload = null;
-				player.connections = Math.max(0, player.connections - 1);
-				if (player.connections === 0) broadcastPlayers(session);
-				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
-				if (!hasBoundSockets(session)) persistMeta(session);
-				startEmptyTimerIfNeeded(session);
+				getUp(socket);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
 			}
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
+	return { getUp, watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

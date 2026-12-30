@@ -29,7 +29,6 @@ import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
 import { createJoinPayload } from './seatPayload.js';
-import { createLeaving } from './leaving.js';
 import { createRejoin } from './socketRejoin.js';
 import { createJoinHandlers } from './socketJoin.js';
 import { openConnection } from './connection.js';
@@ -91,9 +90,9 @@ export function createPortalServer(io, options = {}) {
 		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone', 'sites' or 'people'");
 	}
 	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
-	// opened (not a site) is deleted after 30 days with no change. `null` turns each off.
+	// opened (not a site) is deleted after 180 days with no change. `null` turns each off.
 	const autoEndDays = options.autoEndDays === undefined ? 30 : options.autoEndDays;
-	const autoDeleteDays = options.autoDeleteDays === undefined ? 30 : options.autoDeleteDays;
+	const autoDeleteDays = options.autoDeleteDays === undefined ? 180 : options.autoDeleteDays;
 	for (const days of [autoEndDays, autoDeleteDays]) {
 		if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_AUTO_DAYS)) throw new TypeError('createPortalServer: autoEndDays and autoDeleteDays are whole days or null');
 	}
@@ -162,18 +161,17 @@ export function createPortalServer(io, options = {}) {
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { maxLogBytes });
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
-	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
 	/** @param {SessionRecord} session */
 	function afterLoad(session) {
 		// Its board is stored before anything is added to it
 		if (session.unstored) persistSnapshot(session);
 		delete session.unstored;
-		return leaving.afterLoad(session);
+		sockets.startEmptyTimerIfNeeded(session);
 	}
 	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
-	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
+	const rooms = createRooms({ writing, adminState, roomStorage, sockets, io, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
@@ -243,7 +241,7 @@ export function createPortalServer(io, options = {}) {
 
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
-	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson });
+	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });

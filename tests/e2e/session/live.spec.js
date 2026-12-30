@@ -78,7 +78,7 @@ for (const action of ['Join', 'Create']) {
 			if (action === 'Create') await page.getByLabel('Table name').fill('Second Table');
 			else {
 				await page.getByRole('button', { name: 'Join a table' }).click();
-				await page.getByLabel('Table ID').fill(id);
+				await page.getByLabel('Invite link').fill(id);
 			}
 			const before = await inApp(page, () => window.__failedAttempts);
 			const button = page.getByRole('button', { name: `${action} table`, exact: true });

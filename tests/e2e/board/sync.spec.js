@@ -18,7 +18,6 @@ import {
 	putTestPicture,
 	rawPost,
 	state,
-	tableEntry,
 	toasts,
 	tokenInfo
 } from '../helpers/portal.js';
@@ -290,10 +289,7 @@ test("the grid is on a player's canvas and takes no pointer events", async ({ pa
 	expect(covered).toBe(false);
 });
 
-test('two tabs of one player share a seat, and leaving in one returns the other to the form', async ({
-	participant,
-	app
-}) => {
+test('two tabs of one player share a seat, and leaving in one leaves the other at the table', async ({ participant, app }) => {
 	const { host, ari, id } = await table(participant, app);
 	const second = await ari.context().newPage();
 	await second.goto(`${app.url}/?mode=join&session=${id}`);
@@ -302,11 +298,10 @@ test('two tabs of one player share a seat, and leaving in one returns the other 
 
 	await chooseEntry(second, 'Leave table');
 	await expect(second.getByLabel('Your name')).toBeVisible();
-	await expect(ari.getByLabel('Your name')).toBeVisible();
-	await expect(tableEntry(ari, 'Leave table')).toHaveCount(0);
-	await expect
-		.poll(async () => (await state(host)).players.map((p) => p.name))
-		.toEqual(['Bo']);
+	expect((await state(ari)).inSession).toBe(true);
+	expect((await state(host)).players.map((p) => [p.name, p.connected])).toEqual([['Ari', true], ['Bo', true]]);
+	await drawStroke(host, [[450, 350], [550, 400]]);
+	await expect.poll(async () => (await elements(ari)).length).toBe(1);
 });
 
 /** Whether the element `id` is inside this page's board, on screen. */

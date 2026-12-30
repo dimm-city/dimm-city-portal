@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
 import {
 	barButton,
-	chooseEntry,
 	chooseTool,
 	createSession,
 	drawStroke,
@@ -104,8 +103,7 @@ test('the host prepares a scene alone, then shows it: each scene keeps its own d
 	await openScene(host, 'The market');
 	await expect.poll(() => strokes(host)).toBe(2);
 	await show(host);
-	await expect.poll(() => strokes(ari)).toBe(2);
-	expect(await strokes(host)).toBe(2);
+	for (const page of [ari, host]) await expect.poll(() => strokes(page)).toBe(2);
 	// The player has a token on it, another than on the first
 	await expect.poll(() => tokenOf(ari)).toBeTruthy();
 	expect(await tokenOf(ari)).not.toBe(first);
@@ -334,16 +332,17 @@ test('a lost connection leaves the host at the scene they prepare, and what they
 	expect((await toasts(host)).filter((text) => /could not|lost|undone/.test(text))).toEqual([]);
 });
 
-test('who leaves while the host prepares a scene is offered to them once they are back at the table', async ({ participant, app }) => {
+test('the token of a player removed while the host prepares a scene goes once the host is back at the table', async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app);
 	await drawStroke(host, [[450, 350], [550, 400]]);
 	await expect.poll(() => tokenOf(ari)).toBeTruthy();
 	const token = await tokenOf(ari);
 	await newScene(host, 'The market');
-	await chooseEntry(ari, 'Leave table');
-	await expect(ari.getByLabel('Table name')).toBeVisible();
-	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
+	await barButton(host, 'Players').click();
+	await host.getByRole('region', { name: 'Players' }).getByRole('button', { name: 'Ari', exact: true }).click();
+	await host.getByRole('menuitem', { name: 'Remove' }).click();
+	await expect(ari.getByLabel('Your name')).toBeVisible();
 	await prepared(host).getByRole('button', { name: 'Back to the table' }).click();
-	await host.getByRole('button', { name: 'Remove token' }).click();
+	await expect.poll(() => strokes(host)).toBe(1);
 	await expect.poll(async () => (await elements(host)).some((e) => e.id === token)).toBe(false);
 });

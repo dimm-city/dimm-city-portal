@@ -18,7 +18,8 @@ import {
 	erase,
 	countNodes,
 	costOf,
-	fenceOf
+	fenceOf,
+	removeSeat
 } from '../fixtures.js';
 import { io as connectClient } from 'socket.io-client';
 import { Socket as EngineClient } from 'engine.io-client';
@@ -312,17 +313,16 @@ describe('a player seat\'s share of the retained log', () => {
 		assert.equal((await post(host, addElement(stroke('h1')))).ok, true);
 	});
 
-	test('a seat that leaves takes its count with it, and a new seat starts at zero', async () => {
+	test('a removed seat takes its count with it, and a new seat starts at zero', async () => {
 		const t = await hubWith({}, { maxCommands: 8 });
 		const host = await t.connect();
 		const created = await createSession(host);
 		const first = await t.connect();
-		await joinSession(first, created.sessionId);
+		const seated = await joinSession(first, created.sessionId);
 		await post(first, placeToken('t1'));
 		await post(first, transformElement('t1'));
 		assert.equal((await post(first, transformElement('t1'))).ok, false);
-		first.emit('leaveSession');
-		await settle(30);
+		await removeSeat(host, seated.player.id);
 		const second = await t.connect();
 		await joinSession(second, created.sessionId);
 		assert.equal((await post(second, placeToken('t2'))).ok, true);
@@ -612,7 +612,7 @@ describe('compacting when full', () => {
 		const asked = received(host, 'snapshotWanted').length;
 		let k = 0;
 		for (let seat = 1; seat <= 8 && received(host, 'snapshotWanted').length === asked; seat++) {
-			await joinSession(griefer, sessionId, 'Griefer');
+			await joinSession(griefer, sessionId, `Griefer ${seat}`);
 			for (let i = 0; i < 12 && received(host, 'snapshotWanted').length === asked; i++) {
 				const id = `tok${k++}`;
 				const placed = await post(griefer, addElement(token(id, 1500)), `seat${seat}`);

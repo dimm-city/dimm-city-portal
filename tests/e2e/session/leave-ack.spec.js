@@ -88,7 +88,7 @@ test('a Leave pressed offline whose acknowledgement is lost with the connection:
 	for (const s of boSockets(app)) s.disconnect(true);
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
 	await bo.getByRole('button', { name: 'join a table' }).click();
-	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByLabel('Invite link').fill(id);
 	await bo.getByRole('button', { name: 'Join table' }).click();
 	await expect.poll(async () => (await status(bo)).inSession, { timeout: 10_000 }).toBe(true);
 	expect((await state(host)).players.map((p) => p.connected)).toContain(true);

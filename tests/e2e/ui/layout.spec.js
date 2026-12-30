@@ -122,7 +122,7 @@ test('the dialog opens with the library\'s own entrance, and the page asks for n
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.locator('dialog[open]')).toBeVisible();
 	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
@@ -235,7 +235,7 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 	expect(menu.x + menu.width).toBeLessThanOrEqual(375);
 
 	await page.keyboard.press('Escape');
-	await chooseEntry(page, 'End session');
+	await chooseEntry(page, 'Delete table');
 	const dialog = page.locator('dialog[open]');
 	await expect(dialog).toBeVisible();
 	const box = await dialog.boundingBox();
@@ -381,12 +381,12 @@ for (const width of [375, 1440]) {
 }
 
 for (const text of [1, 2]) {
-	test(`at ${text * 100}% text the End session question shows whole, and its body is no Tab stop`, async ({ participant, app }) => {
+	test(`at ${text * 100}% text a question shows whole, and its body is no Tab stop`, async ({ participant, app }) => {
 		// manualConfirm: the question waits for an answer instead of the test fixture's automatic yes
 		const page = await participant('ask', { viewport: { width: 375, height: 700 }, manualConfirm: true });
 		if (text === 2) await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
-		await chooseEntry(page, 'End session');
+		await chooseEntry(page, 'Delete table');
 		const body = page.locator('dialog[open] .dcg-dialog__body');
 		await expect(body).toBeVisible();
 		const { scrollHeight, clientHeight } = await body.evaluate((b) => ({ scrollHeight: b.scrollHeight, clientHeight: b.clientHeight }));

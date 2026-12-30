@@ -74,7 +74,7 @@ test('the host reloads and keeps the seat and the canvas', { tag: '@smoke' }, as
 	await expect.poll(async () => (await state(host)).isHost).toBe(true);
 	expect((await state(host)).sessionId).toBe(id);
 	await expect.poll(async () => await elements(host)).toEqual(before);
-	await expect(tableEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 });
 
 test('save a scene, end the session, load it into a new one', async ({ participant, app }, testInfo) => {
@@ -100,7 +100,7 @@ test('save a scene, end the session, load it into a new one', async ({ participa
 	const scenePath = testInfo.outputPath('scene.json');
 	await download.saveAs(scenePath);
 
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect((await state(ari)).credentials).toEqual([]);

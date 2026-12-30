@@ -56,7 +56,7 @@ test('a reconnect the hub refuses in a session ends on the form, and Connect tak
 	await dropConnection(bo);
 	await expect(bo.getByText(REFUSED)).toBeVisible();
 	await expect(tableEntry(bo, 'Leave table')).toHaveCount(0);
-	await expect(bo.getByLabel('Table ID')).toHaveValue(id);
+	await expect(bo.getByLabel('Invite link')).toHaveValue(id);
 	expect((await state(bo)).inSession).toBe(false);
 	// the seat is still on the hub's roster, not connected
 	await expect
@@ -116,11 +116,11 @@ test('a Create pressed while refused is released: several presses make one porta
 test('the refusal is shown together with a notice already on the form', async ({ participant, app }) => {
 	const { host, bo } = await hostAndBo(participant, app);
 	await inApp(host, ({ m }) => m.endSession());
-	await expect(bo.getByRole('status').filter({ hasText: 'The host ended the session.' })).toBeVisible();
+	await expect(bo.getByRole('status').filter({ hasText: 'The host deleted the table.' })).toBeVisible();
 	revoked.add('bo');
 	await dropConnection(bo);
 	await expect(bo.getByText(REFUSED)).toBeVisible();
-	await expect(bo.getByRole('status').filter({ hasText: 'The host ended the session.' })).toBeVisible();
+	await expect(bo.getByRole('status').filter({ hasText: 'The host deleted the table.' })).toBeVisible();
 });
 
 test('config.auth as an async function: fresh on each connect, and the hub names are not the site\'s', async ({
@@ -220,7 +220,7 @@ test('the old session ended while the user was refused: asking to join another o
 	const onConnection = (socket) => socket.onAny((e) => e === 'joinSession' && joins++);
 	app.hub.io.on('connection', onConnection);
 	try {
-		await bo.getByLabel('Table ID').fill(other);
+		await bo.getByLabel('Invite link').fill(other);
 		await joinIn(bo, null);
 		expect((await state(bo)).sessionId).toBe(other);
 		await expect(bo.getByText('no longer valid')).toHaveCount(0);
@@ -265,7 +265,7 @@ test('a Create pressed while refused does not fire later, when the kept seat tur
 		await expect.poll(async () => (await state(host)).inSession).toBe(false);
 		revoked.clear();
 		await bo.getByRole('button', { name: 'join a table' }).click();
-		await bo.getByLabel('Table ID').fill(id);
+		await bo.getByLabel('Invite link').fill(id);
 		await bo.getByRole('button', { name: 'Join table' }).click();
 		await expect(bo.getByText('You are no longer at that table; it may have ended. Create a new table or join another one.')).toBeVisible();
 		await bo.waitForTimeout(500); // only to show that no Create follows

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from '../helpers/fixtures.js';
-import { chooseEntry, createIn, drawStroke, expectSameCanvas, inApp, joinIn, signIn, state, toasts, withoutToken } from '../helpers/portal.js';
+import { chooseEntry, createIn, drawStroke, editorReady, expectSameCanvas, inApp, joinIn, signIn, state, toasts, withoutToken } from '../helpers/portal.js';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { dimmCity } from '../../../packages/ruleset-dimm-city/index.js';
 
@@ -36,7 +36,7 @@ test('a second browser of a signed-in user is put back in its seat on a reload',
 	await joinIn(laptop, null);
 	const phone = await participant('bo-phone');
 	await open(phone, app.url, 'bo', id);
-	await joinIn(phone, null);
+	await editorReady(phone); // the user has a seat there: no form is in the way
 	expect((await state(phone)).credentials).toEqual([`dc-portal:${id}`]);
 
 	await phone.reload();
@@ -52,7 +52,7 @@ test('a signed-in user who left and joined again is put back in the seat on a re
 	await chooseEntry(bo, 'Leave table');
 	await expect(bo.getByLabel('Table name')).toBeVisible();
 	await bo.getByRole('button', { name: 'join a table' }).click();
-	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByLabel('Invite link').fill(id);
 	await joinIn(bo, null);
 	expect((await state(bo)).credentials).toEqual([`dc-portal:${id}`]);
 
@@ -68,7 +68,7 @@ test('after a restart a signed-in user keeps the seat through a plain reconnect'
 	await joinIn(laptop, null);
 	const phone = await participant('bo-phone');
 	await open(phone, app.url, 'bo', id);
-	await joinIn(phone, null); // a rejoin of the seat the laptop made: no secret comes with it
+	await editorReady(phone); // a rejoin of the seat the laptop made: no secret comes with it
 	await drawStroke(host, [[300, 300], [350, 350]]);
 	await expectSameCanvas([host, laptop, phone], 1);
 

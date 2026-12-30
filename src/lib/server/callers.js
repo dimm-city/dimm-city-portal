@@ -12,7 +12,8 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** Which roles may run each command. A seat is `host` or `player`. `values.correct` is decided by ownership, below. */
 const WHO = /** @type {Record<string, string[]>} */ ({
 	'rooms.list': ['operator', 'site', 'person'],
-	'rooms.put': ['operator', 'site'],
+	// A host changes the name and the rule set of a table opened in the browser (`updateRoom`).
+	'rooms.put': ['operator', 'site', 'host'],
 	'rooms.get': ['operator', 'site', 'host', 'player'],
 	'events.read': ['operator', 'site', 'host', 'player'],
 	'rooms.delete': ['operator', 'site'],

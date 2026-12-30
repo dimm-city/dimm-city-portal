@@ -56,7 +56,7 @@
 	<div class="end">
 		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 		<div class="panels"><PanelTabs /></div>
-		<TableMenu {board} />
+		<TableMenu />
 	</div>
 </div>
 

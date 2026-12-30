@@ -59,9 +59,9 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join`);
 	await guest.getByLabel('Your name').fill('Dana');
-	await guest.getByLabel('Table ID').fill('no-such-session');
+	await guest.getByLabel('Invite link').fill('no-such-session');
 	await guest.getByRole('button', { name: 'Join table' }).click();
-	const field = guest.getByLabel('Table ID');
+	const field = guest.getByLabel('Invite link');
 	await expect(field).toHaveAttribute('aria-invalid', 'true');
 	await expect(guest.getByRole('alert').filter({ hasText: 'No table has that ID.' })).toBeVisible();
 	await expect(guest.locator('.dcg-toast')).toHaveCount(0);
@@ -72,14 +72,14 @@ test('a refused join is told at the Table ID field, not in a toast, and goes whe
 test('the invite link of a table that has ended says so at once, with the way on', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Last week');
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table Name')).toBeVisible();
 	const guest = await participant('guest');
 	await guest.goto(`${app.url}/?mode=join&session=${id}`);
 	await expect(guest.getByRole('status').filter({ hasText: 'This invite link no longer works. Ask the host for a new one.' })).toBeVisible();
 	await expect(guest.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 	// The link leads nowhere, but another table can be joined from here
-	await expect(guest.getByLabel('Table ID')).toHaveValue('');
+	await expect(guest.getByLabel('Invite link')).toHaveValue('');
 });
 
 // The fonts are the library's (`@dimm-city/ui/fonts.css`, loaded by the layout and by Portal.svelte): the heading
@@ -298,7 +298,7 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 			.toBeGreaterThanOrEqual(count);
 	};
 	await roll(1);
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await createIn(host, 'Dana', 'Second');
 	await roll(2);

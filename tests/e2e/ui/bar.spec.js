@@ -31,7 +31,7 @@ test('on a wide window the bar is one line: the scene, the tools, the panels and
 	expect(await lines(all)).toBe(1);
 	expect((await layoutProblems(host)).problems).toEqual([]);
 	await barButton(host, 'Table').click();
-	await expect(host.getByRole('menuitem')).toHaveText(['Manage table', 'Pause session', 'End session']);
+	await expect(host.getByRole('menuitem')).toHaveText(['Manage table', 'Pause session', 'Leave table', 'Delete table']);
 	await host.keyboard.press('Escape');
 	await expect(barButton(host, 'Table')).toBeFocused();
 

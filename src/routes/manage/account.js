@@ -45,8 +45,11 @@ export async function whoAmI() {
 	return who;
 }
 
-/** How many tables and seats this browser holds, which `claimHeld` would offer. */
-export const heldCount = () => heldSeats().length;
+/** How many seats this browser holds at tables that are not the signed-in person's yet, which `claimHeld` would offer. */
+export async function heldCount() {
+	const theirs = new Set(((await call('GET', '/accounts/rooms')).rooms ?? []).map((/** @type {{ room: string }} */ r) => r.room));
+	return heldSeats().filter(({ room }) => !theirs.has(room)).length;
+}
 
 /**
  * The signed-in person keeps the tables and seats this browser holds: each is shown to the Portal with its secret, and only what that

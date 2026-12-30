@@ -136,7 +136,7 @@ describe('section 8: settings of a table', () => {
 		const api = await open();
 		const site = await newSite(api);
 		const mine = await api.call(api.operator, 'PUT', '/rooms/mine', { name: 'Mine' });
-		assert.deepEqual(mine.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: 30, ruleset: null });
+		assert.deepEqual(mine.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: 180, ruleset: null });
 		const theirs = await api.call(site.key, 'PUT', '/rooms/theirs', { name: 'Theirs' });
 		assert.deepEqual(theirs.body.settings, { invites: true, privateForGuests: true, autoEndDays: 30, autoDeleteDays: null, ruleset: null });
 		const changed = await api.call(api.operator, 'PUT', '/rooms/mine', { settings: { autoEndDays: null, autoDeleteDays: 7, privateForGuests: false, invites: false } });
@@ -170,13 +170,14 @@ describe('section 8: settings of a table', () => {
 		// Ending was activity: the delete counts its days from then. A site's ended sitting whose record is not acknowledged keeps
 		// its table (section 4); the operator's table has no site to take its record, and is deleted all the same.
 		assert.deepEqual((await api.hub.sweep(now + 20 * day)).deleted, []);
-		assert.deepEqual((await api.hub.sweep(Date.now() + 40 * day)).deleted, ['mine']);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 44 * day)).deleted, []);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 181 * day)).deleted, ['mine']);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/mine')).status, 410);
 		// The site's ended sitting is not acknowledged: the table stays however old, until it is.
-		assert.deepEqual((await api.hub.sweep(Date.now() + 50 * day)).deleted, []);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 190 * day)).deleted, []);
 		const header = (await api.call(site.key, 'GET', `/rooms/theirs/sittings/${theirs.sitting}/record`)).body;
 		await api.call(site.key, 'POST', `/rooms/theirs/sittings/${theirs.sitting}/ack`, { op: opId(), generation: header.generation, finalSeq: header.finalSeq, digest: header.digest });
-		assert.deepEqual((await api.hub.sweep(Date.now() + 50 * day)).deleted, ['theirs']);
+		assert.deepEqual((await api.hub.sweep(Date.now() + 46 * day)).deleted, ['theirs']);
 	});
 
 	test('the sweep and the list load no table that is not due: a stored table stays out of memory and out of the limits', async () => {

@@ -12,6 +12,7 @@ import {
 	erase,
 	inverse,
 	placeToken,
+	removeSeat,
 	imageElem,
 	strokeElem,
 	selectionTransform
@@ -90,8 +91,8 @@ describe('token ids in the roster', () => {
 		assert.equal(updates(), before, 'no update for a move or a command touching no token');
 	});
 
-	test('after a player leaves, another player cannot take their token ids and the host can still erase and restore them', async () => {
-		const { host, player, created } = await hostAndPlayer(t, 'Leaver');
+	test('after a player is removed, another player cannot take their token ids and the host can still erase and restore them', async () => {
+		const { host, player, created, joined } = await hostAndPlayer(t, 'Leaver');
 		// Another player is already seated when the leaver goes.
 		const other = await t.connect();
 		await joinSession(other, created.sessionId, 'Other');
@@ -101,7 +102,7 @@ describe('token ids in the roster', () => {
 		await post(player, placeToken('onBoard'));
 		await post(player, erase(imageElem('onBoard')));
 		await post(player, inverse(erase(imageElem('onBoard'))));
-		player.emit('leaveSession');
+		await removeSeat(host, joined.player.id);
 		await settle();
 		assert.deepEqual(
 			lastRoster(host).map((p) => p.name),

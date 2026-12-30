@@ -342,7 +342,7 @@ describe('review: what waits for storage is bounded and ordered', () => {
 		await t.close();
 	});
 
-	test("the host's leave is acknowledged once the end is stored", async () => {
+	test("deleting the table is acknowledged once it is stored", async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
 		const gate = { held: null, release: null };
@@ -352,7 +352,7 @@ describe('review: what waits for storage is bounded and ordered', () => {
 		const hostSocket = await t.connect();
 		await createSession(hostSocket);
 		let acked = false;
-		hostSocket.emit('leaveSession', () => (acked = true));
+		hostSocket.emit('endSession', () => (acked = true));
 		await settle(80);
 		assert.equal(acked, false);
 		gate.release();

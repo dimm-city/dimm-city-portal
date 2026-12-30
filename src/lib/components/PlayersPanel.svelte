@@ -1,62 +1,25 @@
 <script>
-	// Who is at the table. The host can invite, remove a player, let a removed one back in, and lock the table.
+	// Who is at the table. The host can invite, give a player a new link to their seat, remove a player, let a removed one back in, and lock
+	// the table.
 	import { tick } from 'svelte';
-	import { on } from 'svelte/events';
 	import { get } from 'svelte/store';
 	import { Button, Switch } from '@dimm-city/ui';
-	import { apiTable, copySessionUrl, host, isHost, letBackIn, lockTable, panel, players, removedPeople, removeSeat, tableLocked } from './PortalStore.js';
-	import { attach, click } from './attach.js';
+	import { Menu } from '@dimm-city/ui/game';
+	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, players, removedPeople, removeSeat, tableLocked } from './PortalStore.js';
+	import { click } from './attach.js';
+	import { ask } from './confirm.js';
 	import { toast } from './toast.js';
 
 	/** @type {HTMLElement | undefined} */
 	let content = $state();
-	/** The player the host is asked about: their seat, and their row in the list. @type {{ id: string, row: number } | null} */
-	let asked = $state(null);
-	/** The removed person being let back in, likewise. @type {{ id: string, row: number } | null} */
-	let returning = $state(null);
-	let busy = $state(false);
 
 	const warn = (/** @type {string | undefined} */ error) => toast.push(error ?? '', { classes: ['warning'] });
-
-	/** Put the keyboard on one of the buttons that carry `mark`, or else on the panel. @param {string} mark @param {number} row */
-	async function focus(mark, row = 0) {
+	/** The row that held the keyboard is gone: it goes to the panel, once the question has closed. */
+	async function focusPanel() {
 		await tick();
-		const buttons = /** @type {NodeListOf<HTMLElement> | undefined} */ (content?.querySelectorAll(`[${mark}]`));
-		(buttons?.[Math.min(row, buttons.length - 1)] ?? content?.closest('section'))?.focus();
-	}
-	// A row goes when the hub's next roster comes, whether the host removed that player or they left while the host was asked: the
-	// keyboard, which was in it, goes to the row that took its place
-	$effect(() => {
-		if (!asked || $players.some((p) => p.id === asked?.id)) return;
-		const { row } = asked;
-		asked = null;
-		focus('data-remove', row);
-	});
-	$effect(() => {
-		if (!returning || $removedPeople.some((r) => r.seat === returning?.id)) return;
-		const { row } = returning;
-		returning = null;
-		focus('data-return', row);
-	});
-	$effect(() => {
-		if ($panel !== 'players') asked = returning = null;
-	});
-
-	/** @param {string} id */
-	function ask(id) {
-		asked = { id, row: get(players).findIndex((p) => p.id === id) };
-		focus('data-cancel');
-	}
-	function cancel() {
-		const row = asked?.row;
-		asked = null;
-		focus('data-remove', row);
-	}
-	/** Escape answers the question, not the panel it stands in. @param {KeyboardEvent} event */
-	function escape(event) {
-		if (event.key !== 'Escape') return;
-		event.preventDefault();
-		cancel();
+		const dialog = document.querySelector('dialog[open]');
+		if (dialog) await new Promise((closed) => dialog.addEventListener('close', closed, { once: true }));
+		content?.closest('section')?.focus();
 	}
 
 	/**
@@ -70,26 +33,38 @@
 		return `Their account can’t come back until you let it back in.${$tableLocked ? '' : ' They can still join as a guest unless you lock the table.'}`;
 	};
 
-	/** @param {{ id: string, name: string }} p */
+	/** @param {{ id: string, name: string, guest?: boolean, tokenComponentId: string | null }} p */
 	async function remove(p) {
-		if (busy) return;
-		busy = true;
+		const message = `${p.tokenComponentId ? 'Their token leaves the board. ' : ''}${consequence(p)}`;
+		if (!(await ask({ title: `Remove ${p.name}?`, message, yes: 'Remove' }))) return;
 		const removed = await removeSeat(p.id);
-		busy = false;
-		if (!removed.ok) {
-			warn(removed.error);
-			if (asked) cancel();
-		} else toast.push(`${p.name} was removed.`);
+		if (!removed.ok) return warn(removed.error);
+		toast.push(`${p.name} was removed.`);
+		focusPanel();
+	}
+
+	/** For a player on another device, or whose browser has forgotten them. @param {{ id: string, name: string }} p */
+	async function newLink(p) {
+		const message = `It takes ${p.name} back to their seat on any device. The browser they play in now can’t return to it.`;
+		if (!(await ask({ title: `New link for ${p.name}?`, message, yes: 'Copy new link', undoable: true }))) return;
+		const made = await copySeatLink(p.id, p.name);
+		if (!made.ok) warn(made.error);
 	}
 
 	/** They may join again by the link, with a new seat. @param {{ seat: string, name: string }} r */
 	async function letIn(r) {
-		returning = { id: r.seat, row: get(removedPeople).findIndex((q) => q.seat === r.seat) };
 		const done = await letBackIn(r.seat);
-		if (done.ok) return void toast.push(`${r.name} can join again.`);
-		returning = null;
-		warn(done.error);
+		if (!done.ok) return warn(done.error);
+		toast.push(`${r.name} can join again.`);
+		focusPanel();
 	}
+
+	/** @param {{ id: string, name: string, guest?: boolean, tokenComponentId: string | null }} p */
+	const actions = (p) => [
+		// A site gives its players their seats itself
+		...($apiTable ? [] : [{ label: 'Copy a new link', onselect: () => newLink(p) }]),
+		{ label: 'Remove', onselect: () => remove(p) }
+	];
 
 	// The switch shows the hub's state: a refused change goes back to it.
 	let lockShown = $state(false);
@@ -115,19 +90,8 @@
 		<li>{@render person(`${$host?.name} (host)`, $host?.connected !== false)}</li>
 		{#each $players as p (p.id)}
 			<li>
-				{#if asked?.id === p.id}
-					<div class="question" role="group" aria-labelledby="remove-question" aria-describedby="remove-consequence" {...attach((node) => on(node, 'keydown', escape))}>
-						<strong id="remove-question">Remove {p.name}?</strong>
-						<p id="remove-consequence">{consequence(p)}</p>
-						<div class="answers">
-							<Button variant="outline" tone="danger" {busy} {...click(() => remove(p))}>Remove</Button>
-							<Button variant="outline" data-cancel="" {...click(cancel)}>Cancel</Button>
-						</div>
-					</div>
-				{:else}
-					{@render person(p.name, p.connected)}
-					{#if $isHost}<Button variant="outline" tone="danger" data-remove="" aria-label="Remove {p.name}" {...click(() => ask(p.id))}>Remove</Button>{/if}
-				{/if}
+				{@render person(p.name, p.connected)}
+				{#if $isHost}<Menu label={p.name} items={actions(p)} />{/if}
 			</li>
 		{/each}
 	</ul>
@@ -138,7 +102,7 @@
 				{#each $removedPeople as r (r.seat)}
 					<li>
 						{@render person(r.name, true)}
-						<Button variant="outline" data-return="" aria-label="Let {r.name} back in" {...click(() => letIn(r))}>Let back in</Button>
+						<Button variant="outline" aria-label="Let {r.name} back in" {...click(() => letIn(r))}>Let back in</Button>
 					</li>
 				{/each}
 			</ul>
@@ -170,23 +134,10 @@
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 	/* A name can be 60 characters with no space */
-	.person,
-	strong {
+	.person {
 		overflow-wrap: anywhere;
 	}
 	small {
 		color: var(--dc-text-muted);
-	}
-	.question {
-		grid-column: 1 / -1;
-		display: grid;
-		gap: var(--dc-space-xs);
-		padding-block: var(--dc-space-sm) var(--dc-space-md);
-	}
-	.answers {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-space-sm);
-		margin-block-start: var(--dc-space-xs);
 	}
 </style>

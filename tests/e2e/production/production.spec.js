@@ -76,7 +76,7 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(tableEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 	await expect(host).toHaveURL(/\?mode=join&session=[\w-]{16}$/);
 
 	const ari = await participant('ari');
@@ -103,7 +103,7 @@ test('the built app: shrinking the window from 1280 to 375 px keeps every button
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Friday Game');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(tableEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 	const ari = await participant('ari');
 	await ari.goto(host.url());
 	await ari.getByLabel('Your name').fill('Ari');
@@ -166,7 +166,7 @@ for (const colorScheme of ['light', 'dark']) {
 		await host.getByLabel('Your name').fill('Dana');
 		await host.getByLabel('Table name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create table' }).click();
-		await expect(tableEntry(host, 'End session')).toHaveCount(1);
+		await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 
 		await openPanel(host, 'dice');
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
@@ -225,7 +225,7 @@ test('PUBLIC_PORTAL_HUB_URL: the page talks to the hub it names, and a session l
 	await host.getByLabel('Your name').fill('Dana');
 	await host.getByLabel('Table name').fill('Far Hub');
 	await host.getByRole('button', { name: 'Create table' }).click();
-	await expect(tableEntry(host, 'End session')).toHaveCount(1);
+	await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 	const invite = new URL(host.url());
 	expect(invite.origin).toBe(pageOrigin);
 

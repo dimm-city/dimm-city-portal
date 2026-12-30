@@ -373,7 +373,7 @@ test('a scene saved with fog brings it back in a new session, and one without fo
 	await download.saveAs(scenePath);
 	expect(JSON.parse(await fs.readFile(scenePath, 'utf8')).fog).toEqual(list);
 
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	// The question fades out for a moment, and the page is inert until it is gone
 	await expect(host.locator('dialog[open]')).toHaveCount(0);

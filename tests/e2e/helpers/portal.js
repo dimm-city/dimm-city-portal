@@ -96,7 +96,7 @@ export const toasts = (page) =>
 	});
 
 /** The editor exists and has a canvas. @param {import('@playwright/test').Page} page */
-async function editorReady(page) {
+export async function editorReady(page) {
 	await page.locator(editorSelector).waitFor();
 	await expect.poll(() => inApp(page, ({ ed }) => !!ed)).toBe(true);
 }

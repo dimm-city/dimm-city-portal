@@ -223,9 +223,9 @@ test('a guest who signs in keeps the table their browser holds only when they ad
 	await expect(page.getByText('A table from this browser is now yours.')).toBeVisible();
 	await other.goto(app.url);
 	await expect(other.locator(`[data-table="${room}"]`)).toContainText('Dee’s table');
-	// and what the page offers is the same command a site sends: End
-	await other.getByRole('button', { name: 'End session at Dee’s table' }).click();
-	await expect(other.getByText('The session at Dee’s table has ended.')).toBeVisible();
+	// and the table is hers to delete there
+	await other.getByRole('button', { name: 'Delete Dee’s table' }).click();
+	await expect(other.getByText('Dee’s table is deleted.')).toBeVisible();
 });
 
 test('a failed sign-in says so and signs nobody in', async ({ participant, app }) => {

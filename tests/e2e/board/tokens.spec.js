@@ -28,8 +28,6 @@ import { selectionBodySelector } from '../helpers/selectors.js';
 const PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-const ARI_LEFT = 'Ari left the table.';
-
 /** A host and two players in one session. */
 async function table(participant, app) {
 	const host = await participant('host');
@@ -41,10 +39,13 @@ async function table(participant, app) {
 	return { host, ari, bo, id };
 }
 
-/** The toasts on the page that say a player left. @param {import('@playwright/test').Page} page */
-const offers = async (page) => (await toasts(page)).filter((t) => t.endsWith(' left the table.'));
-/** The toast that says `name` left. @param {import('@playwright/test').Page} page @param {string} name */
-const offer = (page, name) => page.locator('.dcg-toast', { hasText: `${name} left the table.` });
+/** The host removes a player in the Players panel; the page answers its question with yes. */
+async function removePlayer(host, name) {
+	const roster = host.getByRole('region', { name: 'Players' });
+	if (!(await roster.isVisible())) await barButton(host, 'Players').click();
+	await roster.getByRole('button', { name, exact: true }).click();
+	await host.getByRole('menuitem', { name: 'Remove' }).click();
+}
 
 test('a saved scene leaves out tokens by id: a host image labelled like a token stays', async ({
 	participant,
@@ -73,188 +74,75 @@ test('a saved scene leaves out tokens by id: a host image labelled like a token 
 	expect(saved.elements.map((e) => e.id)).toEqual(['host-image']);
 });
 
-test('a player leaves and the host presses Remove token in the toast: the token goes from every client', async ({
-	participant,
-	app
-}) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await placeToken(bo);
-	await expectSameCanvas([host, ari, bo], 2);
-	const { tokenComponentId } = await tokenInfo(ari);
-	// The roster tells every client whose token is whose.
-	await expect
-		.poll(async () => (await state(bo)).players.find((p) => p.name === 'Ari')?.tokenComponentId)
-		.toBe(tokenComponentId);
-
-	await chooseEntry(ari, 'Leave table');
-	// A toast with its action, not a dialog: the table goes on
-	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
-	await expect(offer(host, 'Ari')).toHaveCount(0);
-	await expect(host.locator('dialog[open]')).toHaveCount(0);
-	await expect.poll(async () => (await elements(host)).length).toBe(1);
-	await expectSameCanvas([host, bo], 1);
-	expect((await elements(bo)).map((e) => e.id)).not.toContain(tokenComponentId);
-
-	// The erase went through the normal path, so the host can undo it, and it comes back everywhere.
-	await host.getByRole('button', { name: 'Undo' }).click();
-	await expectSameCanvas([host, bo], 2);
-	expect((await elements(bo)).map((e) => e.id)).toContain(tokenComponentId);
-});
-
-test('a player leaves and the host dismisses the toast: the token stays on every client', async ({
-	participant,
-	app
-}) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await placeToken(bo);
-	await expectSameCanvas([host, ari, bo], 2);
-	const { tokenComponentId } = await tokenInfo(ari);
-
-	await chooseEntry(ari, 'Leave table');
-	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
-	await expect(offer(host, 'Ari')).toHaveCount(0);
-	await expect
-		.poll(async () => (await state(host)).players.map((p) => p.name))
-		.toEqual(['Bo']);
-	await expectSameCanvas([host, bo], 2);
-	expect((await elements(host)).map((e) => e.id)).toContain(tokenComponentId);
-	// Only the host is offered it.
-	expect(await offers(bo)).toEqual([]);
-	expect(await inApp(host, ({ ed }) => ed.image.getAllElements().length)).toBe(2);
-});
-
-test('every leaver is named in one toast, offered once, and the table\'s other toasts still show', async ({ participant, app }) => {
+test('a player who leaves keeps their token on the board, and has it again by the same link', async ({ participant, app }) => {
 	const { host, ari, bo, id } = await table(participant, app);
-	const cy = await participant('cy');
-	await joinWithoutToken(cy, app.url, id, 'Cy');
-	for (const page of [ari, bo, cy]) await placeToken(page);
-	await expectSameCanvas([host, ari, bo, cy], 3);
-	const ariToken = (await tokenInfo(ari)).tokenComponentId;
-
-	await chooseEntry(ari, 'Leave table');
-	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
-	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(1);
-	await chooseEntry(bo, 'Leave table');
-	await chooseEntry(cy, 'Leave table');
-	await expect.poll(async () => (await state(host)).players).toEqual([]);
-
-	// A further leaver replaces the toast with one that names them too: one toast, one action, for all three.
-	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Ari, Bo and Cy left the table.']);
-	await expect(host.getByRole('button', { name: 'Remove tokens' })).toHaveCount(1);
-	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(0);
-	// Left unanswered, it removes nothing, and a roll's toast is still shown beside it.
-	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
-	await host.getByRole('button', { name: 'Dice', exact: true }).click();
-	await host.locator('.dice-tray').getByRole('button', { name: '1d20', exact: true }).click();
-	await expect(host.locator('.dcg-toast', { hasText: 'Dana rolled 1d20' })).toBeVisible({ timeout: 45_000 });
-
-	await host.getByRole('button', { name: 'Remove tokens' }).click();
-	await expectSameCanvas([host], 0);
-});
-
-test('a leaver after the toast was dismissed gets a toast of their own', async ({ participant, app }) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await placeToken(bo);
-	await expectSameCanvas([host, ari, bo], 2);
-	await chooseEntry(ari, 'Leave table');
-	await offer(host, 'Ari').getByRole('button', { name: 'Dismiss' }).click();
-	await chooseEntry(bo, 'Leave table');
-	await expect(host.locator('.dcg-toast__text', { hasText: 'left the table.' })).toHaveText(['Bo left the table.']);
-	await offer(host, 'Bo').getByRole('button', { name: 'Remove token', exact: true }).click();
-	await expectSameCanvas([host], 1);
-});
-
-test('a host who was offline while the player left is offered it once they are back', async ({ participant, app }) => {
-	const { host, ari, bo } = await table(participant, app);
 	await placeToken(ari);
 	await expectSameCanvas([host, ari, bo], 1);
-
-	await host.context().setOffline(true);
-	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
-	await chooseEntry(ari, 'Leave table');
-	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await offers(host)).toEqual([]);
-
-	await host.context().setOffline(false);
-	await expect.poll(() => offers(host), { timeout: 30_000 }).toEqual([ARI_LEFT]);
-	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
-	await expectSameCanvas([host, bo], 0);
-});
-
-test('a departure that arrives while the host canvas is catching up is offered once the catch-up is done', async ({
-	participant,
-	app
-}) => {
-	const { host, ari, bo } = await table(participant, app);
-	await placeToken(ari);
-	await expectSameCanvas([host, ari, bo], 1);
-
-	// Hold the host's next catch-up (the one after the reconnect) until the test lets it go.
-	await inApp(host, ({ m }) => {
-		const send = m.socket.emitWithAck.bind(m.socket);
-		window.__held = [];
-		m.socket.emitWithAck = (event, ...rest) =>
-			event === 'commandsSince'
-				? new Promise((resolve) => window.__held.push(() => resolve(send(event, ...rest))))
-				: send(event, ...rest);
-	});
-	await host.context().setOffline(true);
-	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
-	await host.context().setOffline(false);
-	await expect.poll(() => host.evaluate(() => window.__held.length), { timeout: 30_000 }).toBe(1);
-
-	await chooseEntry(ari, 'Leave table');
-	await expect.poll(async () => (await state(host)).players.map((p) => p.name)).toEqual(['Bo']);
-	expect(await offers(host), 'nothing is offered while the canvas is catching up').toEqual([]);
-
-	await host.evaluate(() => window.__held.forEach((release) => release()));
-	await expect.poll(() => offers(host)).toEqual([ARI_LEFT]);
-	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
-	await expectSameCanvas([host, bo], 0);
-});
-
-test('the token is already gone when Remove token is pressed: nothing happens and no page error is raised', async ({
-	participant,
-	app
-}) => {
-	const { host, ari, id } = await table(participant, app);
-	await placeToken(ari);
 	const { tokenComponentId } = await tokenInfo(ari);
+	const seat = (await state(ari)).player.id;
+
+	await chooseEntry(ari, 'Leave table');
+	await expect(ari.getByRole('status').filter({ hasText: 'You left Friday Game.' })).toBeVisible();
+	await expect.poll(async () => (await state(host)).players.map((p) => [p.name, p.connected])).toEqual([['Ari', false], ['Bo', true]]);
+	expect(await toasts(host)).not.toContain('Ari left the table.');
+	await expectSameCanvas([host, bo], 1);
+
+	await ari.goto(`${app.url}/?mode=join&session=${id}`);
+	await expect.poll(async () => (await state(ari)).inSession).toBe(true);
+	expect((await state(ari)).player.id).toBe(seat);
+	expect((await tokenInfo(ari)).tokenComponentId).toBe(tokenComponentId);
+	await expectSameCanvas([host, ari, bo], 1);
+});
+
+test('the token of a player the host removes goes from every board, once with two host tabs, and Undo brings it back', async ({ participant, app }) => {
+	const { host, ari, bo, id } = await table(participant, app);
 	const tab = await host.context().newPage();
 	await tab.goto(`${app.url}/?session=${id}`);
 	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
-	const has = (page) => inApp(page, ({ ed }, tid) => !!ed?.image.lookupElement(tid), tokenComponentId);
-	await expect.poll(() => has(tab)).toBe(true);
+	await placeToken(ari);
+	await placeToken(bo);
+	await expectSameCanvas([host, tab, ari, bo], 2);
+	const { tokenComponentId } = await tokenInfo(ari);
 
-	await chooseEntry(ari, 'Leave table');
-	// The second tab removes the token, then the first presses Remove token.
-	await offer(tab, 'Ari').getByRole('button', { name: 'Remove token' }).click();
-	await expect.poll(() => has(host)).toBe(false);
-	const before = await inApp(host, ({ ed }) => ed.history.undoStackSize);
-	await offer(host, 'Ari').getByRole('button', { name: 'Remove token' }).click();
-	await expect(offer(host, 'Ari')).toHaveCount(0);
-	expect(await inApp(host, ({ ed }) => ed.history.undoStackSize)).toBe(before);
+	await removePlayer(host, 'Ari');
+	await expectSameCanvas([host, tab, bo], 1);
+	expect((await elements(bo)).map((e) => e.id)).not.toContain(tokenComponentId);
+	for (const page of [host, tab]) expect((await toasts(page)).filter((t) => /could not|undone|lost/.test(t))).toEqual([]);
+
+	const eraser = (await inApp(host, ({ ed }) => ed.history.undoStackSize)) ? host : tab;
+	await barButton(eraser, 'Undo').click();
+	await expectSameCanvas([host, tab, bo], 2);
+	expect((await elements(bo)).map((e) => e.id)).toContain(tokenComponentId);
 });
 
-test('a leaver\'s name with markup is shown as text in the toast, and the toast goes when the host ends the session', async ({
-	participant,
-	app
-}) => {
+test('a player removed while the host was offline: their token goes once the host is back', async ({ participant, app }) => {
+	const { host, ari, bo, id } = await table(participant, app);
+	await placeToken(ari);
+	await expectSameCanvas([host, ari, bo], 1);
+	const seat = (await state(ari)).player.id;
+
+	await host.context().setOffline(true);
+	await expect.poll(async () => (await state(bo)).host.connected, { timeout: 30_000 }).toBe(false);
+	const { api, callers } = app.hub;
+	const { sitting, generation } = await api.rooms.get(callers.operator, { room: id });
+	const removed = await api.seats.delete(callers.operator, { room: id, sitting, generation, op: 'offline-remove', seat });
+	expect(removed.ok, JSON.stringify(removed)).toBe(true);
+	await expect.poll(async () => (await state(bo)).players.map((p) => p.name)).toEqual(['Bo']);
+	await expectSameCanvas([bo], 1);
+
+	await host.context().setOffline(false);
+	await expect.poll(async () => (await elements(bo)).length, { timeout: 30_000 }).toBe(0);
+	await expectSameCanvas([host, bo], 0);
+});
+
+test('a player\'s name with markup is shown as text', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	const name = '<b>Ari</b>';
-	await joinWithoutToken(ari, app.url, id, name);
-	await placeToken(ari);
-	await chooseEntry(ari, 'Leave table');
-	await expect(offer(host, name)).toBeVisible();
-	await expect(offer(host, name).locator('b')).toHaveCount(0);
-	await chooseEntry(host, 'End session');
-	await expect(host.getByLabel('Table name')).toBeVisible();
-	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
+	await joinWithoutToken(ari, app.url, id, '<b>Ari</b>');
+	const toast = host.locator('.dcg-toast', { hasText: '<b>Ari</b> joined.' });
+	await expect(toast).toBeVisible();
+	await expect(toast.locator('b')).toHaveCount(0);
 });
 
 test('a player with no token image of their own gets a plain one with their initial, and one they choose can be taken off again (M3)', async ({ participant, app }) => {

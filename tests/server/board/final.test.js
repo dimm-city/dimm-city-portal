@@ -17,7 +17,9 @@ import {
 	imageElem,
 	strokeElem,
 	playerSetup,
-	hostAndPlayer
+	hostAndPlayer,
+	emitAck,
+	post
 } from '../fixtures.js';
 
 const withLoadSaveData = (id, loadSaveData) => addElement({ ...imageElem(id), loadSaveData });
@@ -207,15 +209,15 @@ describe('leaving with several tabs, presence, limits', () => {
 	before(async () => (t = await startHub()));
 	after(() => t.close());
 
-	test('a player\'s other tab is told rejoinFailed when they leave; the leaving tab is not', async () => {
-		const { host, player, created, joined } = await hostAndPlayer(t);
+	test('a player\'s other tab stays at the table when one leaves', async () => {
+		const { host, player, joined } = await hostAndPlayer(t);
 		const tab2 = await t.connect({ sessionId: joined.sessionId, playerId: joined.player.id, secret: joined.secret });
 		await settle();
 		player.emit('leaveSession');
 		await settle();
-		assert.deepEqual(received(tab2, 'rejoinFailed'), [[{ sessionId: created.sessionId }]]);
-		assert.equal(received(player, 'rejoinFailed').length, 0);
-		assert.equal(received(host, 'rejoinFailed').length, 0);
+		assert.equal((await emitAck(tab2, 'commandsSince', 0)).hasMore, false);
+		assert.equal((await post(tab2, placeToken('still-there'))).ok, true);
+		for (const s of [host, player, tab2]) assert.equal(received(s, 'rejoinFailed').length, 0);
 	});
 
 	test('one tab closing while another stays announces nothing', async () => {

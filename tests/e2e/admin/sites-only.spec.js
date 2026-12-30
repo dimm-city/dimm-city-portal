@@ -10,5 +10,5 @@ test('the front page says who creates tables, and lets a visitor join one', asyn
 	await expect(visitor.getByText('You can’t create a table here. To join one, open its invite link.')).toBeVisible();
 	await expect(visitor.getByLabel('Table name')).toBeHidden();
 	await visitor.getByRole('button', { name: 'Join a table' }).click();
-	await expect(visitor.getByLabel('Table ID')).toBeVisible();
+	await expect(visitor.getByLabel('Invite link')).toBeVisible();
 });

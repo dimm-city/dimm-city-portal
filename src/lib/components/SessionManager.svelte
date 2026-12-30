@@ -3,6 +3,7 @@
 	import { Notice } from '@dimm-city/ui/game';
 	import ModeTabs from './ModeTabs.svelte';
 	import {
+		acceptInvite,
 		player,
 		sessionMode,
 		handleCreateSession,
@@ -56,10 +57,18 @@
 		const join = $sessionMode === 'join';
 		nameError = !($player?.name ?? '').trim() && !$signedIn ? 'Enter your name.' : '';
 		tableError = !join && !portalName.trim() ? 'Enter a name for the table.' : '';
-		idError = join && !invitedView && !portalId.trim() ? 'Enter the table ID.' : '';
+		idError = join && !invitedView && !portalId.trim() ? 'Paste the invite link.' : '';
 		if (!nameError && !tableError && !idError) return true;
 		tick().then(() => form?.querySelector('[aria-invalid="true"]')?.focus());
 		return false;
+	}
+
+	/** The table a person names: by its invite link, whose seat (a player's own link) this browser keeps, or by its ID alone. @param {string} typed */
+	function tableNamed(typed) {
+		const link = URL.canParse(typed.trim()) ? new URL(typed.trim()) : null;
+		const id = link?.searchParams.get('session') ?? typed.trim();
+		if (link?.hash) acceptInvite(id, link.hash.slice(1));
+		return id;
 	}
 
 	/** @param {SubmitEvent} event */
@@ -67,14 +76,16 @@
 		event.preventDefault();
 		if ($entering || !check()) return;
 		const who = { name: ($player?.name ?? '').trim() };
-		if ($sessionMode === 'join') handleJoinSession({ sessionId: portalId.trim(), player: who });
+		if ($sessionMode === 'join') handleJoinSession({ sessionId: tableNamed(portalId), player: who });
 		else handleCreateSession({ name: portalName.trim(), player: who, ...(ruleSet ? { ruleset: ruleSet } : {}) });
 	}
 </script>
 
 <div class="session-form-container">
 	<Card title={invitedView || $sessionMode === 'join' ? 'Join a table' : 'Create a table'} headingLevel={2}>
-		{#if invitedName}<p class="invited">{invitedName}</p>
+		{#if invitedName}
+			<p class="invited">{invitedName}</p>
+			{#if $invitedTable.paused}<p>The session is paused. You can join and wait for the host.</p>{/if}
 		{:else if !invitedView}<ModeTabs />{/if}
 		{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
 		{#if $connectionStatus === 'refused'}
@@ -118,7 +129,8 @@
 				{/if}
 			{:else if !invitedView}
 				<Field
-					label="Table ID"
+					label="Invite link"
+					hint="Or the table’s ID."
 					name="portal-id"
 					bind:value={portalId}
 					error={idError || $joinRefusal}

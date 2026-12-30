@@ -7,10 +7,10 @@ import { cleanFogOp } from './boardCommands.js';
 import { authorize } from './callers.js';
 import { CODES } from './codes.js';
 import { itemFor } from './items.js';
-import { CONTRACT, MAX_AUTO_DAYS, MAX_FOG_OPS, RESERVE_MISSING, SETTING_NAMES } from './limits.js';
+import { CONTRACT, DAY_MS, MAX_AUTO_DAYS, MAX_FOG_OPS, RESERVE_MISSING, SETTING_NAMES } from './limits.js';
 import { freezeHeader, reserveMissing, sha256 } from './records.js';
 import { readExport } from './roomExport.js';
-import { newestPin } from './rulesets.js';
+import { newestPin, pinKey, ruleSetFor } from './rulesets.js';
 import { FIRST_SCENE, firstScenes } from './scenes.js';
 import { newPlayer, newSecret } from './seats.js';
 import { targetFor } from './targets.js';
@@ -27,6 +27,7 @@ import { randomBytes } from 'crypto';
  *   adminState: ReturnType<typeof import('./admin.js').createAdmin>,
  *   roomStorage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>,
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
+ *   io: import('socket.io').Server,
  *   sessions: Map<string, SessionRecord>,
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   peekSession: (sessionId: string) => Promise<import('./loader.js').TableState|null>,
@@ -36,11 +37,11 @@ import { randomBytes } from 'crypto';
  *   defaults: { autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean }
  * }} deps - `defaults`: what a table opened without its own settings is given (dispatch.js asks again a command for an id another request is opening)
  */
-export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults }) {
+export function createRooms({ writing, adminState, roomStorage, sockets, io, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults }) {
 	const { inOrder, store, metaOf, trackWriter, persistSnapshot, writers } = writing;
 	const { admin, apiIds, opening, saveAdmin } = adminState;
 	const { storage, fileBytes, keepsRecords } = roomStorage;
-	const { destroySession } = sockets;
+	const { destroySession, hasBoundSockets } = sockets;
 	const { autoEndDays, autoDeleteDays, privateForGuests } = defaults;
 
 	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} [change] - none: the whole table */
@@ -269,20 +270,34 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		});
 	}
 
-	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
-	async function updateRoom(session, p) {
+	/**
+	 * Change a table's name or settings. The host changes the name and the rule set of a table opened in the browser; every other
+	 * setting, and an API table's, is the operator's or the site's.
+	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
+	 */
+	async function updateRoom(session, caller, p) {
 		if (session.closed) return fail(409, 'That table is closed.', { code: CODES.roomClosed });
+		if (caller.kind === 'seat' && (session.api || Object.keys(p.settings ?? {}).some((k) => k !== 'ruleset'))) return fail(403, 'Only the name and the rule set of a table opened in the browser are its host\u2019s to change.');
 		const settings = roomSettings(p);
 		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
-		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
-		const { name, ...kept } = settings;
-		if (name !== undefined) session.name = name;
-		Object.assign(session, kept);
+		const { name, ruleSetName, ...kept } = settings;
+		/** @type {Partial<SessionRecord>} */
+		const change = { ...kept, ...(name === undefined ? {} : { name }) };
+		// A browser's table has the one sitting: it plays by the rule set at once. Its characters are made for the one it has.
+		if (session.api) Object.assign(change, ruleSetName === undefined ? {} : { ruleSetName });
+		else if (ruleSetName !== undefined && ruleSetName !== (session.ruleset?.name ?? null)) {
+			if ([...session.targets.values()].some((t) => t.state === 'present')) return fail(409, 'The characters at this table are made for its rule set. Remove them first.');
+			change.ruleset = ruleSetName === null ? null : newestPin(ruleSets, ruleSetName);
+		}
+		if (!(await commitMeta(session, change))) return fail(503, 'That change could not be saved. Try again.');
+		Object.assign(session, change);
+		if (change.ruleset !== undefined) for (const q of session.players.values()) q.diceState = '';
+		io.to(session.sessionId).emit('tableChanged', { sessionId: session.sessionId, name: session.name, ruleset: ruleSetFor(session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined) });
 		if (session.api && admin.rooms.has(session.sessionId)) {
 			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
 			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
 		}
-		return roomView(session, { kind: 'operator' });
+		return roomView(session, caller);
 	}
 
 	/** What a delete answers, the first time and on a repeat. @param {string} id */
@@ -316,6 +331,10 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		);
 	}
 
+	/** When a stored table is deleted if nobody plays at it (the sweep of PortalServer.js), or null. @param {SessionRecord} session */
+	const deletesAt = (session) =>
+		storage && session.autoDeleteDays ? new Date((hasBoundSockets(session) ? Date.now() : session.activeAt) + session.autoDeleteDays * DAY_MS).toISOString() : null;
+
 	/**
 	 * The table as one caller may see it: staff (a site or an operator, who are no seat) see what the host does and the participations that have left, a seat what its audiences allow. `compact` leaves out what
 	 * grows with a sitting and no access decision needs: the items, and each participation's sheet and basics.
@@ -336,10 +355,13 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			managed: session.owner !== null,
 			// Whether the table stays when its session ends: one opened in the browser goes with it.
 			kept: !!session.api,
+			// Whether this Portal stores its tables: with no storage one goes when the Portal stops.
+			stored: !!storage,
+			deletes: deletesAt(session),
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
-			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
+			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.api ? session.ruleSetName : (session.ruleset?.name ?? null) },
 			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
 			...(compact && staff ? { retiredSeats: retiredSeats(session), hostRemovedSeats: hostRemovedSeats(session) } : {}),

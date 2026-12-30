@@ -29,7 +29,7 @@
 		const who = await whoAmI();
 		if (who) {
 			name = who.name;
-			held = heldCount();
+			held = await heldCount();
 		}
 		asked = true;
 	});

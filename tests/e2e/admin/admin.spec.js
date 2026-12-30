@@ -373,9 +373,9 @@ test.describe('your tables, for a visitor with no key', () => {
 		await visitor.goto(app.url + '/');
 		const row = visitor.locator(`[data-table="${id}"]`);
 		await expect(row).toContainText('Thursday Table');
-		await expect(row).toContainText('Running');
+		await expect(row).toContainText('Nobody at the table');
 		await expect(row.getByRole('link', { name: 'Open Thursday Table' })).toHaveText('Open');
-		await expect(row.getByRole('button', { name: 'End session at Thursday Table' })).toHaveText('End session');
+		await expect(row.getByRole('button', { name: 'Delete Thursday Table' })).toHaveText('Delete');
 		await expect(visitor.getByRole('heading', { name: 'Create a table' })).toBeVisible();
 		// Another browser holds no seat here: it has no list.
 		const stranger = await participant('stranger');
@@ -386,13 +386,13 @@ test.describe('your tables, for a visitor with no key', () => {
 		await row.getByRole('link', { name: 'Open Thursday Table' }).click();
 		await expect.poll(async () => (await state(visitor)).sessionId).toBe(id);
 		await visitor.goto(app.url);
-		await visitor.getByRole('button', { name: 'End session at Thursday Table' }).click();
-		await expect(dialog(visitor)).toContainText('Thursday Table');
+		await visitor.getByRole('button', { name: 'Delete Thursday Table' }).click();
+		await expect(dialog(visitor)).toContainText('Its scenes, characters, handouts and chat are deleted for everyone.');
 		await answer(visitor, 'Cancel');
 		await expect(row).toBeVisible();
-		await visitor.getByRole('button', { name: 'End session at Thursday Table' }).click();
-		await answer(visitor, 'End session');
-		await expect(visitor.getByRole('status').filter({ hasText: 'The session at Thursday Table has ended.' })).toBeVisible();
+		await visitor.getByRole('button', { name: 'Delete Thursday Table' }).click();
+		await answer(visitor, 'Delete table');
+		await expect(visitor.getByRole('status').filter({ hasText: 'Thursday Table is deleted.' })).toBeVisible();
 		await expect(row).toHaveCount(0);
 	});
 
@@ -436,7 +436,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(host.getByRole('heading', { name: 'Seats' })).toBeVisible();
 		await host.getByRole('link', { name: 'Go to the table' }).click();
 		await expect.poll(async () => (await state(host)).isHost).toBe(true);
-		await expect(tableEntry(host, 'End session')).toHaveCount(1);
+		await expect(tableEntry(host, 'Delete table')).toHaveCount(1);
 		await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 		await expect(tableEntry(ari, 'Manage table')).toHaveCount(0);
 	});
@@ -511,7 +511,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		const told = (await toasts(ari)).find((t) => /rolled/.test(t));
 		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
-		await expect(stateOf(visitor)).toHaveText('Running');
+		await expect(stateOf(visitor)).toHaveText('1 at the table');
 		const panel = visitor.locator('.manager');
 		await expect(panel.locator('code')).toHaveCount(0);
 		await expect(panel).not.toContainText(id);
@@ -536,15 +536,17 @@ test.describe('your tables, for a visitor with no key', () => {
 		await expect(op.getByRole('switch', { name: 'Private messages for guests' })).toHaveCount(0);
 	});
 
-	test('the host panel says that ending a table opened in the browser deletes it, and says so after', async ({ participant, app }) => {
+	test('the host page of a table opened in the browser says how long it is kept, and deletes it after a yes', async ({ participant, app }) => {
 		const visitor = await participant('visitor', { manualConfirm: true });
 		await createSession(visitor, app.url, 'Vi', 'Thursday Table');
 		await visitor.goto(app.url);
 		await visitor.getByRole('link', { name: 'Manage Thursday Table' }).click();
-		await visitor.getByRole('button', { name: 'End session', exact: true }).click();
-		await expect(dialog(visitor)).toContainText('Play at “Thursday Table” stops for everyone, and the table is deleted.');
-		await answer(visitor, 'End session');
-		await expect(visitor.getByRole('status').filter({ hasText: 'The session has ended and the table is deleted.' })).toBeVisible();
+		await expect(visitor.getByText('This Portal keeps tables only while it runs')).toBeVisible();
+		await expect(visitor.getByRole('button', { name: 'End session' })).toHaveCount(0);
+		await visitor.getByRole('button', { name: 'Delete table Thursday Table' }).click();
+		await expect(dialog(visitor)).toContainText('Its scenes, characters, handouts and chat are deleted for everyone.');
+		await answer(visitor, 'Delete table');
+		await expect(visitor.getByRole('status').filter({ hasText: 'The table is deleted.' })).toBeVisible();
 		await expect(visitor.getByText('You were signed out')).toHaveCount(0);
 	});
 
@@ -552,7 +554,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		const visitor = await participant('visitor', { viewport: { width: 375, height: 700 } });
 		await createSession(visitor, app.url, 'Vi', 'A table whose name is long enough to wrap twice');
 		await visitor.goto(app.url);
-		await expect(visitor.getByRole('button', { name: /^End session at A table whose/ })).toBeVisible();
+		await expect(visitor.getByRole('button', { name: /^Delete A table whose/ })).toBeVisible();
 		await visitor.evaluate(() => (document.documentElement.style.fontSize = '32px'));
 		expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 		await visitor.getByRole('link', { name: /^Open A table whose/ }).focus();

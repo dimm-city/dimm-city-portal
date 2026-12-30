@@ -75,8 +75,9 @@ export function createCommandHandlers({ api, context, show, hide, rules }) {
 		through('itemDelete', 'items.delete');
 		// The host gives one of the sitting's prepared gifts to a present participation.
 		through('giftGive', 'gifts.give');
-		// The host takes a player's seat away (the Players dialog's Remove).
+		// The host takes a player's seat away, or makes a new link to it (the Players panel).
 		through('seatDelete', 'seats.delete');
+		through('seatInvite', 'seats.invite');
 		// A browser's table: the host lets a person they removed back in, and locks or unlocks the table.
 		through('seatReadmit', 'seats.readmit');
 		through('tableLock', 'rooms.lock');

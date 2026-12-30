@@ -8,7 +8,8 @@
 	import Ask from './Ask.svelte';
 	import CopyField from './CopyField.svelte';
 	import { call, hostLink, opId, playLink, readText, write } from './api.js';
-	import { endMessage, STATE_WORDS, when } from './words.js';
+	import { deleting } from '../../lib/components/confirm.js';
+	import { endMessage, keptWords, stateWords, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
 
@@ -69,7 +70,7 @@
 		}
 		view = answer;
 		name = answer.name;
-		note = STATE_WORDS[answer.state] ?? answer.state;
+		note = stateWords(answer);
 		record = null;
 		operations = [];
 		// A closed table is its name, its state and the close's receipt, nothing more: there is nothing else to read.
@@ -110,6 +111,7 @@
 		if (answer.state !== view.state || answer.sitting !== view.sitting) return load();
 		view = answer;
 		name = answer.name;
+		note = stateWords(answer);
 		readSettings(answer);
 		await readEvents();
 	}
@@ -149,9 +151,7 @@
 
 	async function end() {
 		const yes = await ask.confirm({ title: 'End session?', message: endMessage(view), yes: 'End session' });
-		if (!yes) return;
-		// A table created in the browser went with its session: it is not there to read again
-		await change('ended', 'The session has ended.', async () => ((await call('GET', base)).ok ? load() : onleft?.()));
+		if (yes) await change('ended', 'The session has ended.');
 	}
 
 	async function close() {
@@ -164,14 +164,10 @@
 	}
 
 	async function remove() {
-		const yes = await ask.confirm({
-			title: 'Delete table?',
-			message: `“${view.name}” is deleted with its board, chat and files. This can’t be undone.`,
-			yes: 'Delete table'
-		});
-		if (!yes) return;
-		const answer = await act('delete', () => call('DELETE', base));
-		if (answer?.ok) onleft?.();
+		if (!(await ask.confirm(deleting(view.name)))) return;
+		// A table opened in the browser goes with its one session, which its host may end
+		if (operator) await act('delete', () => call('DELETE', base), '', async () => onleft?.());
+		else await change('ended', '', async () => onleft?.());
 	}
 
 	/** @param {SubmitEvent} event */
@@ -181,11 +177,13 @@
 		const days = (typed) => (typed.trim() === '' ? null : /^0*[1-9]\d*$/.test(typed.trim()) ? Number(typed.trim()) : NaN);
 		const { name, invites, guestsPrivate, ruleset } = settings;
 		const [autoEndDays, autoDeleteDays] = [days(settings.autoEnd), days(settings.autoDelete)];
+		// The host's table has a name and a rule set to change
+		const kept = operator ? { invites, privateForGuests: guestsPrivate, autoEndDays, autoDeleteDays } : {};
 		const wrong = 'Enter 1 or more, or leave it empty.';
 		settingsErrors = { name: name.trim() ? '' : 'Enter the table’s name.', autoEnd: Number.isNaN(autoEndDays) ? wrong : '', autoDelete: Number.isNaN(autoDeleteDays) ? wrong : '' };
 		if (Object.values(settingsErrors).some(Boolean)) return;
 		// The table is read again as saved: nothing is being edited any more
-		await act('settings', () => call('PUT', base, { name, settings: { invites, privateForGuests: guestsPrivate, autoEndDays, autoDeleteDays, ruleset: ruleset || null } }), 'The settings are saved.', () => {
+		await act('settings', () => call('PUT', base, { name, settings: { ...kept, ruleset: ruleset || null } }), 'The settings are saved.', () => {
 			settingsRead = $state.snapshot(settings);
 			return load();
 		});
@@ -333,7 +331,7 @@
 					{#if sitting === 'active'}
 						<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
 					{/if}
-					{#if sitting === 'active' || sitting === 'paused'}
+					{#if view.kept && (sitting === 'active' || sitting === 'paused')}
 						<Button variant="outline" tone="danger" busy={busy === 'ended'} {...click(end)}>End session</Button>
 					{/if}
 				</div>
@@ -423,23 +421,25 @@
 			</Card>
 		{/if}
 
-		{#if operator && sitting !== 'closed'}
+		{#if (operator || !view.kept) && sitting !== 'closed'}
 			<Card title="Settings" headingLevel={2}>
 				<form class="settings" novalidate onsubmit={saveSettings}>
 					<Field label="Table name" hint={nameHint(settings.name)} maxlength={NAME_MAX} autocomplete="off" bind:value={settings.name} error={settingsErrors.name} oninput={() => (settingsErrors.name = '')} required />
-					<Field label="Rule set" control="select" hint="Applies from the next session." bind:value={settings.ruleset}>
+					<Field label="Rule set" control="select" hint={view.kept ? 'Applies from the next session.' : 'Sets the dice, the rolls and the characters.'} bind:value={settings.ruleset}>
 						<option value="">No rule set (plain dice)</option>
 						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
 					</Field>
-					<Field label="End a session after days without play" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
-					<Field label="Delete the table after days without change" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
-					<Switch label="Let people join by invite link" bind:checked={settings.invites} layout="row" />
-					{#if view.managed}
-						<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
+					{#if operator}
+						<Field label="End a session after days without play" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoEnd} error={settingsErrors.autoEnd} oninput={() => (settingsErrors.autoEnd = '')} />
+						<Field label="Delete the table after days without change" hint="Leave empty for never." inputmode="numeric" autocomplete="off" bind:value={settings.autoDelete} error={settingsErrors.autoDelete} oninput={() => (settingsErrors.autoDelete = '')} />
+						<Switch label="Let people join by invite link" bind:checked={settings.invites} layout="row" />
+						{#if view.managed}
+							<Switch label="Private messages for guests" hint="Lets your site send private messages and rolls to guests." bind:checked={settings.guestsPrivate} layout="row" />
+						{/if}
 					{/if}
 					<Button type="submit" variant="outline" busy={busy === 'settings'}>{busy === 'settings' ? 'Saving…' : 'Save settings'}</Button>
 				</form>
-				<p><small>Table ID: <code>{room}</code></small></p>
+				{#if operator}<p><small>Table ID: <code>{room}</code></small></p>{/if}
 			</Card>
 
 			{#if record}
@@ -478,6 +478,11 @@
 			<Card title="Table closed" headingLevel={2}>
 				<p data-receipt={room}>Closed on {when(view.receipt?.at)}. Nobody can play here any more.</p>
 				{#if operator}<ButtonRow><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button></ButtonRow>{/if}
+			</Card>
+		{:else if !view.kept}
+			<Card title="Delete table" headingLevel={2}>
+				<p>{keptWords(view) || 'The table stays until you delete it.'}</p>
+				<ButtonRow><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" busy={busy === 'ended'} {...click(remove)}>Delete table</Button></ButtonRow>
 			</Card>
 		{:else if operator}
 			<Card title="Close or delete" headingLevel={2}>

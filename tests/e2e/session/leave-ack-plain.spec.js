@@ -44,6 +44,6 @@ test('connected but not back in: Leave pressed after the hub bound the rejoin, b
 	await chooseEntry(ari, 'Leave table');
 	await ari.waitForTimeout(4000);
 	expect((await state(ari)).inSession).toBe(false);
-	expect((await state(host)).players).toEqual([]);
+	expect((await state(host)).players.map((p) => p.connected)).toEqual([false]);
 	expect(ariSockets().map((s) => s.data.sessionId ?? null)).toEqual([null]);
 });

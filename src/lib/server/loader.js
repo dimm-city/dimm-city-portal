@@ -17,8 +17,8 @@ import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
  *   ended: ReturnType<typeof import('./writers.js').createWriters>['ended'],
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   trackWriter: (session: SessionRecord) => void,
- *   afterLoad: (session: SessionRecord) => SessionRecord|null
- * }} deps - `afterLoad`: what the hub does with a table just loaded (leaves pressed meanwhile, the empty timer); null when the table is gone by then
+ *   afterLoad: (session: SessionRecord) => void
+ * }} deps - `afterLoad`: what the hub does with a table just loaded
  */
 export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad }) {
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
@@ -40,7 +40,8 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		for (const sitting of gone) storage?.removeRecord?.(sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 		sessions.set(sessionId, session);
 		trackWriter(session);
-		return afterLoad(session);
+		afterLoad(session);
+		return session;
 	}
 
 	/**

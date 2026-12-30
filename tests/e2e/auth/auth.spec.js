@@ -4,6 +4,7 @@ import {
 	chooseEntry,
 	createIn,
 	drawStroke,
+	editorReady,
 	expectSameCanvas,
 	inApp,
 	invited,
@@ -11,7 +12,6 @@ import {
 	placeToken,
 	signIn,
 	state,
-	tableEntry,
 	toasts,
 	tokenInfo,
 	withoutToken
@@ -62,18 +62,22 @@ test('the same token in two browsers is one seat, another token is another playe
 	const { sessionId: id, host: hostPlayer } = await state(host);
 	expect(hostPlayer.name).toBe('Ada');
 
-	const join = async (name, token) => {
+	const join = async (name, token, seated = false) => {
 		const page = await participant(name);
 		await withoutToken(page);
 		await page.goto(`${app.url}/?mode=join&session=${id}`);
 		await signIn(page, token, id);
-		await expect.poll(() => invited(page)).toBe(id);
-		await expect(page.getByLabel('Your name')).toHaveCount(0);
-		await joinIn(page, null);
+		// Whoever has a seat there is at the table at once
+		if (seated) await editorReady(page);
+		else {
+			await expect.poll(() => invited(page)).toBe(id);
+			await expect(page.getByLabel('Your name')).toHaveCount(0);
+			await joinIn(page, null);
+		}
 		return page;
 	};
 	const bo1 = await join('bo-laptop', 'bo');
-	const bo2 = await join('bo-phone', 'bo');
+	const bo2 = await join('bo-phone', 'bo', true);
 	const cy = await join('cy', 'cy');
 
 	const seat = async (page) => (await state(page)).player;
@@ -102,23 +106,25 @@ test('a user who leaves and comes back has the same seat and the same token', as
 	await createIn(host, null, 'Friday Game');
 	const id = (await state(host)).sessionId;
 
-	const open = async (name) => {
+	const open = async (name, seated = false) => {
 		const page = await participant(name);
 		await page.goto(`${app.url}/?mode=join&session=${id}`);
 		await signIn(page, 'bo', id);
-		await joinIn(page, null);
+		if (seated) await editorReady(page);
+		else await joinIn(page, null);
 		return page;
 	};
 	const bo = await open('bo-laptop');
-	const phone = await open('bo-phone');
+	const phone = await open('bo-phone', true);
 	await placeToken(bo);
 	const before = { id: (await state(bo)).player.id, token: (await tokenInfo(bo)).tokenComponentId };
 	expect(before.token).toBeTruthy();
 
 	await chooseEntry(bo, 'Leave table');
 	await expect(bo.getByLabel('Table name')).toBeVisible();
-	// the other browser of the same user goes back to the form too
-	await expect(tableEntry(phone, 'Leave table')).toHaveCount(0);
+	// the other browser of the same user stays at the table until it leaves too
+	expect((await state(phone)).inSession).toBe(true);
+	await chooseEntry(phone, 'Leave table');
 	await expect(phone.getByLabel('Table name')).toBeVisible();
 	// the seat is still on the roster, not connected
 	await expect
@@ -126,7 +132,7 @@ test('a user who leaves and comes back has the same seat and the same token', as
 		.toEqual([{ id: before.id, name: 'Bo', connected: false, tokenComponentId: before.token, guest: false }]);
 
 	await bo.getByRole('button', { name: 'join a table' }).click();
-	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByLabel('Invite link').fill(id);
 	await joinIn(bo, null);
 	expect((await state(bo)).player.id).toBe(before.id);
 	await expect.poll(async () => (await tokenInfo(bo)).tokenComponentId).toBe(before.token);
@@ -157,7 +163,7 @@ test('a user who may not create sessions is refused and told, and can still join
 	expect((await state(visitor)).inSession).toBe(false);
 
 	await visitor.getByRole('button', { name: 'join a table' }).click();
-	await visitor.getByLabel('Table ID').fill(id);
+	await visitor.getByLabel('Invite link').fill(id);
 	await joinIn(visitor, null);
 	expect((await state(visitor)).player.name).toBe('Visitor');
 });

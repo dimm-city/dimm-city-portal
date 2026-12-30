@@ -1,4 +1,4 @@
-// With a site sign-in the seat stays after a Leave: joining the same portal again after a Leave pressed offline during a load takes the seat.
+// Joining the same portal again after a Leave pressed offline during a load takes the seat.
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,12 +40,12 @@ test('signed in: left with no connection during the load, then Connect to the sa
 	await expect.poll(async () => (await status(bo)).connected, { timeout: 10_000 }).toBe(true);
 	const fns = app.hub.io.of('/')._fns;
 	fns.splice(fns.indexOf(slow), 1);
-	// The load ends (the kept leave is applied; with sign-in the seat stays).
+	// The load ends.
 	await expect.poll(async () => (await state(host)).inSession && (await status(host)).connection, { timeout: 20_000 }).toBe('connected');
 	control.loadDelayMs = 0;
 	// Bo joins the same portal again.
 	await bo.getByRole('button', { name: 'join a table' }).click();
-	await bo.getByLabel('Table ID').fill(id);
+	await bo.getByLabel('Invite link').fill(id);
 	await bo.getByRole('button', { name: 'Join table' }).click();
 	await bo.waitForTimeout(4000);
 	expect(await status(bo)).toMatchObject({ inSession: true, connection: 'connected' });

@@ -207,7 +207,7 @@ test('after the session ends, a new one in the same page has an empty chat that 
 	await say(host, 'one');
 	await expect(log(ari).locator('p')).toHaveText(['one']);
 
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	await expect(ari.getByLabel('Your name')).toBeVisible();
 	expect(await inApp(host, ({ m, g }) => g(m.chatMessages))).toEqual([]);
@@ -227,7 +227,6 @@ test('after the session ends, a new one in the same page has an empty chat that 
 test('a message to one person reaches them and nobody else, says so on both sides, and is never sent to all when they have gone', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
-	// Bo's page answers its own question with yes
 	const [ari, bo] = [await participant('ari'), await participant('bo')];
 	await joinSession(ari, app.url, id, 'Ari');
 	await joinSession(bo, app.url, id, 'Bo');
@@ -250,7 +249,11 @@ test('a message to one person reaches them and nobody else, says so on both side
 
 	await to(host).selectOption({ label: 'Bo only' });
 	await textbox(host).fill('A word with you.');
-	await chooseEntry(bo, 'Leave table');
+	await openPanel(host, 'players');
+	await host.getByRole('region', { name: 'Players' }).getByRole('button', { name: 'Bo', exact: true }).click();
+	await host.getByRole('menuitem', { name: 'Remove' }).click();
+	await expect(bo.getByText('The host removed you from the table.')).toBeVisible();
+	await openChat(host);
 	await expect(to(host).locator('option')).toHaveText(['Everyone', 'Ari only']);
 	await textbox(host).press('Enter');
 	await expect(host.getByText('They have left the table. Choose who this is for.')).toBeVisible();
@@ -293,7 +296,7 @@ for (const role of ['host', 'player']) {
 
 			if (role === 'host') {
 				// A dialog is over the panel.
-				await chooseEntry(page, 'End session');
+				await chooseEntry(page, 'Delete table');
 				await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 				await expect(page.getByRole('dialog')).toBeHidden();
 			}

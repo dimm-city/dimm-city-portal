@@ -44,21 +44,21 @@ test('a refusal in the middle of a session keeps the invite link in the address,
 	// connected again, then the session is ended: the bare path
 	refuse = false;
 	await page.getByRole('button', { name: 'Join table' }).click();
-	await expect(tableEntry(page, 'End session')).toHaveCount(1);
-	await chooseEntry(page, 'End session');
+	await expect(tableEntry(page, 'Delete table')).toHaveCount(1);
+	await chooseEntry(page, 'Delete table');
 	await expect.poll(() => bare(page)).toBe('/');
 });
 
 test('?mode=join without a session opens the form in join mode', async ({ participant, app }) => {
 	const page = await participant('host');
 	await page.goto(`${app.url}/?mode=join`);
-	await expect(page.getByLabel('Table ID')).toBeVisible();
+	await expect(page.getByLabel('Invite link')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Join table' })).toBeVisible();
 	await expect(page.getByLabel('Table name')).toHaveCount(0);
 
 	await page.goto(app.url);
 	await expect(page.getByLabel('Table name')).toBeVisible();
-	await expect(page.getByLabel('Table ID')).toHaveCount(0);
+	await expect(page.getByLabel('Invite link')).toHaveCount(0);
 	await page.goto(`${app.url}/?mode=something`);
 	await expect(page.getByLabel('Table name')).toBeVisible();
 });
@@ -68,7 +68,7 @@ test('a session id opens join mode whatever mode says', async ({ participant, ap
 	await page.goto(`${app.url}/?mode=create&session=abcdefghijklmnop`);
 	// No table has that id: the form says so at once, and is the plain one for joining, with the dead id nowhere.
 	await expect(page.getByRole('status').filter({ hasText: 'This invite link no longer works. Ask the host for a new one.' })).toBeVisible();
-	await expect(page.getByLabel('Table ID')).toHaveValue('');
+	await expect(page.getByLabel('Invite link')).toHaveValue('');
 	await expect.poll(() => invited(page)).toBe('');
 	await expect(page).toHaveURL(`${app.url}/?mode=join`);
 	await expect(page.getByLabel('Table name')).toHaveCount(0);

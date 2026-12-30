@@ -26,7 +26,7 @@ test('a guest cannot open a table and is pointed to signing in; a person opens o
 	await expect(guest.getByLabel('Table name')).toBeHidden();
 	await expect(guest.getByLabel('Rule set')).toBeHidden();
 	await guest.getByRole('button', { name: 'Join a table' }).click();
-	await expect(guest.getByLabel('Table ID')).toBeVisible();
+	await expect(guest.getByLabel('Invite link')).toBeVisible();
 	await guest.getByRole('button', { name: 'Create a table' }).click();
 	await guest.getByRole('link', { name: 'Sign in with Google' }).click();
 	await expect(guest).toHaveURL(app.url + '/');

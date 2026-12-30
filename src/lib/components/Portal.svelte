@@ -110,10 +110,8 @@
 		title={asked?.title ?? ''}
 		message={asked?.message}
 		confirmLabel={asked?.yes}
-		alternateLabel={asked?.also}
 		destructive={!asked?.undoable}
 		onconfirm={() => answer(true)}
-		onalternate={() => answer('also')}
 		oncancel={() => answer(false)}
 	/>
 	{#if !mounted || ($inSession ? !Editor : $rejoining)}

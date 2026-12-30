@@ -108,6 +108,12 @@ function recorder(socket) {
  */
 export const fenceOf = (socket) => /** @type {any} */ (socket).fence ?? {};
 
+/** The host takes a player's seat away. @param {import('socket.io-client').Socket} host @param {string} seat - its id */
+export async function removeSeat(host, seat) {
+	const done = await emitAck(host, 'seatDelete', { op: crypto.randomUUID(), ...fenceOf(host), seat });
+	if (!done.ok) throw new Error(done.error);
+}
+
 /**
  * @param {import('socket.io-client').Socket} socket
  * @param {string} event

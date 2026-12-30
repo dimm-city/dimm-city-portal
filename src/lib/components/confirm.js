@@ -3,14 +3,20 @@ import { inSession, sessionId } from './PortalStore.js';
 
 /**
  * A yes-or-no question. `title` asks it, `message` says what follows from a yes and `yes` is the button that does it, in red unless
- * the answer is `undoable`. `also` is a second way to say yes, between Cancel and yes. The pages outside a session ask in the same
- * shape (src/routes/manage/Ask.svelte).
- * @typedef {{ title: string, message: string, yes: string, undoable?: boolean, also?: string }} Question
+ * the answer is `undoable`. The pages outside a session ask in the same shape (src/routes/manage/Ask.svelte).
+ * @typedef {{ title: string, message: string, yes: string, undoable?: boolean }} Question
  */
+
+/** Before a table is deleted, wherever that is done. @param {string} name @returns {Question} */
+export const deleting = (name) => ({
+	title: `Delete ${name}?`,
+	message: 'Its scenes, characters, handouts and chat are deleted for everyone. This can’t be undone.',
+	yes: 'Delete table'
+});
 
 /**
  * The question the Portal's dialog shows now, or null.
- * @type {import('svelte/store').Writable<Question & { resolve: (said: boolean | 'also') => void } | null>}
+ * @type {import('svelte/store').Writable<Question & { resolve: (said: boolean) => void } | null>}
  */
 export const question = writable(null);
 
@@ -18,21 +24,21 @@ export const question = writable(null);
 const waiting = [];
 
 /**
- * Ask a question in the Portal's own dialog. Answers true (or 'also', for the second way) only if the person said yes and the page
- * is still in the session the question was asked in.
+ * Ask a question in the Portal's own dialog. Answers true only if the person said yes and the page is still in the session the question
+ * was asked in.
  * @param {Question} asking
- * @returns {Promise<boolean | 'also'>}
+ * @returns {Promise<boolean>}
  */
 export function ask(asking) {
 	const asked = get(sessionId);
-	return new Promise((/** @type {(said: boolean | 'also') => void} */ resolve) => {
+	return new Promise((/** @type {(said: boolean) => void} */ resolve) => {
 		const q = { ...asking, resolve };
 		if (get(question)) waiting.push(q);
 		else question.set(q);
-	}).then((said) => (said && get(inSession) && get(sessionId) === asked ? said : false));
+	}).then((said) => said && get(inSession) && get(sessionId) === asked);
 }
 
-/** Answer the open question; the next one, if any, is shown. @param {boolean | 'also'} said */
+/** Answer the open question; the next one, if any, is shown. @param {boolean} said */
 export function answer(said) {
 	const q = get(question);
 	if (!q) return;

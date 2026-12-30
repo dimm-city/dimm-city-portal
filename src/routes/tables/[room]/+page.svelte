@@ -19,7 +19,7 @@
 	let note = $state('');
 	let expired = $state(false);
 	let refused = $state(false);
-	/** The host ended a table opened in the browser: it is gone with its session. */
+	/** The host deleted the table. */
 	let gone = $state(false);
 	/** The ways to sign in. @type {string[]} */
 	let providers = $state([]);
@@ -59,7 +59,7 @@
 	{#if access === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if gone}
-		<Notice role="status">The session has ended and the table is deleted.</Notice>
+		<Notice role="status">The table is deleted.</Notice>
 		<ButtonRow><Button variant="outline" href="/">Home</Button></ButtonRow>
 	{:else if access}
 		<TableManager {room} role="host" bind:name bind:note onexpired={() => ((access = ''), (expired = true))} onleft={() => (gone = true)} />

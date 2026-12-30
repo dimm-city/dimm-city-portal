@@ -1,5 +1,5 @@
 import { test, expect } from '../helpers/fixtures.js';
-import { barButton, chooseEntry, chooseTool, createSession, drawStroke, inScenes, joinIn, joinSession, placeToken, state, toasts } from '../helpers/portal.js';
+import { barButton, chooseEntry, chooseTool, createSession, drawStroke, expectSameCanvas, inScenes, joinIn, joinSession, placeToken, state, toasts } from '../helpers/portal.js';
 
 // What the table says to the people at it: the words of the UX review's findings, in a table with no rule set.
 
@@ -71,7 +71,7 @@ test('an invite link opens a form that asks only for the name: no table id, rule
 	// The hub names the table before the person joins it.
 	await expect(ari.locator('.invited')).toHaveText('Friday Game');
 	await expect(ari.getByLabel('Your name')).toBeVisible();
-	await expect(ari.getByLabel('Table ID')).toHaveCount(0);
+	await expect(ari.getByLabel('Invite link')).toHaveCount(0);
 	await expect(ari.getByLabel('Rule set')).toHaveCount(0);
 	await expect(ari.getByRole('button', { name: 'Create a table' })).toHaveCount(0);
 	await ari.getByLabel('Your name').fill('Ari');
@@ -116,10 +116,9 @@ test('a stroke drawn across a toast lands on the board: the toast\'s words take 
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	await placeToken(ari);
-	await chooseEntry(ari, 'Leave table');
 	// A toast with an action stays until it is answered: no race with its timer
-	const toast = host.locator('.dcg-toast', { hasText: 'Ari left the table.' });
+	await host.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toast.push('A question of some length', { action: { label: 'Answer', onaction() {} } }));
+	const toast = host.locator('.dcg-toast', { hasText: 'A question of some length' });
 	await expect(toast).toBeVisible();
 	const box = await toast.locator('.dcg-toast__text').boundingBox();
 	const y = box.y + box.height / 2;
@@ -248,7 +247,7 @@ test('an error toast does not follow the person off the screen it was shown on',
 	await chooser.setFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
 	const error = host.locator('.dcg-toast--error', { hasText: 'That file is not a saved scene.' });
 	await expect(error).toBeVisible();
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	await expect(host.getByLabel('Table name')).toBeVisible();
 	// Gone from the queue at once, not timed out (an error stays 10 s)
 	const queued = await host.evaluate(async () => (await import(/* @vite-ignore */ '/src/lib/components/toast.js')).toasts.items.map((t) => t.message));
@@ -262,10 +261,10 @@ test('the end of a table is said once, on the form, and the table’s dice are n
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await expect(host.locator('.dice-container')).toHaveCount(1);
-	await chooseEntry(host, 'End session');
+	await chooseEntry(host, 'Delete table');
 	for (const [page, words] of [
-		[host, 'The session has ended.'],
-		[ari, 'The host ended the session.']
+		[host, 'The table is deleted.'],
+		[ari, 'The host deleted the table.']
 	]) {
 		await expect.poll(async () => (await state(page)).inSession).toBe(false);
 		await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible();
@@ -360,7 +359,7 @@ test('the session form says Create for making a table, in sentence case', async 
 	await expect(page.getByRole('button', { name: 'Create table' })).toBeVisible();
 	await page.getByRole('button', { name: 'Join a table', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Join a table', exact: true })).toBeVisible();
-	await expect(page.getByLabel('Table ID', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('Invite link', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Join a table', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByRole('button', { name: 'Create a table', exact: true })).toHaveAttribute('aria-pressed', 'false');
 });
@@ -383,65 +382,38 @@ test('a name someone at the table already has is refused at the name field, and 
 	const name = twin.getByLabel('Your name');
 	await name.fill(' morgan ');
 	await twin.getByRole('button', { name: 'Join table' }).click();
-	await expect(twin.getByRole('alert').filter({ hasText: 'Someone at this table already has that name. Choose another.' })).toBeVisible();
+	await expect(twin.getByRole('alert').filter({ hasText: 'Someone at this table already has that name. Choose another, or ask the host for a new link if it is your seat.' })).toBeVisible();
 	await expect(name).toHaveAttribute('aria-invalid', 'true');
 	await expect(name).toBeFocused();
-	// The invite form stays the invite form: no Table ID field.
-	await expect(twin.getByLabel('Table ID')).toHaveCount(0);
+	// The invite form stays the invite form: no field for the link.
+	await expect(twin.getByLabel('Invite link')).toHaveCount(0);
 	await joinIn(twin, 'Morgan 2');
 	expect((await state(twin)).sessionId).toBe(id);
 });
 
-test('the host removes a player from the Players panel, after a yes, and the player is told why on the form', async ({ participant, app }) => {
-	const host = await participant('host');
+test('the host removes a player from the Players panel, after a yes: their token goes too, and they are told why on the form', async ({ participant, app }) => {
+	const host = await participant('host', { manualConfirm: true });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
-	// A player has no Remove
+	await placeToken(ari);
+	await expectSameCanvas([host, ari], 1);
+	// A player has nothing to do to others
 	await barButton(ari, 'Players').click();
-	await expect(ari.getByRole('region', { name: 'Players' }).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+	await expect(ari.getByRole('region', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
+	await expect(ari.getByRole('region', { name: 'Players' }).getByRole('button', { name: 'Ari' })).toHaveCount(0);
 	await barButton(host, 'Players').click();
 	const roster = host.getByRole('region', { name: 'Players' });
-	await expect(roster.getByRole('button', { name: /^Remove/ })).toHaveCount(1); // none for the host's own line
-	await roster.getByRole('button', { name: 'Remove Ari' }).click();
-	const asked = roster.getByRole('group', { name: 'Remove Ari?' });
-	await expect(asked).toHaveAccessibleDescription('They can come back with the invite link unless you lock the table.');
+	await expect(roster.getByRole('button', { name: 'Dana' })).toHaveCount(0);
+	await roster.getByRole('button', { name: 'Ari' }).click();
+	await host.getByRole('menuitem', { name: 'Remove' }).click();
+	const asked = host.getByRole('dialog', { name: 'Remove Ari?' });
+	await expect(asked).toContainText('Their token leaves the board. They can come back with the invite link unless you lock the table.');
 	await asked.getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
+	await expect(roster).toBeFocused();
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
 	await expect(ari.getByText('The host removed you from the table.')).toBeVisible();
 	await expect(ari.getByText(/no longer valid/)).toHaveCount(0);
-});
-
-test('after a Remove the keyboard goes to the next row\'s Remove, else the panel', async ({ participant, app }) => {
-	const host = await participant('host');
-	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
-	for (const name of ['Ari', 'Bo']) await joinSession(await participant(name.toLowerCase()), app.url, id, name);
-	await barButton(host, 'Players').click();
-	const roster = host.getByRole('region', { name: 'Players' });
-	const yes = roster.getByRole('group', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true });
-	await roster.getByRole('button', { name: 'Remove Ari' }).click();
-	await yes.click();
-	await expect(roster.getByText('Ari')).toHaveCount(0);
-	await expect(roster.getByRole('button', { name: 'Remove Bo' })).toBeFocused();
-	await host.keyboard.press('Enter');
-	await yes.press('Enter');
-	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
-	await expect(roster).toBeFocused();
-});
-
-test('ending a browser table says it is deleted and offers Save and end, which downloads the scene and then ends (M29)', async ({ participant, app }) => {
-	const host = await participant('host', { manualConfirm: true });
-	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await chooseEntry(host, 'End session');
-	const dialog = host.locator('dialog[open]');
-	await expect(dialog).toContainText('Play stops for everyone, and the table is deleted. You can save the scene first.');
-	await expect(dialog.getByRole('button')).toContainText(['Save and end']);
-	await expect(dialog.getByRole('button', { name: 'End session', exact: true })).toBeVisible();
-	await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
-	const download = host.waitForEvent('download');
-	await dialog.getByRole('button', { name: 'Save and end' }).click();
-	expect((await download).suggestedFilename()).toBe('Scene-1.dcscene.json');
-	await expect.poll(async () => (await state(host)).inSession).toBe(false);
-	await expect(host.getByRole('status').filter({ hasText: 'The session has ended.' })).toBeVisible();
+	await expectSameCanvas([host], 0);
 });

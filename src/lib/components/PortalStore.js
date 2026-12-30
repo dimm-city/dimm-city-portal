@@ -54,8 +54,6 @@ export let sessionMode = writable('create');
 /** The session id from the invite link, used to prefill the form. Emptied once it is useless. */
 export const invitedPortalId = writable('');
 
-/** The session whose invite link this tab has copied, by its id: the host is asked to invite people only until then. */
-
 /** The origin invite links carry where it is not this page's own (a host at home plays on localhost, their friends do not); '' for this page's. Set by the page. */
 export const inviteOrigin = writable('');
 
@@ -63,7 +61,7 @@ export const inviteOrigin = writable('');
 export const inviteBlocked = writable(/** @type {(() => void)|null} */ (null));
 
 /** The name of the table an invite link names, as the hub told it before joining (`tableName`): the id it is for, and the name. */
-export const invitedTable = writable({ id: '', name: '' });
+export const invitedTable = writable({ id: '', name: '', paused: false });
 
 /** A message for the form: why the user is back at it. */
 export const notice = writable('');
@@ -194,9 +192,8 @@ export let player = writable({ name: '', host: false });
 export const host = writable(null);
 
 /**
- * Players who left with a token the host has not been asked about yet: `{ name, tokenComponentId }`.
- * Only filled for the host. The editor asks, once its canvas is `canvasCurrent`, and empties it.
- * @type {import('svelte/store').Writable<{ name: string, tokenComponentId: string }[]>}
+ * The tokens of removed players that are still to go from the board. Only filled for the host; the editor empties it.
+ * @type {import('svelte/store').Writable<string[]>}
  */
 export const departures = writable([]);
 
@@ -214,14 +211,11 @@ export const snapshotWanted = writable(false);
 /** The hub asks this player seat to place its token on the scene the host loaded (M16): the editor places it and lets this go. */
 export const tokenWanted = writable(false);
 
-/**
- * The players of the current roster that `next` no longer has, and that had a token.
- * @param {any[]} next
- */
+/** The tokens of the players of the current roster that `next` no longer has. @param {any[]} next */
 function departed(next) {
 	return get(players)
 		.filter((p) => p.tokenComponentId && !next.some((n) => n.id === p.id))
-		.map((p) => ({ name: p.name, tokenComponentId: p.tokenComponentId }));
+		.map((p) => p.tokenComponentId);
 }
 
 
@@ -251,10 +245,6 @@ export let editor = writable(null);
 
 /** @type {{ sessionId: string, playerId: string, secret: string } | null} */
 let seat = null;
-/** The user left while disconnected; the seat is kept for the handshake until the hub is told. */
-let leaving = false;
-/** A create or join asked for while a leave is still waiting for the connection. */
-let afterLeave = /** @type {(() => void) | null} */ (null);
 /** Whose stored seat the handshake may try while no session is active. */
 let wantedId = '';
 
@@ -448,6 +438,14 @@ export function connectPortal(config = {}) {
 	s.on('sceneChanged', onSceneChanged);
 	s.on('sessionEnded', onSessionEnded);
 	s.on('sittingStarted', onSittingStarted);
+	// The host changed the table's name or its rule set
+	s.on('tableChanged', (/** @type {{ sessionId?: string, name?: string, ruleset?: any }} */ data) => {
+		if (data?.sessionId !== get(sessionId)) return;
+		sessionName.set(data.name ?? '');
+		ruleSet.set(data.ruleset ?? null);
+		diceOptions.set(diceOptionsFor(data.ruleset));
+		diceNext.set('');
+	});
 	s.on('sittingChanged', (/** @type {{ sitting?: string, generation?: string, paused?: boolean, ended?: boolean }} */ data) => {
 		fence = { ...fence, sitting: data?.sitting ?? '', generation: data?.generation ?? '' };
 		tellSitting(data);
@@ -482,7 +480,6 @@ export function disconnectPortal() {
 	refusal.set('');
 	dropped = false;
 	seat = null;
-	leaving = false;
 	pending = null;
 	leftId = '';
 	stopSync();
@@ -511,21 +508,12 @@ function tellLeave(id) {
 	});
 }
 
-/** The Leave pressed while the connection was out goes now, and what waited for it goes straight after. */
-function sendLeave() {
-	tellLeave(leftId);
-	seat = null;
-	leaving = false;
-	const next = afterLeave;
-	afterLeave = null;
-	next?.();
-}
-
 function onConnect() {
 	// In a session but not yet answered by the hub: the page is not back in, so it does not look connected.
 	connectionStatus.set(dropped && get(sessionId) ? 'offline' : 'connected');
 	refusal.set('');
-	if (leaving) return sendLeave();
+	// Left while the connection was out: a site's sign-in may have put this page back in its seat
+	if (leftId) tellLeave(leftId);
 	// A seat the handshake takes back wins over a request made while there was no connection: the
 	// request stays until the hub says whether the seat is still there (onSessionStarted, onRejoinFailed).
 	if (pending && !seat && !(wantedId && loadCredentials(wantedId))) {
@@ -547,9 +535,11 @@ function askTableName(id) {
 		?.timeout(ANSWER_MS)
 		.emitWithAck('tableName', { sessionId: id })
 		.then(
-			(/** @type {{ ok?: boolean, name?: string, error?: string, retryAfterMs?: number }} */ answer) => {
+			(/** @type {{ ok?: boolean, name?: string, paused?: boolean, seated?: boolean, error?: string, retryAfterMs?: number }} */ answer) => {
 				if (get(invitedPortalId) !== id || get(sessionId)) return;
-				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name });
+				// Whoever has a seat there goes straight to it, on any device
+				if (answer?.ok && answer.seated) handleJoinSession({ sessionId: id, player: { name: '' } });
+				if (answer?.ok && typeof answer.name === 'string') invitedTable.set({ id, name: answer.name, paused: answer.paused === true });
 				else if (answer?.error && answer.retryAfterMs === undefined) {
 					// Nothing is behind the link: the person came by it and knows of no ID, so it is the link that is told
 					invitedPortalId.set('');
@@ -593,7 +583,6 @@ function onConnectError(error) {
 		if (id) {
 			// Refused in the middle of a session: back to the form, which says so. The seat's stored
 			// details stay, so the next successful connection takes it back by the handshake.
-			afterLeave = null;
 			stopSync();
 			dropped = false;
 			resetSession();
@@ -713,7 +702,6 @@ function returnToForm(id, message, keepInvite = false) {
 	clearTimeout(retryTimer);
 	endWhenBack = false;
 	seat = null;
-	leaving = false;
 	stopSync();
 	dropped = false;
 	if (socket?.connected && get(connectionStatus) === 'offline') connectionStatus.set('connected');
@@ -734,16 +722,6 @@ function onSessionStarted(data) {
 	entering.set(false);
 
 	if (data.rejoined && leftId && data.sessionId === leftId) return; // the rejoin that raced the Leave, until the hub acknowledges it
-	if (leaving && data.rejoined) {
-		// The user left while offline: the rejoin only exists so the hub can be told.
-		socket?.emit('leaveSession');
-		seat = null;
-		leaving = false;
-		const next = afterLeave;
-		afterLeave = null;
-		next?.();
-		return;
-	}
 	if (data.rejoined && pending) {
 		pending = null;
 		toast.push('You still have a seat at this table. Leave it to create or join another.', {});
@@ -782,7 +760,7 @@ function onSessionStarted(data) {
 		? data.limits.maxCommandBytes
 		: Infinity;
 
-	// A rejoin of the session this page is in: whoever left while the host was away is news too.
+	// A rejoin of the session this page is in: whoever was removed while the host was away counts too.
 	const left = data.rejoined && data.sessionId === get(sessionId) && get(isHost) ? departed(data.players ?? []) : [];
 	// Messages that came while the connection was down are unread; the history of a join is not.
 	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
@@ -953,6 +931,19 @@ export const giveGift = (gift, target) => changeItem('giftGive', { gift, target 
 
 /** The host takes a player's seat away. @param {string} seat - the seat's id */
 export const removeSeat = (seat) => changeItem('seatDelete', { seat });
+
+/**
+ * The host makes a new link to a player's seat, which ends the one they came by, and copies it. Never rejects.
+ * @param {string} id - the seat @param {string} name - whose it is
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+export async function copySeatLink(id, name) {
+	const blocked = get(inviteBlocked);
+	if (blocked) return blocked(), { ok: true };
+	const made = await changeItem('seatInvite', { seat: id });
+	if (made.ok) copyLink(`${getInviteUrl()}#seat=${encodeURIComponent(id)}&secret=${encodeURIComponent(made.secret)}`, `The new link for ${name} is copied.`);
+	return made;
+}
 
 /** The host lets a person they removed back in: they may join again. @param {string} seat - the seat they held */
 export const letBackIn = (seat) => changeItem('seatReadmit', { seat });
@@ -1166,16 +1157,6 @@ function onRejoinUnavailable(data) {
 	const s = socket;
 	const id = data?.sessionId;
 	const inIt = !!id && get(sessionId) === id;
-	if (leaving) {
-		// Left while the connection was out: the hub is told now, and keeps it until it can load the session.
-		s?.emit('leaveSession');
-		seat = null;
-		leaving = false;
-		const next = afterLeave;
-		afterLeave = null;
-		next?.();
-		return;
-	}
 	if (data?.message && !(inIt && dropped)) toast.push(data.message, { classes: ['warning'] });
 	// Only a page that is in the session tries again; one that is reloading to its stored seat shows
 	// the form (when its wait ends), keeps the credentials, and tries again when it is reloaded.
@@ -1195,11 +1176,10 @@ function onRejoinFailed(data) {
 	// A saved seat that no longer works says nothing about the session itself.
 	// The hub says `gone` when there is no such session: the invitation leads nowhere either.
 	const invited = !get(sessionId) && id === wantedId && data?.gone !== true;
-	const next = afterLeave ?? pending;
-	afterLeave = null;
+	const next = pending;
 	pending = null;
 	if (next) {
-		// The user had left, or asked for something while the seat was kept: the dead seat does not matter.
+		// Asked for something while the seat was kept: the dead seat does not matter.
 		returnToForm(id, '');
 		next();
 	} else if (invited) {
@@ -1238,17 +1218,8 @@ function onPlayersUpdated(data) {
 function onSessionEnded(data) {
 	const current = get(sessionId);
 	clearCredentials(data?.sessionId);
-	if (!current || (data?.sessionId && data.sessionId !== current)) {
-		if (leaving) {
-			seat = null;
-			leaving = false;
-			const next = afterLeave;
-			afterLeave = null;
-			next?.();
-		}
-		return;
-	}
-	const message = get(isHost) ? 'The session has ended.' : 'The host ended the session.';
+	if (!current || (data?.sessionId && data.sessionId !== current)) return;
+	const message = get(isHost) ? 'The table is deleted.' : 'The host deleted the table.';
 	// Said once, on the form the person is back on
 	returnToForm(current, message);
 }
@@ -1258,11 +1229,7 @@ export function handleCreateSession(sessionData) {
 	notice.set('');
 	// The table plays by the rule set the person picked, else the one the embedding page names (`config.ruleSet`), if the hub has it.
 	const asked = portalConfig.ruleSet ? { ruleset: portalConfig.ruleSet, ...sessionData } : sessionData;
-	const send = () => enter('createSession', asked);
-	if (leaving) {
-		afterLeave = send;
-		connectAgain();
-	} else sendWhenConnected(send);
+	sendWhenConnected(() => enter('createSession', asked));
 }
 
 /** @param {{ sessionId: string, player: { name: string } }} sessionData */
@@ -1270,14 +1237,10 @@ export function handleJoinSession(sessionData) {
 	notice.set('');
 	joinRefusal.set('');
 	nameRefusal.set('');
-	if (leaving) {
-		afterLeave = () => handleJoinSession(sessionData);
-		connectAgain();
-		return;
-	}
 	if (loadCredentials(sessionData.sessionId)) {
 		// This browser already has a seat there: take it back instead of becoming a second player.
 		wantedId = sessionData.sessionId;
+		leftId = '';
 		waitForRejoin();
 		socket?.disconnect().connect();
 		return;
@@ -1291,20 +1254,18 @@ function enter(event, asked) {
 	socket?.emit(event, asked);
 }
 
+/** Back to the front page. The seat stays this browser's: the invite link, and "Your tables", lead back to it. */
 export function leaveSession() {
 	const left = get(sessionName);
-	clearCredentials(get(sessionId));
 	clearTimeout(retryTimer);
 	endWhenBack = false;
+	seat = null;
+	wantedId = '';
 	if (socket?.connected) {
 		connectionStatus.set('connected');
 		// The reset is local: it does not wait for the hub's acknowledgement.
 		tellLeave(get(sessionId) ?? '');
-		seat = null;
-	} else if (seat) {
-		leaving = true; // told to the hub as soon as the connection is back
-		leftId = get(sessionId) ?? '';
-	}
+	} else leftId = get(sessionId) ?? '';
 	stopSync();
 	dropped = false;
 	resetSession();
@@ -1313,14 +1274,20 @@ export function leaveSession() {
 	notice.set(left ? `You left ${left}.` : '');
 }
 
-/** Host only: end the session for everyone. The hub tells everyone with `sessionEnded`; a refusal is shown to the host. */
+/**
+ * Host only: end the session for everyone, which deletes a table opened in the browser. The hub tells everyone with `sessionEnded`; a
+ * refusal is shown to the host.
+ */
 export function endSession() {
 	// Not back in: the hub would drop it, so it goes once the rejoin is answered.
 	if (dropped) endWhenBack = true;
 	else sendEnd();
 }
 
-const sendEnd = () => changeSitting('endSession', 'The session could not be ended.', 'No answer. The session may still be running.');
+const sendEnd = () =>
+	get(apiTable)
+		? changeSitting('endSession', 'The session could not be ended.', 'No answer. The session may still be running.')
+		: changeSitting('endSession', 'The table could not be deleted.', 'No answer. The table may still be there.');
 
 /** Host only: play stands still for everyone until it is resumed. */
 export const pauseSession = () => changeSitting('pauseSitting', 'The session could not be paused.', 'No answer. The session may still be running.');
@@ -1350,17 +1317,15 @@ export function getInviteUrl(id = get(sessionId)) {
 export function copySessionUrl() {
 	const blocked = get(inviteBlocked);
 	if (blocked) return blocked();
-	const sessionUrl = getInviteUrl();
+	copyLink(getInviteUrl(), 'Invite link copied.');
+}
+
+/** @param {string} link @param {string} done - what is said once it is copied */
+function copyLink(link, done) {
 	// Without a secure context (plain http) there is no clipboard: the same toast shows the link to share by hand.
-	(navigator.clipboard?.writeText(sessionUrl) ?? Promise.reject(new Error('no clipboard'))).then(
-		() => {
-			toast.push('Invite link copied.', {});
-		},
-		() => {
-			toast.push(`Failed to copy the invite link. Share it by hand: ${sessionUrl}`, {
-				classes: ['error']
-			});
-		}
+	(navigator.clipboard?.writeText(link) ?? Promise.reject(new Error('no clipboard'))).then(
+		() => toast.push(done, {}),
+		() => toast.push(`Failed to copy the link. Share it by hand: ${link}`, { classes: ['error'] })
 	);
 }
 

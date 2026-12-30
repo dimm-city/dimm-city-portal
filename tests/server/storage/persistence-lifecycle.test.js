@@ -148,7 +148,7 @@ describe('ending a session', () => {
 		const late = await t.connect();
 		late.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Late' } });
 		await until(() => received(late, 'error').length, 'an answer');
-		assert.equal(received(late, 'error')[0][0].message, 'That table has ended.');
+		assert.equal(received(late, 'error')[0][0].message, 'That table was deleted.');
 		assert.equal(received(late, 'sessionJoined').length, 0);
 
 		await t.hub.flush();
@@ -162,7 +162,7 @@ describe('ending a session', () => {
 		await until(() => received(after, 'error').length, 'an answer after the restart');
 		after.emit('joinSession', { sessionId: 'AAAAAAAAAAAAAAAA', player: { name: 'Later' } });
 		await until(() => received(after, 'error').length === 2, 'an answer for an unknown id');
-		assert.deepEqual(received(after, 'error').map((e) => e[0].message), ['That table has ended.', 'No table has that ID.']);
+		assert.deepEqual(received(after, 'error').map((e) => e[0].message), ['That table was deleted.', 'No table has that ID.']);
 		await second.close();
 	});
 
@@ -255,7 +255,7 @@ describe('a load', () => {
 		await second.close();
 	});
 
-	test('a Leave pressed while a rejoin is loading wins: the socket is not bound and the seat is left', async () => {
+	test('a Leave pressed while a rejoin is loading wins: the socket is not bound, and the seat stays', async () => {
 		const dir = await tmpDir();
 		const first = await startHub({ storage: createFileStorage(dir) });
 		const created = await createSession(await first.connect());
@@ -270,74 +270,48 @@ describe('a load', () => {
 		patSocket.emit('leaveSession');
 		const host = await rejoin(second, created);
 		assert.equal(received(patSocket, 'sessionJoined').length, 0, 'Pat was not let back in');
-		assert.deepEqual(host.joined.players, [], 'the roster has no Pat');
-		assert.equal((await rejoin(second, pat)).failed, true, 'the seat is gone');
+		assert.deepEqual(host.joined.players.map((p) => [p.id, p.connected]), [[pat.player.id, false]]);
+		assert.ok((await rejoin(second, pat)).joined, 'the seat is still theirs');
 		await second.close();
 	});
 });
 
 describe('loads that end after another one', () => {
-	test('an empty session is not unloaded while a leave\'s metadata is not stored: the old seat does not come back', async () => {
+	test('an empty session is not unloaded while its metadata is not stored: a player\'s new name is not lost', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
 		let down = false;
+		let name = 'Bo';
 		const storage = { ...real, saveMeta: (...a) => (down ? Promise.reject(new Error('down (test)')) : real.saveMeta(...a)) };
-		const t = await startHub({ storage, emptySessionTtlMs: 100 });
-		const hostSocket = await t.connect();
+		const authenticate = (h) => ({ id: `u-${h.auth.token}`, name: h.auth.token === 'bo' ? name : 'Ada' });
+		const t = await startHub({ storage, authenticate, emptySessionTtlMs: 100 });
+		const hostSocket = await t.connect({ token: 'ada' });
 		const created = await createSession(hostSocket);
-		const boSocket = await t.connect();
-		const bo = await joinSession(boSocket, created.sessionId, 'Bo');
+		const boSocket = await t.connect({ token: 'bo' });
+		await joinSession(boSocket, created.sessionId);
+		boSocket.disconnect();
 		await t.hub.flush();
 		down = true;
-		boSocket.emit('leaveSession');
-		await settle(150);
+		// The site calls them something else now, and the seat follows
+		name = 'Robert';
+		const again = await t.connect({ token: 'bo', sessionId: created.sessionId });
+		await until(() => received(again, 'sessionJoined').length, 'Bo back');
+		again.disconnect();
 		hostSocket.disconnect();
-		boSocket.disconnect();
 		await settle(600); // the timer comes, finds the metadata unstored, and writes again
 		down = false;
 		await settle(800);
-		const back = await rejoin(t, bo);
-		assert.equal(back.failed, true, 'the seat that left stays gone');
+		const host = await t.connect({ token: 'ada', sessionId: created.sessionId });
+		await until(() => received(host, 'sessionJoined').length, 'the host back');
+		const [back] = received(host, 'sessionJoined')[0];
+		assert.notEqual(back.epoch, created.epoch, 'it was unloaded, and loaded again');
+		assert.deepEqual(back.players.map((p) => p.name), ['Robert']);
 		await t.close();
 	});
 });
 
-describe('a Leave pressed while the session could not be loaded', () => {
-	test('is applied when the session is next loaded, to the seat the credentials name', async () => {
-		const dir = await tmpDir();
-		const real = createFileStorage(dir);
-		const first = await startHub({ storage: real });
-		const created = await createSession(await first.connect());
-		const ari = await joinSession(await first.connect(), created.sessionId, 'Ari');
-		const bo = await joinSession(await first.connect(), created.sessionId, 'Bo');
-		const cy = await joinSession(await first.connect(), created.sessionId, 'Cy');
-		await first.hub.flush();
-		await first.close();
-
-		let down = true;
-		const storage = { ...real, load: async (id) => (down ? (await delay(150), Promise.reject(new Error('down (test)'))) : real.load(id)) };
-		const second = await startHub({ storage });
-		// Cy presses Leave during a load that fails, Ari after one; Bo's id with a wrong secret does the same.
-		const cyAgain = await second.connect(auth(cy));
-		cyAgain.emit('leaveSession');
-		const ariAgain = await second.connect(auth(ari));
-		await until(() => received(ariAgain, 'rejoinUnavailable').length, 'the failed load');
-		ariAgain.emit('leaveSession');
-		const imposter = await second.connect({ ...auth(bo), secret: 'not-the-secret' });
-		await until(() => received(imposter, 'rejoinUnavailable').length, 'the failed load');
-		imposter.emit('leaveSession');
-		await settle(100);
-		down = false;
-		const host = await rejoin(second, created);
-		assert.deepEqual(host.joined.players.map((p) => p.id), [bo.player.id], 'only Ari and Cy left');
-		assert.equal((await rejoin(second, ari)).failed, true, 'Ari left');
-		assert.equal((await rejoin(second, cy)).failed, true, 'Cy left');
-		await second.close();
-	});
-});
-
 describe('a Leave pressed during a load', () => {
-	test('is applied when the load ends, whatever the socket did next: stayed, created another session, or went away', async () => {
+	test('is the socket\'s last word on that seat, whatever it did next: stayed, created another session, or went away', async () => {
 		const dir = await tmpDir();
 		const real = createFileStorage(dir);
 		const first = await startHub({ storage: real });
@@ -360,124 +334,10 @@ describe('a Leave pressed during a load', () => {
 		raeAgain.disconnect();
 		await settle(900);
 		const host = await rejoin(second, created);
-		assert.deepEqual(host.joined.players, [], 'nobody is left in the session');
+		assert.deepEqual(host.joined.players.map((p) => p.connected), [false, false, false], 'nobody is at the table');
 		assert.equal(received(patAgain, 'sessionJoined').length, 0, 'Pat is told nothing');
 		assert.equal(received(quinnAgain, 'sessionCreated').length, 1, 'Quinn has the new portal');
 		await second.close();
-	});
-});
-
-describe('kept leaves', () => {
-	test('there is one for every seat a session can have', async () => {
-		const dir = await tmpDir();
-		const real = createFileStorage(dir);
-		const first = await startHub({ storage: real });
-		const created = await createSession(await first.connect());
-		const players = [];
-		for (let i = 1; i <= 22; i++) players.push(await joinSession(await first.connect(), created.sessionId, `P${i}`));
-		await first.hub.flush();
-		await first.close();
-
-		let down = true;
-		const second = await startHub({ storage: { ...real, load: (id) => (down ? Promise.reject(new Error('down (test)')) : real.load(id)) } });
-		for (const player of players) {
-			const again = await second.connect(auth(player));
-			await until(() => received(again, 'rejoinUnavailable').length, 'a failed load');
-			again.emit('leaveSession');
-		}
-		await settle(100);
-		down = false;
-		assert.deepEqual((await rejoin(second, created)).joined.players, []);
-		await second.close();
-	});
-});
-
-describe('kept leaves, other cases', () => {
-	/** A stored session, and a hub on it whose loads fail while `ctl.down`. */
-	async function stored(options = {}, names = ['Pat']) {
-		const dir = await tmpDir();
-		const real = createFileStorage(dir);
-		const first = await startHub({ storage: real, ...options });
-		const created = await createSession(await first.connect(options.authenticate ? { token: 'ada' } : undefined));
-		const players = [];
-		for (const name of names) players.push(await joinSession(await first.connect(options.authenticate ? { token: name.toLowerCase() } : undefined), created.sessionId, name));
-		await first.hub.flush();
-		await first.close();
-		const ctl = { down: true };
-		const second = await startHub({ storage: { ...real, load: (id) => (ctl.down ? Promise.reject(new Error('down (test)')) : real.load(id)) }, ...options });
-		return { dir, created, players, second, ctl };
-	}
-	const failed = async (hub, authFields) => {
-		const socket = await hub.connect(authFields);
-		await until(() => received(socket, 'rejoinUnavailable').length, 'a failed load');
-		return socket;
-	};
-
-	test('a leave for a session that is live by then is applied at once', async () => {
-		const { created, players, second, ctl } = await stored();
-		const pat = await failed(second, auth(players[0]));
-		ctl.down = false;
-		const host = await rejoin(second, created);
-		assert.deepEqual(host.joined.players.map((p) => p.name), ['Pat']);
-		pat.emit('leaveSession');
-		await settle(150);
-		assert.deepEqual((await rejoin(second, created)).joined.players, [], 'Pat is gone');
-		await second.close();
-	});
-
-	test('the host\'s kept leave ends the session when it loads: the files go and a player\'s rejoin is refused', async () => {
-		const { dir, created, players, second, ctl } = await stored();
-		const host = await failed(second, auth(created));
-		host.emit('leaveSession');
-		await settle(100);
-		ctl.down = false;
-		assert.equal((await rejoin(second, players[0])).failed, true, 'the session ended');
-		await second.hub.flush();
-		await assert.rejects(fs.access(path.join(dir, created.sessionId)), 'the stored files are gone');
-		await second.close();
-	});
-
-	describe('with a site sign-in', () => {
-		const USERS = { ada: { id: 'u-ada', name: 'Ada' }, pat: { id: 'u-pat', name: 'Pat' }, cy: { id: 'u-cy', name: 'Cy' } };
-		const authenticate = (h) => USERS[h.auth?.token];
-
-		test('a user\'s kept leave is matched by the user, and the seat stays', async () => {
-			const { created, second, ctl } = await stored({ authenticate });
-			const pat = await failed(second, { token: 'pat', sessionId: created.sessionId });
-			pat.emit('leaveSession');
-			await settle(100);
-			ctl.down = false;
-			const back = await second.connect({ token: 'pat', sessionId: created.sessionId });
-			await until(() => received(back, 'sessionJoined').length || received(back, 'rejoinFailed').length, 'an answer');
-			assert.equal(received(back, 'sessionJoined').length, 1, 'with a hook the seat stays');
-			await second.close();
-		});
-
-		const answered = async (hub, fields) => {
-			const socket = await hub.connect(fields);
-			await until(() => received(socket, 'sessionJoined').length || received(socket, 'rejoinFailed').length, 'an answer');
-			return received(socket, 'sessionJoined').length ? 'sessionJoined' : 'rejoinFailed';
-		};
-
-		test('the host user\'s kept leave, carrying no seat id or secret, ends the session', async () => {
-			const { created, second, ctl } = await stored({ authenticate });
-			const ada = await failed(second, { token: 'ada', sessionId: created.sessionId });
-			ada.emit('leaveSession');
-			await settle(100);
-			ctl.down = false;
-			assert.equal(await answered(second, { token: 'pat', sessionId: created.sessionId }), 'rejoinFailed');
-			await second.close();
-		});
-
-		test('another user\'s kept leave, even with the host\'s seat id and secret, does not', async () => {
-			const { created, second, ctl } = await stored({ authenticate });
-			const cy = await failed(second, { token: 'cy', sessionId: created.sessionId, playerId: created.player.id, secret: created.secret });
-			cy.emit('leaveSession');
-			await settle(100);
-			ctl.down = false;
-			assert.equal(await answered(second, { token: 'pat', sessionId: created.sessionId }), 'sessionJoined');
-			await second.close();
-		});
 	});
 });
 
