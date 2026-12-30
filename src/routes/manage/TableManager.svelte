@@ -244,7 +244,7 @@
 	async function invite(seat) {
 		const yes = await ask.confirm({
 			title: seat.host ? 'New host links?' : 'New link?',
-			message: `The link${seat.host ? 's' : ''} ${seat.name} has now stop${seat.host ? '' : 's'} working at once.`,
+			message: `${seat.name}’s old ${seat.host ? 'links stop' : 'link stops'} working at once.`,
 			yes: seat.host ? 'Make new host links' : 'Make a new link',
 			undoable: true
 		});
@@ -348,7 +348,7 @@
 						<li data-seat={seat.id}>
 							<div class="what">
 								<strong>{seat.name}</strong>
-								{#if seat.host || seat.connected}<small>{[seat.host && 'Host', seat.connected && 'At the table'].filter(Boolean).join(', ')}</small>{/if}
+								{#if seat.host || seat.connected}<small>{seat.host ? (seat.connected ? 'Host, at the table' : 'Host') : 'At the table'}</small>{/if}
 							</div>
 							{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
 							{#if links?.seat === seat.id}

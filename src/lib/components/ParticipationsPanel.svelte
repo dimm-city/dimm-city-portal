@@ -185,7 +185,7 @@
 			// What it changed can be put back, by whoever may set the values
 			const was = Object.fromEntries(Object.entries(values).filter(([k, v]) => now[k] !== v));
 			const undo = mayCorrect(target) && Object.keys(was).length ? () => putBack(target, result.rev ?? rev, was) : null;
-			notice = { target: id, text: changeInWords(nameOf(target), view.values, values, now), undo };
+			notice = { target: id, text: changeInWords(view.values, values, now), undo };
 		}
 		return result;
 	};
@@ -367,6 +367,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--dc-space-sm);
+		margin-block-start: var(--dc-space-xs);
 	}
 	.new {
 		display: grid;

@@ -48,9 +48,9 @@ const mapSquares = (map) => {
 /** @param {any} comp @returns {comp is SafeImageComponent & { map: MapSquares }} */
 export const isMap = (comp) => comp instanceof SafeImageComponent && comp.map !== null;
 /** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is wider than the
- * picture, centred under it, so a name fits before it is cut and the token's box stays near its picture. */
-const LABEL_BAND = 0.4;
-const LABEL_WIDTH = 2.5;
+ * picture, centred under it, so a name fits before it is cut. */
+const LABEL_BAND = 0.42;
+const LABEL_WIDTH = 2.4;
 const LABEL_SIZE = 0.8;
 /** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
 let labelLook = null;

@@ -1,13 +1,16 @@
 // What lies on what at a table: the map under everything, the tokens over everything, and in between the pictures, drawings and texts
 // in the order they came. js-draw knows only that order, and brings what is moved to the top of it: here a thing that is moved stays
 // where it is in it, and what is put on the board goes under the tokens.
-import { Mat33, SelectionTool, Viewport, uniteCommands } from 'js-draw';
+import { Mat33, Rect2, SelectionTool, Viewport, uniteCommands } from 'js-draw';
 import { ownZ } from '../PortalStore.js';
 import { isMap, isToken } from './SafeImageComponent.js';
 import { toSquare } from './squares.js';
 
 /** @typedef {import('js-draw').AbstractComponent} Component */
 /** @typedef {import('./SafeImageComponent.js').SafeImageComponent} SafeImageComponent */
+
+/** Under this side, in pixels on the screen, a frame's handles would lie over what it is round. */
+const SMALL = 40;
 
 /** @param {Component[]} contents - what is on the board */
 export const tokensOf = (contents) => /** @type {SafeImageComponent[]} */ (contents.filter(isToken));
@@ -73,15 +76,23 @@ export function tableSelections(editor, { contents, handles }) {
 				const by = toSquare(mapOf(contents()), things[0].getPictureBBox().transformedBoundingBox(moved));
 				selection.setTransform(Mat33.translation(by).rightMul(moved), false);
 			}
+			// A move by the keys leaves its preview over the board, where an undo would show the thing in both places
+			editor.clearWetInk();
 			return finalize();
 		};
 		const none = `.selection-tool-selection-menu${selection.getSelectedObjects().every(isToken) ? ', .selection-tool-resize-x, .selection-tool-resize-y' : ''}`;
 		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches(none));
 		for (const widget of selection.childwidgets) if (!kept.includes(widget)) widget.remove();
 		selection.childwidgets = kept;
-		if (handles) return;
-		// js-draw keeps room for handles: with none the frame is as large as what it is round
-		selection.getMinCanvasSize = () => 0;
+		// The frame is round a token's picture: the room for its name under it is not the token
+		selection.computeTightBoundingBox = () => Rect2.union(...selection.getSelectedObjects().map((/** @type {Component} */ thing) => (isToken(thing) ? /** @type {SafeImageComponent} */ (thing).getPictureBBox() : thing.getBBox())));
+		// Something small has room for its handles, which takes in a token's name; js-draw keeps far more, also after a zoom in
+		selection.padRegion = () => {
+			const box = selection.selectionTightBoundingBox ?? selection.originalRegion;
+			const small = SMALL * editor.viewport.getSizeOfPixelOnCanvas();
+			selection.originalRegion = handles && Math.min(box.w, box.h) < small ? box.grownBy(small / 2) : box;
+			selection.updateUI();
+		};
 		selection.recomputeRegion();
 		selection.updateUI();
 	};

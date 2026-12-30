@@ -155,16 +155,16 @@ export function commandOf(form, chosen, typed, options = {}) {
 }
 
 /**
- * What an action changed, in words for who took it: "Bo lost 3 HP and gained 1 AP.", or that the sheet is updated when it left the
- * values as they were.
- * @param {string} name the character's @param {{ field: string, label: string }[]} values the view's
+ * What an action changed, in words for who took it, said under the character's name: "Lost 3 HP, gained 1 AP.", or that the sheet
+ * is updated when it left the values as they were.
+ * @param {{ field: string, label: string }[]} values the view's
  * @param {Record<string, number>} before @param {Record<string, number>} after
  */
-export function changeInWords(name, values, before, after) {
+export function changeInWords(values, before, after) {
 	const by = values.map((v) => ({ label: v.label, n: (after[v.field] ?? 0) - (before[v.field] ?? 0) }));
 	const said = (/** @type {string} */ verb, /** @type {typeof by} */ some) => (some.length ? [`${verb} ${some.map((v) => `${Math.abs(v.n)} ${v.label}`).join(' and ')}`] : []);
-	const parts = [...said('lost', by.filter((v) => v.n < 0)), ...said('gained', by.filter((v) => v.n > 0))];
-	return parts.length ? `${name} ${parts.join(' and ')}.` : `${name}\u2019s sheet is updated.`;
+	const parts = [...said('lost', by.filter((v) => v.n < 0)), ...said('gained', by.filter((v) => v.n > 0))].join(', ');
+	return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}.` : 'The sheet is updated.';
 }
 
 /**

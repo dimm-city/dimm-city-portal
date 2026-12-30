@@ -22,12 +22,23 @@ import {
 	uniteCommands
 } from 'js-draw';
 import { derived, get, writable } from 'svelte/store';
-import { changeFog, fog as fogOnBoard, ownZ } from '../PortalStore.js';
+import { on } from 'svelte/events';
+import { changeFog, editor as tableEditor, fog as fogOnBoard, ownZ } from '../PortalStore.js';
 import { showError } from '../StoreUtils.js';
 import { raised, toBack, toFront, tokensOf } from './layers.js';
 import { createMapControls } from './map.js';
 import { isMap, isToken, seatOfToken, tokenName } from './SafeImageComponent.js';
 import { NO_PICTURE, select as selectThings } from './tokens.js';
+
+/**
+ * The buttons in `node` pressed with the pointer leave the keys (arrows, Delete, Undo) with the board; the keyboard's focus stays
+ * where it is. What a press opens takes the focus after this.
+ * @param {HTMLElement} node
+ */
+export const keysToBoard = (node) =>
+	on(node, 'click', (event) => {
+		if (event.detail && event.target instanceof Element && event.target.closest('button')) get(tableEditor)?.focus();
+	});
 
 /** Ink for lines and text. A board shows each in a shade that can be read on it (ink.js). */
 export const COLOURS = [
@@ -101,6 +112,8 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 	const pen = primary(PenTool);
 	const eraser = primary(EraserTool);
 	const text = primary(TextTool);
+	// Written in the table's own type
+	text?.setFontFamily(getComputedStyle(document.querySelector('.portal-container') ?? document.body).fontFamily.split(',')[0].trim());
 	const select = primary(SelectionTool);
 	/** @type {Record<ToolName, import('js-draw').BaseTool | null | undefined>} */
 	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool, point: pointTool };

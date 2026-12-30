@@ -1,11 +1,13 @@
 <script>
 	// The table's bar: the scene, the tools, and the panels and people of the table. One line on a wide window; two where it is
 	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs).
-	import { editor, isHost, playStopped, sessionName } from '../PortalStore.js';
+	import { isHost, playStopped, sessionName } from '../PortalStore.js';
 	import PanelTabs from '../PanelTabs.svelte';
 	import ScenePicker from '../ScenePicker.svelte';
 	import TableMenu from '../TableMenu.svelte';
 	import BarButton from './BarButton.svelte';
+	import { keysToBoard } from './tools.js';
+	import { attach } from '../attach.js';
 
 	/**
 	 * @type {{
@@ -30,12 +32,10 @@
 		{ name: 'point', label: 'Point and measure', icon: 'rulers' }
 	];
 
-	/** @param {MouseEvent} event @param {import('./tools.js').ToolName} name */
-	function choose(event, name) {
+	/** @param {import('./tools.js').ToolName} name */
+	function choose(name) {
 		strip = '';
 		controls.choose(name);
-		// Chosen with the pointer, the tool's keys (arrows, Delete, the wheel) reach the board; the keyboard stays where it is
-		if (event.detail) $editor?.focus();
 	}
 </script>
 
@@ -44,9 +44,9 @@
 		{#if $isHost}<ScenePicker {board} {openSceneFile} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
-		<div class="tools" role="toolbar" aria-label="Tools">
+		<div class="tools" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
 			{#each TOOLS as { name, label, icon } (name)}
-				<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={(event) => choose(event, name)} />
+				<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
 			{/each}
 			<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />
 			<BarButton name="Add a picture" icon="image" disabled={$playStopped} onclick={addPicture} />
@@ -55,7 +55,11 @@
 		</div>
 	{/if}
 	<div class="end">
-		{#if !$isHost}<BarButton name="Point and measure" icon="rulers" pressed={$tool === 'point'} disabled={$playStopped} onclick={(event) => choose(event, $tool === 'point' ? 'pan' : 'point')} />{/if}
+		{#if !$isHost}
+			<div {...attach(keysToBoard)}>
+				<BarButton name="Point and measure" icon="rulers" pressed={$tool === 'point'} disabled={$playStopped} onclick={() => choose($tool === 'point' ? 'pan' : 'point')} />
+			</div>
+		{/if}
 		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 		<div class="panels"><PanelTabs /></div>
 		<TableMenu />

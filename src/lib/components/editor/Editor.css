@@ -68,10 +68,10 @@
     opacity: 1;
 }
 
-/* A seat's name under its token is drawn on the board in these (SafeImageComponent.js): the library's name type, its body
+/* A seat's name under its token is drawn on the board in these (SafeImageComponent.js): the library's label type, its body
    text on its panel surface. The element is never shown. */
 .portal-container .portal-token-label {
-    font: var(--dcg-type-name);
+    font: var(--dc-type-label);
     color: var(--dc-text-body);
     background-color: var(--dcg-surface-panel);
 }

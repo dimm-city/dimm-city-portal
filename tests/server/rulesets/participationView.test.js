@@ -36,8 +36,8 @@ test('a gifts choice with `match` offers the gifts whose data has the field the 
 
 test('what an action changed is said in words: what was lost, then what was gained, by the view\u2019s labels', () => {
 	const values = [{ field: 'hp', label: 'HP' }, { field: 'ap', label: 'AP' }, { field: 'xp', label: 'XP' }];
-	const said = (after) => changeInWords('Rook', values, { hp: 6, ap: 4, xp: 1 }, { hp: 6, ap: 4, xp: 1, ...after });
-	assert.equal(said({ hp: 3 }), 'Rook lost 3 HP.');
-	assert.equal(said({ xp: 3, hp: 4, ap: 1 }), 'Rook lost 2 HP and 3 AP and gained 2 XP.');
-	assert.equal(said({}), 'Rook\u2019s sheet is updated.', 'the values are as they were: it was the sheet');
+	const said = (after) => changeInWords(values, { hp: 6, ap: 4, xp: 1 }, { hp: 6, ap: 4, xp: 1, ...after });
+	assert.equal(said({ hp: 3 }), 'Lost 3 HP.');
+	assert.equal(said({ xp: 3, hp: 4, ap: 1 }), 'Lost 2 HP and 3 AP, gained 2 XP.');
+	assert.equal(said({}), 'The sheet is updated.', 'the values are as they were: it was the sheet');
 });

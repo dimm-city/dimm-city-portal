@@ -5,7 +5,7 @@
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
 	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
-	import { click } from '../attach.js';
+	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BarButton from './BarButton.svelte';
 	import BoardBar from './BoardBar.svelte';
@@ -13,7 +13,7 @@
 	import { createPortalEditor } from './Editor.js';
 	import { pickScene } from './scene.js';
 	import { pickFile } from '../pickFile.js';
-	import { createToolSettings } from './tools.js';
+	import { createToolSettings, keysToBoard } from './tools.js';
 	import { forgetSteps, keepSteps, keptSteps } from './keptHistory.js';
 
 	/**
@@ -195,7 +195,7 @@
 {/if}
 <div class="editor-container">
 	<div class="canvas" bind:this={editorElement}></div>
-	<div class="on-board" bind:this={onBoard}>
+	<div class="on-board" bind:this={onBoard} {...attach(keysToBoard)}>
 		{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
 		<div class="notices">{@render children?.(hidden)}</div>
 	</div>
@@ -214,7 +214,7 @@
 	{/if}
 	{#if board}
 		{@const { controls } = board}
-		<div class="zoom" role="group" aria-label="View">
+		<div class="zoom" role="group" aria-label="View" {...attach(keysToBoard)}>
 			<BarButton name="Zoom in" icon="plus-lg" onclick={controls.zoomIn} />
 			<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
 			<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />

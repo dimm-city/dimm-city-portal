@@ -365,7 +365,10 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			const shown = contents();
 			if (!shown.length) return;
 			tokenWanted.set(false);
-			tokens?.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox())));
+			tokens?.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox()))).then(() => {
+				const token = tokens?.getToken();
+				if (!destroyed && token && !_editor.viewport.visibleRect.containsRect(token.getBBox())) controls.fit();
+			});
 		};
 		listeners.push({ remove: tokenWanted.subscribe(placeWanted) });
 
