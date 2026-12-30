@@ -8,10 +8,10 @@ router to set up.
 Open **PowerShell** (Windows) or **Terminal** (Mac), paste this line and press Enter:
 
 ```sh
-docker run -d --name portal --pull always --restart unless-stopped -p 127.0.0.1:3000:3000 -v portal-data:/data -e HOME_SHARING=on ghcr.io/dimm-city/dimm-city-portal
+docker run -d --name portal --pull always --restart unless-stopped -p 127.0.0.1:3000:3000 --add-host portal-host:host-gateway -v portal-data:/data -e PORTAL_LOCAL_ADMIN=portal-host -e PORTAL_TUNNELS=on ghcr.io/dimm-city/dimm-city-portal
 ```
 
-Then open <http://localhost:3000> in your browser. You do this once: the Portal starts again by itself with Docker.
+Open <http://localhost:3000>. **Settings** is in the header and opens directly from this computer. The container starts again by itself with Docker.
 
 ## 2. Open a table and invite your friends
 
@@ -31,14 +31,19 @@ Then open <http://localhost:3000> in your browser. You do this once: the Portal 
 
 Keep playing at `http://localhost:3000` yourself. To change or stop how friends reach you, open **Settings** on the front page.
 
+## Let a friend create tables
+
+Once sharing is on, open **Settings → Table hosts**, enter your friend's name, and choose **Make invitation**. Copy the invitation and send it privately. Your friend opens it and chooses **Sign in**. They can create tables on the front page and manage them under **Your tables**. They can use the same link to sign in again.
+
+**Revoke** ends access through that link, including active sessions. The tables stay on the Portal. Use a permanent address if your friend needs the link to work after a restart.
+
 A quick link works until the Portal restarts. The restart gives a new address: the old links lead nowhere, and your friends' browsers do not know their seats at the new one. Send the new invite link, or give a player their
 old seat with a link of their own (**⋯** at the end of the bar over the board, **Manage table**, then **⋯** beside their name, **New link**).
 
 ## Is it safe?
 
 - Nothing on your computer or home network is opened but the Portal. Your router stays closed, and the connection is encrypted (`https`).
-- Only you, at your own computer, create tables and change these settings. Your friends can join a table, and only with its invite link. Someone who finds the
-  address alone sees "You need an invite link".
+- Administrators can change sharing settings. By default, administrators and people with a host invitation can create tables. Players can join by table invite.
 - Everyone who has a table's invite link can join it, so send it only to the people you play with.
 - **Stop sharing** in Settings closes the address at once.
 
@@ -54,10 +59,8 @@ old seat with a link of their own (**⋯** at the end of the bar over the board,
 
 ## How it works
 
-For people who run or change the Portal. `HOME_SHARING=on` turns this on, and it needs `DATA_DIR`. The image holds `cloudflared` and Tailscale; `sharing.js`
+For people who run or change the Portal. `PORTAL_TUNNELS=on` enables the tunnel controls and needs `DATA_DIR`. The image holds `cloudflared` and Tailscale; `sharing.js`
 runs the one that was picked and starts it again when it ends. A quick link's address is shown, and put in
 invite links, once the internet's name servers know it, or after a minute. The choice is kept in `sharing.json`, and Tailscale's sign-in in `tailscale/`, in the data folder.
 
-What comes from the internet comes in by a listener of its own that only that program reaches. It marks each request as a visitor's, with the visitor's own
-address for the per-address limits. The host is whoever opens the Portal as `localhost`, so **publish the port on `127.0.0.1` only**, as above: do not set
-`HOME_SHARING` on a Portal behind a proxy or open to a network.
+Shared traffic comes in through a separate listener that records the visitor's address for rate limits. The local administration shortcut applies to direct localhost requests from the configured Docker host. Guests and creators use their own access when they visit the shared address.

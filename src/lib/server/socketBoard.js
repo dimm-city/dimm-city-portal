@@ -7,6 +7,7 @@
  */
 
 import { addToLog, applyAccepted, cleanFogOp, interpret, isFiniteNumber, replay, returned, takingOff, tokenKey } from './boardCommands.js';
+import { authorize } from './callers.js';
 import { CODES, endedCode, frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
@@ -60,7 +61,7 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 	}
 
 	/** @param {import('./connection.js').Connection} connection */
-	return function registerBoard({ socket, on, sendError, tooFast }) {
+	return function registerBoard({ socket, on, sendError, tooFast, callerOf }) {
 		on('postCommand', (payload, ack) => {
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
@@ -253,7 +254,8 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 				const ack = args.at(-1); // fogUndo and fogClear carry no payload, so the ack comes first
 				const ctx = context(socket);
 				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
-				if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host can change the fog.' });
+				const denied = authorize(callerOf(ctx), 'board.fog');
+				if (denied) return reply(ack, { ok: false, error: denied.error });
 				const wait = seatWait(ctx.player, 'fog', rules.fog);
 				if (wait) return reply(ack, refusal(wait));
 				if (queueFull(ctx.player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
@@ -340,7 +342,8 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 			const ack = args.at(-1);
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
-			if (!ctx.player.host) return reply(ack, { ok: false, error: 'Only the host loads a scene.' });
+			const denied = authorize(callerOf(ctx), 'board.load-scene');
+			if (denied) return reply(ack, { ok: false, error: denied.error });
 			const wait = seatWait(ctx.player, 'api', rules.hostCommands);
 			if (wait) return reply(ack, refusal(wait));
 			const { session } = ctx;

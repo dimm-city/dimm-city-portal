@@ -1,6 +1,6 @@
 /**
- * Who is calling, and what each caller may do. `authorize` is the one place that decides: every command, from a
- * socket, a function call or an HTTP request, asks it before anything else.
+ * Access policy for the Portal. Identity is established by the caller; permissions depend on
+ * the operation and the caller's relationship to its table or resource.
  */
 
 /** @typedef {{ kind: 'none' } | { kind: 'operator' } | { kind: 'site', site: string } | { kind: 'seat', room: string, seat: string, incarnation: number, host: boolean, person: string|null } | { kind: 'person', person: string }} Caller */
@@ -9,8 +9,25 @@ export const NO_CALLER = /** @type {Caller} */ ({ kind: 'none' });
 /** What a room, a seat and an id of one's own may look like: they are in addresses, file names and tickets. */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** @typedef {'public'|'signed-in'|'invite'|'disabled'} TableCreation */
+
+/**
+ * The browser's effective permission to create a table. Both the front page and the socket ask here.
+ * A site's API permissions are scoped by table ownership in authorize().
+ * @param {TableCreation} policy
+ * @param {{ operator?: boolean, person?: boolean, creator?: boolean, siteUser?: { canCreate: boolean }|null, guestAllowed?: boolean }} access
+ */
+export function tableCreationRefusal(policy, { operator, person, creator, siteUser, guestAllowed = true }) {
+	if (operator) return null;
+	if (policy === 'disabled') return 'You can’t create a table here.';
+	if (policy === 'invite') return creator ? null : 'Ask the Portal administrator for an invitation to host.';
+	if (policy === 'signed-in' && !person && !siteUser) return 'Sign in to create a table.';
+	if (siteUser ? !siteUser.canCreate : !person && !guestAllowed) return 'You are not allowed to create a table.';
+	return null;
+}
+
 /** Which roles may run each command. A seat is `host` or `player`. `values.correct` is decided by ownership, below. */
-const WHO = /** @type {Record<string, string[]>} */ ({
+const COMMAND_ROLES = /** @type {Record<string, string[]>} */ ({
 	'rooms.list': ['operator', 'site', 'person'],
 	// A host changes the name and the rule set of a table opened in the browser (`updateRoom`).
 	'rooms.put': ['operator', 'site', 'host'],
@@ -35,6 +52,11 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	// A browser's table: its host locks it, and lets back in a person they removed (`decideDoor`).
 	'seats.readmit': ['host'],
 	'rooms.lock': ['host'],
+	'board.fog': ['host'],
+	'board.load-scene': ['host'],
+	'board.snapshot': ['host'],
+	'scenes.manage': ['host'],
+	'turns.set': ['host'],
 	'items.put': ['operator', 'site', 'host'],
 	'items.audience': ['operator', 'site', 'host'],
 	'items.update': ['operator', 'site', 'host'],
@@ -53,13 +75,17 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'account.rename': ['person'],
 	'account.signout': ['person'],
 	'account.claim': ['person'],
+	'creators.list': ['operator'],
+	'creators.create': ['operator'],
+	'creators.revoke': ['operator'],
+	'sharing.manage': ['operator'],
 	'providers.list': ['operator'],
 	'providers.put': ['operator'],
 	'providers.delete': ['operator']
 });
 
 /** Every command the gate knows. */
-export const COMMANDS = Object.keys(WHO).concat(['values.correct', 'actions.use']);
+export const COMMANDS = Object.keys(COMMAND_ROLES).concat(['values.correct', 'actions.use', 'chat.delete']);
 
 /** What a refusal says when a host or the operator tries to start a sitting at a table a site runs. */
 export const SITE_STARTS = 'This table\u2019s sittings are started by the site that runs it.';
@@ -68,12 +94,20 @@ export const SITE_STARTS = 'This table\u2019s sittings are started by the site t
 export const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
 
 /** What a refusal says where the browser's screens show it. */
-const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the table.' });
+const WHY = /** @type {Record<string, string>} */ ({
+	items: 'Only the host can change items.',
+	sittings: 'Only the host can pause or resume the table.',
+	'board.fog': 'Only the host can change the fog.',
+	'board.load-scene': 'Only the host loads a scene.',
+	'board.snapshot': 'Only the host can send a snapshot.',
+	'scenes.manage': 'Only the host can change the scenes.',
+	'turns.set': 'Only the host can change the turn order.'
+});
 
 /**
  * @param {Caller} caller
  * @param {string} command
- * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean, mayCorrect?: boolean }|null, who?: string[], state?: unknown }} [about]
+ * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean, mayCorrect?: boolean }|null, message?: Pick<import('./types.js').ChatMessage, 'note'|'playerId'>, who?: string[], state?: unknown }} [about]
  *   `room`: for a command about one room, the room (null: there is none; `host` the person the host seat is bound to and `bound` the people the other seats are bound to, on a table no site runs). `target`: for `values.correct` and `actions.use`, the
  *   participation (null: there is none), whether the caller owns it and whether it may see it, and `mayCorrect`, whether it may set its values. `who`: for `actions.use`, the
  *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself. `state`: for
@@ -102,12 +136,17 @@ export function authorize(caller, command, about = {}) {
 		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
 		return who === undefined || (who.includes('owner') && target.owner) || (who.includes('host') && caller.host) ? null : { status: 403, error: 'The rule set does not let this seat take that action.' };
 	}
+	if (command === 'chat.delete') {
+		const message = about.message;
+		return caller.kind === 'seat' && message && !message.note && (caller.host || message.playerId === caller.seat)
+			? null : { status: 403, error: 'Only the host or its writer may delete a message.' };
+	}
 	// A site that manages a table stores the ended sitting's export and commits its digest before the next Start, so on a table a
 	// site opened the site starts the sittings, and nobody else (docs/contract-design.md, section 5a).
 	if (command === 'sittings.start' && room && room.owner !== null && caller.kind !== 'site') return { status: 403, error: SITE_STARTS };
 	// And the site resumes them, nobody else (the same section): Pause and End stay with the host and the operator.
 	if (command === 'sittings.change' && about.state === 'active' && room && room.owner !== null && caller.kind !== 'site') return { status: 403, error: SITE_RESUMES };
-	return WHO[command]?.includes(role) ? null : { status: 403, error: WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
+	return COMMAND_ROLES[command]?.includes(role) ? null : { status: 403, error: WHY[command] ?? WHY[command.split('.')[0]] ?? 'That is not allowed for this caller.' };
 }
 
 /**

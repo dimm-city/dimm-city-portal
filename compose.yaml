@@ -23,9 +23,10 @@ services:
       # is that user, a connection with no token is a guest, and one with a token that fails is refused.
       # Set it from your secrets, not in this file.
       # PORTAL_AUTH_SECRET: "a long random secret"
-      # 'on': a Portal on your own computer, shared with friends from its Settings page (docs/home.md). Only with the port
-      # published on this computer alone: "127.0.0.1:3000:3000" above.
-      # HOME_SHARING: "on"
+      # Enable tunnel management in Settings (docs/home.md). For home use, bind the port to 127.0.0.1 above.
+      # PORTAL_TUNNELS: "on"
+      # Browser table creation. invite (default), signed-in, public, or disabled.
+      # PORTAL_TABLE_CREATION: "invite"
       # Where sessions are kept: the volume above. Do not change it without changing the volume.
       DATA_DIR: "/data"
 volumes:

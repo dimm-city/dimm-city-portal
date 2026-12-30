@@ -34,12 +34,12 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 
 ## 3. Turn a provider on
 
-**On your own computer** (`HOME_SHARING`, [home.md](home.md)), open **Settings** on the front page. Under **Sign-in** press **Set up** at the provider,
+Sign in as administrator in **Settings**. Under **Sign-in** press **Set up** at the provider,
 enter the client id (and for Google the client secret) and press **Turn on**. The page shows the redirect addresses to register: the one your friends
 come by, and your own computer's. A quick link's address changes with every restart, so sign-in needs the permanent address. To change what you entered
 press **Change**: for Google, leave the secret empty to keep the one saved.
 
-**On a server**, nobody is the operator in a browser, so say it to the API with the operator key ([configuration.md](configuration.md#running-tables-from-a-site-the-api)):
+You can also configure a provider through the API with the operator key ([configuration.md](configuration.md#running-tables-from-a-site-the-api)):
 
 ```sh
 curl -X PUT https://<your portal>/portal-api/accounts/providers/google \
@@ -62,17 +62,16 @@ In the data folder, next to `admin.json`:
 | File | What it holds |
 | --- | --- |
 | `providers.json` | The client ids, and Google's client secret. Readable by its owner only (mode 0600); written in one step. The only place the secret is kept. |
-| `people.json` | One row for each person: an id the Portal made, the provider, the provider's id for the account, and the display name; and which tables they have a seat at. No email address, no provider token. Mode 0600. |
+| `people.json` | Each account's Portal ID, sign-in method, display name and table memberships. Host invitations are stored as hashes and can be revoked. No email addresses or provider tokens. Mode 0600. |
 
 Sessions (the cookie a signed-in person holds, 12 hours) are kept as a hash and an expiry in `signins.json` in the data folder, beside the operator's sign-ins (mode 0600): a restart signs nobody out. Without a data folder they are in memory. A
 table's own files hold, for a seat that belongs to a person, that person's id; the room export holds no person.
 
 Nobody is matched by email or name: signing in with Google and with itch.io makes two people. A person can change their display name on `/account`.
 
-## Who may open a table
+## Who can create tables
 
-`WHO_MAY_OPEN` is `anyone` (the default), `sites`, or `people`: only signed-in people open tables on the front page; a guest finds the sign-in links in the form's place. Sites and
-the operator open tables through the API as before. Guests can still join a table by its link.
+The standalone server reads `PORTAL_TABLE_CREATION`. With `invite` (the default), administrators and people with a host invitation can create tables. Host invitations work with the Portal's built-in sign-in and require no provider. `signed-in` allows any signed-in user, `public` also allows guests, and `disabled` reserves browser creation for administrators. Guests can join by a table invite in all four modes.
 
 ## What a signed-in person gets
 
@@ -91,5 +90,4 @@ the operator open tables through the API as before. Guests can still join a tabl
   nobody comes back to it without a new invite link, and it leaves its people's lists.
 - If `people.json` cannot be read, sign-in is off until it is fixed, and the seats bound to people stay bound: an old link opens none of them.
 
-On your own computer you are the operator, signed in as a person or not, so the tables pages there may do everything. A host link opened for one table acts
-at that table only, and a signed-in person at their own.
+An administrator session gives instance-wide administration. A host link gives access to one table, and a signed-in person manages the tables they host.

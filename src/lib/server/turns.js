@@ -5,6 +5,7 @@
  */
 
 import { frozenRefusal } from './codes.js';
+import { authorize } from './callers.js';
 import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { seatWait } from './seats.js';
@@ -61,13 +62,14 @@ export function createTurnHandlers({ sockets, writing, storage, rule }) {
 	const { inOrder, store, metaOf, queueFull, QUEUE_FULL } = writing;
 
 	/** @param {import('./connection.js').Connection} connection */
-	return function registerTurns({ socket, on }) {
+	return function registerTurns({ socket, on, callerOf }) {
 		// The host's page sends the order as it is from now on, or null when it is over.
 		on('turnsSet', (payload, ack) => {
 			const ctx = context(socket);
 			if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 			const { session, player } = ctx;
-			if (!player.host) return reply(ack, { ok: false, error: 'Only the host can change the turn order.' });
+			const denied = authorize(callerOf(ctx), 'turns.set');
+			if (denied) return reply(ack, { ok: false, error: denied.error });
 			const wait = seatWait(player, 'api', rule);
 			if (wait) return reply(ack, refusal(wait));
 			if (queueFull(player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });

@@ -5,6 +5,7 @@
  */
 
 import { frozenRefusal } from './codes.js';
+import { authorize } from './callers.js';
 import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { namedFiles } from './pictures.js';
@@ -32,7 +33,7 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 	const { inOrder, store, metaOf, storeScene, queueFull, QUEUE_FULL } = writing;
 
 	/** @param {import('./connection.js').Connection} connection */
-	return function registerScenes({ socket, on }) {
+	return function registerScenes({ socket, on, callerOf }) {
 		/**
 		 * @param {string} event
 		 * @param {(session: SessionRecord, payload: Record<string, any>, answer: (result: Record<string, any>) => void) => unknown} run
@@ -43,7 +44,8 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				const ctx = context(socket);
 				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
 				const { session, player } = ctx;
-				if (!player.host) return reply(ack, { ok: false, error: 'Only the host can change the scenes.' });
+				const denied = authorize(callerOf(ctx), 'scenes.manage');
+				if (denied) return reply(ack, { ok: false, error: denied.error });
 				const wait = seatWait(player, 'api', rule);
 				if (wait) return reply(ack, refusal(wait));
 				if (queueFull(player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });

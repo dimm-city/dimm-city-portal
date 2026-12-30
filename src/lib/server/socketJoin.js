@@ -1,7 +1,6 @@
 /**
- * A browser opening a table, or joining one by its id, over its socket: who may (the site's hook, the `guestsCanCreate` and
- * `whoMayOpen` options, a person's list of tables), the hub's limits by address, and the new table or seat stored before the
- * socket is told it has it.
+ * A browser creating a table or joining one by its id. The hub checks access and limits, then stores the new table
+ * or seat before telling the socket it has it.
  */
 
 import { addressWait } from './connections.js';
@@ -47,7 +46,8 @@ const nameTaken = (session, name) => {
  *   tables: ReturnType<typeof import('./tables.js').createTables>,
  *   ended: Set<string>,
  *   users: import('./middlewares.js').Users,
- *   policy: { guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', privateForGuests: boolean, autoDeleteDays: number|null },
+ *   creationRefusal: (socket: import('socket.io').Socket) => Promise<string|null>,
+ *   defaults: { privateForGuests: boolean, autoDeleteDays: number|null },
  *   rules: { sessions: number, addressShare: number, createSession: Rule|null, joinSession: Rule|null },
  *   ruleSets: ReturnType<typeof import('./rulesets.js').installRuleSets>,
  *   writing: ReturnType<typeof import('./writers.js').createWriters>,
@@ -57,9 +57,9 @@ const nameTaken = (session, name) => {
  *   listFull: (person: string) => boolean,
  *   joinPayload: ReturnType<typeof import('./seatPayload.js').createJoinPayload>,
  *   whenLoaded: ReturnType<typeof import('./socketRejoin.js').createRejoin>['whenLoaded']
- * }} deps - `ended`: the browsers' tables that have ended (admin.js); `policy`: who may open a table here, from the options; `rules`: the hub's limits on tables and on opening and joining, by address
+ * }} deps - `ended`: the browsers' tables that have ended (admin.js); `rules`: the hub's limits on creating and joining tables
  */
-export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
+export function createJoinHandlers({ tables, ended, users, creationRefusal, defaults, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
 	const { sessions } = tables;
 	const { inOrder, store, metaOf, trackWriter, writers } = writing;
 	const { bind, unbind, broadcastPlayers, note } = sockets;
@@ -71,12 +71,12 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerJoin({ socket, on, sendError, address, tooFast }) {
-		on('createSession', (data) => {
+		on('createSession', async (data) => {
+			const denied = await creationRefusal(socket);
+			if (denied) return sendError(denied);
+			if (socket.disconnected) return;
 			if (socket.data.sessionId) return sendError('Already at a table.');
 			const user = users.get(socket);
-			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a table.');
-			if (policy.whoMayOpen === 'sites') return sendError('You can’t create a table here. To join one, open its invite link.');
-			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to create a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
 				return sendError('This server has reached its limit of tables. Try again later.', { action: 'createSession' });
@@ -103,8 +103,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				owner: null,
 				invites: true,
 				autoEndDays: null,
-				autoDeleteDays: policy.autoDeleteDays,
-				privateForGuests: policy.privateForGuests,
+				autoDeleteDays: defaults.autoDeleteDays,
+				privateForGuests: defaults.privateForGuests,
 				activeAt: Date.now(),
 				targets: new Map(),
 				gifts: null,

@@ -60,7 +60,7 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 
 ### Host a game from home
 
-With Docker installed, one line starts a Portal on your own computer, and the **Invite players** button at its table walks you through letting your friends in: no router to set up, and nothing for them to install. See [Host a game from home](docs/home.md).
+Run the Portal with Docker and open a table. **Settings** is in the header. You can share the Portal with players or invite a friend to host so they can run their own tables. See [Host a game from home](docs/home.md).
 
 ### Development
 
@@ -85,15 +85,18 @@ npm start
 - `CORS_ORIGIN`: an origin allowed to make cross-origin requests to the hub. Only needed when the client is served from somewhere else. Without it no CORS headers are sent. This does not stop other origins from opening WebSocket connections.
 - `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city`. When set, the hub refuses a connection whose request carries an `Origin` header that is not listed; a request with no `Origin` header (a same-origin page) is accepted, and JSONP polling is refused. An entry must be exactly what the browser sends (scheme, host, port; no trailing slash; never with a default port, because a browser sends `https://dimm.city`, not `https://dimm.city:443`). Without it no check is made. Embedding sites with user accounts can also pass an `authenticate` hook: see [docs/server-example.md](docs/server-example.md).
 - `ADDRESS_HEADER`: the request header that carries the client's address when a proxy sits in front of the server, for example `X-Forwarded-For`. The hub counts connections, sessions created and joins per address, and behind a proxy every connection has the proxy's address, so without this the whole site shares one limit. The last comma separated value of the header is used (the one your nearest proxy added). Unset, or the header absent: the connection's own address. Set it only when a proxy you control always sets the header; a client can send any header it likes. The limits themselves are in [docs/server-example.md](docs/server-example.md).
-- `WHO_MAY_OPEN`: `anyone` (the default), `sites` (only sites and the operator open tables) or `people` (only signed-in people, see [docs/accounts.md](docs/accounts.md), open tables on the front page).
+- `PORTAL_TABLE_CREATION`: `invite` (the default) lets administrators and people with a host invitation create tables in the browser. `signed-in` allows any signed-in user, `public` allows guests too, and `disabled` limits browser creation to administrators. Site integrations use their own API permissions. See [Accounts](docs/accounts.md).
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Unset, nothing is kept. Tables nobody has changed for 180 days are deleted. See [docs/server-example.md](docs/server-example.md).
 - `PORTAL_AUTH_SECRET`: a secret shared with your site's server, for signed-in users. When set, a connection whose handshake carries `auth.token`, a token made with `createPortalToken` from `dimm-city-portal/token` and the same secret, is that user (the hub uses the name in the token and keeps the seat for the user); a connection with no token is a guest who types a name; a connection with a token that fails (expired, damaged, made with another secret) is refused with "Authentication failed", so a signed-in person is not turned into a guest. Unset, empty or only white space, nobody is signed in. `dimm-city-portal/token` also exports `portalTokenAuth(secret)`, the hook `server.js` uses, for a site with its own hub, and `portalName(name)`, the name the hub accepts made from any string. `createPortalServer(io, { guestsCanCreate: false })` keeps guests from creating sessions. See [docs/server-example.md](docs/server-example.md). Keep the secret on servers only.
-- `HOME_SHARING`: `on` for a Portal on your own computer, shared with friends from its Settings page (see [docs/home.md](docs/home.md)). Do not set it on a server.
+- `PORTAL_TUNNELS`: `on` enables the built-in tunnel controls in Settings. It requires `DATA_DIR`.
+- `PORTAL_LOCAL_ADMIN`: the trusted direct TCP peer address or hostname for opening Settings without a key. Use it with a localhost-only listener or Docker port binding, as in the home setup. Tunnel and proxy requests still use credentials.
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
 
 `npm ci` comes first because the build needs the dev dependencies; `npm ci --omit=dev` is for a runtime image that only runs `server.js` (see Docker below).
 
 See [Adding Dimm City Portal Server to Your Site](docs/server-example.md) for other ways to run the hub.
+
+On upgrade from v0.1.0, keep the data volume and use the home setup to carry forward local Settings access and any existing tunnel. Translate `WHO_MAY_OPEN` values `anyone`, `people` and `sites` to `public`, `signed-in` and `disabled`, respectively, if you want that browser policy at every address. A home instance can use the default `invite` policy.
 
 ### Run with Docker
 

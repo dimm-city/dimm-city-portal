@@ -13,9 +13,9 @@ import { addressBlocked, addressReader, addressWait, limitConnections } from './
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { importLimit } from './roomExport.js';
 import { installRuleSets, newestPin, pinKey, titleOf } from './rulesets.js';
-import { authorize, ID_PATTERN } from './callers.js';
-import { createApiHandler } from './http.js';
-import { createSignIns } from './signins.js';
+import { authorize, ID_PATTERN, tableCreationRefusal } from './callers.js';
+import { createApiHandler, originOf } from './http.js';
+import { createSignIns, operatorSessions } from './signins.js';
 import { createRoomStorage } from './roomStorage.js';
 import { createWriters } from './writers.js';
 import { createRoomSockets } from './roomSockets.js';
@@ -43,9 +43,10 @@ import { createFeedHandlers } from './socketFeed.js';
 import { restoreSession } from './restore.js';
 import { newOpaqueId } from './seats.js';
 import { accountCommands } from './accounts/commands.js';
-import { createAccountRoutes } from './accounts/routes.js';
+import { createAccountRoutes, PERSON_COOKIE } from './accounts/routes.js';
 import { createAccounts } from './accounts/service.js';
-import { PERSON_ID } from './accounts/people.js';
+import { readCookie } from './accounts/oauth.js';
+import { CREATOR_LINK, PERSON_ID } from './accounts/people.js';
 import { CONTRACT, VERSION, MAX_AUTO_DAYS, DAY_MS, DEFAULT_EMPTY_SESSION_TTL_MS, DEFAULT_MAX_COMMANDS, DEFAULT_COMPACT_AFTER_COMMANDS, DEFAULT_MAX_LOG_BYTES } from './limits.js';
 import { resolveLimits } from './limitsOption.js';
 import { fail, isPlainObject } from './values.js';
@@ -60,7 +61,7 @@ import { fail, isPlainObject } from './values.js';
 /**
  * Create the hub and attach it to a Socket.IO server.
  * @param {import('socket.io').Server} io
- * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', accounts?: { clients?: Record<string, any> }, limits?: false | Record<string, any>, storage?: Storage }} [options]
+ * @param {{ privateForGuests?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, emptySessionTtlMs?: number, maxCommands?: number, maxLogBytes?: number, compactAfterCommands?: number, ruleSets?: import('./rulesets.js').RuleSet[], allowedOrigins?: string[], authenticate?: (handshake: { headers: any, auth: any, query: any, address: string }) => unknown, isLocalAdministrator?: (request: import('node:http').IncomingMessage) => boolean, tableCreation?: import('./callers.js').TableCreation, guestsCanCreate?: boolean, whoMayOpen?: 'anyone'|'sites'|'people', accounts?: { clients?: Record<string, any> }, limits?: false | Record<string, any>, storage?: Storage }} [options]
  */
 export function createPortalServer(io, options = {}) {
 	const emptySessionTtlMs = options.emptySessionTtlMs ?? DEFAULT_EMPTY_SESSION_TTL_MS;
@@ -95,6 +96,10 @@ export function createPortalServer(io, options = {}) {
 	}
 	if (options.whoMayOpen !== undefined && !['anyone', 'sites', 'people'].includes(options.whoMayOpen)) {
 		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone', 'sites' or 'people'");
+	}
+	const tableCreation = options.tableCreation ?? (options.whoMayOpen === 'sites' ? 'disabled' : options.whoMayOpen === 'people' ? 'signed-in' : 'public');
+	if (!['public', 'signed-in', 'invite', 'disabled'].includes(tableCreation)) {
+		throw new TypeError("createPortalServer: tableCreation must be 'public', 'signed-in', 'invite' or 'disabled'");
 	}
 	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
 	// opened (not a site) is deleted after 180 days with no change. `null` turns each off.
@@ -204,6 +209,38 @@ export function createPortalServer(io, options = {}) {
 	ready.catch((e) => console.error('Portal could not read its keys; the API is off', e));
 
 	const identity = createIdentity({ ready, admin, accountsOf: () => accounts, sessions, fetchSession, seatCaller, isBound });
+	const operator = operatorSessions(signIns, async () => {
+		await ready;
+		return admin.operatorKey;
+	});
+	/** @param {string|null} cookie @param {boolean} local @returns {Promise<'local'|'session'|null>} */
+	async function browserAdministrator(cookie, local) {
+		if (local) {
+			const token = readCookie(cookie, PERSON_COOKIE);
+			if (!token) return 'local';
+			await ready;
+			const session = await signIns.find(token);
+			const person = session?.kind === 'person' ? accounts?.people?.get(session.subject) : null;
+			// A localhost browser signed in with a creator link must still act as that creator.
+			if (person && person.provider !== CREATOR_LINK && !person.revoked) return 'local';
+		}
+		return (await operator.holds(cookie)) ? 'session' : null;
+	}
+	/** @param {string|null} cookie @param {boolean} administrator @param {{ canCreate: boolean }|null} [siteUser] */
+	async function browserCreation(cookie, administrator, siteUser = null) {
+		await ready;
+		const person = await accounts?.personOf(readCookie(cookie, PERSON_COOKIE));
+		return tableCreationRefusal(tableCreation, { operator: administrator, person: !!person, creator: person?.provider === CREATOR_LINK, siteUser, guestAllowed: options.guestsCanCreate !== false });
+	}
+	/** @param {import('socket.io').Socket} socket */
+	async function socketCreation(socket) {
+		const { headers } = socket.handshake;
+		const ownPage = !headers.origin || headers.origin === originOf(headers.host ?? '', headers['x-forwarded-proto'], socket.handshake.secure ? 'https:' : 'http:');
+		const cookie = ownPage ? headers.cookie ?? null : null;
+		const user = users.get(socket);
+		const local = ownPage && options.isLocalAdministrator?.(socket.request) === true;
+		return browserCreation(cookie, (await browserAdministrator(cookie, local)) !== null, user && !user.person ? user : null);
+	}
 
 	/**
 	 * Run a command. The one entry: a socket's handler, a function call and an HTTP request all come here.
@@ -227,10 +264,12 @@ export function createPortalServer(io, options = {}) {
 			return /** @type {any} */ (accounts);
 		},
 		why: authenticate ? 'site' : accountsFolder ? 'unreadable' : 'memory',
-		dropSockets: (key) => {
+		creatorLinksEnabled: tableCreation !== 'disabled',
+		dropSockets: (matches, reason) => {
 			for (const s of io.sockets.sockets.values()) {
-				if (users.get(s)?.person !== key) continue;
-				s.emit('signedOut', { reason: 'You signed out, so you left the table.' });
+				const user = users.get(s);
+				if (!user || !matches(user)) continue;
+				s.emit('signedOut', { reason });
 				s.disconnect(true);
 			}
 		}
@@ -249,7 +288,7 @@ export function createPortalServer(io, options = {}) {
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
 	const { whenLoaded, registerRejoin } = createRejoin({ ready, sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
-	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
+	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, creationRefusal: socketCreation, defaults: { privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
@@ -257,6 +296,8 @@ export function createPortalServer(io, options = {}) {
 	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {
+		const user = users.get(socket);
+		if (user?.person && accounts?.people?.get(user.id)?.revoked) return socket.disconnect(true);
 		const connection = openConnection(socket, { addressOf, seatCaller });
 
 		registerRejoin(connection);
@@ -365,7 +406,20 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
+	const handler = createApiHandler({
+		api, identify, mayUpload, browserCreation, browserAdministrator, operatorSessions: operator, signInWait, failedWait, accountRoutes,
+		redeemCreatorLink: async (credential, previous) => {
+			await ready;
+			return accounts?.redeemCreatorLink(credential, previous) ?? null;
+		},
+		importBytes: importLimit(maxLogBytes),
+		portal: () => ({
+			portal: admin.portalId, version: VERSION, contract: CONTRACT, tableCreation,
+			whoMayOpen: tableCreation === 'public' ? 'anyone' : tableCreation === 'signed-in' ? 'people' : 'sites',
+			accounts: accounts?.on() ?? [],
+			ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version }))
+		})
+	});
 
 	return {
 		version: VERSION,
@@ -385,6 +439,7 @@ export function createPortalServer(io, options = {}) {
 			return admin.portalId;
 		},
 		identify,
+		browserAdministrator,
 		handler,
 		sweep,
 		/** The same commands as the HTTP routes, as functions: `(caller, params) => answer`. `caller` comes from `identify` or `callers`. */

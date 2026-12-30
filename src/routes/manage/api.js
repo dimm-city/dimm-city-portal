@@ -94,7 +94,7 @@ export function freeId(name, taken, fallback) {
 export const hostPage = (room) => `/tables/${encodeURIComponent(room)}`;
 
 /** Where a host manages the table: the host link. @param {string} room @param {string} seat @param {string} secret */
-export const hostLink = (room, seat, secret) => `${location.origin}${hostPage(room)}#${encodeURIComponent(seat)}:${encodeURIComponent(secret)}`;
+export const hostLink = (room, seat, secret) => `${get(inviteOrigin) || location.origin}${hostPage(room)}#${encodeURIComponent(seat)}:${encodeURIComponent(secret)}`;
 
 /**
  * A GET whose answer is text (a sitting's operations as NDJSON, a room export), not one JSON document.

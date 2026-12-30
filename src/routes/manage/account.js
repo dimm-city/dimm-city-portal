@@ -5,7 +5,7 @@ import { heldSeats } from '../../lib/components/PortalStore.js';
 import { call, reach } from './api.js';
 
 /** The sign-in services by the names they go by. @type {Record<string, string>} */
-export const PROVIDERS = { google: 'Google', itch: 'itch.io' };
+export const PROVIDERS = { google: 'Google', itch: 'itch.io', 'creator-link': 'a host invitation' };
 
 /** The ways to sign in that are on, as last read. @type {import('svelte/store').Writable<string[]>} */
 export const providers = writable([]);
@@ -22,10 +22,9 @@ export function setMe(who) {
 	me.set(who);
 }
 
-/** Read both, once for every page (the layout does). A Portal with no provider on is asked nothing about a person. */
+/** Host invitations use the same session as other signed-in people, even with every provider off. */
 export async function readAccount() {
-	if ((await providersOn()).length > 0) await whoAmI();
-	else me.update((who) => who ?? null);
+	await Promise.all([providersOn(), whoAmI()]);
 }
 
 /** The names of the providers the operator has turned on. @returns {Promise<string[]>} */

@@ -1,5 +1,5 @@
 <script>
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
 	import { DICE_SIZES, diceThemeOf } from './diceLooks.js';
@@ -21,20 +21,22 @@
 	/** @type {{ shown?: boolean }} - false away from a table: the layer is hidden and its dice cleared */
 	let { shown = true } = $props();
 
-	/** @type {DiceBox} */
+	/** @type {DiceBox | undefined} */
 	let diceBox;
-	/** Settled once the box can roll. @type {Promise<void>} */
+	/** @type {Promise<DiceBox> | undefined} */
 	let ready;
 
-	onMount(() => {
-		diceBox = new DiceBox('#' + containerId, {
-			assetPath: assetUrl('/dice/'),
-			theme_customColorset: { ...diceThemeOf(null) }
-		});
-		ready = diceBox.initialize();
-		// A failure is told to the roll that waits for it
-		ready.catch(() => {});
-	});
+	// Pictures and rolls share initialization. Clearing the board only uses an initialized box.
+	function prepareDice() {
+		return (ready ??= (async () => {
+			const box = new DiceBox('#' + containerId, {
+				assetPath: assetUrl('/dice/'),
+				theme_customColorset: { ...diceThemeOf(null) }
+			});
+			await box.initialize();
+			return (diceBox = box);
+		})());
+	}
 
 	/** The shapes of the dice, by size: the box makes each once. @type {Record<number, object>} */
 	const shapes = {};
@@ -42,28 +44,28 @@
 	/** The box's materials. Its own metal mirrors a room it has not got, and comes out near black: the brushed picture on it makes it metal. */
 	const MATERIALS = /** @type {Record<string, string>} */ ({ glass: 'glass', metal: 'glass', plastic: 'none' });
 
-	/** The box's colours for a theme. @param {any} theme */
-	async function colourSet(theme) {
+	/** The box's colours for a theme. @param {DiceBox} box @param {any} theme */
+	async function colourSet(box, theme) {
 		const { size, ...look } = diceThemeOf(theme);
-		const set = await diceBox.DiceColors.makeColorSet({ ...look, name: Object.values(look).join(' ') });
+		const set = await box.DiceColors.makeColorSet({ ...look, name: Object.values(look).join(' ') });
 		// The box keeps one texture for all looks that use it, and the material on that: each look has its own here
 		return { ...set, texture: { ...set.texture, material: MATERIALS[look.material] } };
 	}
-	/** The next dice are drawn as this theme says. @param {any} theme */
-	async function dress(theme) {
-		diceBox.DiceFactory.applyColorSet(await colourSet(theme));
+	/** The next dice are drawn as this theme says. @param {DiceBox} box @param {any} theme */
+	async function dress(box, theme) {
+		box.DiceFactory.applyColorSet(await colourSet(box, theme));
 		const { size } = diceThemeOf(theme);
 		const scale = window.innerWidth > 500 ? DICE_SIZES[size].wide : DICE_SIZES[size].narrow;
-		diceBox.DiceFactory.baseScale = scale;
-		diceBox.DiceFactory.geometries = shapes[scale] ??= {};
+		box.DiceFactory.baseScale = scale;
+		box.DiceFactory.geometries = shapes[scale] ??= {};
 	}
 
 	/** @type {ReturnType<typeof diePictures> | undefined} */
 	let pictures;
 	/** The address of a picture of one of the dice in a theme. @param {string} type - `d4` to `d100` @param {any} theme */
 	export async function picture(type, theme) {
-		await ready;
-		return (pictures ??= diePictures(diceBox, colourSet)).of(type, theme);
+		const box = await prepareDice();
+		return (pictures ??= diePictures(box, (look) => colourSet(box, look))).of(type, theme);
 	}
 	onDestroy(() => pictures?.close());
 
@@ -73,10 +75,11 @@
 	 * @param {any} [theme] - the roller's, as it was sent; missing: the Portal's own dice
 	 */
 	export async function roll(result, theme) {
-		await ready;
-		await dress(theme);
+		const box = await prepareDice();
+		await dress(box, theme);
+		if (!shown) return;
 		// The box sized itself when it was made, and the portal may have changed size since.
-		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
+		box.setDimensions({ x: container.clientWidth, y: container.clientHeight });
 		// The box takes the dice of a roll still going off the board for these: its result waits no longer
 		land?.();
 		clearTimeout(resting);
@@ -85,7 +88,7 @@
 		let mine = () => {};
 		const landed = new Promise((/** @type {(v?: any) => void} */ resolve) => (land = mine = resolve));
 		try {
-			await Promise.race([diceBox.roll(thrown(result)), landed]);
+			await Promise.race([box.roll(thrown(result)), landed]);
 		} finally {
 			if (land === mine) {
 				land = null;

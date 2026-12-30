@@ -27,13 +27,6 @@
 	<section class:in-session={$inSession}>
 		{@render children()}
 	</section>
-	{#if !$inSession}
-		<footer class="page-column">
-			<a class="link" href="/about">About</a>
-			<a class="link" href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">Source code</a>
-			<a class="link" href="https://dimm.city" target="_blank" rel="noopener noreferrer">Dimm City</a>
-		</footer>
-	{/if}
 </div>
 
 <style>
@@ -43,20 +36,5 @@
 		grid-template-columns: minmax(0, 1fr);
 		min-height: 100svh;
 		container-type: inline-size;
-	}
-
-	/* In one line where it fits, wrapped in a narrow window or with large text */
-	footer {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: end;
-		gap: 0 var(--dc-space-lg);
-		padding-block-start: var(--dc-space-lg);
-		--dc-link: var(--dc-text-muted);
-		font: var(--dcg-type-mono);
-		letter-spacing: var(--dcg-tracking-mono);
-		text-transform: uppercase;
-		/* The links' focus marks hang below them: room above the window's bottom edge */
-		padding-bottom: var(--dc-focus-room);
 	}
 </style>

@@ -43,7 +43,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: docker build -t dimm-city-portal .
-      - run: docker run -d --name portal -p 3000:3000 -v portal-data:/data dimm-city-portal
+      - run: docker run -d --name portal -p 127.0.0.1:3000:3000 -v portal-data:/data -e PORTAL_TABLE_CREATION=public dimm-city-portal
       - name: Wait until healthy
         run: |
           for i in $(seq 30); do

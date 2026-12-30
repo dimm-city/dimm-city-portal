@@ -5,7 +5,7 @@
 	import FormNotice from '../lib/components/FormNotice.svelte';
 	import ModeTabs from '../lib/components/ModeTabs.svelte';
 	import { click } from '../lib/components/attach.js';
-	import { acceptInvite, connectionStatus, inviteBlocked, noticeOnPage, rejoining, sessionMode, sessionName, signedIn, tablesOnPage } from '../lib/components/PortalStore.js';
+	import { acceptInvite, inviteBlocked, noticeOnPage, rejoining, sessionMode, sessionName, signedIn, tablesOnPage } from '../lib/components/PortalStore.js';
 	import Nav from './manage/Nav.svelte';
 	import SignInLinks from './manage/SignInLinks.svelte';
 	import YourTables from './YourTables.svelte';
@@ -35,15 +35,15 @@
 	onDestroy(() => noticeOnPage.set(false));
 	$effect(() => tablesOnPage.set(!invited && !!count));
 	const inSession = $derived(typeof $sessionId === 'string' && $sessionId !== '');
-	// Shared from home (docs/home.md). A visitor opens no tables: without an invite link there is nothing here for them.
-	const turnedAway = $derived(!!$sharing?.visitor && !inSession && !$invitedPortalId && !$rejoining);
 	// The host's invite link reaches nobody until their friends can: pressing it shows how to let them in.
 	let lettingIn = $state(false);
 	$effect(() => inviteBlocked.set($sharing?.state && $sharing.state !== 'on' ? () => (lettingIn = true) : null));
 	/** The rule sets the hub has installed (GET /portal), one of each name: a table created here plays by the one picked, or by none. @type {{ name: string, title: string }[]} */
 	let ruleSets = $state([]);
-	/** Who may create a table here (GET /portal). */
-	let whoMayOpen = $state('anyone');
+	let canCreateTables = $state(false);
+	let tableCreationReason = $state('');
+	let tableCreation = $state('');
+	let operator = $state(false);
 	/** Whether GET /portal has answered: it decides what the form holds, so the form waits for it, and stands still from then on. */
 	let asked = $state(false);
 	// A person signed in at this Portal (accounts, docs/accounts.md) is not asked for a name: the table is theirs, under their own.
@@ -52,23 +52,24 @@
 		if ($me && !$signedIn) signedIn.set(true);
 	});
 	// A visitor who may not create a table is told what to do in the form's place: the hub would refuse what they send.
-	const mayNotCreate = $derived(
-		!inSession && !turnedAway && !$rejoining && $sessionMode !== 'join' && (whoMayOpen === 'sites' || (whoMayOpen === 'people' && $me === null))
-	);
+	const mayNotCreate = $derived(!inSession && !$rejoining && $sessionMode !== 'join' && !canCreateTables);
 	/** How many tables this browser, or who is signed in, has to go back to; `null` until that is known. @type {number|null} */
 	let count = $state(null);
 	// Who came by an invite link came for that table
 	const invited = $derived(!!$invitedPortalId || !!$rejoining);
-	const waiting = $derived(!inSession && !$rejoining && $connectionStatus === 'connected' && (!asked || (whoMayOpen === 'people' && $me === undefined)));
+	const waiting = $derived(!inSession && !$rejoining && !asked);
 	// What the page shows is known: a visitor's first page, or their tables. Until then nothing stands on it that would move
-	const known = $derived(inSession || (!waiting && (invited || turnedAway || count !== null)));
+	const known = $derived(inSession || (!waiting && (invited || count !== null)));
 	// Keep the address bar in step with the page: the invite link in a session, else whether the form creates or joins.
 	let ready = $state(false);
 	// replaceState throws until the router is up, which is after the first paint.
 	onMount(() => {
 		reach('/portal').then((portal) => {
 			ruleSets = [...new Map((portal.ruleSets ?? []).map((/** @type {{ name: string, title: string }} */ r) => [r.name, r])).values()];
-			whoMayOpen = portal.whoMayOpen ?? 'anyone';
+			canCreateTables = portal.canCreateTables === true;
+			tableCreationReason = portal.tableCreationReason ?? '';
+			tableCreation = portal.tableCreation ?? '';
+			operator = portal.operator === true;
 			asked = true;
 		});
 		const timer = setTimeout(() => (ready = true), 0);
@@ -103,7 +104,7 @@
 	<!-- At a table, the tab is named by the table -->
 	<title>{inSession && $sessionName ? `${$sessionName} · Dimm City Portal` : 'Dimm City Portal'}</title>
 </svelte:head>
-{#if !inSession}<Nav />{/if}
+{#if !inSession}<Nav {operator} />{/if}
 <main class:in-session={inSession} class:page-column={!inSession} class:hero={!inSession && !count} class:invited>
 	{#if inSession}
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
@@ -118,32 +119,21 @@
 			<div class="welcome">
 				<h1>Play together online</h1>
 				<p class="lead">One table in the browser for any tabletop roleplaying game: maps and tokens, dice, handouts and chat.</p>
-				{#if turnedAway || whoMayOpen === 'sites'}
-					<p>Open the link your host sends you, and play. There is nothing to install and no account to make.</p>
-				{:else}
-					<p>Create a table, send your players its link, and play. There is nothing to install{whoMayOpen === 'people' ? ', and your players need no account' : ' and no account to make'}.</p>
-				{/if}
 			</div>
 		{/if}
 		{#if ready && !invited}<YourTables bind:count />{/if}
 	{/if}
 	{#if !known}<p class="loading" role="status">Loading…</p>{/if}
 	<div class="enter" hidden={!known}>
-		{#if turnedAway}
-			<Panel lit title="You need an invite link"><p>Ask your host for the link to their table and open it.</p></Panel>
-		{:else if mayNotCreate}
+		{#if mayNotCreate}
 			<Panel lit={!count} region={false} above={modes}>
-				{#if whoMayOpen === 'sites'}
-					<p>You can’t create a table here. To join one, open its invite link.</p>
-				{:else if $providers.length}
-					<p>Sign in to create a table.</p>
+				<p>{tableCreationReason} To join a table, open the link from its host.</p>
+				{#if tableCreation === 'signed-in' && !$me && $providers.length}
 					<SignInLinks providers={$providers} next="/" />
-				{:else}
-					<p>Only people who sign in can create a table here, and no way to sign in is turned on yet. To join one, open its invite link.</p>
 				{/if}
 			</Panel>
 		{/if}
-		<div hidden={turnedAway || mayNotCreate}>
+		<div hidden={mayNotCreate}>
 			<Portal config={{ ...data.portalConfig, ruleSets }} player={data.player} />
 		</div>
 	</div>

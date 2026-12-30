@@ -80,8 +80,8 @@ describe('the operator turns providers on and off', () => {
 			const path = method === 'GET' ? '/accounts/providers' : '/accounts/providers/google';
 			const body = method === 'GET' ? undefined : { clientId: 'x', clientSecret: 'y' };
 			assert.equal((await t.http(method, path, { authorization: `Bearer ${site.key}`, body })).status, 403, `site ${method}`);
-			assert.equal((await t.http(method, path, { cookie, body })).status, 401, `a person's cookie is not a credential here ${method}`);
-			assert.equal((await t.http(method, path, { cookie, body })).status, 401);
+			assert.equal((await t.http(method, path, { cookie, body })).status, 403, `a person has no administrator permissions ${method}`);
+			assert.equal((await t.http(method, path, { cookie, body })).status, 403);
 			assert.equal((await t.http(method, path, { body })).status, 401, `nobody ${method}`);
 		}
 		const person = await t.http('GET', '/accounts/providers', { authorization: `Person ${cookie.split('=')[1]}` });
@@ -89,12 +89,12 @@ describe('the operator turns providers on and off', () => {
 		assert.equal((await t.asOperator('GET', '/accounts/providers')).status, 200);
 	});
 
-	test('a page on the Portal\u2019s own computer sets them, with the Origin check', async () => {
+	test('an administrator session can set providers from the Portal’s own origin', async () => {
 		const t = await accounts();
-		const operator = true;
-		assert.equal((await t.http('PUT', '/accounts/providers/itch', { operator, origin: 'http://evil.test', body: { clientId: 'x' } })).status, 403);
-		assert.equal((await t.http('PUT', '/accounts/providers/itch', { operator, body: { clientId: 'x' } })).status, 200);
-		assert.equal((await t.http('GET', '/accounts/providers', { operator })).status, 200);
+		const cookie = (await t.http('POST', '/session', { body: { credential: t.operator } })).cookies.portal_operator;
+		assert.equal((await t.http('PUT', '/accounts/providers/itch', { cookie, origin: 'http://evil.test', body: { clientId: 'x' } })).status, 403);
+		assert.equal((await t.http('PUT', '/accounts/providers/itch', { cookie, body: { clientId: 'x' } })).status, 200);
+		assert.equal((await t.http('GET', '/accounts/providers', { cookie })).status, 200);
 	});
 
 	test('never from an environment variable', async () => {

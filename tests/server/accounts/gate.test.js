@@ -72,7 +72,7 @@ describe('the gate for a signed-in person', () => {
 			for (const caller of [operator, site, seat(true), seat(false)]) assert.equal(authorize(caller, command)?.status, 403, command);
 			assert.equal(authorize({ kind: 'none' }, command)?.status, 401);
 		}
-		for (const command of COMMANDS.filter((c) => c.startsWith('providers.') || c.startsWith('sites.'))) {
+		for (const command of COMMANDS.filter((c) => /^(providers|sites|creators|sharing)\./.test(c))) {
 			assert.equal(authorize(operator, command), null, command);
 			for (const caller of [site, seat(true), seat(false), person]) assert.equal(authorize(caller, command)?.status, 403, command);
 		}

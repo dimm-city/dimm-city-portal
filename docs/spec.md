@@ -910,7 +910,7 @@ every write); it is never logged. Only a SHA-256 hash of each site key is kept f
 (an HMAC of the key, which does not give the key back: whoever reads it can sign tickets for that site's tables, but cannot call the
 API as the site; whoever reads the folder has the operator key anyway, so the folder is the secret).
 
-**Routes.** `GET /portal` (open: `{ portal, version, contract, whoMayOpen, accounts }`, `accounts` the names of the providers that are on), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
+**Routes.** `GET /portal` (open: `{ portal, version, contract, tableCreation, canCreateTables, tableCreationReason, accounts }`, `accounts` the names of the providers that are on), `POST|GET /sites`, `DELETE /sites/{site}`, `GET /rooms`, `PUT|GET|DELETE /rooms/{room}` (body
 `{ name, settings: { invites, privateForGuests, autoEndDays, autoDeleteDays, contract } }`; a room id is 1 to 64 of `A-Za-z0-9_-`; PUT of a free id opens the table), `POST
 /rooms/{room}/sittings` (Start), `PATCH /rooms/{room}/sittings/{sitting}` (`state`: `paused`, `active` or `ended`),
 `PUT|DELETE /rooms/{room}/seats/{seat}`, `POST .../seats/{seat}/invite`, `PUT|PATCH|DELETE .../items/{item}` (PATCH with `audience`
@@ -1011,11 +1011,13 @@ its record and is deleted all the same.
 **The built-in screens** (step 5; `src/routes/admin`, `src/routes/settings`, `src/routes/tables`, `src/routes/YourTables.svelte`, `src/routes/manage`). They are the API's first user: every button
 is one request to `/portal-api` made by `src/routes/manage/api.js`, the same routes a site calls, decided by the same `authorize`; no
 screen holds logic the API lacks, and no route exists for them but the sign-in below.
-- **The operator** is whoever opens the Portal on the computer it runs on. The mount says so per request (`handler(request, { base, operator: true })`):
-  `server.js` does with `HOME_SHARING=on`, for a request to `localhost`, `127.0.0.1` or `[::1]` that did not come over the shared address
-  (`isHost`, `sharing.js`), and the dev server for the same. Such a request with no `Authorization` header is the operator's; one that is not a GET or HEAD must
-  carry an `Origin` equal to the request's own, as below. There is no key to enter: on any other address `/admin` and `/settings` say that they open on
-  the Portal's own computer, and the operator of a server uses the API with the operator key.
+- **The administrator** signs in with the operator key, using the same endpoint as single-table host links and host invitations. The server issues a 12-hour
+  HttpOnly, SameSite=Strict session cookie stored by hash in the data directory. API clients may use the operator key as a bearer credential.
+  The home setup optionally recognizes direct localhost requests from the trusted peer set in `PORTAL_LOCAL_ADMIN`. Tunnel requests
+  and browsers signed in through a host invitation use their own credentials.
+- **Host invitations** are made and revoked by the administrator at `/creators`. A link signs in as a dedicated account and gives that account
+  access to its own tables. The link's secret is stored by hash and is returned only at creation. Revocation ends that creator's access
+  and disconnects their sockets. The tables stay available to the administrator.
 - `POST /session { credential }` signs a host in to a table: their host link's `table:seat:secret` is checked by `identify`
   and answered with a token of 192 random bits (twelve hours, at most 200 at once, the oldest dropped for a new one), kept in
   memory only, since it holds a credential, so it ends with a restart;
@@ -1024,8 +1026,8 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   browser had at that table, so no token outlives a sign-in. Sign-ins are limited by client address with the `joinSession` rule (429 with `Retry-After`); the address is the one the
   mount passes (`handler(request, { base, address })`, `mountApi` gives the socket's) read through `limits.address`, and with none no
   limit applies.
-  Any other credential is refused (401), the operator key too. `GET /session` says who the browser is, `{ role: 'operator', rooms }` in the operator's own and
-  `{ role: 'host', rooms }` otherwise (`rooms`: the tables of its good cookies; 401 if no one); `DELETE /session` ends every sign-in of the browser. A request with no `Authorization` header and the cookie of the table it is about is that credential, checked again by `identify` every time, so a
+  An invalid credential is refused (401). `GET /session` reports the administrator or host session for the management screens, `{ role: 'operator', rooms }` in the operator's own and
+  `{ role: 'host', rooms }` otherwise (`rooms`: the tables of its good cookies; 401 if no one); `DELETE /session` ends the browser's administrator and host-link sessions. A request with no `Authorization` header and the cookie of the table it is about is that credential, checked again by `identify` every time, so a
   revoked seat ends it; one that is not a GET or HEAD must carry an `Origin` equal to the request's own origin
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
@@ -1045,14 +1047,14 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   invite link stands on the page of a table opened in the browser; one opened over the API is joined by each player's own link.
 - Without an answer from the Portal none of these pages says anything of it: `Shell.svelte` says that it cannot be reached, and the page asks again until it is (`reach`, `api.js`).
 - `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`), for its operator: "Playing online", on a
-  Portal at home (`HOME_SHARING`, below), and the sign-in providers (4.12). The pages link here only on the operator's own computer.
+  Portal with tunnels enabled (`PORTAL_TUNNELS`, below), and the sign-in providers (4.12). The pages require an administrator session.
 - **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 68rem): the bar, the title, the panels and the
   footer start and end on its edges; a page that holds one thing (sign-in, a page that is missing, the operator's pages to anyone else) stands in the middle, 34rem wide. In the bar (`Nav.svelte`) stand the Portal's name, which leads to the front page, and at the end Settings for the operator and the signed-in person's name, which leads to `/account`
   ("Sign in" for a guest where a provider is on); the page one is on is marked. A host signed in by their link has Sign out there; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder. A page that is reached from another
   has the way back to it over its title (`Shell.svelte`). `/settings`, `/admin` and `/admin/sites` are one page in three tabs: General, Tables and Sites.
 - **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
   where there are any: the tables this browser holds a seat at, and, for a signed-in person (4.12), their tables on any device, those with somebody at them first, then the last used (`active` in a seat's answer: when anything of the table was last stored, the last seat leaving included). `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
-  where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, or that none is turned on, and "Join a table"), and the Portal page keeps that seat's credentials to
+  when the effective table-creation policy denies their request; the front page uses the same decision as the socket), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows each
   with Open (the Portal page, which rejoins with the kept seat; the first card's is the page's one filled button, and the form's own an outline) and, for its host, Manage (the host's page) and Delete table (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, which deletes a table opened in the browser, after a dialog that says so); a table the API opened has End session there, stays, ended, and is listed with its
@@ -1067,7 +1069,7 @@ DELETE answers what the first did; a deleted id is 410 for every PUT, the operat
 and is not idempotent: if its answer is lost, the operator lists the sites, revokes the one whose key never arrived and asks again.
 A room opened through the API has a host seat `host` and no sitting; it is kept when a sitting ends and when the host disconnects. Start
 (the site's alone, on a room a site opened) begins a sitting with no participations; the items (the table's material) and seats stay, and a deleted item id stays deleted. A room
-opened in a browser works as before, and the `whoMayOpen` option (env `WHO_MAY_OPEN`: `anyone`, `sites` or `people`: only signed-in people, where accounts are on, 4.12) says who may open one.
+opened in a browser follows the `tableCreation` policy (env `PORTAL_TABLE_CREATION`), described under Accounts.
 An API room's files are stored under a hash of its id, so no id a site chooses can name another room's files. Rooms opened through
 the API are not counted in the `sessions` limit and get no default `autoDeleteDays`: there is no bound on how many a site opens
 other than the operator revoking its key and deleting its rooms; each room is bounded (seats, items, participations, sizes).
@@ -1257,8 +1259,9 @@ Code: `src/lib/server/accounts/`.
   connection is a user as a site's token makes one (`createSession`, `joinSession` and the rejoin of their bound seat work as they do with a hook); a
   connection whose `Origin` is not the `Host` it came to is a guest, and at a site's table a person is a guest. Sign-out ends the session and the
   person's connections.
-- **Who may open a table** (`whoMayOpen`, env `WHO_MAY_OPEN`): `people` lets a signed-in person open one on the front page (a guest finds the
-  sign-in links there in the form's place); sites and the operator still open tables through the API.
+- **Table creation** is `public`, `signed-in`, `invite` or `disabled`. The standalone server defaults to `invite`. An administrator
+  always has browser creation access. Site integrations create via their scoped API credentials. `GET /portal` reports the browser's
+  effective decision, including `canCreateTables` and a refusal message, from the same policy the socket uses for `createSession`.
 - **Screens.** `/account` (name, sign out, **Keep as <name>** for what the browser holds, the ways to sign in for a guest), the person's name and tables on the front page, the host's page
   `/tables/<table>` for a person who hosts it with no host link, and the providers card on `/settings`. The front page does not ask a signed-in person for a name.
 
@@ -1792,7 +1795,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - SvelteKit 3 reads its configuration only from the `sveltekit(...)` plugin in `vite.config.js`;
   there is no `svelte.config.js`. The adapter is `@sveltejs/adapter-node`. Toolchain: SvelteKit 3,
   Vite 8, `@sveltejs/vite-plugin-svelte` 7, adapter-node 6, TypeScript 6 (`@sveltejs/package` 2 and `svelte-check` 4 are unchanged).
-  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` and `HOME_SHARING` (public, read at run time); SvelteKit 3 exposes only
+  `src/env.js` declares `PUBLIC_PORTAL_HUB_URL` (public, read at run time); SvelteKit 3 exposes only
   declared variables. The routes import `src/lib` by relative path (the `$lib` alias was
   removed in SvelteKit 3). There is no other deployment
   target; the Azure Static Web Apps deployment, which served the client with no hub, was removed.
@@ -1829,17 +1832,15 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   On shutdown `server.js` waits for `flush()` (within the existing 3 second limit; writes still pending then are logged and
   the process exits with code 1, `src/lib/server/shutdown.js`). Several hub processes on one
   directory are not supported.
-- `HOME_SHARING`: `on`, together with `DATA_DIR`, is for a Portal on the host's own computer (docs/home.md): `server.js` makes `createSharing({ server, dir })`
+- `PORTAL_TUNNELS=on`, together with `DATA_DIR`, enables the tunnel controls (docs/home.md): `server.js` makes `createSharing({ server, dir })`
   (`sharing.js`; not in the package). The host picks `cloudflare` (a quick tunnel: `cloudflared tunnel --url`) or `tailscale` (`tailscaled` with userspace networking, `tailscale up --json`,
   `tailscale funnel`); the program runs as a child process, is started again 10 seconds after it ends, and ends with the server. The choice is kept in `DATA_DIR/sharing.json`, so it is on again after a restart.
   The tunnel leads to a second listener on a random port of `127.0.0.1`, which sets `x-portal-visitor` (always, over whatever the request carried) to the address the service names (`cf-connecting-ip`, or the
   `x-forwarded-for` Tailscale sets) and hands the request to the main server. `tailscale serve --http=<PORT>` brings what the host's other Tailscale devices send to the Portal's own port to that listener too: Tailscale would
-  otherwise hand it on from `127.0.0.1`. A request is the **host's** when it has no `x-portal-visitor` and its `Host` is `localhost`, `127.0.0.1` or `[::1]` (another name that leads to
-  this computer is not), so the port is to be published on `127.0.0.1` only. A visitor's address is what `limits.address` answers, and a visitor's `createSession` is refused.
-  `/portal-api/sharing`: `GET` answers the host `{ ok, service, state, url?, link?, error? }` with `state` one of `off`, `starting`, `sign-in`, `approve` (`link` is where the person does that), `on` (`url` is the address), and a visitor
-  `{ ok, visitor: true }`; `PUT ?service=` and `DELETE` turn it on and off, for the host only and with the page's own `Origin` (403 otherwise). Unset, none of this is there.
-  The page (`src/routes/sharing.js`) reads the state every 2 seconds. While it is `on`, invite links and play links carry `url` in place of the page's own origin; while it is not, asking for the invite link opens the choice in a dialog.
-  A visitor with no invite link is told they need one, in place of the form.
+  otherwise hand it on from `127.0.0.1`. Incoming requests keep their normal application permissions, and a visitor's address is used for rate limits.
+  `/portal-api/sharing` requires an administrator session for reads and writes. `GET` returns the current state and the links needed to manage it.
+  `PUT ?service=` and `DELETE` start or stop sharing, and require the Portal's own origin. While sharing is on, the administrator's browser
+  copies invites with the shared address.
 - `/healthz`: `server.js` answers it itself, `200` with the body `ok`, before the request reaches the SvelteKit
   handler; `503` once the hub's storage or keys failed to become ready (`ready` rejected: a `DATA_DIR` it cannot write). The image's `HEALTHCHECK` calls it with Node.
 - `Dockerfile`: two stages on `node:22-alpine`. The build stage runs `npm ci`, `npm run build` and `npm prune --omit=dev`; the run stage holds
@@ -1866,7 +1867,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `svelte-kit sync && svelte-package` when `@sveltejs/package` is installed and `src/lib` exists, and does
   nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
   only `package.json` and the lock file). It adds no dependency.
-- The package version is `0.1.0` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
+- The package version is `0.1.1` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
   `limits.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/bootstrap-icons.svg` (`server.js` lets the browser keep both for a day, so that an icon first shown while the

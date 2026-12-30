@@ -11,8 +11,6 @@
 	import { call, freeId, reach, toWrong } from '../manage/api.js';
 	import { lastUsed, names, NOBODY, STATE_WORDS } from '../manage/words.js';
 
-	/** Who may create a table on the front page (`whoMayOpen`). @type {Record<string, string>} */
-	const WHO_MAY = { anyone: 'Anyone can create a table on the front page.', people: 'People who are signed in can create a table on the front page.', sites: 'Only you and your sites can create tables.' };
 	const PAGE = 20;
 
 	/** `null` while it is not known. @type {boolean|null} */
@@ -126,7 +124,6 @@
 	{:else}
 		<Panel title="All tables" flush foot={found.length > shown ? more : undefined}>
 			<div class="top">
-				<p>{WHO_MAY[portal?.whoMayOpen] ?? WHO_MAY.anyone}</p>
 				<div class="do">
 					<Button variant="outline" {...click(() => open('import'))}>Import a table</Button>
 					<Button {...click(() => open('new'))}>New table</Button>
