@@ -180,11 +180,16 @@
 		gap: var(--dc-space-xl);
 		min-block-size: calc(100svh - 9rem);
 	}
+	/* What stands there keeps its upper edge, whichever of the form's tabs is open */
+	main.hero:not(.in-session, .invited) {
+		align-content: start;
+	}
 	@media (min-width: 56rem) {
 		main.hero:not(.in-session, .invited) {
 			grid-template-columns: minmax(0, 1fr) 26rem;
-			align-items: center;
+			align-items: start;
 			gap: var(--dc-space-3xl);
+			padding-block-start: max(var(--dc-space-xl), 16svh);
 		}
 		/* One table leaves room for the form beside it */
 		main.one:not(.in-session, .hero) {
@@ -204,7 +209,7 @@
 	.news:not(:has(:global(*))) {
 		display: none;
 	}
-	main.hero:not(.in-session):has(> .news > :global(*)) {
+	main.invited:not(.in-session):has(> .news > :global(*)) {
 		align-content: stretch;
 		grid-template-rows: auto 1fr;
 		align-items: center;

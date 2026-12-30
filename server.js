@@ -27,6 +27,8 @@ const server = http.createServer(async (req, res) => {
 	}
 	if (sharing && req.url?.split('?')[0] === `${API_BASE}/sharing`) return sharing.answer(req, res);
 	if (serveApi && (await serveApi(req, res))) return;
+	// The browser keeps the icons and the dice: one that is first shown while the Portal cannot be reached is there too
+	if (/^\/(assets|dice)\//.test(req.url ?? '')) res.setHeader('cache-control', 'public, max-age=86400');
 	handler(req, res);
 });
 

@@ -123,8 +123,32 @@
 		/* A name somebody typed is set in the label face: the brush face has only capitals and few letters of other languages */
 		--dcg-type-gamecard-title: 700 var(--dc-size-5) / 1.25 var(--dc-font-label);
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
+	}
+	/* Two or three to a line, and never one alone on the last: what is left over shares a line or two evenly */
+	@media (42rem <= width < 62rem) {
+		.cards {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			> :global(:last-child:nth-child(odd)) {
+				grid-column: 1 / -1;
+			}
+		}
+	}
+	@media (min-width: 62rem) {
+		.cards {
+			grid-template-columns: repeat(6, minmax(0, 1fr));
+			> :global(*) {
+				grid-column: span 2;
+			}
+			> :global(:nth-child(3n + 1):is(:nth-last-child(2), :nth-last-child(4))),
+			> :global(:nth-child(3n + 1):is(:nth-last-child(2), :nth-last-child(4)) ~ *) {
+				grid-column: span 3;
+			}
+			> :global(:only-child) {
+				grid-column: 1 / -1;
+			}
+		}
 	}
 	/* The filled button is a little higher than an outline: the line under the buttons is the same in every card of a row */
 	.cards :global(.dcg-game-card__actions) {

@@ -74,10 +74,6 @@ form.short {
 	flex-wrap: wrap;
 	gap: var(--dc-space-sm);
 }
-/* An outline button beside a filled one keeps the room of that one's plate under it: their faces start and end on one line */
-:is(.do, .dcg-panel__foot):has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
-	margin-block-end: var(--dc-button-plate-offset);
-}
 /* With no filled button beside them they need none: the room would only be a gap under the row */
 main .dc-button-row:not(:has(> .dc-button:not(.dc-button--outline))) > .dc-button--outline {
 	margin-block-end: 0;
@@ -111,11 +107,6 @@ main .dcg-row__trail[class] {
 	> [data-dc='menu'] {
 		margin-block: calc(-1 * var(--dc-space-xs));
 		margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
-	}
-	/* A row's menu opens under its button, over the rows that follow and never its own; above it only where the window ends */
-	[popover] {
-		position-try-order: normal;
-		max-block-size: none;
 	}
 }
 

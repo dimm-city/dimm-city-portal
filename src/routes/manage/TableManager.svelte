@@ -423,7 +423,7 @@
 								{#each lines as line (line.id)}
 									<li>
 										<time class="mono" datetime={line.at}>{time(line.at)}</time>
-										<div><p><strong>{line.who}</strong> {line.what}</p>{#if line.aside}<small>{line.aside}</small>{/if}</div>
+										<div><p><strong>{line.who}{line.between}</strong> {line.what}</p>{#if line.aside}<small>{line.aside}</small>{/if}</div>
 									</li>
 								{/each}
 							</ol>
@@ -509,9 +509,11 @@
 		<div class="fields">
 			<p role="status">{links.said}</p>
 			{#if links.manage}<CopyField label="Host link" hint="Opens this page, to start and manage the table." value={links.manage} action="Copy link" />{/if}
-			<CopyField label="Link to play" hint={links.manage ? 'Takes the host to their seat at the table.' : 'Takes them to their own seat, on any device.'} value={links.play} action="Copy link" />
+			<CopyField label="Link to play" hint={links.manage ? 'Takes the host to their seat at the table.' : 'Takes them to their own seat, on any device.'} value={links.play} action="Copy link" main={!links.manage} />
 		</div>
 	{/if}
+	<!-- The dialog's own would be the brightest button, over the link that is to be copied -->
+	{#snippet footer()}<Button variant="outline" {...click(() => (open = ''))}>Done</Button>{/snippet}
 </Dialog>
 <Dialog open={open === 'rename'} size="compact" title="Rename {renaming?.name ?? ''}" onclose={() => (open = '')}>
 	<form

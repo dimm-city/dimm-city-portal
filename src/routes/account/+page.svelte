@@ -49,8 +49,9 @@
 	async function rename(event) {
 		event.preventDefault();
 		if (busy) return;
+		error = name.trim() ? '' : 'Enter your name.';
+		if (error) return;
 		busy = true;
-		error = '';
 		const answer = await call('PATCH', '/accounts/me', { name });
 		busy = false;
 		if (answer.ok && $me) {
@@ -78,7 +79,7 @@
 		<p class="loading" role="status">Loading…</p>
 	{:else if $me}
 		<Panel title="At the table">
-			<form class="fields" onsubmit={rename}>
+			<form class="fields" novalidate onsubmit={rename}>
 				<Field label="Your name" hint={nameHint(name) ?? 'Shown to everyone at your tables.'} maxlength={NAME_MAX} autocomplete="off" bind:value={name} {error} oninput={() => (error = '')} required>
 					{#snippet beside()}<Button type="submit" variant="outline" {busy}>Save</Button>{/snippet}
 				</Field>
