@@ -175,6 +175,11 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 		// What is drawn goes from edge to edge
 		expect([open.x, open.width], name).toEqual([0, 430]);
 	}
+	// The message and its button fill the panel's line
+	await tab(host, 'Chat').click();
+	const send = await host.getByRole('button', { name: 'Send', exact: true }).boundingBox();
+	expect(430 - (send.x + send.width)).toBeCloseTo((await shown.Chat.boundingBox()).x, 0);
+	await tab(host, 'Items').click();
 	// The same tab closes it
 	await tab(host, 'Items').click();
 	await expect(shown.Items).toBeHidden();

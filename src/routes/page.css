@@ -103,7 +103,7 @@ main form > .dc-button {
 	main form > .dc-button {
 		justify-self: stretch;
 	}
-	main .dc-field__line > .dc-field__beside {
+	main .dc-field__line > .dc-field__beside:has(> .dc-button) {
 		flex-grow: 1;
 	}
 	main .dc-field__beside > .dc-button {

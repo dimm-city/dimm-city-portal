@@ -99,6 +99,12 @@
 		padding: var(--dc-space-sm) var(--dc-space-md);
 		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
 	}
+	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
+	.body :global(.dcg-fold__meta) {
+		font: var(--dc-type-small);
+		letter-spacing: normal;
+		text-transform: none;
+	}
 	@container portal (max-width: 37.5em) {
 		.side-panel {
 			border-inline-start: 0;
