@@ -1707,8 +1707,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - js-draw's own helpers that tell what is on the board in words or by sound (Re-render as text, Enable sound-based exploration) are taken out of the page: they would name what fog hides. Nothing else in the page names it, and a player's selection never holds more than their own token.
 - **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
   page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, the scenes but for Save this scene to a file, the token and the dice are
-  off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
-  the Handouts, Gifts and Characters panels are disabled. One notice under the bar says why, and offers the host Resume (after an End, the table's page) where no site runs the table. A message the hub refuses because the Pause was on its way comes back to the box.
+  off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and what changes something in
+  the Handouts, Gifts and Characters panels is disabled (`WhilePlaying.svelte`), while they still open, close and show a picture large. One notice under the bar says why, and offers the host Resume (after an End, the table's page) where no site runs the table. A message the hub refuses because the Pause was on its way comes back to the box.
 - **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
   the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
   included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The

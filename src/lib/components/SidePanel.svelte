@@ -69,9 +69,6 @@
 		outline: none;
 		/* What stands on the panel's own surface (a sheet's head) */
 		--dcg-surface-panel: var(--dc-surface-raised);
-		/* A fold's name and arrow, and what it holds, on the same edges as the rest of the panel */
-		--dcg-row-padding-inline: 0px;
-		--dcg-panel-padding: var(--dc-space-sm) 0 var(--dc-space-md);
 	}
 	.side-panel[hidden] {
 		display: none;

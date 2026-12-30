@@ -4,6 +4,7 @@
 	import { tick } from 'svelte';
 	import { ChevronDown } from '@dimm-city/ui/icons';
 	import { getLocalValue, setLocalValue } from './StoreUtils.js';
+	import WhilePlaying from './WhilePlaying.svelte';
 
 	const KEPT = 'dc-portal-sheet';
 	/** @type {{ title: string, count?: number, id: string, opened: boolean, add?: import('svelte').Snippet<[() => void]>, children: import('svelte').Snippet }} `count`: of what is in it, none for a part that is no list; `id`: what it is remembered by; `opened`: how it stands until then */
@@ -32,7 +33,7 @@
 		{#if count !== 0}
 			<button type="button" class="name" aria-expanded={open} data-dc-focus onclick={() => turn(!open)}><ChevronDown /><span>{title}</span>{#if count}<small>{count}</small>{/if}</button>
 		{:else}<span class="name none"><span>{title}</span><small>None</small></span>{/if}
-		{#if add}<button type="button" class="add" aria-label="Add: {title}" aria-expanded={adding} data-dc-focus onclick={() => write(!adding)}>Add</button>{/if}
+		{#if add}<WhilePlaying><button type="button" class="add" aria-label="Add: {title}" aria-expanded={adding} data-dc-focus onclick={() => write(!adding)}>Add</button></WhilePlaying>{/if}
 	</header>
 	{#if adding}
 		<div
@@ -97,8 +98,12 @@
 		margin-inline-end: calc(-1 * var(--dc-space-sm));
 		color: var(--dc-link);
 	}
+	.add:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
 	@media (hover: hover) {
-		button:hover {
+		button:not(:disabled):hover {
 			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
 			color: var(--dc-text-strong);
 		}

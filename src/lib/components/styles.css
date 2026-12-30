@@ -273,7 +273,7 @@
     margin-inline: 0;
 }
 
-/* The panels are read, not used, while play stands still: what the library draws as if it could be pressed is dimmed */
+/* What play standing still switches off (WhilePlaying.svelte) and the library draws as if it could be pressed is dimmed */
 .portal-container fieldset:disabled :is(.dc-button, .dcg-quiet-link, .named-menu) {
     opacity: 0.45;
     pointer-events: none;

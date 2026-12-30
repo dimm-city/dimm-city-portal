@@ -319,9 +319,11 @@
 	}
 	@container board (max-width: 37.5em) {
 		/* Beside the cross stands the field, and what can be done has the whole line under it */
-		.closable > .name,
-		.group.wide {
+		.closable > .name {
 			flex: 1 0 100%;
+		}
+		.group.wide {
+			flex: 1 1 auto;
 		}
 		.group.wide {
 			margin-inline-end: calc(-1 * var(--bar-button));

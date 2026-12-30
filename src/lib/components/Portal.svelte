@@ -19,6 +19,7 @@
 	import SidePanel from './SidePanel.svelte';
 	import TurnNote from './TurnNote.svelte';
 	import TurnOrder from './TurnOrder.svelte';
+	import WhilePlaying from './WhilePlaying.svelte';
 
 	import {
 		connectionStatus,
@@ -157,18 +158,15 @@
 				<RollNotes />
 			{/snippet}
 		</Editor>
-		<fieldset disabled={$playStopped}><DiceTray onroll={rolled} /></fieldset>
+		<WhilePlaying><DiceTray onroll={rolled} /></WhilePlaying>
 		<!-- Before the panels: the next Tab stop after a tab is its panel -->
 		<div class="tab-bar" bind:this={tabs}><PanelTabs named /></div>
 		<div class="side" class:open={$panel}>
-			<!-- Read, not used, while play stands still: every control in the panels is off -->
-			<fieldset disabled={$playStopped}>
-				<SidePanel name="items" title="Handouts">
-					<ItemsPanel />
-					<GiftsPanel />
-				</SidePanel>
-				<SidePanel name="characters" title="Characters"><ParticipationsPanel /></SidePanel>
-			</fieldset>
+			<SidePanel name="items" title="Handouts">
+				<ItemsPanel />
+				<WhilePlaying><GiftsPanel /></WhilePlaying>
+			</SidePanel>
+			<SidePanel name="characters" title="Characters"><ParticipationsPanel /></SidePanel>
 			<ChatPanel />
 			<SidePanel name="players" title="Players">
 				<PlayersPanel />
@@ -190,9 +188,6 @@
 	}
 	.portal-container :global(.dcg-toast--dismissable) {
 		padding-inline-start: var(--dc-space-sm);
-	}
-	fieldset {
-		display: contents;
 	}
 	.portal-loading {
 		text-align: center;

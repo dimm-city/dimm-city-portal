@@ -119,8 +119,15 @@
 	button b {
 		border-block-end: 2px dotted var(--dc-link);
 	}
+	/* While play stands still they are read like the others */
+	button:disabled {
+		cursor: default;
+	}
+	button:disabled b {
+		border-color: transparent;
+	}
 	@media (hover: hover) {
-		button:hover {
+		button:not(:disabled):hover {
 			background: color-mix(in srgb, var(--dc-link) 14%, var(--portal-panel-head));
 		}
 	}

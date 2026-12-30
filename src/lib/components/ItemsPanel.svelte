@@ -13,6 +13,7 @@
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
 	import { danger } from './DangerMark.svelte';
+	import WhilePlaying from './WhilePlaying.svelte';
 	import { pickFile } from './pickFile.js';
 
 	/** What the host writes at the table; a site's items have types of their own. */
@@ -166,23 +167,25 @@
 {/snippet}
 
 {#snippet form()}
-	<form novalidate onsubmit={save}>
-		<Field label="Title" id="item-title" autocomplete="off" maxlength={100} required bind:value={title} error={titleError} oninput={() => (titleError = '')} />
-		<Field label="Text" control="textarea" rows={5} maxlength={2000} bind:value={text} />
-		<div class="picture" role="group" aria-labelledby="item-picture">
-			<span class="label" id="item-picture">Picture</span>
-			{#if chosen}<img src={chosen.url} alt="" />{:else if picture}<Picture id={picture} />{/if}
-			<div class="actions">
-				<Button variant="outline" {...click(async () => choose((await pickFile('image/*')) ?? chosen?.file ?? null))}>{chosen || picture ? 'Change' : 'Choose a picture'}</Button>
-				{#if chosen || picture}<Button variant="outline" {...click(() => (choose(null), (picture = '')))}>Remove</Button>{/if}
+	<WhilePlaying>
+		<form novalidate onsubmit={save}>
+			<Field label="Title" id="item-title" autocomplete="off" maxlength={100} required bind:value={title} error={titleError} oninput={() => (titleError = '')} />
+			<Field label="Text" control="textarea" rows={5} maxlength={2000} bind:value={text} />
+			<div class="picture" role="group" aria-labelledby="item-picture">
+				<span class="label" id="item-picture">Picture</span>
+				{#if chosen}<img src={chosen.url} alt="" />{:else if picture}<Picture id={picture} />{/if}
+				<div class="actions">
+					<Button variant="outline" {...click(async () => choose((await pickFile('image/*')) ?? chosen?.file ?? null))}>{chosen || picture ? 'Change' : 'Choose a picture'}</Button>
+					{#if chosen || picture}<Button variant="outline" {...click(() => (choose(null), (picture = '')))}>Remove</Button>{/if}
+				</div>
+				{#if pictureError}<p class="error" role="alert">{pictureError}</p>{/if}
 			</div>
-			{#if pictureError}<p class="error" role="alert">{pictureError}</p>{/if}
-		</div>
-		<div class="actions">
-			<Button type="submit" {busy}>Save</Button>
-			<Button variant="outline" {...click(close)}>Cancel</Button>
-		</div>
-	</form>
+			<div class="actions">
+				<Button type="submit" {busy}>Save</Button>
+				<Button variant="outline" {...click(close)}>Cancel</Button>
+			</div>
+		</form>
+	</WhilePlaying>
 {/snippet}
 
 <div class="items" bind:this={root}>
@@ -198,8 +201,10 @@
 							{:else}
 								{@render content(parts)}
 								<div class="actions">
-									<NamedMenu text="Who sees it" label="Who sees it: {parts.title}" items={audienceOf(item)} />
-									<span class="more"><Menu label={parts.title} items={actions(item)} /></span>
+									<WhilePlaying>
+										<NamedMenu text="Who sees it" label="Who sees it: {parts.title}" items={audienceOf(item)} />
+										<span class="more"><Menu label={parts.title} items={actions(item)} /></span>
+									</WhilePlaying>
 								</div>
 							{/if}
 						</Fold>
@@ -208,7 +213,7 @@
 			</ul>
 		{:else if !writing}<p class="empty">Letters, pictures and clues for your players. Only you see one until you show it.</p>{/if}
 		{#if writing === 'new'}{@render form()}
-		{:else if !writing}<div><Button variant="outline" data-add="" {...click(() => write())}>New handout</Button></div>{/if}
+		{:else if !writing}<WhilePlaying><div><Button variant="outline" data-add="" {...click(() => write())}>New handout</Button></div></WhilePlaying>{/if}
 	{:else}
 		<ul>
 			{#each $items as item (item.id)}
@@ -237,10 +242,12 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
-	/* One line between the rows, the first right under the panel's head */
+	/* From edge to edge of the panel, the first right under its head, with a name, its arrow and what it holds on the edges of the rest */
 	.folds {
+		--dcg-row-padding-inline: var(--dc-space-md);
+		--dcg-panel-padding: var(--dc-space-sm) var(--dc-space-md) var(--dc-space-md);
 		gap: 0;
-		margin-block-start: calc(-1 * var(--dc-space-md));
+		margin: calc(-1 * var(--dc-space-md)) calc(-1 * var(--dc-space-md)) 0;
 	}
 	li {
 		overflow-wrap: anywhere;

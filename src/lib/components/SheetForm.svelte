@@ -3,11 +3,12 @@
 	// with the library's controls, a choice of its actions when it has more than one, and the button that sends. What it sends is
 	// `commandOf`'s, so the record line is the action's as it always was. It knows no game word. The panel's `main` form has the filled
 	// button; the others are outlined.
-	import { Button, ButtonRow, Field, PickOne } from '@dimm-city/ui';
+	import { Button, Field, PickOne } from '@dimm-city/ui';
 	import { Notice } from '@dimm-city/ui/game';
 	import { tick, untrack } from 'svelte';
 	import { click } from './attach.js';
 	import { commandOf, offeredOf, rangeOf } from './participationView.js';
+	import WhilePlaying from './WhilePlaying.svelte';
 
 	/**
 	 * @type {{
@@ -83,53 +84,55 @@
 	}
 </script>
 
-<form
-	bind:this={element}
-	data-form={form.label}
-	onsubmit={(event) => {
-		event.preventDefault();
-		submit();
-	}}
->
-	{#if form.about}<p>{form.about}</p>{/if}
-	{#if form.actions.length > 1}
-		<PickOne legend={form.label} options={form.actions.map((a, i) => ({ value: String(i), label: a.label }))} bind:value={chosen} />
-	{/if}
-	{#each form.inputs ?? [] as input (input.name)}
-		{#if input.kind === 'choice' || input.kind === 'entry'}
-			{@const shown = shownOf(input)}
-			<Field
-				id="{uid}-{input.name}"
-				label={input.label}
-				control="select"
-				hint={shown.options.length ? input.hint : shown.none || 'There is none to choose.'}
-				error={errors[input.name] ?? ''}
-				value={valueOf(input)}
-				onchange={(v) => choose(input.name, v)}
-			>
-				{#each shown.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-			</Field>
-		{:else}
-			<div class={{ number: input.kind === 'whole' && !alone(input) }}>
+<WhilePlaying>
+	<form
+		bind:this={element}
+		data-form={form.label}
+		onsubmit={(event) => {
+			event.preventDefault();
+			submit();
+		}}
+	>
+		{#if form.about}<p>{form.about}</p>{/if}
+		{#if form.actions.length > 1}
+			<PickOne legend={form.label} options={form.actions.map((a, i) => ({ value: String(i), label: a.label }))} bind:value={chosen} />
+		{/if}
+		{#each form.inputs ?? [] as input (input.name)}
+			{#if input.kind === 'choice' || input.kind === 'entry'}
+				{@const shown = shownOf(input)}
 				<Field
 					id="{uid}-{input.name}"
-					label={labelOf(input)}
-					hint={input.hint}
-					inputmode={input.kind === 'whole' ? 'numeric' : undefined}
-					autocomplete="off"
+					label={input.label}
+					control="select"
+					hint={shown.options.length ? input.hint : shown.none || 'There is none to choose.'}
 					error={errors[input.name] ?? ''}
 					value={valueOf(input)}
-					oninput={(v) => (typed[input.name] = v)}
-				/>
-			</div>
-		{/if}
-	{/each}
-	<ButtonRow>
-		<Button type="submit" variant={main ? 'primary' : 'outline'} aria-label={chosenAction.name} {busy}>{chosenAction.label}</Button>
-		{#if cancel}<Button variant="outline" {...click(cancel)}>Cancel</Button>{/if}
-	</ButtonRow>
-	{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}
-</form>
+					onchange={(v) => choose(input.name, v)}
+				>
+					{#each shown.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+				</Field>
+			{:else}
+				<div class={{ number: input.kind === 'whole' && !alone(input) }}>
+					<Field
+						id="{uid}-{input.name}"
+						label={labelOf(input)}
+						hint={input.hint}
+						inputmode={input.kind === 'whole' ? 'numeric' : undefined}
+						autocomplete="off"
+						error={errors[input.name] ?? ''}
+						value={valueOf(input)}
+						oninput={(v) => (typed[input.name] = v)}
+					/>
+				</div>
+			{/if}
+		{/each}
+		<div class="actions">
+			<Button type="submit" variant={main ? 'primary' : 'outline'} aria-label={chosenAction.name} {busy}>{chosenAction.label}</Button>
+			{#if cancel}<Button variant="outline" {...click(cancel)}>Cancel</Button>{/if}
+		</div>
+		{#if refusal}<Notice tone="warning" role="alert">{refusal}</Notice>{/if}
+	</form>
+</WhilePlaying>
 
 <style>
 	form {
@@ -147,6 +150,11 @@
 	/* The library takes nearly all of a narrow field's inner space away, for large text on a phone */
 	.number :global(.dc-field__host) {
 		--dc-field-padding-inline: var(--dc-space-sm);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--dc-space-sm);
 	}
 	p {
 		margin: 0;

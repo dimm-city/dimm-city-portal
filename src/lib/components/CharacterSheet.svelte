@@ -12,6 +12,7 @@
 	import SheetPart from './SheetPart.svelte';
 	import SpriteIcon from './SpriteIcon.svelte';
 	import ValueStrip from './ValueStrip.svelte';
+	import WhilePlaying from './WhilePlaying.svelte';
 	import { timeOf } from './time.js';
 	import { click } from './attach.js';
 
@@ -178,18 +179,20 @@
 	<!-- The character's name and values stay in view while the sheet scrolls under them -->
 	<div class="head">
 		{@render children()}
-		<ValueStrip
-			{name}
-			values={view.values ?? []}
-			now={target.values}
-			less={(v) => corrects || !!(v.less && may(v.less.action))}
-			more={(v) => corrects || !!(v.more && may(v.more.action))}
-			{change}
-		/>
+		<WhilePlaying>
+			<ValueStrip
+				{name}
+				values={view.values ?? []}
+				now={target.values}
+				less={(v) => corrects || !!(v.less && may(v.less.action))}
+				more={(v) => corrects || !!(v.more && may(v.more.action))}
+				{change}
+			/>
+		</WhilePlaying>
 		{#if notice.text}
 			<div class="done">
 				<Notice tone="success" role="status">{notice.text}</Notice>
-				{#if notice.undo}<Button variant="outline" aria-label="Undo: {notice.text}" {...click(notice.undo)}>Undo</Button>{/if}
+				{#if notice.undo}<WhilePlaying><Button variant="outline" aria-label="Undo: {notice.text}" {...click(notice.undo)}>Undo</Button></WhilePlaying>{/if}
 			</div>
 		{/if}
 	</div>
@@ -237,7 +240,7 @@
 										{#if single && costText(uses[0][list.actions.cost], may(list.actions.use))}<small>{costText(uses[0][list.actions.cost], may(list.actions.use))}</small>{/if}
 									</div>
 									{#if list.remove && may(list.remove.action) && removalOf(list.remove, entry)}
-										<span class="remove"><IconButton data-remove="" label="Remove {textAt(entry, list.label)}" {...click(() => remove(list, entry, i))}><SpriteIcon name="trash3" /></IconButton></span>
+										<span class="remove"><WhilePlaying><IconButton data-remove="" label="Remove {textAt(entry, list.label)}" {...click(() => remove(list, entry, i))}><SpriteIcon name="trash3" /></IconButton></WhilePlaying></span>
 									{/if}
 									{#if single}{@render use(uses[0])}{/if}
 								</div>

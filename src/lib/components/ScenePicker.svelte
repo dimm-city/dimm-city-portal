@@ -157,7 +157,7 @@
 						</li>
 					{/each}
 				</ul>
-				{#if !$playStopped}<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>{/if}
+				{#if !$playStopped}<div class="new"><Button variant="outline" {busy} {...click(add)}>New scene</Button></div>{/if}
 				<div class="this">
 					{#if !$playStopped}
 						<button type="button" data-dc-focus onclick={() => (close(), onmap())}><SpriteIcon name="grid-3x3" />Map and squares</button>

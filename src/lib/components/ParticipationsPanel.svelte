@@ -15,6 +15,7 @@
 	import SheetForm from './SheetForm.svelte';
 	import { click } from './attach.js';
 	import { danger } from './DangerMark.svelte';
+	import WhilePlaying from './WhilePlaying.svelte';
 
 	const view = $derived($ruleSet?.views?.participation);
 
@@ -99,7 +100,7 @@
 			{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
 			<strong data-name tabindex="-1">{nameOf(target)}</strong>
 		</div>
-		{#if menuOf(target).length}<Menu label={nameOf(target)} items={menuOf(target)} />{/if}
+		{#if menuOf(target).length}<WhilePlaying><Menu label={nameOf(target)} items={menuOf(target)} /></WhilePlaying>{/if}
 	</div>
 	{#each (view.basics ?? []).slice(1) as field (field.field)}
 		{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
@@ -143,7 +144,7 @@
 			<div><Button variant="outline" {...click(copySessionUrl)}>Invite players</Button></div>
 		{:else if !writing}
 			{#if !$targets.some((t) => $isHost || t.mine)}<p class="empty">{$isHost ? 'No characters yet. Your players can add their own, or you add one for them.' : 'You have no character here yet.'}</p>{/if}
-			<div><Button variant="outline" data-add="" {...click(() => write('new'))}>Add a character</Button></div>
+			<WhilePlaying><div><Button variant="outline" data-add="" {...click(() => write('new'))}>Add a character</Button></div></WhilePlaying>
 		{/if}
 	{/if}
 </div>
