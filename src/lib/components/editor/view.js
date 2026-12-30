@@ -26,9 +26,9 @@ const within = (wanted, from, room, size) => Math.min(Math.max(wanted, from + Ma
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, foot: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, foot: number, side: number, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
  *   what is on the board; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
- *   them, how far up what lies across its foot reaches, and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
+ *   them, how far what lies across its foot or at its left reaches, and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
 export function createView(editor, { contents, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
@@ -39,9 +39,10 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
-		const { top, lines, foot, corner } = over();
+		const { top, lines, foot, side, corner } = over();
 		const from = Math.min(y / 2, Math.max(top, lines * ROW * parseFloat(getComputedStyle(document.documentElement).fontSize)) + TOP);
-		return { area: new Rect2(EDGE, from, x - 2 * EDGE, Math.max(FINGER, y - from - (foot ? foot + GAP : EDGE))), corner: corner?.grownBy(GAP) ?? null };
+		const start = side ? side + GAP : EDGE;
+		return { area: new Rect2(start, from, x - start - EDGE, Math.max(FINGER, y - from - (foot ? foot + GAP : EDGE))), corner: corner?.grownBy(GAP) ?? null };
 	}
 	/** Upright, with a place of the board at one of the screen. @param {number} scale @param {import('js-draw').Point2} place @param {import('js-draw').Point2} at */
 	const show = (scale, place, at) =>

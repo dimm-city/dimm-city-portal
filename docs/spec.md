@@ -1674,7 +1674,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   view is brought to the board's contents once its canvas has caught up with the hub (a rebuild keeps the view it had) and, where they are not in it already, when
   somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything. Where a square of the map (or, with none, the token) would be under 28px that way, a player's first view is instead near
   their own token with a square 44px wide, no further than the board goes. Select my token brings the token into view where it is not or something stands over it, and makes a square 44px wide where it is smaller; else the view stays.
-  When the board's room changes (a panel opened beside it, the dice tray across a phone's foot, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had, as
+  When the board's room changes (a panel opened beside it, the dice tray across a phone's foot or at the left of one on its side, the window resized) a view that Fit to window made is fitted again. Where that would draw everything under 0.7 of the size it had, as
   behind a panel on a phone, it keeps its size and shows the part round the token this seat holds (a player's own, the one the host has selected), or with none the middle, until there is room for the whole again. Any other view
   keeps what was in the middle, and that token in view; when the room is as it was, so is the view.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's

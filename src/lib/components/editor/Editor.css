@@ -13,6 +13,9 @@
     --selection-background-color: var(--color-bg-secondary-transparent);
     --selection-foreground-color: var(--dc-text-body);
 
+    /* Beside a phone's panel the board is lower than js-draw lets it be: what it draws there would be out of sight */
+    min-height: 0;
+
     --primary-action-foreground-color: var(--dc-accent);
 
     --shadow-color: var(--dc-link);

@@ -48,6 +48,8 @@
 	const OPTIONS = 45;
 	const OF_MAP = 55;
 	const PHONE = 37.5;
+	/** A board this low, as a phone's on its side, has no room for the options beside the dice (below). */
+	const LOW = 24;
 	const settings = createToolSettings(!!hosting);
 	const { tool, fog: brush } = settings;
 	/** The scene this board is of. */
@@ -179,18 +181,21 @@
 
 	/**
 	 * What stands over the board, in its own pixels: how far down the options and the notices reach, the lines that are theirs (the host's
-	 * options go under the notices where the board is too narrow for both, and none are kept on a phone beside a panel or the dice), how far
-	 * up the dice tray reaches where it lies across the board's foot, as on a phone, and the buttons in the board's corner.
+	 * options go under the notices where the board is too narrow for both, a low board has room for one, and none are kept where a panel or the
+	 * dice are in their place), how far the dice tray reaches from the foot where it lies across the board, or from the left of a low one, and the
+	 * buttons in the board's corner.
 	 */
 	function over() {
 		const { top, left, bottom } = editorElement.getBoundingClientRect();
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 		const phone = onBoard.clientWidth <= PHONE * rem;
-		const tray = phone && editorElement.closest('.portal-container')?.querySelector('.dice-tray:not([hidden])')?.getBoundingClientRect();
+		const low = onBoard.clientHeight <= LOW * rem;
+		const tray = editorElement.closest('.portal-container')?.querySelector('.dice-tray:not([hidden])')?.getBoundingClientRect();
+		const across = tray && tray.width > 0.6 * onBoard.clientWidth;
 		const options = (strip === 'map' ? OF_MAP : OPTIONS) * rem;
-		const lines = phone && (get(panel) || tray) ? 0 : hosting && notices.offsetHeight && onBoard.clientWidth < options + notices.offsetWidth ? 2 : 1;
+		const lines = (phone && get(panel)) || (tray && (phone || low)) ? 0 : !low && hosting && notices.offsetHeight && onBoard.clientWidth < options + notices.offsetWidth ? 2 : 1;
 		const { width, height, x, y } = editorElement.parentElement?.querySelector('.corner')?.getBoundingClientRect() ?? new DOMRect();
-		return { top: row.getBoundingClientRect().bottom - top, lines, foot: tray ? bottom - tray.top : 0, corner: width ? new Rect2(x - left, y - top, width, height) : null };
+		return { top: row.getBoundingClientRect().bottom - top, lines, foot: across ? bottom - tray.top : 0, side: tray && low && !across ? tray.right - left : 0, corner: width ? new Rect2(x - left, y - top, width, height) : null };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
