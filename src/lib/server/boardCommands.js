@@ -17,6 +17,8 @@ export const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v)
 const isZIndex = (v) => isFiniteNumber(v) && Math.abs(/** @type {number} */ (v)) <= MAX_Z_INDEX;
 /** @param {unknown} v */
 const isMatrix = (v) => Array.isArray(v) && v.length === 9 && v.every(isFiniteNumber);
+/** Whether a transform (3 rows of 3) only moves: it neither turns nor sizes. @param {number[]} m */
+const onlyMoves = (m) => [m[0] - 1, m[1], m[3], m[4] - 1, m[6], m[7], m[8] - 1].every((off) => Math.abs(off) < 1e-6);
 /** @param {unknown} v */
 export const isElementId = (v) => typeof v === 'string' && v.length >= 1 && v.length <= MAX_ELEMENT_ID_LENGTH;
 
@@ -117,7 +119,7 @@ function collectEffects(cmd, depth, out, strict) {
 				}
 				if (data.origZIndex != null && !isZIndex(data.origZIndex)) return false;
 			}
-			out.push({ op: 'transform', ids: [data.id], kinds: [] });
+			out.push({ op: 'transform', ids: [data.id], kinds: [], moves: strict && onlyMoves(data.transfm) });
 			return true;
 		}
 		case 'selection-tool-transform': {
@@ -133,7 +135,7 @@ function collectEffects(cmd, depth, out, strict) {
 					return false;
 				}
 			}
-			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
+			out.push({ op: 'transform', ids: [...data.elems], kinds: [], moves: strict && onlyMoves(data.transform) });
 			return true;
 		}
 		case 'union': {
@@ -191,6 +193,8 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 	const changes = new Map();
 	const known = (/** @type {string} */ id) => changes.get(id) ?? elements.get(id);
 	let token = tokenComponentId;
+	// A token has its size as it is placed or takes the place of another; from then on it is the host's to change
+	const places = effects.some((effect) => effect.op !== 'transform');
 	for (const effect of effects) {
 		if (effect.op === 'add') {
 			if (effect.ids.length !== 1 || effect.kinds[0] !== TOKEN_KIND) {
@@ -213,7 +217,7 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 			changes.set(token, { owner: playerId, live: false });
 			token = null;
 		} else {
-			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token)) {
+			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token) || !(places || effect.moves)) {
 				return { ok: false, error: 'Players can only move their own token.' };
 			}
 		}

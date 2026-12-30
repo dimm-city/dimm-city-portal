@@ -23,6 +23,7 @@ import {
 	postSerializedCommand,
 	putPicture,
 	editor,
+	fog,
 	player,
 	departures,
 	canvasCurrent,
@@ -39,14 +40,16 @@ import { inWords } from '../refusals.js';
 import { toast, toasts } from '../toast.js';
 import { derived, get } from 'svelte/store';
 import { keepInkReadable } from './ink.js';
-import { drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
+import { SafeImageComponent, drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
 import { addedImages } from '../pictureFit.js';
 import { addGridOverlay } from './GridOverlay.js';
 import { addFogOverlay } from './FogOverlay.js';
+import { allHidden } from './fogAt.js';
 import { FogTool } from './FogTool.js';
 import { PickTool } from './PickTool.js';
 import { createBoardControls } from './tools.js';
-import { TokenController } from './tokens.js';
+import { HostTokens, TokenController } from './tokens.js';
+import { keepTokensOnTop, mapOf, tableSelections } from './layers.js';
 import { cancelQuestions } from '../confirm.js';
 import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
 
@@ -58,6 +61,11 @@ const SNAPSHOT_POLL_MS = 500;
 /** "Ari", "Ari and Bo", "Ari, Bo and Cy". @param {string[]} names */
 const nameList = (names) =>
 	names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
+/** What js-draw's keys do to a selection and a player's do not. */
+const PLAYER_HAS_NOT = ['duplicateSelection', 'sendToBack', 'rotateCCW', 'rotateCW', ...['shrink', 'stretch'].flatMap((change) => ['x', 'y', 'xy'].map((side) => `${change}.${side}`))].map(
+	(name) => `jsdraw.tools.SelectionTool.${name}`
+);
 
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
@@ -83,26 +91,22 @@ function restrictToolsForPlayer(_editor) {
  *   settings: import('./tools.js').ToolSettings,
  *   viewport?: import('js-draw').Mat33,
  *   rebuild: (viewport: import('js-draw').Mat33) => void,
- *   onempty: (empty: boolean) => void
+ *   onempty: (empty: boolean) => void,
+ *   onhidden: (hidden: boolean) => void
  * }} options `rebuild` is called, once, when the canvas has to be rebuilt from the hub's log: the caller
  * destroys this instance and creates a fresh one, which it is given this one's view to restore. `onempty` is told whether the
- * board holds nothing, once the canvas has caught up with the hub and after each change to it.
+ * board holds nothing, once the canvas has caught up with the hub and after each change to it; `onhidden`, whether fog hides all of it.
  */
-export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, rebuild, onempty }) {
+export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, viewport, rebuild, onempty, onhidden }) {
 	const _editor = new Editor(editorElement, {
 		wheelEventsEnabled: 'only-if-focused',
+		// A player's token is moved, not turned, sized or copied
+		keyboardShortcutOverrides: isHost ? {} : Object.fromEntries(PLAYER_HAS_NOT.map((id) => [id, []])),
 		iconProvider: new BoardIcons(),
 		localization: getLocalizationTable(['en'])
 	});
 
 	let destroyed = false;
-	const stopPictures = onPictureLoaded(() => void _editor.queueRerender());
-	// The look of a seat's name under its token: an element of the library's type and colour tokens (Editor.css), never shown.
-	const labelLook = document.createElement('span');
-	labelLook.className = 'portal-token-label';
-	labelLook.hidden = true;
-	editorElement.appendChild(labelLook);
-	const stopLabels = drawTokenLabelsAs(labelLook);
 	const stopInk = keepInkReadable(_editor, () => [...chrome, ...sceneComponents(_editor, chrome)].filter((comp) => comp instanceof ImageComponent).map((comp) => comp.getBBox()));
 	/** Counts every command that enters or leaves the undo history, so "is this still the latest?" is a comparison. */
 	let operations = 0;
@@ -112,6 +116,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const listeners = [];
 	/** Components that exist only on this client: the optional backdrop. Never synced or saved. @type {Set<import('js-draw').AbstractComponent>} */
 	const chrome = new Set();
+	/** What is on the board. */
+	const contents = () => canvasComponents(_editor, chrome);
 	/** @type {TokenController | null} */
 	let tokens = null;
 	/** Changes of this editor whose answer has not been dealt with yet (a refused one is put right after it arrives). */
@@ -129,8 +135,18 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			autoresize: true
 		})
 	);
-	const grid = addGridOverlay(_editor);
-	const fogLayer = addFogOverlay(_editor, { translucent: isHost });
+	const grid = addGridOverlay(_editor, () => mapOf(contents()));
+	const fogLayer = addFogOverlay(_editor, { translucent: isHost, own: () => tokens?.getToken() });
+	const stopPictures = onPictureLoaded(() => {
+		_editor.queueRerender();
+		fogLayer.update();
+	});
+	// The look of a seat's name under its token: an element of the library's type and colour tokens (Editor.css), never shown.
+	const labelLook = document.createElement('span');
+	labelLook.className = 'portal-token-label';
+	labelLook.hidden = true;
+	editorElement.appendChild(labelLook);
+	const stopLabels = drawTokenLabelsAs(labelLook);
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
@@ -328,6 +344,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	// --- Tools
 
 	tokens = isHost ? null : new TokenController(_editor);
+	const hostTokens = isHost ? new HostTokens(_editor) : null;
+	tableSelections(_editor, { contents, handles: isHost });
+	if (isHost) keepTokensOnTop(_editor);
 
 	if (!isHost) {
 		restrictToolsForPlayer(_editor);
@@ -335,7 +354,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// The hub asks for this seat's token on the scene (M16): placed once the canvas has caught up and there is something to stand on
 		placeWanted = () => {
 			if (destroyed || !get(tokenWanted) || !get(canvasCurrent)) return;
-			const shown = canvasComponents(_editor, chrome);
+			const shown = contents();
 			if (!shown.length) return;
 			tokenWanted.set(false);
 			tokens?.placeOnScene(Rect2.union(...shown.map((comp) => comp.getBBox())));
@@ -513,16 +532,40 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// js-draw comes with three pens: the table has one, set in its options
 		_editor.toolController.removeAndDestroyTools(_editor.toolController.getMatchingTools(PenTool).slice(1));
 	}
-	const controls = createBoardControls(_editor, { settings, fogTool, fogLayer, contents: () => canvasComponents(_editor, chrome) });
-	// A player has no tools to choose from: their token moves where they drag it, and a drag anywhere else moves their view. The
-	// host's selection tool picks up what it presses, but for the scene's lowest picture, the map: that is taken by its edge
+	const controls = createBoardControls(_editor, { settings, fogTool, fogLayer, contents, hostTokens });
+	// What the host pastes: a picture is one of the table's own, as it is everywhere else
+	if (isHost) _editor.addAndCenterComponents = (components) => controls.put(components.map((comp) => (comp instanceof ImageComponent ? new SafeImageComponent(comp.image) : comp)));
+	// A player has no tools to choose from: their token moves where they drag it, and a drag anywhere else moves their view. No key
+	// takes the token off the board. The host's selection tool picks up what it presses, but for the map
 	const pan = _editor.toolController.getPrimaryTools().find((tool) => tool instanceof PanZoomTool);
-	const thingsOfHost = () => {
-		const [lowest] = sceneComponents(_editor, chrome);
-		return canvasComponents(_editor, chrome).filter((comp) => comp !== lowest || !(comp instanceof ImageComponent));
-	};
-	const tokenOfPlayer = () => [tokens?.getToken()].filter((token) => !!token);
-	_editor.toolController.addTool(new PickTool(_editor, isHost ? { things: thingsOfHost } : { things: tokenOfPlayer, otherwise: pan }), { addToFront: true });
+	/** @param {string} name - js-draw's own @param {import('js-draw').KeyPressEvent | import('js-draw').KeyUpEvent} event */
+	const pressed = (name, event) => _editor.shortcuts.matchesShortcut(`jsdraw.tools.${name}`, event);
+	const map = () => mapOf(contents());
+	_editor.toolController.addTool(
+		new PickTool(
+			_editor,
+			isHost
+				? {
+						map,
+						things: () => contents().filter((comp) => comp.isSelectable()),
+						// js-draw's own come as the key is let go
+						released: (event) => {
+							if (pressed('SelectionTool.duplicateSelection', event)) controls.duplicateSelection();
+							else if (pressed('SelectionTool.sendToBack', event)) controls.sendSelectionToBack();
+							else return false;
+							return true;
+						}
+					}
+				: {
+						map,
+						things: () => [tokens?.getToken()].filter((token) => !!token),
+						keeps: (event) =>
+							['Delete', 'Backspace'].includes(event.key) || (pressed('undo', event) && _editor.history.undoStackSize <= (tokens?.placedAt ?? 0)),
+						otherwise: pan
+					}
+		),
+		{ addToFront: true }
+	);
 
 	// A seat's view opens on what the board holds once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
@@ -531,17 +574,23 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			remove: canvasCurrent.subscribe((current) => {
 				if (!current || opened || destroyed) return;
 				opened = true;
-				controls.bringIntoView();
+				controls.fit();
 			})
 		});
 	}
+	const lookForFog = () => onhidden(allHidden(get(fog), controls.contentsBox() ?? _editor.viewport.visibleRect));
+	listeners.push({ remove: fog.subscribe(lookForFog) });
 	let bare = false;
 	/** @param {boolean} [byOthers] */
 	const boardChanged = (byOthers = false) => {
 		if (destroyed || !get(canvasCurrent)) return;
-		const nothing = !canvasComponents(_editor, chrome).length;
-		// The first thing somebody puts on an empty board comes into view, whatever part of it this seat was looking at
-		if (byOthers && bare && !nothing) controls.bringIntoView();
+		controls.map.changed();
+		grid.update();
+		fogLayer.update();
+		lookForFog();
+		const nothing = !contents().length;
+		// The first thing somebody puts on an empty board comes into view, where this seat does not see all of it already
+		if (byOthers && bare && !nothing && !_editor.viewport.visibleRect.containsRect(/** @type {Rect2} */ (controls.contentsBox()))) controls.fit();
 		bare = nothing;
 		onempty(!backgroundImageUrl && nothing);
 		placeWanted();
@@ -588,6 +637,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	return {
 		controls,
 		tokens,
+		hostTokens,
 		/** Download the scene on the table as a file. */
 		saveScene: () => saveScene(_editor, chrome),
 		/** The colour the host gave the board; null when it has the page's. */

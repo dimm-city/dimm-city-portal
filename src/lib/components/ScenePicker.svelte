@@ -12,10 +12,10 @@
 	import { toast } from './toast.js';
 
 	/**
-	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openScene: () => void }}
-	 *   `board`: the scene on the table; `openScene`: open a scene file
+	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openScene: () => void, onmap: () => void }}
+	 *   `board`: the scene on the table; `openScene`: open a scene file; `onmap`: open the map's options
 	 */
-	let { board, openScene } = $props();
+	let { board, openScene, onmap } = $props();
 
 	let open = $state(false);
 	let busy = $state(false);
@@ -151,6 +151,7 @@
 			{#if !$playStopped}<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>{/if}
 			<div class="this">
 				{#if !$playStopped}
+					<button type="button" data-dc-focus onclick={() => (close(), onmap())}><SpriteIcon name="grid-3x3" />Map and squares</button>
 					<label data-dc-focus="within">
 						<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
 						Background colour

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '../helpers/fixtures.js';
 import {
+	barButton,
 	chooseEntry,
 	createSession,
 	drag,
@@ -256,17 +257,29 @@ test('a leaver\'s name with markup is shown as text in the toast, and the toast 
 	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
 });
 
-test('a player with no token image of their own gets the core\'s neutral token (M3)', async ({ participant, app }) => {
+test('a player with no token image of their own gets a plain one with their initial, and one they choose can be taken off again (M3)', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
-	const asked = [];
-	ari.on('request', (r) => asked.push(new URL(r.url()).pathname));
 	await joinWithoutToken(ari, app.url, id, 'Ari');
-	await placeToken(ari);
-	expect(asked).toContain('/assets/token.svg');
-	expect(asked.filter((p) => p.includes('missing-image'))).toEqual([]);
+	await barButton(ari, 'Player token').click();
+	const shown = ari.getByRole('img', { name: 'Your token' });
+	const plain = await shown.getAttribute('src');
+	expect(plain).toMatch(/^data:image\/png/);
+	await expect(ari.getByRole('button', { name: 'Remove the picture' })).toHaveCount(0);
+	const [chooser] = await Promise.all([ari.waitForEvent('filechooser'), ari.getByRole('button', { name: 'Choose a picture' }).click()]);
+	await chooser.setFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from(PNG.split(',')[1], 'base64') });
 	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).toBeTruthy();
+	await expectSameCanvas([host, ari], 1);
+	const first = (await tokenInfo(ari)).tokenComponentId;
+
+	await barButton(ari, 'Player token').click();
+	await expect(shown).not.toHaveAttribute('src', plain);
+	await ari.getByRole('button', { name: 'Remove the picture' }).click();
+	await expect.poll(async () => (await tokenInfo(ari)).tokenComponentId).not.toBe(first);
+	await expectSameCanvas([host, ari], 1);
+	await barButton(ari, 'Player token').click();
+	await expect(shown).toHaveAttribute('src', plain);
 });
 
 test('two players who place their tokens get a free spot each, and the menu then finds the token already there', async ({ participant, app }) => {

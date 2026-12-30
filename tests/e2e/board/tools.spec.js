@@ -85,21 +85,21 @@ test('the pen draws in the colour, width and shape its options say, and every co
 	}
 });
 
-test('the host picks up a picture and a text by pressing anywhere on them, and drags them; the map under them stays', async ({ participant, app }) => {
+test('the host picks up a picture and a text by pressing anywhere on them, and drags them; a picture under them stays', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinWithoutToken(ari, app.url, id, 'Ari');
-	const map = await addPicture(host, '#446688');
+	const floor = await addPicture(host, '#446688');
 	const crate = await addPicture(host, '#aa6633');
-	const [mapWas, was] = [await at(host, map), await at(host, crate)];
+	const [floorWas, was] = [await at(host, floor), await at(host, crate)];
 	// Nothing in hand: a press on the bare board lets go of what is selected
 	await chooseTool(host, 'Pan');
 	await chooseTool(host, 'Select');
 	const [x, y] = await middleOf(host, crate);
 	await drag(host, [[x, y], [x + 160, y + 130]]);
 	await expect.poll(async () => (await at(host, crate)).x).toBeGreaterThan(was.x + 20);
-	expect(await at(host, map)).toEqual(mapWas);
+	expect(await at(host, floor)).toEqual(floorWas);
 	await expect.poll(async () => await at(ari, crate)).toEqual(await at(host, crate));
 
 	await chooseTool(host, 'Text');
@@ -113,11 +113,6 @@ test('the host picks up a picture and a text by pressing anywhere on them, and d
 	await drag(host, [[tx, ty], [tx + 90, ty - 60]]);
 	await expect.poll(async () => (await at(host, text.id)).x).toBeGreaterThan(text.x + 10);
 
-	// The map is not picked up by a press on it: a drag there draws a frame round what it goes over
-	const [mx, my] = await middleOf(host, map);
-	await host.mouse.click(60, 700);
-	await drag(host, [[mx - 40, my - 30], [mx + 30, my + 20]]);
-	expect(await at(host, map)).toEqual(mapWas);
 	await expectSameCanvas([host, ari], 3);
 });
 

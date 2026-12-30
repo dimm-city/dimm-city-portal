@@ -142,7 +142,8 @@
  */
 
 /**
- * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[] }} Effect
+ * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[], moves?: boolean }} Effect - `moves`: a player's
+ *   transform that only moves, neither turning nor sizing
  */
 
 /**

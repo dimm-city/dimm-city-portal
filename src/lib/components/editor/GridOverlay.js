@@ -1,29 +1,32 @@
-import { EditorEventType, Viewport } from 'js-draw';
+import { EditorEventType, Rect2, Vec2, Viewport } from 'js-draw';
 
-/** Size of a grid cell in canvas units (the same as js-draw's own grid). */
+/** Size of a grid cell in canvas units (the same as js-draw's own grid) on a board with no map, and its line. */
 const CELL = Viewport.getGridSize(2);
 const LINE = 'rgba(135, 135, 135, 0.14)';
+/** A map's squares, on whatever picture. */
+const MAP_LINE = 'rgba(135, 135, 135, 0.65)';
 
 /** Below this many screen pixels per cell the grid is hidden: it would only wash the canvas grey. */
 const MIN_CELL_PX = 5;
 
 /**
- * The grid is local chrome, drawn as a pointer-transparent layer over the canvas that follows the
+ * The grid: a map's squares, where the host has them drawn, and on a board with no map a faint one all over it. It is local chrome, drawn as a pointer-transparent layer over the canvas that follows the
  * viewport. It is not a component of the image, so it is never selected, erased, synced or saved, it
  * takes no part in js-draw's z-index bookkeeping, and it is above everything on every client, whoever
  * drew what is under it.
  *
- * The grid is drawn in canvas units inside a layer that carries the viewport's own canvas-to-screen
- * matrix as a CSS transform, so it follows translation, zoom and rotation exactly like the drawing does.
+ * The grid is drawn in canvas units (a map's in the map's own) inside a layer that carries the canvas-to-screen matrix as a CSS
+ * transform, so it follows translation, zoom and rotation exactly like the drawing does.
  * @param {import('js-draw').Editor} editor
- * @returns {{ remove: () => void }}
+ * @param {() => import('./SafeImageComponent.js').SafeImageComponent | null} getMap - the scene's map
+ * @returns {{ update: () => void, remove: () => void }} `update`: the map may have changed
  */
-export function addGridOverlay(editor) {
+export function addGridOverlay(editor, getMap) {
 	const canvas = /** @type {HTMLElement | null} */ (
 		editor.getRootElement().querySelector('canvas.dryInkCanvas')
 	);
 	const area = canvas?.parentElement;
-	if (!canvas || !area) return { remove() {} };
+	if (!canvas || !area) return { update() {}, remove() {} };
 
 	// The clip box sits exactly over the canvas; the grid layer inside it is in canvas coordinates.
 	const clip = document.createElement('div');
@@ -36,33 +39,38 @@ export function addGridOverlay(editor) {
 	area.appendChild(clip);
 
 	const update = () => {
-		const viewport = editor.viewport;
-		const scale = viewport.getScaleFactor();
+		const { viewport } = editor;
+		const map = getMap();
+		const across = map?.map?.lines ? map.map.across : null;
+		// What the grid covers, in the units it is drawn in, and how they come to the screen
+		const box = map ? new Rect2(0, 0, map.image.image.width, map.image.image.height) : viewport.visibleRect;
+		const matrix = map ? viewport.transform.rightMul(map.image.transform) : viewport.transform;
+		const cell = map ? (across ? box.w / across : 0) : CELL;
+		const scale = matrix.transformVec3(Vec2.unitX).magnitude();
 		clip.style.left = canvas.offsetLeft + 'px';
 		clip.style.top = canvas.offsetTop + 'px';
 		clip.style.width = canvas.clientWidth + 'px';
 		clip.style.height = canvas.clientHeight + 'px';
-		if (!(CELL * scale >= MIN_CELL_PX)) {
+		if (!(cell * scale >= MIN_CELL_PX)) {
 			clip.style.display = 'none';
 			return;
 		}
 		clip.style.display = '';
-		// Cover everything visible (the visible rect is the bounding box of the possibly rotated screen).
-		const visible = viewport.visibleRect;
-		const m = viewport.transform.toArray(); // row-major 3x3: screen = M * canvas
+		const m = matrix.toArray(); // row-major 3x3: screen = M * canvas
 		const line = 1 / scale; // about one screen pixel
-		// The layer's own origin is the visible rect's corner, so fold that corner into the translation.
-		const tx = m[2] + m[0] * visible.x + m[1] * visible.y;
-		const ty = m[5] + m[3] * visible.x + m[4] * visible.y;
+		const colour = map ? MAP_LINE : LINE;
+		// The layer's own origin is the box's corner, so fold that corner into the translation.
+		const tx = m[2] + m[0] * box.x + m[1] * box.y;
+		const ty = m[5] + m[3] * box.x + m[4] * box.y;
 		Object.assign(layer.style, {
 			left: '0px',
 			top: '0px',
-			width: visible.w + 'px',
-			height: visible.h + 'px',
+			width: box.w + 'px',
+			height: box.h + 'px',
 			transform: `matrix(${m[0]}, ${m[3]}, ${m[1]}, ${m[4]}, ${tx}, ${ty})`,
-			backgroundImage: `linear-gradient(to right, ${LINE} ${line}px, transparent ${line}px), linear-gradient(to bottom, ${LINE} ${line}px, transparent ${line}px)`,
-			backgroundSize: `${CELL}px ${CELL}px`,
-			backgroundPosition: `${-visible.x}px ${-visible.y}px`
+			backgroundImage: `linear-gradient(to right, ${colour} ${line}px, transparent ${line}px), linear-gradient(to bottom, ${colour} ${line}px, transparent ${line}px)`,
+			backgroundSize: `${cell}px ${cell}px`,
+			backgroundPosition: `${-box.x}px ${-box.y}px`
 		});
 	};
 	update();
@@ -74,6 +82,7 @@ export function addGridOverlay(editor) {
 	const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
 	observer?.observe(canvas);
 	return {
+		update,
 		remove() {
 			observer?.disconnect();
 			listeners.forEach((listener) => listener.remove());

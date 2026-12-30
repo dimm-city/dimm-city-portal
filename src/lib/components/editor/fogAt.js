@@ -17,3 +17,18 @@ export function hiddenAt(ops, x, y) {
 	const last = ops.findLast((op) => op.op === 'cover' || distanceTo(op.points, x, y) <= op.width / 2);
 	return !!last && last.op !== 'erase';
 }
+
+/** How many places along each side of a box are looked at. */
+const PLACES = 12;
+
+/**
+ * Whether fog hides all of a box: no place the host revealed shows, nor any of a grid of places all over it.
+ * @param {Record<string, any>[]} ops @param {{ x: number, y: number, w: number, h: number }} box
+ */
+export function allHidden(ops, { x, y, w, h }) {
+	if (!ops.length) return false;
+	const inside = (/** @type {[number, number]} */ [px, py]) => px >= x && px <= x + w && py >= y && py <= y + h;
+	const revealed = ops.filter((op) => op.op === 'erase').flatMap((op) => op.points.filter(inside));
+	const grid = Array.from({ length: PLACES ** 2 }, (_, i) => [x + ((i % PLACES) + 0.5) * (w / PLACES), y + (Math.floor(i / PLACES) + 0.5) * (h / PLACES)]);
+	return [...grid, ...revealed].every(([px, py]) => hiddenAt(ops, px, py));
+}

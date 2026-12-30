@@ -1,37 +1,66 @@
 <script>
 	// The options of the tool in hand, one row under the bar: each is one press. Nothing stands here for a tool that has none.
 	import { changeFog, editor, player, playStopped } from '../PortalStore.js';
+	import { attach } from '../attach.js';
 	import { ask } from '../confirm.js';
 	import BarButton from './BarButton.svelte';
+	import { MAX_ACROSS } from './SafeImageComponent.js';
 	import { COLOURS, ERASER_WIDTHS, FOG_WIDTHS, PEN_WIDTHS, SHAPES, TEXT_SIZES } from './tools.js';
 
 	/**
 	 * @type {{
-	 *   settings: import('./tools.js').ToolSettings, controls: import('./tools.js').BoardControls,
-	 *   tokens: import('./tokens.js').TokenController | null, tokenOpen: boolean, ontoken: () => void
-	 * }} `tokens`: a player's own token; `tokenOpen`: its options are asked for; `ontoken`: they are done with
+	 *   settings: import('./tools.js').ToolSettings, board: ReturnType<typeof import('./Editor.js').createPortalEditor>,
+	 *   addMap: () => void, strip: '' | 'token' | 'map'
+	 * }} `strip`: a token's or the map's options are asked for, in place of the tool's
 	 */
-	let { settings, controls, tokens, tokenOpen, ontoken } = $props();
+	let { settings, board, addMap, strip = $bindable() } = $props();
 
+	const { controls, tokens, hostTokens } = $derived(board);
 	const { tool, pen, eraser, text, fog } = $derived(settings);
-	const selection = $derived(controls.selection);
+	const { selection, map } = $derived(controls);
+	const { squares } = $derived(map);
 	const preview = $derived(tokens?.preview);
+	const chosen = $derived(tokens?.chosen);
+	const picture = $derived(hostTokens?.picture);
 	let explained = $state(false);
 
 	async function clearFog() {
 		if (await ask({ title: 'Clear the fog?', message: 'The whole board is shown to everyone.', yes: 'Clear fog' })) changeFog('fogClear');
 	}
-	// The token is selected then, and its keys (arrows, Delete) are the board's
-	async function placeToken() {
-		ontoken();
-		await tokens?.placeOrSelect();
+	/** The token is selected once it is there, and its keys (the arrows) are the board's. @param {() => Promise<unknown> | undefined} change */
+	async function withToken(change) {
+		if ((await change()) === false) return;
+		strip = '';
 		$editor?.focus();
 	}
-	async function chooseToken() {
-		if (!(await tokens?.chooseImage())) return;
-		ontoken();
-		$editor?.focus();
+
+	// What is picked up on the board has its own options, whatever row was open
+	$effect(() => {
+		if ($selection.count) strip = '';
+	});
+
+	/** The name of the host's next token. */
+	let name = $state('');
+	/** @param {SubmitEvent} event */
+	async function addToken(event) {
+		event.preventDefault();
+		await withToken(async () => hostTokens?.add(name));
+		if (!strip) name = '';
 	}
+	/** @param {Event & { currentTarget: HTMLInputElement }} event */
+	function rename({ currentTarget }) {
+		const typed = currentTarget.value.trim();
+		if (typed && typed !== $selection.token) controls.renameToken(typed);
+		else currentTarget.value = $selection.token ?? '';
+	}
+	/** @param {Event & { currentTarget: HTMLInputElement }} event */
+	function setAcross({ currentTarget }) {
+		const typed = currentTarget.value.trim() === '' ? null : Number(currentTarget.value);
+		if (typed === null || (typed >= 1 && typed <= MAX_ACROSS)) map.set({ across: typed });
+		else currentTarget.value = String($squares?.across ?? '');
+	}
+	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
+	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 </script>
 
 {#snippet colours(/** @type {string | null} */ now, /** @type {(value: string) => void} */ onpick)}
@@ -61,12 +90,41 @@
 
 {#if $playStopped}
 	<!-- Nothing can be drawn or placed -->
-{:else if tokenOpen && tokens}
+{:else if strip === 'token' && tokens}
 	<div class="options token" role="group" aria-label="Player token">
 		<img src={$preview} alt="Your token" />
 		<!-- One token to a player: once it is on the board the button finds it there -->
-		{@render words($player?.tokenComponentId ? 'Select my token' : 'Place my token', placeToken)}
-		{@render words('Choose a picture', chooseToken)}
+		{@render words($player?.tokenComponentId ? 'Select my token' : 'Place my token', () => withToken(() => tokens.placeOrSelect()))}
+		{@render words($chosen ? 'Change the picture' : 'Choose a picture', () => withToken(() => tokens.chooseImage()))}
+		{#if $chosen}{@render words('Remove the picture', () => withToken(() => tokens.removeImage()))}{/if}
+	</div>
+{:else if strip === 'token' && hostTokens}
+	<form class="options" aria-label="New token" onsubmit={addToken}>
+		{#if $picture}<img src={$picture} alt="The new token" />{/if}
+		<label class="field">Name <input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></label>
+		<div class="group">
+			{@render words($picture ? 'Change the picture' : 'Choose a picture', () => hostTokens.choosePicture())}
+			{#if $picture}{@render words('Remove the picture', () => ($picture = ''))}{/if}
+		</div>
+		<button type="submit" class="words do" data-dc-focus>Add token</button>
+	</form>
+{:else if strip === 'map'}
+	<div class="options closable" role="group" aria-label="Map">
+		{#if $squares}
+			<label class="field">
+				Squares across
+				<input type="number" min="1" max={MAX_ACROSS} step="any" value={$squares.across ?? ''} onchange={setAcross} onkeydown={leaveOnEnter} />
+			</label>
+			<div class="group">
+				{#if $squares.across}{@render words('Draw the squares', () => map.set({ lines: !$squares.lines }), $squares.lines)}{/if}
+				{@render words('Move or resize', () => (map.take(), (strip = '')))}
+				{@render words('Replace', addMap)}
+				{@render words('Remove', map.remove)}
+			</div>
+		{:else}
+			{@render words('Add a map', addMap)}
+		{/if}
+		<span class="close"><BarButton name="Close" icon="x-lg" onclick={() => (strip = '')} /></span>
 	</div>
 {:else if $tool === 'pen'}
 	<div class="options" role="group" aria-label="Pen">
@@ -105,12 +163,21 @@
 	</div>
 {:else if $tool === 'select' && tokens === null && $selection.count}
 	<div class="options" role="group" aria-label="Selection">
-		{#if $selection.colour}{@render colours($selection.colour, controls.colourSelection)}{/if}
-		<div class="group">
-			<BarButton name="Duplicate" icon="copy" onclick={controls.duplicateSelection} />
-			<BarButton name="Send to back" icon="layer-backward" onclick={controls.sendSelectionToBack} />
-			<BarButton name="Delete" icon="trash3" onclick={controls.deleteSelection} />
-		</div>
+		{#if $selection.map}
+			{@render words('Done', controls.clearSelection)}
+		{:else}
+			{#if $selection.colour}{@render colours($selection.colour, controls.colourSelection)}{/if}
+			{#if $selection.token !== null}
+				<label class="field">Name <input type="text" maxlength="60" autocomplete="off" value={$selection.token} onchange={rename} onkeydown={leaveOnEnter} /></label>
+			{/if}
+			<div class="group">
+				<BarButton name="Duplicate" icon="copy" onclick={controls.duplicateSelection} />
+				<BarButton name="Bring to front" icon="layer-forward" onclick={controls.bringSelectionToFront} />
+				<BarButton name="Send to back" icon="layer-backward" onclick={controls.sendSelectionToBack} />
+				<BarButton name="Delete" icon="trash3" onclick={controls.deleteSelection} />
+			</div>
+			{#if $selection.picture && !$squares}{@render words('Use as the map', controls.makeMap)}{/if}
+		{/if}
 	</div>
 {/if}
 
@@ -151,6 +218,8 @@
 	.words {
 		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
 		position: relative;
+		display: grid;
+		place-items: center;
 		min-block-size: var(--bar-button);
 		padding-inline: var(--dc-space-sm);
 		color: var(--dc-text-body);
@@ -165,6 +234,46 @@
 			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
 			color: var(--dc-text-strong);
 		}
+	}
+	/* The cross stays in the corner, however many rows there are */
+	.closable {
+		position: relative;
+		padding-inline-end: calc(var(--bar-button) + var(--dc-space-sm));
+	}
+	@container portal (max-width: 37.5em) {
+		.closable {
+			padding-inline-end: 0;
+		}
+		.closable .group {
+			flex-basis: 100%;
+		}
+	}
+	.close {
+		position: absolute;
+		inset: var(--dc-space-xs) var(--dc-space-xs) auto auto;
+	}
+	/* What the row is for */
+	.words.do {
+		color: var(--dc-accent);
+		font-weight: bold;
+	}
+	.field {
+		display: flex;
+		align-items: center;
+		gap: var(--dc-space-sm);
+		padding-inline-start: var(--dc-space-sm);
+	}
+	.field input {
+		inline-size: 10rem;
+		block-size: calc(var(--bar-button) - 0.25rem);
+		padding-inline: var(--dc-space-sm);
+		border: var(--dc-hairline-width) solid var(--dc-border-strong);
+		background: var(--dc-surface-page);
+		color: var(--dc-text-strong);
+		font: inherit;
+	}
+	.field input[type='number'] {
+		inline-size: 5rem;
 	}
 	.swatch {
 		width: 1.25rem;

@@ -19,7 +19,6 @@
 		connectPortal,
 		diceOpen,
 		disconnectPortal,
-		fog,
 		hostPageLink,
 		inSession,
 		isHost,
@@ -122,23 +121,25 @@
 	{:else}
 		<!-- The bar and the board. What stands between the seat and the board is said on it, whatever panel is open -->
 		<Editor backgroundImageUrl={config.backgroundImageUrl}>
-			<!-- Standing while the connection is out: a toast that faded left no sign of it -->
-			{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting…</Notice>{/if}
-			{#if $playStopped}
-				{@const table = hostPageLink()}
-				<Notice tone="warning" role="status">
-					{$sittingEnded ? 'The session has ended.' : 'The session is paused.'}
-					{#if $isHost && $managed}
-						The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.
-					{:else if $isHost && !$sittingEnded}
-						<QuietLink type="button" {...click(resumeSession)}>Resume</QuietLink>
-					{:else if table}
-						<a href={table}>Start the next one</a>
-					{/if}
-				</Notice>
-			{/if}
-			<!-- A player whose whole board the host has covered is told why it is blank -->
-			{#if !$isHost && $fog.at(-1)?.op === 'cover'}<Notice role="status">The host has hidden the map.</Notice>{/if}
+			{#snippet children(/** @type {boolean} */ hidden)}
+				<!-- Standing while the connection is out: a toast that faded left no sign of it -->
+				{#if $connectionStatus === 'offline'}<Notice tone="warning" role="status">You are offline. Reconnecting…</Notice>{/if}
+				{#if $playStopped}
+					{@const table = hostPageLink()}
+					<Notice tone="warning" role="status">
+						{$sittingEnded ? 'The session has ended.' : 'The session is paused.'}
+						{#if $isHost && $managed}
+							The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.
+						{:else if $isHost && !$sittingEnded}
+							<QuietLink type="button" {...click(resumeSession)}>Resume</QuietLink>
+						{:else if table}
+							<a href={table}>Start the next one</a>
+						{/if}
+					</Notice>
+				{/if}
+				<!-- A player whose whole board the host has covered is told why it is blank -->
+				{#if !$isHost && hidden}<Notice role="status">The host has hidden the map.</Notice>{/if}
+			{/snippet}
 		</Editor>
 		<fieldset disabled={$playStopped}><DiceTray onroll={rolled} /></fieldset>
 		<!-- Before the panels: the next Tab stop after a tab is its panel -->

@@ -1,5 +1,6 @@
-import { EditorEventType } from 'js-draw';
+import { CanvasRenderer, EditorEventType } from 'js-draw';
 import { fog } from '../PortalStore.js';
+import { hiddenAt } from './fogAt.js';
 
 const COLOR = '#000';
 /** What the host sees: the fog over the map, with the map showing through. */
@@ -26,16 +27,19 @@ const SETTLE_MS = 150;
  * it (so no edge of the view is ever left without fog) or scaled too far, and, exactly, when the view has
  * been still for a moment. A new operation is drawn onto the cache alone; an undo, a clear or a new list
  * draws it again. Strokes still being drawn or sent are drawn straight onto the layer, on top.
+ *
+ * A player's own token is drawn once more over the fog that hides it: they always see where they stand.
  * @param {import('js-draw').Editor} editor
- * @param {{ translucent: boolean }} options
- * @returns {{ remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
+ * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined }} options `own`: this player's token
+ * @returns {{ update: () => void, remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
+ *   `update`: the player's token may have moved
  */
-export function addFogOverlay(editor, { translucent }) {
+export function addFogOverlay(editor, { translucent, own }) {
 	const canvas = /** @type {HTMLElement | null} */ (
 		editor.getRootElement().querySelector('canvas.dryInkCanvas')
 	);
 	const area = canvas?.parentElement;
-	if (!canvas || !area) return { remove() {}, setHidden() {}, setPending() {} };
+	if (!canvas || !area) return { update() {}, remove() {}, setHidden() {}, setPending() {} };
 
 	const layer = document.createElement('canvas');
 	layer.className = 'dc-fog-overlay';
@@ -174,6 +178,13 @@ export function addFogOverlay(editor, { translucent }) {
 		}
 		prepare(ctx, new DOMMatrix().scale(dpr).multiply(view));
 		for (const op of pending) paintOp(ctx, op);
+		const token = own();
+		const at = token?.getBBox().center;
+		if (!token || !at || !hiddenAt(ops, at.x, at.y)) return;
+		// As js-draw draws on its own canvas: in the screen's units
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.globalCompositeOperation = 'source-over';
+		token.render(new CanvasRenderer(ctx, editor.viewport));
 	}
 
 	function schedule() {
@@ -216,6 +227,7 @@ export function addFogOverlay(editor, { translucent }) {
 	});
 	observer?.observe(canvas);
 	return {
+		update: schedule,
 		remove() {
 			removed = true;
 			clearTimeout(settleTimer);

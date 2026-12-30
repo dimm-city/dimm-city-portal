@@ -61,22 +61,11 @@
     opacity: 1;
 }
 
-.portal-container :is(.selection-tool-content, .selection-tool-selection-menu > button) {
+.portal-container .selection-tool-content {
     border: 1px solid var(--dc-accent);
     background: var(--dc-surface-page);
     color: var(--dc-text-strong);
     opacity: 1;
-}
-
-.portal-container .selection-tool-selection-menu > button {
-    border-radius: 0;
-}
-
-/*Context Menu*/
-:where(.portal-container) div.editor-container .editor-popup-menu-option:hover,
-:where(.portal-container) .editor-popup-menu-option:focus-visible {
-    background-color: var(--background-color-2);
-    color: var(--dc-accent);
 }
 
 /* A seat's name under its token is drawn on the board in these (SafeImageComponent.js): the library's name type, its body

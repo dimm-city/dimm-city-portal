@@ -14,12 +14,7 @@ function icon(name) {
 	return svg;
 }
 
-/** The icons js-draw draws itself: a selection's handles and the menu they open. */
+/** The icons js-draw draws itself: a selection's handle. */
 export class BoardIcons extends IconProvider {
 	makeRotateIcon = () => icon('arrow-clockwise');
-	makeOverflowIcon = () => icon('three-dots');
-	makeCopyIcon = () => icon('clipboard');
-	makePasteIcon = () => icon('clipboard-plus');
-	makeDuplicateSelectionIcon = () => icon('copy');
-	makeDeleteSelectionIcon = () => icon('trash3');
 }

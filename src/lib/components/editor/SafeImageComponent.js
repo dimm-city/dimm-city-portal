@@ -27,14 +27,31 @@ export function onPictureLoaded(again) {
 	};
 }
 
-/** Marks an image component as a player's token (tokens.js). It travels in the image's label, which every client keeps; such an
- * image keeps a band under its picture for its seat's name. */
+/** Marks a picture as a token (tokens.js), a player's or one the host put there. It travels in the picture's label, which every client
+ * keeps, with the token's name; such a picture keeps a band under it for that. */
 export const TOKEN_LABEL_PREFIX = 'Token: ';
-/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is half as
- * wide again as the picture, centred under it, so a name fits before it is cut and the token's box stays near its picture. */
-const LABEL_BAND = 0.32;
-const LABEL_WIDTH = 1.5;
-const LABEL_SIZE = 0.72;
+/** @param {any} comp @returns {string} */
+const labelOf = (comp) => (comp instanceof SafeImageComponent && comp.image.label) || '';
+/** @param {import('js-draw').AbstractComponent} comp @returns {comp is SafeImageComponent} */
+export const isToken = (comp) => labelOf(comp).startsWith(TOKEN_LABEL_PREFIX);
+/**
+ * What a picture that is its scene's map says of it: how many squares it is across, null when that was not said, and whether the board
+ * draws their lines (a map often has its own). It is part of the picture, so it is shared, undone, saved and moved with it.
+ * @typedef {{ across: number | null, lines: boolean }} MapSquares
+ */
+export const MAX_ACROSS = 500;
+/** @param {any} map @returns {MapSquares | null} */
+const mapSquares = (map) => {
+	if (map === null || typeof map !== 'object') return null;
+	return { across: map.across >= 1 && map.across <= MAX_ACROSS ? Number(map.across) : null, lines: map.lines === true };
+};
+/** @param {any} comp @returns {comp is SafeImageComponent & { map: MapSquares }} */
+export const isMap = (comp) => comp instanceof SafeImageComponent && comp.map !== null;
+/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is wider than the
+ * picture, centred under it, so a name fits before it is cut and the token's box stays near its picture. */
+const LABEL_BAND = 0.4;
+const LABEL_WIDTH = 1.6;
+const LABEL_SIZE = 0.8;
 /** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
 let labelLook = null;
 /**
@@ -60,11 +77,11 @@ function bandOf(image) {
 	return new Rect2((width * (1 - LABEL_WIDTH)) / 2, height, width * LABEL_WIDTH, Math.max(width, height) * LABEL_BAND);
 }
 
-/** The name of the seat whose token `id` is, by the roster; '' when it is no seat's. @param {string} id */
-function seatNameOf(id) {
-	const seat = [get(host), ...get(players)].find((p) => p?.tokenComponentId === id);
-	return typeof seat?.name === 'string' ? seat.name : '';
-}
+/** The seat whose token `id` is, by the roster. @param {string} id */
+export const seatOfToken = (id) => [get(host), ...get(players)].find((p) => p?.tokenComponentId === id);
+
+/** A token's name: its seat's as it is now, else the one it was given. @param {SafeImageComponent} token @returns {string} */
+export const tokenName = (token) => seatOfToken(token.getId())?.name ?? labelOf(token).slice(TOKEN_LABEL_PREFIX.length);
 
 /** `name` cut with an ellipsis to fit `width` in `style`. @param {string} name @param {number} width @param {any} style */
 function fitted(name, width, style) {
@@ -96,6 +113,23 @@ function show(file, image) {
  * registered for `image-component` and every deserialized image uses it.
  */
 export class SafeImageComponent extends ImageComponent {
+	/** The scene's map lies fast, so that nobody drags, erases or selects it by accident, but while the host moves it. */
+	loose = false;
+
+	/** @param {ConstructorParameters<typeof ImageComponent>[0]} image @param {MapSquares | null} [map] - set: it is its scene's map */
+	constructor(image, map = null) {
+		super(image);
+		this.map = map;
+	}
+
+	isSelectable() {
+		return this.loose || this.map === null;
+	}
+
+	serializeToJSON() {
+		return { ...super.serializeToJSON(), ...(this.map ? { map: this.map } : {}) };
+	}
+
 	/**
 	 * Same as js-draw's, except that an image that has finished loading but has no pixels (undecodable)
 	 * is not drawn. Checking first matters: a throw from `drawImage` would also leave the canvas's
@@ -121,10 +155,10 @@ export class SafeImageComponent extends ImageComponent {
 		this.#drawLabel(canvas);
 	}
 
-	/** A seat's token has its seat's name under it, part of the token: it moves and scales with it. @param {any} canvas */
+	/** A token has its name under it, part of the token: it moves and scales with it. @param {any} canvas */
 	#drawLabel(canvas) {
 		const band = bandOf(this.image);
-		const name = band && labelLook ? seatNameOf(this.getId()) : '';
+		const name = band && labelLook ? tokenName(this) : '';
 		if (!band || !name || !labelLook) return;
 		const look = getComputedStyle(labelLook);
 		const style = {
@@ -160,6 +194,7 @@ export class SafeImageComponent extends ImageComponent {
 		if (band) this.contentBBox = this.contentBBox.union(band.transformedBoundingBox(this.image.transform));
 	}
 
+	/** A copy of the map is a picture on it: a scene has one map. */
 	createClone() {
 		return new SafeImageComponent({ ...this.image });
 	}
@@ -167,9 +202,10 @@ export class SafeImageComponent extends ImageComponent {
 
 AbstractComponent.registerComponent('image-component', (/** @type {any} */ data) => {
 	const file = typeof data?.src === 'string' ? FILE_SRC.exec(data.src)?.[1] : undefined;
-	if (!file) return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image); // a table from before pictures were files
+	const map = mapSquares(data?.map);
+	if (!file) return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image, map); // a table from before pictures were files
 	const image = ImageComponent.deserializeFromJSON({ ...data, src: BLANK }).image;
-	const component = new SafeImageComponent({ ...image, base64Url: data.src });
+	const component = new SafeImageComponent({ ...image, base64Url: data.src }, map);
 	// The picture is read as this seat: a file it may not read is never drawn.
 	image.image.onload = () => {
 		/** @type {any} */ (component).recomputeBBox();

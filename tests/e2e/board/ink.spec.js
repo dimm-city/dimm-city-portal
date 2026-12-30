@@ -117,6 +117,7 @@ test('ink on a picture is the same on a light and on a dark board: the picture u
 	// A page is not sent its own commands: the host's has the picture after a reload
 	await dark.reload();
 	await expectSameCanvas([dark, light], 1);
+	for (const page of [dark, light]) await page.getByRole('button', { name: 'Fit to window' }).click();
 	await inkOf(dark, '#ffffff');
 	await drawStroke(dark, [from, to]);
 	await expectSameCanvas([dark, light], 2);

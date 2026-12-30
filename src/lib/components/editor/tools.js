@@ -22,7 +22,12 @@ import {
 	uniteCommands
 } from 'js-draw';
 import { get, writable } from 'svelte/store';
+import { ownZ } from '../PortalStore.js';
 import { showError } from '../StoreUtils.js';
+import { raised, toBack, toFront, tokensOf } from './layers.js';
+import { createMapControls } from './map.js';
+import { isMap, isToken, seatOfToken, tokenName } from './SafeImageComponent.js';
+import { NO_PICTURE, select as selectThings } from './tokens.js';
 
 /** Ink for lines and text. A board shows each in a shade that can be read on it (ink.js). */
 export const COLOURS = [
@@ -55,6 +60,12 @@ export const TEXT_SIZES = sizes(20, 36, 64);
 export const FOG_WIDTHS = sizes(40, 100, 250);
 /** One press of Zoom in. */
 const ZOOM = 1.25;
+/** The longer side of a scene's first map on the board, whatever the window it was put there from. */
+const MAP_SIDE = 1600;
+/** How much of the view a picture takes up as it is put on an empty board and on one that is not, and how far from its own a copy stands, in pixels on the screen. */
+const ALONE = 2 / 3;
+const AMONG = 1 / 3;
+const BESIDE = 24;
 /** How much of the window the board's contents fill when they are fitted to it, and how large they are drawn for that at most. */
 const FILLED = 0.9;
 const LARGEST = 2;
@@ -78,10 +89,12 @@ export const createToolSettings = (isHost) => ({
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, fogLayer: { setHidden: (hidden: boolean) => void }, contents: () => import('js-draw').AbstractComponent[] }} deps
- *   `contents`: what is on the board
+ * @param {{
+ *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, fogLayer: { setHidden: (hidden: boolean) => void },
+ *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null
+ * }} deps `contents`: what is on the board
  */
-export function createBoardControls(editor, { settings, fogTool, fogLayer, contents }) {
+export function createBoardControls(editor, { settings, fogTool, fogLayer, contents, hostTokens }) {
 	const controller = editor.toolController;
 	/** The first tool of a kind among those that take turns. @template T @param {new (...args: any[]) => T} kind */
 	const primary = (kind) => /** @type {T | undefined} */ (/** @type {unknown} */ (controller.getPrimaryTools().find((tool) => tool instanceof kind)));
@@ -92,15 +105,54 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 	/** @type {Record<ToolName, import('js-draw').BaseTool | null | undefined>} */
 	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool };
 
-	/** What is selected: how many things, and their colour when it can be changed. */
-	const selection = writable({ count: 0, colour: /** @type {string | null} */ (null) });
+	/**
+	 * What is selected: how many things, their colour when it can be changed, the name of one token of the host's, whether it is one
+	 * picture that could be the map, and whether it is the map, taken up to be moved.
+	 */
+	const selection = writable({ count: 0, colour: /** @type {string | null} */ (null), token: /** @type {string | null} */ (null), picture: false, map: false });
 	const canUndo = writable(false);
+	const canRedo = writable(false);
+
+	/** A box in the middle of the view. @param {Rect2} box @param {number} [side] - its longer side there; as a picture's, unless given */
+	const centred = (box, side) => {
+		const { visibleRect } = editor.viewport;
+		const scale = side ? side / Math.max(box.width, box.height) : (contents().length ? AMONG : ALONE) * Math.min(visibleRect.width / box.width, visibleRect.height / box.height);
+		return Mat33.translation(visibleRect.center.minus(box.center)).rightMul(Mat33.scaling2D(scale, box.center));
+	};
+	/** A picture file as something to put on the board; null when it is none, which is said. @param {File} file */
+	async function read(file) {
+		const image = new Image();
+		image.src = await new Promise((resolve, reject) => {
+			const reader = new FileReader();
+			reader.onload = () => resolve(String(reader.result));
+			reader.onerror = () => reject(reader.error);
+			reader.readAsDataURL(file);
+		});
+		// Said to people who can't see it
+		image.alt = file.name.replace(/\.[^.]+$/, '');
+		try {
+			await image.decode();
+		} catch {
+			showError(NO_PICTURE);
+			return null;
+		}
+		return ImageComponent.fromImage(image, Mat33.identity);
+	}
+	const map = createMapControls(editor, { contents, read, centred: (box) => centred(box, contents().length ? undefined : MAP_SIDE) });
 
 	const selected = () => select?.getSelectedObjects() ?? [];
 	const tellSelection = () => {
 		const all = selected();
 		const inks = all.filter(isRestylableComponent);
-		selection.set({ count: all.length, colour: all.length && inks.length === all.length ? (inks[0].getStyle().color?.toHexString().slice(0, 7) ?? null) : null });
+		const [first] = all.length === 1 ? all : [];
+		map.selected(all);
+		selection.set({
+			count: all.length,
+			colour: all.length && inks.length === all.length ? (inks[0].getStyle().color?.toHexString().slice(0, 7) ?? null) : null,
+			token: first && isToken(first) && !seatOfToken(first.getId()) ? tokenName(first) : null,
+			picture: first instanceof ImageComponent && !isToken(first) && !isMap(first),
+			map: !!first && isMap(first)
+		});
 	};
 
 	tools[get(settings.tool)]?.setEnabled(true);
@@ -111,7 +163,10 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 			if (name) settings.tool.set(name);
 		}).remove,
 		editor.notifier.on(EditorEventType.SelectionUpdated, tellSelection).remove,
-		editor.notifier.on(EditorEventType.UndoRedoStackUpdated, (/** @type {any} */ event) => canUndo.set(event.undoStackSize > 0)).remove,
+		editor.notifier.on(EditorEventType.UndoRedoStackUpdated, (/** @type {any} */ event) => {
+			canUndo.set(event.undoStackSize > 0);
+			canRedo.set(event.redoStackSize > 0);
+		}).remove,
 		settings.pen.subscribe(({ colour, width, shape }) => {
 			pen?.setColor(Color4.fromHex(colour));
 			pen?.setThickness(width);
@@ -139,19 +194,27 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 		editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(scale, center)));
 	}
 
+	/** Things in the middle of the view, over all but the tokens, and selected. @param {import('js-draw').AbstractComponent[]} things */
+	async function put(things) {
+		const at = centred(Rect2.union(...things.map((thing) => thing.getBBox())));
+		const commands = things.flatMap((thing) => [editor.image.addElement(thing), thing.transformBy(at)]);
+		await editor.dispatch(uniteCommands([...commands, ...raised(tokensOf(contents()))]));
+		selectThings(editor, things);
+	}
+
 	return {
 		selection,
+		map,
+		put,
+		contentsBox,
 		canUndo,
+		canRedo,
 		/** @param {ToolName} name */
 		choose: (name) => tools[name]?.setEnabled(true),
 		undo: () => void editor.history.undo(),
+		redo: () => void editor.history.redo(),
 		zoomIn: () => zoom(ZOOM),
 		zoomOut: () => zoom(1 / ZOOM),
-		/** The board's contents come into view; where they are already, the view stays as it is. */
-		bringIntoView() {
-			const box = contentsBox();
-			if (box) editor.dispatchNoAnnounce(editor.viewport.zoomTo(box, false));
-		},
 		/** The board's contents fill the window, centred and upright. Only this seat's view moves (M27). */
 		fit() {
 			const box = contentsBox();
@@ -164,21 +227,9 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 		},
 		/** Put a picture in the middle of the view, selected, ready to be moved and sized. @param {File} file */
 		async addPicture(file) {
-			const image = new Image();
-			image.src = await new Promise((resolve, reject) => {
-				const reader = new FileReader();
-				reader.onload = () => resolve(String(reader.result));
-				reader.onerror = () => reject(reader.error);
-				reader.readAsDataURL(file);
-			});
-			// Said to people who can't see it
-			image.alt = file.name.replace(/\.[^.]+$/, '');
-			try {
-				await image.decode();
-			} catch {
-				return void showError('That picture could not be used.');
-			}
-			await editor.addAndCenterComponents([await ImageComponent.fromImage(image, Mat33.identity)]);
+			const picture = await read(file);
+			if (!picture) return;
+			await put([picture]);
 			// The arrows and Delete are the picture's now
 			editor.focus();
 		},
@@ -188,14 +239,35 @@ export function createBoardControls(editor, { settings, fogTool, fogLayer, conte
 			if (inks.length) editor.dispatch(uniteCommands(inks.map((comp) => comp.updateStyle({ color: Color4.fromHex(colour) }))));
 			tellSelection();
 		},
+		/** Copies beside their own, selected. */
 		async duplicateSelection() {
-			const box = select?.getSelection();
-			if (box) editor.dispatch(await box.duplicateSelectedObjects());
+			const tokens = tokensOf(selected());
+			const others = selected().filter((thing) => !isToken(thing) && !isMap(thing));
+			const by = Mat33.translation(Vec2.of(BESIDE, BESIDE).times(editor.viewport.getSizeOfPixelOnCanvas()));
+			const copies = others.map((thing) => {
+				ownZ();
+				const copy = thing.clone();
+				return { copy, command: uniteCommands([editor.image.addElement(copy), copy.transformBy(by)]) };
+			});
+			const over = others.length ? raised(tokensOf(contents())) : [];
+			const made = [...copies, ...(hostTokens?.copies(tokens) ?? [])];
+			if (!made.length) return;
+			await editor.dispatch(uniteCommands([...copies.map((one) => one.command), ...over, ...made.slice(copies.length).map((one) => one.command)]));
+			selectThings(editor, made.map((one) => one.copy));
+			// The arrows are the copies' now
+			editor.focus();
 		},
-		sendSelectionToBack() {
-			const change = select?.getSelection()?.sendToBack();
-			if (change) editor.dispatch(change);
+		sendSelectionToBack: () => void editor.dispatch(uniteCommands(toBack(contents(), selected()))),
+		bringSelectionToFront: () => void editor.dispatch(uniteCommands(toFront(contents(), selected()))),
+		/** The one picture that is selected is the map from now on. */
+		makeMap() {
+			const [picture] = selected();
+			select?.clearSelection();
+			map.make(picture);
 		},
+		/** @param {string} name */
+		renameToken: (name) => hostTokens?.rename(/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (selected()[0]), name),
+		clearSelection: () => select?.clearSelection(),
 		deleteSelection() {
 			const all = selected();
 			select?.clearSelection();

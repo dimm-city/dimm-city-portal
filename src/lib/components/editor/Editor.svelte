@@ -15,7 +15,10 @@
 	import { pickFile } from '../pickFile.js';
 	import { createToolSettings } from './tools.js';
 
-	/** `children` stand on the board, under the bar: what the table says on it. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
+	/**
+	 * `children` stand on the board, under the bar: what the table says on it, told whether fog hides all of the board.
+	 * @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet<[boolean]> }}
+	 */
 	let { backgroundImageUrl, children } = $props();
 	/** @type {HTMLElement} */
 	let editorElement = $state();
@@ -26,8 +29,9 @@
 	let board = $state.raw(null);
 	/** The board holds nothing yet. */
 	let empty = $state(false);
-	/** A player's token has its options open. */
-	let tokenOpen = $state(false);
+	let hidden = $state(false);
+	/** The options that are open in place of the tool's: a token's, or the map's. @type {'' | 'token' | 'map'} */
+	let strip = $state('');
 	// The role is the seat's for as long as this stands
 	const hosting = get(isHost);
 	const settings = createToolSettings(!!hosting);
@@ -41,6 +45,7 @@
 	function start(viewport) {
 		board?.destroy();
 		empty = false;
+		strip = '';
 		shown = $sceneId;
 		board = createPortalEditor(editorElement, {
 			backgroundImageUrl,
@@ -48,6 +53,7 @@
 			settings,
 			viewport,
 			onempty: (nothing) => (empty = nothing),
+			onhidden: (all) => (hidden = all),
 			rebuild: start
 		});
 		markBoard();
@@ -58,6 +64,18 @@
 		const file = await pickFile('image/*');
 		if (file) board?.controls.addPicture(file);
 	}
+	/** The first map of an empty board fills the view, and its squares are asked for. */
+	async function addMap() {
+		const file = await pickFile('image/*');
+		const bare = empty;
+		if (!file || !(await board?.controls.map.put(file))) return;
+		if (bare) board?.controls.fit();
+		strip = 'map';
+	}
+	// A tool that is taken up has its own options
+	$effect(() => {
+		if ($tool) strip = '';
+	});
 
 	/** Open a scene file: on the board when nothing is on it, else in a new scene of its own. */
 	async function openScene() {
@@ -155,19 +173,19 @@
 </script>
 
 {#if board}
-	<BoardBar {settings} {board} {openScene} {addPicture} {tokenOpen} ontoken={() => (tokenOpen = !tokenOpen)} />
+	<BoardBar {settings} {board} {openScene} {addPicture} bind:strip />
 {/if}
 <div class="editor-container">
 	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard}>
-		{#if board}<ToolOptions {settings} controls={board.controls} tokens={board.tokens} {tokenOpen} ontoken={() => (tokenOpen = false)} />{/if}
-		<div class="notices">{@render children?.()}</div>
+		{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
+		<div class="notices">{@render children?.(hidden)}</div>
 	</div>
 	<!-- With something to draw with in hand the board is left clear -->
 	{#if empty && $isHost && !$playStopped && ($tool === 'select' || $tool === 'pan')}
 		<div class="empty">
 			<p>Nothing is on this scene yet.</p>
-			<Button {...click(addPicture)}>Add a map</Button>
+			<Button {...click(addMap)}>Add a map</Button>
 			<Button variant="outline" {...click(openScene)}>Open a scene file</Button>
 			{#if !$players.length}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
 		</div>

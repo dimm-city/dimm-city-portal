@@ -10,13 +10,14 @@
 	/**
 	 * @type {{
 	 *   settings: import('./tools.js').ToolSettings, board: ReturnType<typeof import('./Editor.js').createPortalEditor>,
-	 *   openScene: () => void, addPicture: () => void, tokenOpen: boolean, ontoken: () => void
-	 * }}
+	 *   openScene: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
+	 * }} `strip`: the options that are open in place of the tool's
 	 */
-	let { settings, board, openScene, addPicture, tokenOpen, ontoken } = $props();
+	let { settings, board, openScene, addPicture, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
-	const canUndo = $derived(controls.canUndo);
+	const { canUndo, canRedo } = $derived(controls);
+	const toggleToken = () => (strip = strip === 'token' ? '' : 'token');
 
 	/** The host's, in the order they come in use: move about, draw on the board, hide parts of it. @type {{ name: import('./tools.js').ToolName, label: string, icon: string }[]} */
 	const TOOLS = [
@@ -30,6 +31,7 @@
 
 	/** @param {MouseEvent} event @param {import('./tools.js').ToolName} name */
 	function choose(event, name) {
+		strip = '';
 		controls.choose(name);
 		// Chosen with the pointer, the tool's keys (arrows, Delete, the wheel) reach the board; the keyboard stays where it is
 		if (event.detail) $editor?.focus();
@@ -38,19 +40,21 @@
 
 <div class="bar" data-dc-focus-bar>
 	<div class="start">
-		{#if $isHost}<ScenePicker {board} {openScene} />{:else}<strong>{$sessionName}</strong>{/if}
+		{#if $isHost}<ScenePicker {board} {openScene} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
 		<div class="tools" role="toolbar" aria-label="Tools">
 			{#each TOOLS as { name, label, icon } (name)}
 				<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={(event) => choose(event, name)} />
 			{/each}
+			<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />
 			<BarButton name="Add a picture" icon="image" disabled={$playStopped} onclick={addPicture} />
 			<BarButton name="Undo" icon="arrow-counterclockwise" disabled={$playStopped || !$canUndo} onclick={controls.undo} />
+			<BarButton name="Redo" icon="arrow-clockwise" disabled={$playStopped || !$canRedo} onclick={controls.redo} />
 		</div>
 	{/if}
 	<div class="end">
-		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={tokenOpen} disabled={$playStopped} onclick={ontoken} />{/if}
+		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 		<div class="panels"><PanelTabs /></div>
 		<TableMenu {board} />
 	</div>
@@ -110,7 +114,7 @@
 		.panels {
 			display: none;
 		}
-		/* Eight tools in a row, on the narrowest phone and with large text too */
+		/* Ten tools in a row, on the narrowest phone and with large text too */
 		.tools {
 			gap: 0;
 			justify-content: space-between;
@@ -120,10 +124,10 @@
 				min-width: 0;
 			}
 			/* Their names too stay inside it */
-			> :global(:nth-child(-n + 4) > .name) {
+			> :global(:nth-child(-n + 5) > .name) {
 				justify-self: start;
 			}
-			> :global(:nth-child(n + 5) > .name) {
+			> :global(:nth-child(n + 6) > .name) {
 				justify-self: end;
 			}
 		}

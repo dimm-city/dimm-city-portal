@@ -1,0 +1,100 @@
+// What lies on what at a table: the map under everything, the tokens over everything, and in between the pictures, drawings and texts
+// in the order they came. js-draw knows only that order, and brings what is moved to the top of it: here a thing that is moved stays
+// where it is in it, and what is put on the board goes under the tokens.
+import { Mat33, SelectionTool, Viewport, uniteCommands } from 'js-draw';
+import { ownZ } from '../PortalStore.js';
+import { isMap, isToken } from './SafeImageComponent.js';
+import { toSquare } from './squares.js';
+
+/** @typedef {import('js-draw').AbstractComponent} Component */
+/** @typedef {import('./SafeImageComponent.js').SafeImageComponent} SafeImageComponent */
+
+/** @param {Component[]} contents - what is on the board */
+export const tokensOf = (contents) => /** @type {SafeImageComponent[]} */ (contents.filter(isToken));
+/** The scene's map; none on an empty board, or where it was put before a map was told from a picture. @param {Component[]} contents */
+export const mapOf = (contents) => /** @type {SafeImageComponent | undefined} */ (contents.find(isMap)) ?? null;
+
+/** Put things over all others, in the order they lie. @param {Component[]} things */
+export const raised = (things) =>
+	[...things]
+		.sort((a, b) => a.getZIndex() - b.getZIndex())
+		.map((thing) => {
+			ownZ();
+			return thing.transformBy(Mat33.identity);
+		});
+
+/** Commands that put `things` over all others but the tokens. @param {Component[]} contents @param {Component[]} things */
+export const toFront = (contents, things) => [...raised(things.filter((thing) => !isToken(thing))), ...raised(contents.filter((thing) => isToken(thing) && !things.includes(thing))), ...raised(things.filter(isToken))];
+
+/** Under everything on the board. @param {Component[]} contents */
+export const bottomOf = (contents) => Math.min(0, ...contents.map((thing) => Math.floor(thing.getZIndex()))) - 1;
+
+/** Commands that put `things` under all others but the map. @param {Component[]} contents @param {Component[]} things */
+export function toBack(contents, things) {
+	let z = bottomOf(contents);
+	const map = mapOf(contents);
+	const order = [...things].filter((thing) => thing !== map).sort((a, b) => b.getZIndex() - a.getZIndex());
+	return [...order, ...(map ? [map] : [])].map((thing) => thing.setZIndex(z--));
+}
+
+/** What is put on the board goes under the tokens it would cover, in the same step. @param {import('js-draw').Editor} editor */
+export function keepTokensOnTop(editor) {
+	const dispatch = editor.dispatch.bind(editor);
+	editor.dispatch = (command, addToHistory) => {
+		// js-draw's own command for a line, a shape or a text; what this table puts on the board sees to it itself
+		const added = /** @type {{ element?: Component }} */ (command).element;
+		const covered = added && !isToken(added) ? tokensOf(editor.image.getAllComponents()).filter((token) => token.getBBox().intersects(added.getBBox())) : [];
+		return dispatch(covered.length ? uniteCommands([/** @type {import('js-draw').SerializableCommand} */ (command), ...raised(covered)]) : command, addToHistory);
+	};
+}
+
+/**
+ * What a selection does at a table that js-draw's own does not: what is moved stays where it lies in the order, a press that moves
+ * nothing is no change, and a token that is put down fills whole squares of the map. A player's token is moved and nothing else: it
+ * has no handles. js-draw's menu is on none: the options under the bar are the selection's.
+ * @param {import('js-draw').Editor} editor @param {{ contents: () => Component[], handles: boolean }} options
+ */
+export function tableSelections(editor, { contents, handles }) {
+	/** @param {any} selection */
+	const settle = (selection) => {
+		const overAll = selection.getDeltaZIndexToMoveSelectionToTop.bind(selection);
+		selection.getDeltaZIndexToMoveSelectionToTop = () => {
+			const things = selection.getSelectedObjects();
+			// A token that is moved under a drawing made since goes over it
+			const under = things.every(isToken) && editor.image.getComponentsIntersecting(selection.region).some((comp) => !isToken(comp) && comp.getZIndex() > things[0].getZIndex());
+			return under ? overAll() : 0;
+		};
+		const finalize = selection.finalizeTransform.bind(selection);
+		selection.finalizeTransform = () => {
+			const things = selection.getSelectedObjects();
+			const moved = selection.getTransform();
+			if (moved.eq(Mat33.identity)) return;
+			if (selection.backgroundDragging && things.every(isToken)) {
+				const by = toSquare(mapOf(contents()), things[0].getPictureBBox().transformedBoundingBox(moved));
+				selection.setTransform(Mat33.translation(by).rightMul(moved), false);
+			}
+			return finalize();
+		};
+		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches('.selection-tool-selection-menu'));
+		for (const widget of selection.childwidgets) if (!kept.includes(widget)) widget.remove();
+		selection.childwidgets = kept;
+		if (handles) return;
+		// js-draw keeps room for handles: with none the frame is as large as what it is round
+		selection.getMinCanvasSize = () => 0;
+		selection.recomputeRegion();
+		selection.updateUI();
+	};
+	for (const tool of /** @type {any[]} */ (editor.toolController.getMatchingTools(SelectionTool))) {
+		const make = tool.makeSelectionBox.bind(tool);
+		tool.makeSelectionBox = (/** @type {Component[]} */ things) => {
+			make(things);
+			settle(tool.getSelection());
+		};
+		// What is selected comes into view where nothing of it is, and is never made larger or smaller
+		tool.zoomToSelection = () => {
+			const { visibleRect } = editor.viewport;
+			const box = tool.getSelection()?.region;
+			if (box && !visibleRect.intersects(box)) editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.translation(visibleRect.center.minus(box.center))));
+		};
+	}
+}
