@@ -6,7 +6,7 @@
 
 Welcome to the repository of our open-source project, **Dimm City Portal**. This platform is designed for enthusiasts and players of tabletop roleplaying games (TTRPGs), allowing them to create, manage, and play their TTRPG experiences directly in their web browser without the need for complicated setup, or yet another subscription.
 
-![Portal Creation Screenshot](docs/dc-portal-screenshot.png)
+![A table in play, as its host sees it: a map with tokens, and the chat beside it](docs/dc-portal-screenshot.png)
 
 Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 

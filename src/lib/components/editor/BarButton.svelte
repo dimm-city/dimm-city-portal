@@ -12,6 +12,8 @@
 	 * }}
 	 */
 	let { name, icon, swatch, pressed, expanded, disabled = false, unread = 0, tab, onclick, children } = $props();
+	/** Pressed, and the pointer or the focus is still there: its name has been read, and would cover what the press brought */
+	let used = $state(false);
 </script>
 
 <button
@@ -23,11 +25,16 @@
 	aria-expanded={expanded}
 	{disabled}
 	data-dc-focus
-	{onclick}
+	onclick={(event) => {
+		used = true;
+		onclick(event);
+	}}
+	onpointerleave={() => (used = false)}
+	onblur={(event) => (used &&= event.currentTarget.matches(':hover'))}
 >
 	{#if swatch}<span class="swatch" style:background={swatch}></span>{:else if children}{@render children()}{:else if icon}<SpriteIcon name={icon} />{/if}
 	{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
-	<span class="name" aria-hidden="true">{name}</span>
+	{#if !used}<span class="name" aria-hidden="true">{name}</span>{/if}
 </button>
 
 <style>

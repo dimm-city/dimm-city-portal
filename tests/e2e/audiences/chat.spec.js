@@ -286,8 +286,9 @@ for (const role of ['host', 'player']) {
 			await recordDiceButtons(page);
 			await page.getByRole('button', { name: '1d20', exact: true }).click();
 			if (width < 600) {
-				// On a phone the tray makes way for the dice, and the chat under it has the roll
+				// On a phone the tray, which took the chat's place, makes way for the dice; the chat has the roll
 				await expect(page.locator('.dice-tray')).toBeHidden();
+				await openChat(page);
 				await expect(log(page)).toContainText('rolled 1d20', { timeout: 45_000 });
 			} else await expect.poll(async () => (await diceButtonChanges(page)).some((c) => c.disabled)).toBe(true);
 
@@ -488,6 +489,8 @@ test('an address is a link, a message can be taken back, and its writer sees whe
 	await log(host).getByRole('button', { name: 'Delete message from Dana' }).click();
 	for (const page of [host, ari]) await expect(log(page).getByRole('listitem')).toHaveText([/^Ari joined the table\./]);
 
+	// Nothing can be typed until the question has faded out
+	await expect(ari.getByRole('dialog')).toBeHidden();
 	await textbox(ari).fill('x'.repeat(399));
 	await expect(textbox(ari)).not.toHaveAccessibleDescription(/left/);
 	await textbox(ari).fill('x'.repeat(499));

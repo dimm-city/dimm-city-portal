@@ -965,7 +965,7 @@ joined by an invite link too), closes the table (section 4); in the next sitting
 and rolled at the table, oldest first, as this caller may see it, by the one rule the socket feed follows: a seat gets the public messages
 and rolls and the private ones it is in (as sender or recipient); the operator and a site, who hold no seat, the public ones. A private
 message or roll is never served outside its audience. Each event is `{ id, at, type: 'chat'|'roll'|'note', seat, name, data }` (a message's
-`data` is `{ text, to? }`, a note's (4.9) the same, with `sheet: true` for one about a character, a roll's its fields without the seat, name, time and dice theme); `id` is its time in milliseconds, unique
+`data` is `{ text, to? }`, a note's (4.9) the same, with `sheet: true` for one about a character, a roll's its fields without the seat, name and time); `id` is its time in milliseconds, unique
 at the table (4.9), so the numbers tell a reader nothing about what it was not sent; `after` (a whole number, default 0) gives those
 after it. The feed is what the table holds: the last 100 messages and 50 rolls a seat would be sent on joining (4.10). A seat's reads
 share its `reads` rate limit. The record's operations stay the record's (operator and site); the feed does not serve them.
@@ -1306,7 +1306,7 @@ Code: `src/lib/server/accounts/`.
 ### 5.2 Session state
 
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
-  `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
+  `player` object. Local profile fields (`token`, `characters`) must survive joining.
 - Every element a page adds has a whole-number z-index in that page's own class (z = `zSlot` mod `zSlots`): after each command it
   reads or makes, the page moves js-draw's counter up to the next number of its class. So two pages that add elements at the same
   moment never give them one z-index, and every page, a late joiner's and a snapshot's included, stacks them in the same order.
@@ -1577,7 +1577,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   must give a working canvas and bar without a page reload.
 - **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is 64em wide or more: the scene, the host's tools, and at the end, for a player,
   Point and measure and Player token, then the dice, the panels and the Table menu. A player has the table's name in the scene's place. Icons alone, each with its
-  name as a tooltip on hover and on keyboard focus and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
+  name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
 - **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, the one in hand filled with the accent; Add a token, Add a picture, Undo and
   Redo do their work at once. The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
   colour, the eraser's width, the text's size and colour, the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
@@ -1635,7 +1635,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. Tokens stay above everything else on the board.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
   picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
-  keeps a band under its picture, twice its width, in its box), so it moves, scales and is selected with it. It is drawn with
+  keeps a band under its picture, two and a half times its width, in its box), so it moves, scales and is selected with it. It is drawn with
   js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
   ellipsis to the band's width. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what

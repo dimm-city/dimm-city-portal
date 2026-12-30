@@ -66,6 +66,17 @@ test('a button shows its name under itself on hover and on keyboard focus, and o
 	await expect(eraser).toHaveAttribute('aria-pressed', 'true');
 	await expect(eraser).toBeFocused();
 	await expect(host.getByRole('toolbar').locator('[aria-pressed="true"]')).toHaveCount(1);
+	// Once pressed it goes, so that it does not cover what the press brought, until the pointer comes back
+	const token = barButton(host, 'Add a token');
+	const label = token.getByText('Add a token', { exact: true });
+	await token.click();
+	await host.getByRole('form', { name: 'New token' }).getByLabel('Name').fill('Goblin');
+	await host.keyboard.press('Enter');
+	await expect(host.getByRole('group', { name: 'Selection', exact: true })).toBeVisible();
+	await expect(label).toBeHidden();
+	await host.mouse.move(300, 500);
+	await token.hover();
+	await expect(label).toBeVisible();
 });
 
 test('a panel opens beside the board, one at a time, and takes the keyboard; Escape and its button close it', async ({ participant, app }) => {
