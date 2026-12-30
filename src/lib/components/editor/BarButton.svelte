@@ -1,17 +1,17 @@
 <script>
 	// A button of the table's bar, or of the options under it: an icon alone, its name on hover, on keyboard focus and to a screen
 	// reader. `pressed`: the tool in hand, or a choice that is made. `expanded`: what it opens is open. `tab`: the panel it opens.
-	// `swatch`: a colour in place of the icon. `key`: the key that does the same, told with the name.
+	// `swatch`: a colour in place of the icon. `key`: the key that does the same, and `also` what else does, told with the name.
 	import SpriteIcon from '../SpriteIcon.svelte';
 	import UnreadCount from '../UnreadCount.svelte';
 
 	/**
 	 * @type {{
-	 *   name: string, icon?: string, swatch?: string, pressed?: boolean, expanded?: boolean, disabled?: boolean, unread?: number, tab?: string, key?: string,
+	 *   name: string, icon?: string, swatch?: string, pressed?: boolean, expanded?: boolean, disabled?: boolean, unread?: number, tab?: string, key?: string, also?: string,
 	 *   onclick: (event: MouseEvent) => void, children?: import('svelte').Snippet
 	 * }}
 	 */
-	let { name, icon, swatch, pressed, expanded, disabled = false, unread = 0, tab, key, onclick, children } = $props();
+	let { name, icon, swatch, pressed, expanded, disabled = false, unread = 0, tab, key, also, onclick, children } = $props();
 	/** Pressed, and the pointer or the focus is still there: its name has been read, and would cover what the press brought */
 	let used = $state(false);
 </script>
@@ -35,7 +35,7 @@
 >
 	{#if swatch}<span class="swatch" style:background={swatch}></span>{:else if children}{@render children()}{:else if icon}<SpriteIcon name={icon} />{/if}
 	{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
-	{#if !used}<span class="name tip" aria-hidden="true">{name}{#if key}<kbd>{key}</kbd>{/if}</span>{/if}
+	{#if !used}<span class="name tip" aria-hidden="true">{name}{#if key}<kbd>{key}</kbd>{/if}{#if also}<kbd>{also}</kbd>{/if}</span>{/if}
 </button>
 
 <style>

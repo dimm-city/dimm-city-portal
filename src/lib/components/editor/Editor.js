@@ -46,7 +46,7 @@ import { SafeImageComponent, drawTokenLabelsAs, isToken, onPictureLoaded } from 
 import { addedImages } from '../pictureFit.js';
 import { addGrid } from './Grid.js';
 import { addFogOverlay } from './FogOverlay.js';
-import { allHidden, hiddenAt } from './fogAt.js';
+import { allHidden, hiddenAt, shownOf } from './fogAt.js';
 import { FogTool } from './FogTool.js';
 import { PickTool } from './PickTool.js';
 import { BoxTool } from './BoxTool.js';
@@ -112,7 +112,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		// A player's token is moved, not turned, sized or copied
 		keyboardShortcutOverrides: isHost ? {} : Object.fromEntries(PLAYER_HAS_NOT.map((id) => [id, []])),
 		iconProvider: new BoardIcons(),
-		localization: getLocalizationTable(['en'])
+		localization: { ...getLocalizationTable(['en']), enterTextToInsert: 'Text' }
 	});
 
 	// js-draw's helpers that say what is on the board, in words and by sound, know nothing of the fog and would tell a player what it hides
@@ -375,7 +375,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		const [thing, ...more] = _editor.toolController.getMatchingTools(SelectionTool).flatMap((tool) => tool.getSelectedObjects());
 		return thing && !more.length && isToken(thing) ? thing : null;
 	};
-	const view = createView(_editor, { contents, held: () => /** @type {SafeImageComponent | null} */ (isHost ? inHand() : tokens?.getToken() ?? null), over, fitted });
+	/** The part of the board that fog leaves a player to see. @param {Rect2} all */
+	function partShown(all) {
+		const part = shownOf(get(fog), all);
+		return part === all ? all : Rect2.of(part);
+	}
+	const view = createView(_editor, { contents, seen: isHost ? undefined : partShown, held: () => /** @type {SafeImageComponent | null} */ (isHost ? inHand() : tokens?.getToken() ?? null), over, fitted });
 	tokens = isHost ? null : new TokenController(_editor, view);
 	const hostTokens = isHost ? new HostTokens(_editor, view) : null;
 	tableSelections(_editor, { contents, handles: isHost });
@@ -617,7 +622,11 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const fogChanged = () => {
 		lookForFog();
 		fogged.clear();
-		if (!isHost) _editor.queueRerender();
+		if (isHost) return;
+		_editor.queueRerender();
+		// A board that is seen whole is so with what was revealed just now, but not under a hand that moves something on it
+		const token = tokens?.getToken();
+		if (view.isFitted() && !(token && !_editor.image.findParent(token))) view.refit();
 	};
 	listeners.push({ remove: fog.subscribe(fogChanged) });
 	let bare = false;

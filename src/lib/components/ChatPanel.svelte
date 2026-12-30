@@ -106,6 +106,12 @@
 		if (last?.by !== $player?.id && !atEnd()) return void (missed ||= came);
 		tick().then(toEnd);
 	});
+	// It stays in view as the box under it grows with what is written in it, or with why that was refused
+	$effect.pre(() => {
+		text;
+		refused;
+		if (atEnd()) tick().then(toEnd);
+	});
 	// Scrolling back to the end reads them
 	$effect(() => list?.parentElement && on(list.parentElement, 'scroll', () => (missed &&= !atEnd()), { passive: true }));
 
@@ -140,7 +146,10 @@
 		const answer = await sendChat(sent, to);
 		if (answer.ok) return;
 		text = text ? `${text} ${sent}` : sent;
-		refused = answer.error ?? '';
+		const why = answer.error ?? '';
+		refused = why;
+		// Until it may be sent
+		if (answer.retryAfterMs) setTimeout(() => (refused = refused === why ? '' : refused), answer.retryAfterMs);
 	}
 </script>
 

@@ -294,7 +294,7 @@
 }
 /* A menu opens under its button, over it only where it does not fit there: the library takes the side with more room, and covers what the
    menu is about. Half the window is always on one side: what is higher than that scrolls */
-.portal-container .dcg-menu__list {
+.portal-container .dcg-menu__list[class] {
     position-try-order: normal;
     max-block-size: max(100% - 2 * var(--dc-space-xs), 50dvh - var(--dc-target-min));
 }
@@ -314,6 +314,11 @@
 .portal-container fieldset:disabled :is(.dc-button, .dcg-quiet-link, .named-menu) {
     opacity: 0.45;
     pointer-events: none;
+}
+
+/* An address is read letter by letter: the face pulls the two slashes in it into one */
+.portal-container :is(.dc-field__control, .address)[class] {
+    font-kerning: none;
 }
 
 /* js-draw's own inputs (its text tool); the Portal's form fields are the library's Field */

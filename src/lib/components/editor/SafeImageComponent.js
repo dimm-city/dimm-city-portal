@@ -1,5 +1,5 @@
 import { AbstractComponent, Color4, EditorEventType, ImageComponent, Mat33, Path, Rect2, SVGRenderer, SelectionTool, TextComponent, Vec2, pathToRenderable } from 'js-draw';
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { host, pictureAccess, pictureUrl, player, players } from '../PortalStore.js';
 import { drawSquares } from './Grid.js';
 import { drawAsGiven } from './ink.js';
@@ -11,6 +11,8 @@ const FILE_SRC = /^file:([A-Za-z0-9_-]{1,128})$/;
 let redraw = () => {};
 /** The pictures of the editor in use that the hub did not send, by file: asked for again when what the seat may read may have changed. @type {Map<string, Set<HTMLImageElement>>} */
 const unread = new Map();
+/** How many pictures the hub was asked for and has not sent yet. */
+export const picturesComing = writable(0);
 pictureAccess.subscribe(() => {
 	for (const [file, images] of unread) {
 		unread.delete(file);
@@ -239,15 +241,18 @@ function fitted(name, width) {
 
 /** Read a file as this seat and draw it in the image; a file the hub does not send waits for `pictureAccess`. @param {string} file @param {HTMLImageElement} image */
 function show(file, image) {
-	pictureUrl(file).then(
-		(url) => {
-			image.src = url;
-		},
-		() => {
-			const waiting = unread.get(file) ?? new Set();
-			unread.set(file, waiting.add(image));
-		}
-	);
+	picturesComing.update((n) => n + 1);
+	pictureUrl(file)
+		.then(
+			(url) => {
+				image.src = url;
+			},
+			() => {
+				const waiting = unread.get(file) ?? new Set();
+				unread.set(file, waiting.add(image));
+			}
+		)
+		.finally(() => picturesComing.update((n) => n - 1));
 }
 
 /**

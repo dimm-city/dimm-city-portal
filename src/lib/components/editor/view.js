@@ -35,16 +35,23 @@ function clearOf(room, box) {
 
 /**
  * @param {import('js-draw').Editor} editor
- * @param {{ contents: () => import('js-draw').AbstractComponent[], held: () => SafeImageComponent | null, over: () => { top: number, lines: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
- *   what is on the board; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
+ * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
+ *   what is on the board; `seen`: the part of what that takes up which fog leaves this seat to see; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
  *   them, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
-export function createView(editor, { contents, held, over, fitted = false }) {
+export function createView(editor, { contents, seen = (all) => all, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
 	const contentsBox = () => {
 		const shown = contents();
 		return shown.length ? Rect2.union(...shown.map((comp) => comp.getBBox())) : null;
 	};
+	/** What of it this seat is to see: all that fog leaves, with the token they play. */
+	function seenBox() {
+		const all = contentsBox();
+		const part = all && seen(all);
+		const token = held();
+		return part && part !== all && token ? part.union(token.getPictureBBox()) : part;
+	}
 	/** The window but for what stands over it. */
 	function free() {
 		const { x, y } = editor.viewport.getScreenRectSize();
@@ -78,7 +85,7 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 		return rooms.map(laid).sort((a, b) => b.scale - a.scale)[0] ?? best;
 	}
 	function fit() {
-		const box = contentsBox();
+		const box = seenBox();
 		if (!box) return;
 		const { scale, at } = whole(box);
 		show(scale, box.center, at);
@@ -86,7 +93,7 @@ export function createView(editor, { contents, held, over, fitted = false }) {
 	}
 	/** Room was given or taken over the board: one that is seen whole stays so, and the token in hand does not stay under a notice or the dice tray. */
 	function refit() {
-		const box = contentsBox();
+		const box = seenBox();
 		if (!box) return;
 		const now = editor.viewport.getScaleFactor();
 		const token = held();

@@ -32,6 +32,12 @@
 		align-items: center;
 		justify-content: end;
 	}
+	/* On a phone they stand under each other, the main one, the last, first */
+	@media (max-width: 30rem) {
+		.do {
+			flex-wrap: wrap-reverse;
+		}
+	}
 	p {
 		margin-block-start: var(--dc-space-xs);
 		color: var(--dc-text-muted);

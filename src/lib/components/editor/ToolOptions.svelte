@@ -95,9 +95,9 @@
 	async function setBorder() {
 		if ($squares?.part) return map.mark(null);
 		await controls.markSquares();
-		// The tool that is taken up after it has closed the row. Whoever gave it up is back at the map as well, unless they took another
+		// The tool that is taken up after it has closed the row. Whoever gave it up is back at the map as well, unless they took up something else
 		await tick();
-		if ($tool === 'select') strip = 'map';
+		if ($tool === 'select' && !strip) strip = 'map';
 	}
 	// The host sees the squares while they are being set: as many as are typed, or the box round them
 	$effect(() => controls.previewSquares($tool === 'box' || strip === 'map' ? (counted ?? { across: $squares?.across ?? null }) : null));

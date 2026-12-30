@@ -77,10 +77,11 @@
 					<h3>Step 2 of 2: allow the address</h3>
 					<p>Tailscale asks whether this computer may have a public address. Allow it there. This page goes on by itself.</p>
 				{:else}
-					<h3>Getting your address…</h3>
 					{#if $sharing?.url}
-						<p><strong class="address">{$sharing.url}</strong> is yours. A new address can take a few minutes until it works everywhere.</p>
+						<h3>Your address is almost ready…</h3>
+						<p><strong class="address">{$sharing.url}</strong> is yours. It can take a few minutes until it works everywhere.</p>
 					{:else}
+						<h3>Getting your address…</h3>
 						<p>This takes a few seconds.</p>
 					{/if}
 				{/if}

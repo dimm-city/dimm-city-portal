@@ -734,6 +734,8 @@ function returnToForm(id, message, keepInvite = false, bad = message !== '') {
 	// One reason: the hub's, when it said why the seat ended
 	tellForm(message && endReason ? endReason : message, bad);
 	endReason = '';
+	// The form says which table it is for
+	if (keepInvite && id) askTableName(id);
 }
 
 /** @param {DC.PortalState & Record<string, any>} data */
@@ -1187,14 +1189,14 @@ export const deleteMessage = (id) => changeItem('chatDelete', { id });
  * the text to send again. Never rejects.
  * @param {string} text
  * @param {string} [to] the one seat it is for besides the sender; for everyone without it
- * @returns {Promise<{ ok: boolean, error?: string }>}
+ * @returns {Promise<{ ok: boolean, error?: string, retryAfterMs?: number }>} `retryAfterMs`: from when it may be sent
  */
 export async function sendChat(text, to = '') {
 	if (!socket) return { ok: false, error: NOT_DONE };
 	// The same text sent again, after no answer, is the same message: the hub answers it once.
 	if (text !== chatPending.text || to !== chatPending.to) chatPending = { text, to, op: randomId() };
 	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text, op: chatPending.op, ...(to ? { to: [to] } : {}) }).catch(() => null);
-	if (answer?.ok !== true) return { ok: false, error: answer?.error ?? 'No answer from the Portal. Send it again.' };
+	if (answer?.ok !== true) return { ok: false, error: answer?.error ?? 'No answer from the Portal. Send it again.', retryAfterMs: answer?.retryAfterMs };
 	chatPending = { text: null, to: '', op: '' };
 	return { ok: true };
 }

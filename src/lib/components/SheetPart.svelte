@@ -78,6 +78,9 @@
 		margin-inline-start: calc(-1 * var(--dc-space-sm));
 		color: var(--dc-text-strong);
 		text-align: start;
+		&:last-child {
+			margin-inline-end: calc(-1 * var(--dc-space-sm));
+		}
 	}
 	.name > :global(svg) {
 		flex: none;

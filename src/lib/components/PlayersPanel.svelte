@@ -5,7 +5,7 @@
 	import { get } from 'svelte/store';
 	import { Button, Switch } from '@dimm-city/ui';
 	import { Menu } from '@dimm-city/ui/game';
-	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, players, removedPeople, removeSeat, ruleSet, tableLocked, targets } from './PortalStore.js';
+	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, player, players, removedPeople, removeSeat, ruleSet, tableLocked, targets } from './PortalStore.js';
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
 	import { danger } from './DangerMark.svelte';
@@ -97,7 +97,7 @@
 		<li>{@render person($host?.id ?? '', $host?.name ?? '', $host?.connected === false ? 'Host, not connected' : 'Host')}</li>
 		{#each $players as p (p.id)}
 			<li>
-				{@render person(p.id, p.name, p.connected ? '' : 'Not connected')}
+				{@render person(p.id, p.name, p.id === $player?.id ? 'You' : p.connected ? '' : 'Not connected')}
 				{#if $isHost}<Menu label={p.name} items={actions(p)} />{/if}
 			</li>
 		{/each}

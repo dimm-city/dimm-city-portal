@@ -188,6 +188,13 @@
 			--dcg-fieldrow-min: 12rem;
 		}
 	}
+	/* What is wrong stands next to the field, before its hint, as in every other form */
+	form :global(.dc-field__error[class][id]) {
+		grid-row: 3;
+	}
+	form :global(.dc-field__hint[class][id]) {
+		grid-row: 4;
+	}
 	.invited {
 		padding-block: var(--dc-space-md);
 		text-align: center;

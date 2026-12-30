@@ -117,7 +117,7 @@ export const rangeOf = ({ min, max }) => (min !== undefined && max !== undefined
 /**
  * What a form sends for its action `chosen` (an index of `form.actions`), from what was typed or chosen (by input name): the
  * command `{ action, input, ref? }`, or `{ errors }`, the words for each input the Portal can tell is wrong. An empty input is
- * not sent; a whole number is sent as a number; `input` moves an input to another path for this action and `fixed` adds values.
+ * not sent, and is wrong where it is `required`; a whole number is sent as a number; `input` moves an input to another path for this action and `fixed` adds values.
  * @param {any} form @param {number} chosen @param {Record<string, string>} typed
  * @param {Record<string, { value: string, ref?: Record<string, unknown> }[]>} options by input name, from `optionsOf`
  * @returns {{ action: string, input: Record<string, any>, ref?: Record<string, unknown> } | { errors: Record<string, string> }}
@@ -139,7 +139,10 @@ export function commandOf(form, chosen, typed, options = {}) {
 			else put(input, act.input?.[i.name] ?? i.name, found.value);
 			continue;
 		}
-		if (raw === '') continue;
+		if (raw === '') {
+			if (i.required) errors[i.name] = `Enter a ${i.label.toLowerCase()}.`;
+			continue;
+		}
 		if (i.kind === 'whole') {
 			const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
 			if (!Number.isSafeInteger(n) || (i.min !== undefined && n < i.min) || (i.max !== undefined && n > i.max)) {

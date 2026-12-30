@@ -176,3 +176,8 @@
         box-shadow: 0 0 0 1.5rem transparent;
     }
 }
+
+/* How far the view is from the ends of the board: an empty one has none */
+.portal-container .editor-container:has(> .empty) .ScrollbarTool-overlay {
+    display: none;
+}

@@ -40,7 +40,7 @@
 
 	/** At a table opened in the browser a character is its player's and the host's to change; elsewhere the site's. */
 	const mayWrite = (/** @type {any} */ target) => !$apiTable && ($isHost || target.mine === true);
-	const texts = $derived((view?.basics ?? []).map((/** @type {any} */ b) => ({ name: `basics.${b.field}`, label: b.label, kind: 'text', max: 60 })));
+	const texts = $derived((view?.basics ?? []).map((/** @type {any} */ b, /** @type {number} */ i) => ({ name: `basics.${b.field}`, label: b.label, kind: 'text', max: 60, required: i === 0 })));
 	/** A new character: who plays it, asked of the host, its name and what its values start at. */
 	const blank = $derived({
 		label: 'New character',

@@ -28,7 +28,8 @@
 	let ask;
 
 	async function load() {
-		sites = (await call('GET', '/sites')).sites ?? [];
+		// Those whose key is revoked are only kept to be read: they come last
+		sites = ((await call('GET', '/sites')).sites ?? []).toSorted((/** @type {{ revoked: boolean }} */ a, /** @type {{ revoked: boolean }} */ b) => Number(a.revoked) - Number(b.revoked));
 	}
 	onMount(async () => {
 		operator = (await reach('/session')).role === 'operator';

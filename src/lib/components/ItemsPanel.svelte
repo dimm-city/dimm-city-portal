@@ -272,6 +272,7 @@
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: var(--dc-space-sm);
 	}
 	.more {

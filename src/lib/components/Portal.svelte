@@ -267,17 +267,8 @@
 			overflow: clip;
 		}
 		/* What is left of the screen beside a panel is the board's: its options come back when the panel closes */
-		.in-session:has(> .side.open) :global(:is(.options, .empty > .dc-button--outline)) {
+		.in-session:has(> .side.open) :global(.options) {
 			display: none;
-		}
-		/* An empty board has nothing to look at closer: the one thing to do on it has the room, under what is said there */
-		.in-session:has(> .side.open) :global(.empty) {
-			inset-block: auto var(--dc-space-sm);
-			translate: -50%;
-			padding-block: var(--dc-space-md);
-			& + :global(.corner) {
-				display: none;
-			}
 		}
 	}
 	/* Over a phone's keyboard the tabs give their room to the board: the panel has its own Close */

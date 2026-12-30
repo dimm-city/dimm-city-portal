@@ -159,6 +159,10 @@
 		align-self: stretch;
 		justify-content: space-between;
 	}
+	/* Its words end where the button over them does */
+	.cards :global(button.dcg-game-card__link) {
+		margin-inline-end: calc(-1 * var(--dc-space-xs));
+	}
 	/* As every link that stands alone (styles.css): underlined under the pointer */
 	.cards :global(.dcg-game-card__link:not(:hover)) {
 		text-decoration: none;

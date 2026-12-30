@@ -15,6 +15,7 @@
 	import RollNotes from '../RollNotes.svelte';
 	import ToolOptions from './ToolOptions.svelte';
 	import { createPortalEditor } from './Editor.js';
+	import { picturesComing } from './SafeImageComponent.js';
 	import { pickScene } from './scene.js';
 	import { pickFile } from '../pickFile.js';
 	import { numbered } from './tokens.js';
@@ -40,6 +41,17 @@
 	/** The board holds nothing yet. */
 	let empty = $state(false);
 	let hidden = $state(false);
+	/** Pictures of this board are on their way, for longer than a moment: a name without its token, or no map, is told why. */
+	let waiting = $state(false);
+	const coming = $derived($picturesComing > 0);
+	$effect(() => {
+		const timer = coming && setTimeout(() => (waiting = true), 800);
+		return () => {
+			clearTimeout(timer || undefined);
+			waiting = false;
+		};
+	});
+	let [wide, high] = $state([0, 0]);
 	/** The options that are open in place of the tool's: a token's, or the map's. @type {'' | 'token' | 'map'} */
 	let strip = $state('');
 	// The role is the seat's for as long as this stands
@@ -50,6 +62,20 @@
 	const PHONE = 37.5;
 	/** A board this low, as a phone's on its side, has no room for the options beside the dice (below). */
 	const LOW = 24;
+	/** From this wide the card of an empty board stands beside the dice tray; on a narrower one it has what the tray leaves over it. */
+	const BESIDE = 50;
+	/** The room that card needs, with all that can be done on it and with the first thing alone; and what the buttons in the corner take when they stand over the tray. */
+	const CARD = 18;
+	const SHORT_CARD = 11;
+	const CORNER = 3.5;
+	/** What the dice tray takes of a board too narrow for both, and what is left, in rem. */
+	const left = $derived.by(() => {
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		// With the room it stands from the board's foot
+		const tray = wide < BESIDE * rem && $diceTray ? $diceTray + rem / 2 : 0;
+		const room = (high - tray) / rem;
+		return { tray, card: room >= SHORT_CARD, short: !!hosting && room < CARD + (tray ? CORNER : 0) };
+	});
 	const settings = createToolSettings(!!hosting);
 	const { tool, fog: brush } = settings;
 	/** The scene this board is of. */
@@ -248,13 +274,14 @@
 {#if board}
 	<BoardBar {settings} {board} {openSceneFile} {addPicture} bind:strip />
 {/if}
-<div class="editor-container">
+<div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high}>
 	<div class="canvas" bind:this={editorElement}></div>
 	<div class="on-board" bind:this={onBoard} {...attach(keysToBoard)}>
 		<div class="row" class:hosting bind:this={row}>
 			{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
 			<div class="notices" bind:this={notices}>
 				{@render children?.(hidden, empty)}
+				{#if waiting}<BoardNote label="Pictures">Loading the pictures…</BoardNote>{/if}
 				<!-- With the brush in hand its options say so -->
 				{#if $brush.hidden && $tool !== 'fog' && $fog.length}
 					<BoardNote label="Fog of war" actions={[{ label: 'Show fog', onpress: () => ($brush.hidden = false) }]}>You are looking under the fog.</BoardNote>
@@ -264,8 +291,8 @@
 		<RollNotes />
 	</div>
 	<!-- With something to draw with in hand the board is left clear -->
-	{#if empty && !$playStopped && ($tool === 'select' || $tool === 'pan')}
-		<div class="empty plate lit">
+	{#if empty && left.card && !$playStopped && ($tool === 'select' || $tool === 'pan')}
+		<div class="empty plate lit" class:short={left.short} style:--over="{left.tray}px">
 			{#if $isHost}
 				<p>Nothing is on this scene yet.</p>
 				<Button {...click(addMap)}>Add a map</Button>
@@ -281,8 +308,8 @@
 		<div class="corner plate" style:--tray={$diceTray ? `calc(${$diceTray}px + var(--dc-space-sm))` : '0px'} {...attach(keysToBoard)}>
 			{#if $isHost}<Steps {controls} />{/if}
 			<div role="group" aria-label="View">
-				<BarButton name="Zoom out" key="S" icon="dash-lg" onclick={controls.zoomOut} />
-				<BarButton name="Zoom in" key="W" icon="plus-lg" onclick={controls.zoomIn} />
+				<BarButton name="Zoom out" key="S" also="Ctrl and the wheel" icon="dash-lg" onclick={controls.zoomOut} />
+				<BarButton name="Zoom in" key="W" also="Ctrl and the wheel" icon="plus-lg" onclick={controls.zoomIn} />
 				<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
 			</div>
 		</div>
@@ -381,7 +408,7 @@
 	}
 	.empty {
 		position: absolute;
-		inset: 50% auto auto 50%;
+		inset: calc(50% - var(--over) / 2) auto auto 50%;
 		translate: -50% -50%;
 		display: grid;
 		gap: var(--dc-space-md);
@@ -392,6 +419,18 @@
 	}
 	.editor-container > .empty {
 		padding: var(--dc-space-lg);
+	}
+	/* In the middle too, or as far down as leaves what is said on the board its line. The buttons in the corner give their room: there is
+	   nothing to look at closer, or to undo */
+	.editor-container > .empty.short {
+		--room: calc(100% - var(--over));
+		inset-block: auto calc(var(--over) + max(var(--dc-space-sm), min(var(--room) / 2 - 4.25rem, var(--room) - 12.5rem)));
+		translate: -50%;
+		padding-block: var(--dc-space-md);
+		& > :global(.dc-button--outline),
+		& ~ .corner {
+			display: none;
+		}
 	}
 	/* Beside the dice tray, 26rem wide in the lower corner, where a panel has made the board narrow */
 	@container board (min-width: 50em) {

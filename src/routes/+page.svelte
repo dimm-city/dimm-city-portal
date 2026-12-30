@@ -209,17 +209,17 @@
 	.news:not(:has(:global(*))) {
 		display: none;
 	}
-	main.invited:not(.in-session):has(> .news > :global(*)) {
-		align-content: stretch;
-		grid-template-rows: auto 1fr;
-		align-items: center;
+	main.invited:not(.in-session) {
+		gap: var(--dc-space-md);
 	}
 	.welcome {
+		container-type: inline-size;
 		display: grid;
 		gap: var(--dc-space-md);
 	}
 	.welcome h1 {
-		font-size: var(--dc-size-9);
+		/* The longest word is whole, beside the form too */
+		font-size: min(var(--dc-size-9), 17cqi);
 		line-height: 1.05;
 		text-wrap: balance;
 	}

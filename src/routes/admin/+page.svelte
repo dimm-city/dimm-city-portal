@@ -156,7 +156,7 @@
 <Dialog open={adding === 'import'} size="compact" title="Import a table" onclose={() => (adding = '')}>
 	<form id="import-table" class="fields" novalidate onsubmit={bring}>
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		<Field label="Exported table" hint="The file that Export the table saved, here or on another Portal." type="file" accept="application/json,.json" error={wrong} onchange={() => (wrong = '')} required {...attach((el) => (importFile = el))} />
+		<Field label="Exported table" hint="A table that was exported, here or on another Portal." type="file" accept="application/json,.json" error={wrong} onchange={() => (wrong = '')} required {...attach((el) => (importFile = el))} />
 	</form>
 	{#snippet footer()}
 		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>
