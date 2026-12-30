@@ -1,6 +1,7 @@
 <script>
 	// What is said at the table, to everyone or to one person, what was thrown and what happened to its characters.
 	import { tick } from 'svelte';
+	import { on } from 'svelte/events';
 	import { Field } from '@dimm-city/ui';
 	import { IconButton } from '@dimm-city/ui/game';
 	import { attach, click } from './attach.js';
@@ -18,7 +19,7 @@
 	const MAX_LENGTH = 500;
 
 	let text = $state('');
-	/** @type {HTMLInputElement | undefined} */
+	/** @type {HTMLTextAreaElement | undefined} */
 	let input = $state();
 	/** @type {HTMLElement | undefined} */
 	let list = $state();
@@ -52,6 +53,9 @@
 		if (matchMedia('(pointer: fine)').matches) input?.focus();
 	});
 
+	/** From how many changes one person makes to a character's sheet on end, all but the last are folded away. */
+	const RUN = 3;
+
 	/** What was said and what was thrown, in the order it came. */
 	const lines = $derived.by(() => {
 		/** @type {any[]} */
@@ -59,22 +63,51 @@
 			...$chatMessages.map((/** @type {any} */ m) =>
 				m.note
 					? // What happened at the table reads from who did it; what happened to a character is signed with their name
-						{ key: m.id, at: m.at, by: m.playerId, name: '', ...(m.note === 'sheet' ? { text: m.text, sign: m.playerName, only: '' } : { text: `${m.playerName} ${m.text}`, sign: '', only: only(m) }), id: undefined, kind: 'note' }
+						{ key: m.id, at: m.at, by: m.playerId, name: '', ...(m.note === 'sheet' ? { text: m.text, sign: m.playerName, whose: m.text.split(': ', 1)[0], only: '' } : { text: `${m.playerName} ${m.text}`, sign: '', only: only(m) }), id: undefined, kind: 'note' }
 					: { key: m.id, at: m.at, by: m.playerId, name: m.playerName, text: m.text, only: only(m), id: m.id, kind: '' }
 			),
 			...$diceRolls.map((/** @type {any} */ r) => ({ key: r.key, at: r.at ?? 0, by: r.playerId, name: r.playerName, text: rollWords(r), roll: r, only: only(r), id: undefined, kind: 'roll' })).reverse()
 		].sort((a, b) => a.at - b.at);
 		// What somebody goes on to say stands under their name and time
-		return all.map((line, i) => ({ ...line, more: i > 0 && line.kind !== 'note' && all[i - 1].kind !== 'note' && all[i - 1].by === line.by && line.at - all[i - 1].at < 300_000 }));
+		return all.map((line, i) => {
+			const before = all[i - 1];
+			const more = !!before && line.kind !== 'note' && before.kind !== 'note' && before.by === line.by && line.at - before.at < 300_000;
+			// and what they go on to say to the same person, in the same frame
+			return { ...line, more, joined: more && !!line.only && before.only === line.only };
+		});
+	});
+	/** The lines as they stand in the panel: one, or the earlier changes of a run, which are read on demand. @type {{ key: any, run?: any[], line?: any }[]} */
+	const shown = $derived.by(() => {
+		/** @type {any[][]} */
+		const runs = [];
+		for (const line of lines) {
+			const last = runs.at(-1)?.[0];
+			if (line.whose && last?.whose === line.whose && last.by === line.by) runs.at(-1)?.push(line);
+			else runs.push([line]);
+		}
+		return runs.flatMap((run) => (run.length < RUN ? run.map((line) => ({ key: line.key, line })) : [{ key: `run-${run[0].key}`, run: run.slice(0, -1) }, { key: run.at(-1).key, line: run.at(-1) }]));
 	});
 
+	/** Lines came while somebody read earlier ones. */
+	let missed = $state(false);
+	const toEnd = () => list?.parentElement?.scrollTo(0, list.parentElement.scrollHeight);
+	const atEnd = () => {
+		const box = list?.parentElement;
+		return !box || box.scrollHeight - box.scrollTop - box.clientHeight <= 40;
+	};
+	/** The line that was the last one. @type {any} */
+	let newest;
 	// The newest line is in view, unless somebody has gone back to an earlier one: only their own line takes them on from there
 	$effect.pre(() => {
 		$panel;
-		const box = list?.parentElement;
-		if (box && lines.at(-1)?.by !== $player?.id && box.scrollHeight - box.scrollTop - box.clientHeight > 40) return;
-		tick().then(() => list?.parentElement?.scrollTo(0, list.parentElement.scrollHeight));
+		const last = lines.at(-1);
+		const came = last?.key !== newest;
+		newest = last?.key;
+		if (last?.by !== $player?.id && !atEnd()) return void (missed ||= came);
+		tick().then(toEnd);
 	});
+	// Scrolling back to the end reads them
+	$effect(() => list?.parentElement && on(list.parentElement, 'scroll', () => (missed &&= !atEnd()), { passive: true }));
 
 	/** A message goes for everyone who was sent it. @param {{ id?: number | string, name: string, text: string }} line */
 	async function remove(line) {
@@ -83,6 +116,12 @@
 		if (!gone.ok) toast.push(gone.error ?? '', { classes: ['warning'] });
 	}
 
+	/** Enter sends, and with Shift it goes to the next line. @param {KeyboardEvent & { currentTarget: HTMLTextAreaElement }} event */
+	function keydown(event) {
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+		event.preventDefault();
+		event.currentTarget.form?.requestSubmit();
+	}
 	/** @param {SubmitEvent} event */
 	async function submit(event) {
 		event.preventDefault();
@@ -105,38 +144,54 @@
 	}
 </script>
 
+{#snippet noted(/** @type {any} */ line)}
+	{line.text}{#if line.sign}{' '}<span class="sign">{line.sign}</span>{/if}
+	<time datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
+{/snippet}
+
 <SidePanel name="chat" title="Chat" log>
 	<ol bind:this={list}>
-		{#each lines as line (line.key)}
-			<li class={[line.kind, { more: line.more, private: line.only && line.kind !== 'note' }]}>
-				{#if line.kind === 'note'}
-					{line.text}{#if line.sign}{' '}<span class="sign">{line.sign}</span>{/if}
-					<time datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
-					{#if line.only}<small>{line.only}</small>{/if}
-				{:else}
-					{#if !line.more}<SeatDisc id={line.by} name={line.name} />{/if}
-					<div class="said">
-						<span class={['who', { unseen: line.more }]}>{line.name}</span>
-						<time class={{ unseen: line.more }} datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
+		{#each shown as { key, run, line } (key)}
+			{#if run}
+				<li class="note">
+					<details>
+						<summary data-dc-focus>{run[0].whose}: {run.length} earlier changes <SpriteIcon name="chevron-right" /></summary>
+						<ul>
+							{#each run as line (line.key)}<li>{@render noted(line)}</li>{/each}
+						</ul>
+					</details>
+				</li>
+			{:else}
+				<li class={[line.kind, { more: line.more, private: line.only && line.kind !== 'note', joined: line.joined }]}>
+					{#if line.kind === 'note'}
+						{@render noted(line)}
 						{#if line.only}<small>{line.only}</small>{/if}
-						{#if line.roll}
-							<!-- Read out as the sentence it is -->
-							<span class="unseen">{line.text}</span>
-							<div class="throw"><Throw roll={line.roll} /></div>
-						{:else}
-							<p>{#each linked(line.text) as part, i (i)}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
-						{/if}
-					</div>
-				{/if}
-				{#if line.id !== undefined && ($isHost || line.by === $player?.id) && !closed}
-					<span class="delete"><IconButton label="Delete message from {line.name}" {...click(() => remove(line))}><SpriteIcon name="trash" /></IconButton></span>
-				{/if}
-			</li>
+					{:else}
+						{#if !line.more}<SeatDisc id={line.by} name={line.name} />{/if}
+						<div class="said">
+							<span class={['who', { unseen: line.more }]}>{line.name}</span>
+							<time class={{ unseen: line.more }} datetime={new Date(line.at).toISOString()}>{timeOf(line.at)}</time>
+							{#if line.only}<small class={{ unseen: line.joined }}>{line.only}</small>{/if}
+							{#if line.roll}
+								<!-- Read out as the sentence it is -->
+								<span class="unseen">{line.text}</span>
+								<div class="throw"><Throw roll={line.roll} /></div>
+							{:else}
+								<p>{#each linked(line.text) as part, i (i)}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</p>
+							{/if}
+						</div>
+					{/if}
+					{#if line.id !== undefined && ($isHost || line.by === $player?.id) && !closed}
+						<span class="delete"><IconButton label="Delete message from {line.name}" {...click(() => remove(line))}><SpriteIcon name="trash" /></IconButton></span>
+					{/if}
+				</li>
+			{/if}
 		{:else}
 			<li class="empty">No messages or rolls yet.</li>
 		{/each}
 	</ol>
 	{#snippet foot()}
+		{#if missed}<div class="missed plate"><button type="button" data-dc-focus onclick={toEnd}>New messages <SpriteIcon name="arrow-down" /></button></div>{/if}
 		<form class={{ everyone: !to }} onsubmit={submit}>
 			{#if others.length}
 				<Field label="To" control="select" layout="row" disabled={closed} bind:value={to}>
@@ -148,6 +203,9 @@
 				label="Message"
 				placeholder={to ? `Message to ${nameOf(to)}` : 'Message to everyone'}
 				id="chat-text"
+				control="textarea"
+				rows={1}
+				enterkeyhint="send"
 				autocomplete="off"
 				maxlength={MAX_LENGTH}
 				bind:value={text}
@@ -155,8 +213,9 @@
 				{hint}
 				error={refused}
 				oninput={() => (refused = '')}
-				{...attach((/** @type {HTMLInputElement} */ el) => {
+				{...attach((/** @type {HTMLTextAreaElement} */ el) => {
 					input = el;
+					return on(el, 'keydown', /** @type {any} */ (keydown));
 				})}
 			>
 				{#snippet beside()}
@@ -175,15 +234,15 @@
 	li {
 		position: relative;
 	}
-	li + li {
+	ol > li + li {
 		margin-block-start: var(--dc-space-md);
 	}
-	li + .more,
-	.note + .note {
+	ol > li + .more,
+	ol > .note + .note {
 		margin-block-start: var(--dc-space-sm);
 	}
 	/* A disc for who it is, and beside it who, when and what */
-	li:not(.note, .empty) {
+	ol > li:not(.note, .empty) {
 		display: grid;
 		grid-template-columns: 2rem minmax(0, 1fr);
 		column-gap: var(--dc-space-sm);
@@ -201,6 +260,70 @@
 	.note {
 		padding-inline-start: calc(2rem + var(--dc-space-sm));
 	}
+	/* The earlier changes of a run, folded away */
+	summary {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--dc-space-xs);
+		position: relative;
+		list-style: none;
+		cursor: pointer;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary > :global(svg) {
+		inline-size: 0.875rem;
+		block-size: 0.875rem;
+	}
+	details[open] > summary > :global(svg) {
+		rotate: 90deg;
+	}
+	@media (hover: hover) {
+		summary:hover {
+			color: var(--dc-text-strong);
+		}
+	}
+	@media (pointer: coarse) {
+		summary {
+			min-block-size: var(--dc-target-min);
+		}
+	}
+	details ul {
+		list-style: none;
+		padding: 0;
+	}
+	details li {
+		margin-block-start: var(--dc-space-xs);
+		padding-inline-start: var(--dc-space-md);
+		border-inline-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	/* Back to the end, over the line that is written in */
+	.missed {
+		position: absolute;
+		inset: auto auto calc(100% + var(--dc-space-sm)) 50%;
+		translate: -50% 0;
+		> button {
+			display: flex;
+			align-items: center;
+			gap: var(--dc-space-sm);
+			min-block-size: 2.25rem;
+			padding-inline: var(--dc-space-md);
+			color: var(--dc-link);
+			font: var(--dcg-type-tab);
+			letter-spacing: var(--dcg-tracking-caps);
+			text-transform: uppercase;
+			white-space: nowrap;
+		}
+	}
+	.missed.plate {
+		--plate-edge: var(--dc-link);
+	}
+	@media (pointer: coarse) {
+		.missed > button {
+			min-block-size: var(--dc-target-min);
+		}
+	}
 	/* At the end of the message's first line: in view under the pointer or with the keyboard, and always on a touch screen */
 	.delete {
 		position: absolute;
@@ -215,6 +338,12 @@
 		li:hover > .delete,
 		.delete:focus-within {
 			opacity: 1;
+		}
+	}
+	/* Where it always stands the words end before it */
+	@media (hover: none) {
+		li:has(> .delete) {
+			padding-inline-end: calc(var(--dc-target-min) + var(--dc-space-xs) - var(--dc-space-md));
 		}
 	}
 	.who {
@@ -250,12 +379,33 @@
 		border: var(--dc-hairline-width) solid var(--dcg-line);
 		background: var(--portal-panel-head);
 	}
-	/* What not everyone sees */
-	.private {
-		margin-inline: calc(-1 * var(--dc-space-sm));
-		padding: var(--dc-space-sm);
-		border: 1px dashed var(--dc-link);
-		background: color-mix(in srgb, var(--dc-link) 8%, transparent);
+	/* What not everyone sees: its frame stands round the line, whose words and bin are where the others' are */
+	ol > li.private {
+		margin-block: var(--dc-space-md);
+		&::before {
+			content: '';
+			position: absolute;
+			inset: calc(-1 * var(--dc-space-sm));
+			border: 1px dashed var(--dc-link);
+			background: color-mix(in srgb, var(--dc-link) 8%, transparent);
+			pointer-events: none;
+		}
+	}
+	ol > .private + .private:not(.joined) {
+		margin-block-start: var(--dc-space-lg);
+	}
+	ol > li.joined {
+		margin-block-start: var(--dc-space-sm);
+		&::before {
+			inset-block-start: 0;
+			border-block-start: 0;
+		}
+	}
+	ol > .private:has(+ .joined) {
+		margin-block-end: var(--dc-space-sm);
+		&::before {
+			border-block-end: 0;
+		}
 	}
 	form {
 		display: grid;
@@ -271,6 +421,17 @@
 	@media (max-height: 30rem) and (max-width: 37.5em) {
 		.everyone > :global(.dc-field--row) {
 			display: none;
+		}
+	}
+	/* As high as what is written, up to five lines */
+	form :global(textarea[class]) {
+		field-sizing: content;
+		max-block-size: calc(5lh + 2 * var(--dc-field-padding-block) + 2px);
+		resize: none;
+	}
+	@supports not (field-sizing: content) {
+		form :global(textarea) {
+			block-size: calc(2lh + 2 * var(--dc-field-padding-block) + 2px);
 		}
 	}
 	/* The field says in itself whom the message goes to */

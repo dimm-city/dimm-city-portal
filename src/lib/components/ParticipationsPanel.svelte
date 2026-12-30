@@ -98,7 +98,7 @@
 	<div class="name">
 		<div>
 			{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
-			<strong data-name tabindex="-1">{nameOf(target)}</strong>
+			<strong data-name tabindex="-1" data-dc-focus>{nameOf(target)}</strong>
 		</div>
 		{#if menuOf(target).length}<WhilePlaying><Menu label={nameOf(target)} items={menuOf(target)} /></WhilePlaying>{/if}
 	</div>
@@ -182,6 +182,8 @@
 	}
 	/* The name as the library sets one that somebody typed */
 	.name strong {
+		position: relative;
+		justify-self: start;
 		color: var(--dc-text-strong);
 		font: 700 var(--dc-size-4) / 1.2 var(--dc-font-label);
 		letter-spacing: var(--dcg-tracking-caps);

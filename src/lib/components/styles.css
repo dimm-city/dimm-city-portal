@@ -92,9 +92,9 @@
     word-spacing: var(--dc-type-heading-word-spacing);
     text-transform: var(--dc-type-heading-case);
 }
-/* At large text in a narrow window a word may be wider than its box: it breaks rather than runs out.
-   Not in a dialog: the library's own dialog title keeps its word whole and moves the close button instead */
-:where(.portal-container) :is(h1, h2, h3, h4, h5, h6):not(dialog *) {
+/* A word may be wider than its box, at large text in a narrow window or where a name is one long word: it breaks rather than runs out */
+:where(.portal-container) :is(h1, h2, h3, h4, h5, h6),
+.portal-container .dcg-confirm__message {
     overflow-wrap: anywhere;
 }
 :where(.portal-container) h1 {
@@ -150,8 +150,8 @@
 }
 
 
-/* Cancel has the room of the filled button's plate under it: their faces start and end on one line */
-.portal-container .dcg-dialog__footer > .dc-button--outline {
+/* An outline button beside a filled one has the room of that one's plate under it: their faces start and end on one line */
+.portal-container :is(.do, .actions, .dcg-panel__foot, .dcg-dialog__footer):has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
     margin-block-end: var(--dc-button-plate-offset);
 }
 
@@ -266,6 +266,18 @@
 .portal-container .dcg-menu__icon:has([data-danger]) {
     order: 1;
     margin-inline-start: auto;
+}
+/* A menu opens under its button, over it only where it does not fit there: the library takes the side with more room, and covers what the
+   menu is about. Half the window is always on one side: what is higher than that scrolls */
+.portal-container .dcg-menu__list {
+    position-try-order: normal;
+    max-block-size: max(100% - 2 * var(--dc-space-xs), 50dvh - var(--dc-target-min));
+}
+/* The row whose menu is open */
+.portal-container li:has(> [data-dc='menu'] > [aria-expanded='true']) {
+    --row: color-mix(in srgb, var(--dc-link) 14%, transparent);
+    background: var(--row);
+    box-shadow: calc(-1 * var(--dc-space-sm)) 0 var(--row), var(--dc-space-sm) 0 var(--row);
 }
 /* A menu whose button has words stands at the start of its line, and its list starts with it */
 .portal-container .named-menu [popover] {

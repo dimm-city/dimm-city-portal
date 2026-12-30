@@ -5,10 +5,11 @@
 	import { get } from 'svelte/store';
 	import { Button, Switch } from '@dimm-city/ui';
 	import { Menu } from '@dimm-city/ui/game';
-	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, players, removedPeople, removeSeat, tableLocked } from './PortalStore.js';
+	import { apiTable, copySeatLink, copySessionUrl, host, isHost, letBackIn, lockTable, players, removedPeople, removeSeat, ruleSet, tableLocked, targets } from './PortalStore.js';
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
 	import { danger } from './DangerMark.svelte';
+	import { nameOf } from './participationView.js';
 	import { toast } from './toast.js';
 	import SeatDisc from './SeatDisc.svelte';
 
@@ -37,7 +38,12 @@
 
 	/** @param {{ id: string, name: string, guest?: boolean, tokenComponentId: string | null }} p */
 	async function remove(p) {
-		const message = `${p.tokenComponentId ? 'Their token leaves the board. ' : ''}${consequence(p)}`;
+		// What they play goes with them: named, for that is the part that does not come back
+		const theirs = $targets.filter((t) => t.seat === p.id && t.state === 'present').map((t) => nameOf($ruleSet?.views?.participation, t.basics) || 'a character with no name');
+		const names = new Intl.ListFormat('en-GB').format(theirs);
+		const them = theirs.length > 1 ? 'characters are' : 'character is';
+		const lost = !names ? '' : $apiTable ? `Their ${them} taken off the table: ${names}. ` : `Their ${them} deleted: ${names}. This can’t be undone. `;
+		const message = `${p.tokenComponentId ? 'Their token leaves the board. ' : ''}${lost}${consequence(p)}`;
 		if (!(await ask({ title: `Remove ${p.name}?`, message, yes: 'Remove' }))) return;
 		const removed = await removeSeat(p.id);
 		if (!removed.ok) return warn(removed.error);

@@ -93,7 +93,7 @@
 						<span class:two={shown.length > 1}>
 							{#each shown as die, n (n)}<img src={pictures[die]} alt="" />{/each}
 						</span>
-						{plain ? `${dice > 1 ? dice : ''}${option.value.slice(1)}` : option.label}
+						{plain ? option.value.slice(1) : option.label}
 					</button>
 				</li>
 			{/each}

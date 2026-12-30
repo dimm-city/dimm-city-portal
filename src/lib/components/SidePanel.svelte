@@ -121,6 +121,7 @@
 		cursor: default;
 	}
 	footer {
+		position: relative;
 		flex: none;
 		padding: var(--dc-space-md);
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);

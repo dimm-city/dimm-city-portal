@@ -12,7 +12,7 @@
 	const PANELS = [
 		{ name: 'dice', label: 'Dice', icon: 'dice-5' },
 		{ name: 'items', label: 'Handouts', icon: 'file-earmark-text' },
-		{ name: 'characters', label: 'Characters', icon: 'person' },
+		{ name: 'characters', label: 'Characters', icon: 'person-vcard' },
 		{ name: 'chat', label: 'Chat', icon: 'chat-dots' },
 		{ name: 'players', label: 'Players', icon: 'people' }
 	];

@@ -3,13 +3,14 @@
 	import { tick } from 'svelte';
 	import { Button } from '@dimm-city/ui';
 	import { click } from './attach.js';
+	import SpriteIcon from './SpriteIcon.svelte';
 
 	/**
-	 * `less`, `more`: whether this seat may lower or raise a value; `change` does it, by an amount, and answers as the hub does.
+	 * `less`, `more`: whether this seat may lower or raise a value; `change` does it, by an amount, and answers as the hub does, with the values as they are then.
 	 * @type {{
 	 *   name: string, values: { field: string, label: string }[], now: Record<string, number>,
 	 *   less: (value: any) => boolean, more: (value: any) => boolean,
-	 *   change: (value: any, by: number) => Promise<{ ok: boolean, error?: string }>
+	 *   change: (value: any, by: number) => Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>
 	 * }}
 	 */
 	let { name, values, now, less, more, change } = $props();
@@ -37,9 +38,12 @@
 		const by = /^\d+$/.test(amount.trim()) ? Number(amount) : 0;
 		if (!by || !Number.isSafeInteger(by)) return void (error = 'Enter 1 or more.');
 		busy = true;
+		const { field, label } = /** @type {{ field: string, label: string }} */ (picked);
+		const was = now[field] ?? 0;
 		const answer = await change(picked, way * by);
 		busy = false;
-		error = answer.ok ? '' : (answer.error ?? '');
+		// At its end a value goes no further
+		error = !answer.ok ? (answer.error ?? '') : answer.values && (answer.values[field] ?? 0) === was ? `${label} is ${was} already.` : '';
 	}
 	/** @param {KeyboardEvent} event */
 	function closeOnEscape(event) {
@@ -55,6 +59,9 @@
 	<span>{v.label}</span>
 	<b data-value={v.field}>{now[v.field] ?? 0}</b>
 {/snippet}
+
+<!-- Which of them Enter in the amount is -->
+{#snippet enter()}<span class="enter"><SpriteIcon name="arrow-return-left" /></span>{/snippet}
 
 <div class="strip" role="group" aria-label="Values of {name}" bind:this={root}>
 	<div class="values">
@@ -75,9 +82,8 @@
 			}}
 		>
 			<span data-dc-focus="within"><input class="short" inputmode="numeric" autocomplete="off" aria-label="{picked.label}: how much" aria-invalid={!!error || undefined} aria-describedby="{uid}-error" bind:value={amount} oninput={() => (error = '')} /></span>
-			<!-- Enter in the amount is the first of them -->
-			{#if less(picked)}<Button type="submit" variant="outline" {busy}>Lose</Button>{/if}
-			{#if more(picked)}<Button type={less(picked) ? 'button' : 'submit'} variant="outline" {busy} {...click(() => less(picked) && go(1))}>Gain</Button>{/if}
+			{#if less(picked)}<Button type="submit" variant="outline" {busy}>Lose{@render enter()}</Button>{/if}
+			{#if more(picked)}<Button type={less(picked) ? 'button' : 'submit'} variant="outline" {busy} {...click(() => less(picked) && go(1))}>Gain{#if !less(picked)}{@render enter()}{/if}</Button>{/if}
 			<small id="{uid}-error" class="error" role="alert">{error}</small>
 		</form>
 	{/if}
@@ -153,6 +159,15 @@
 	}
 	form :global(.dc-button) {
 		inline-size: 100%;
+	}
+	.enter {
+		display: none;
+		margin-inline-start: var(--dc-space-sm);
+	}
+	@media (pointer: fine) {
+		form:has(input:focus) .enter {
+			display: inline-flex;
+		}
 	}
 	form .error {
 		grid-column: 1 / -1;
