@@ -233,6 +233,11 @@
 		z-index: 4;
 		width: min(22rem, 100cqi - 2 * var(--dc-space-sm));
 	}
+	/* Beside the tools, and as high as they start */
+	:global(.free) section {
+		inset-block-start: calc(100% + var(--dc-space-sm) + var(--dc-space-xs) + 1px);
+		inset-inline-start: calc(var(--floats) - var(--dc-space-sm) - 1px);
+	}
 	.in {
 		max-height: calc(100dvh - 9rem);
 		overflow-y: auto;

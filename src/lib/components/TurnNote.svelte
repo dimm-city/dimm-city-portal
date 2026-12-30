@@ -13,9 +13,8 @@
 
 	let busy = $state(false);
 	async function goOn() {
-		if (!$turns) return;
 		busy = true;
-		const { ok, error } = await setTurns(nextTurn($turns));
+		const { ok, error } = await setTurns((turns) => turns && nextTurn(turns));
 		busy = false;
 		if (!ok) toast.push(error ?? '', { classes: ['warning'] });
 	}

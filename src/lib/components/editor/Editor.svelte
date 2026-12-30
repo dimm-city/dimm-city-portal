@@ -5,7 +5,7 @@
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
 	import { Rect2 } from 'js-draw';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, diceTray, fog, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, diceTray, fog, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId, turns } from '../PortalStore.js';
 	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BoardNote from '../BoardNote.svelte';
@@ -51,7 +51,7 @@
 			waiting = false;
 		};
 	});
-	let [wide, high] = $state([0, 0]);
+	let [wide, high, rowHigh] = $state([0, 0, 0]);
 	/** The options that are open in place of the tool's: a token's, or the map's. @type {'' | 'token' | 'map'} */
 	let strip = $state('');
 	// The role is the seat's for as long as this stands
@@ -138,11 +138,14 @@
 	$effect(() => {
 		if ((strip || !['select', 'pan'].includes($tool)) && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
 	});
-	// The dice tray takes the foot of a narrow board, or gives it back, and the map's options a line of it: a board that is seen whole stays so
+	// The dice tray takes the foot of a narrow board, or gives it back, and the map's options, whose turn it is and a scene that is being
+	// prepared a line of it: a board that is seen whole stays so
 	$effect(() => {
 		$diceTray;
 		$panel;
-		strip;
+		$preparing;
+		!!$turns;
+		if (strip === 'map') rowHigh;
 		tick().then(() => board?.refit());
 	});
 
@@ -238,6 +241,17 @@
 		return { top: row.getBoundingClientRect().bottom - top, lines, under: false, start: 0, end: 0, said: boxOf(notices), tray, corner: boxOf(editorElement.parentElement?.querySelector('.corner')) };
 	}
 
+	/** What was pressed last. @type {Element | null} */
+	let pressed = null;
+	/** A row gives way to another as its button is pressed: the second click of a double one is not for what stands there now. @param {MouseEvent} event */
+	function once(event) {
+		const button = /** @type {Element} */ (event.target).closest('button, a, label');
+		if (event.detail > 1 && button !== pressed) {
+			event.preventDefault();
+			event.stopPropagation();
+		} else pressed = button;
+	}
+
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there
 	function placeToasts() {
 		const bottom = Math.max(0, Math.round(onBoard.getBoundingClientRect().bottom));
@@ -287,8 +301,8 @@
 {/if}
 <div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high}>
 	<div class="canvas" bind:this={editorElement}></div>
-	<div class="on-board" bind:this={onBoard} {...attach(keysToBoard)}>
-		<div class="row" class:hosting bind:this={row}>
+	<div class="on-board" bind:this={onBoard} onclickcapture={once} {...attach(keysToBoard)}>
+		<div class="row" class:hosting bind:this={row} bind:clientHeight={rowHigh}>
 			{#if board}<ToolOptions {settings} {board} {addMap} bind:strip />{/if}
 			<div class="notices" bind:this={notices}>
 				{@render children?.(hidden, empty)}
@@ -522,6 +536,7 @@
 			align-items: center;
 			> .notices {
 				align-self: center;
+				justify-content: center;
 				max-inline-size: 100%;
 				margin-inline: var(--dc-space-sm);
 			}
@@ -546,7 +561,7 @@
 			margin-inline: 0;
 		}
 		:global(.free) .row > .notices[class] {
-			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15.5rem);
+			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15.5rem + var(--dc-space-sm));
 		}
 	}
 	/* The view's buttons go over the dice tray where the window has no room for both beside each other */

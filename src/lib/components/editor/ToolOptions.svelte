@@ -340,6 +340,13 @@
 		padding-inline-end: calc(var(--bar-button) + var(--dc-space-sm));
 	}
 	@container board (max-width: 37.5em) {
+		.options.closable {
+			row-gap: var(--dc-space-sm);
+			padding-block: var(--dc-space-sm);
+			> .close {
+				inset-block-start: var(--dc-space-sm);
+			}
+		}
 		/* Beside the cross stands the field, and what can be done has the whole line under it */
 		.closable > .name {
 			flex: 1 0 100%;

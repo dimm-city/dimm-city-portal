@@ -26,9 +26,18 @@
 	let name = $state('');
 	let nameError = $state('');
 
-	/** @param {import('./turns.js').Turns | null} next */
-	async function set(next) {
-		const { ok, error } = await setTurns(next);
+	/** While rolls are typed the lines stay where they are, by the ids of the turns: they are put in order when that is done. @type {string[] | null} */
+	let still = $state(null);
+	const lines = $derived.by(() => {
+		const order = $turns?.order ?? [];
+		if (!still) return order;
+		const at = (/** @type {Turn} */ { id }) => (still?.indexOf(id) ?? 0) >>> 0;
+		return [...order].sort((a, b) => at(a) - at(b));
+	});
+
+	/** @param {(turns: import('./turns.js').Turns | null) => import('./turns.js').Turns | null} change */
+	async function set(change) {
+		const { ok, error } = await setTurns(change);
 		if (!ok) toast.push(error ?? '', { classes: ['warning'] });
 		return ok;
 	}
@@ -42,25 +51,25 @@
 			const names = $targets.filter((t) => t.seat === p.id && t.state === 'present').map((t) => nameOf(view, t.basics));
 			return (names.filter(Boolean).length ? names.filter(Boolean) : [p.name]).map((name) => ({ id: randomId(), name, roll: null, seat: p.id }));
 		});
-		if (await set({ round: 0, now: '', order })) goOn();
+		if (await set(() => ({ round: 0, now: '', order }))) goOn();
 	}
 	async function end() {
 		if (!(await ask({ title: 'End the turn order?', message: 'The order and its rolls are deleted. This can’t be undone.', yes: 'End turn order' }))) return;
-		if (await set(null)) focus('[data-start]');
+		if (await set(() => null)) focus('[data-start]');
 	}
 
 	/** To who has no roll yet, else to adding another. */
 	const goOn = () => {
-		const waiting = $turns?.order.find((t) => t.roll === null);
+		const waiting = lines.find((t) => t.roll === null);
 		focus(waiting ? `[data-turn="${CSS.escape(waiting.id)}"] input` : 'form input');
 	};
 	/** Take a roll as it was typed. @param {Turn} turn @param {HTMLInputElement} input @param {boolean} [entered] - with Enter: the keyboard goes on */
 	async function writeRoll(turn, input, entered = false) {
 		const said = input.value.trim();
 		wrong = /^([-+]?\d{1,4})?$/.test(said) ? '' : turn.id;
-		if (wrong || !$turns) return;
+		if (wrong) return;
 		const roll = said === '' ? null : Number(said);
-		if (roll !== turn.roll && !(await set(withTurn($turns, { ...turn, roll })))) return void (input.value = String(turn.roll ?? ''));
+		if (roll !== turn.roll && !(await set((turns) => turns && withTurn(turns, { ...turn, roll })))) return void (input.value = String(turn.roll ?? ''));
 		if (entered) goOn();
 	}
 
@@ -70,18 +79,18 @@
 		nameError = name.trim() ? '' : 'Enter a name.';
 		if (nameError) return focus('form input');
 		const id = randomId();
-		if (!$turns || !(await set(withTurn($turns, { id, name: name.trim(), roll: null })))) return;
+		if (!(await set((turns) => turns && withTurn(turns, { id, name: name.trim(), roll: null })))) return;
 		name = '';
 		focus(`[data-turn="${id}"] input`);
 	}
 
 	/** @param {Turn} turn */
 	const actions = (turn) => [
-		...($turns?.round && $turns.now !== turn.id ? [{ label: 'Make it their turn', onselect: () => set({ .../** @type {any} */ ($turns), now: turn.id }) }] : []),
+		...($turns?.round && $turns.now !== turn.id ? [{ label: 'Make it their turn', onselect: () => set((turns) => turns && { ...turns, now: turn.id }) }] : []),
 		{
 			label: 'Take out of the order',
 			onselect: async () => {
-				if ($turns && (await set(withoutTurn($turns, turn.id)))) focus('form input');
+				if (await set((turns) => turns && withoutTurn(turns, turn.id))) focus('form input');
 			}
 		}
 	];
@@ -92,13 +101,20 @@
 		<section>
 			<h3 id="turns-heading">Turn order</h3>
 			{#if $turns.order.length}
-				<ol aria-labelledby="turns-heading">
-					{#each $turns.order as turn (turn.id)}
+				<ol
+					aria-labelledby="turns-heading"
+					onfocusin={() => (still ??= lines.map((t) => t.id))}
+					onfocusout={({ currentTarget, relatedTarget, target }) => {
+						// Not when the whole window loses the focus: it comes back to the field
+						if (target !== document.activeElement && !currentTarget.contains(/** @type {Node | null} */ (relatedTarget))) still = null;
+					}}
+				>
+					{#each lines as turn (turn.id)}
 						{@const now = turn.id === $turns.now}
 						<li class:now aria-current={now ? 'step' : undefined} data-turn={turn.id}>
 							{#if $isHost}
 								<label for="{uid}-{turn.id}">{turn.name}</label>
-								<!-- Enter or leaving the field writes the roll, and the order follows it -->
+								<!-- Enter or leaving the field writes the roll -->
 								<span class="box" data-dc-focus="within">
 									<input
 										id="{uid}-{turn.id}"

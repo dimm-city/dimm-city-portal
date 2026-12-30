@@ -130,6 +130,7 @@
 	.mine,
 	.table {
 		display: flex;
+		align-items: center;
 		gap: 2px;
 	}
 	.end {
@@ -206,6 +207,11 @@
 			}
 		}
 	}
+	@container portal (min-width: 80em) {
+		:global(.free) > .bar > .start[class] {
+			max-inline-size: 16rem;
+		}
+	}
 	/* Over the map: the scene at its corner and under it the tools, the dice in the corner at their foot, and the panels opposite */
 	:global(.free) > .bar {
 		display: block;
@@ -227,7 +233,7 @@
 			inset: var(--dc-space-sm) auto auto var(--dc-space-sm);
 			/* Its list opens over the tools */
 			z-index: 1;
-			max-inline-size: 16rem;
+			max-inline-size: min(24rem, 100% - 17rem);
 			min-block-size: calc(var(--dc-target-min) + 2px);
 			display: grid;
 			align-items: center;
@@ -238,18 +244,36 @@
 			--bar-mark: inset var(--dc-pick-edge) 0 var(--portal-on-edge);
 		}
 		/* A lit button leaves its plate's cut corners cut */
-		:is(.mine, .dice, .tools > div:first-child) :global(button:first-child) {
-			border-start-start-radius: 9px;
-		}
-		:is(.mine, .dice, .tools > div:last-child) :global(button:last-child) {
-			border-end-end-radius: 9px;
-		}
-		.start :global(.current),
-		.panels :global(button:first-child) {
-			border-start-start-radius: 9px;
-		}
+		:is(.mine, .dice, .tools > div:first-child, .panels) :global(button:first-child),
 		.start :global(.current) {
-			border-end-end-radius: 9px;
+			--cut-start: 9px;
+		}
+		:is(.mine, .dice, .tools > div:last-child) :global(button:last-child),
+		.start :global(.current) {
+			--cut-end: 9px;
+		}
+		@media (forced-colors: none) {
+			.float :global(:is(.current, .bar button):is([aria-pressed='true'], [aria-expanded='true'])) {
+				isolation: isolate;
+				background: none;
+				box-shadow: none;
+				&::before {
+					content: '';
+					position: absolute;
+					inset: 0;
+					z-index: -1;
+					background: var(--portal-on);
+					box-shadow: var(--bar-mark, inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge));
+					clip-path: polygon(
+						var(--cut-start, 0px) 0,
+						100% 0,
+						100% calc(100% - var(--cut-end, 0px)),
+						calc(100% - var(--cut-end, 0px)) 100%,
+						0 100%,
+						0 var(--cut-start, 0px)
+					);
+				}
+			}
 		}
 		.tools,
 		.mine {

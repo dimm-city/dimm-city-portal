@@ -21,6 +21,8 @@ const FINGER = 44;
 /** A board that is seen whole is made smaller as its room goes, but not to less than this much of its size where that is under so many pixels: its things could no longer be told, and part of it is shown instead, as large as it was. */
 const LEAST = 0.7;
 const TOLD = 320;
+/** Where the map has the whole window the dice tray lies over a corner of it: this much of the map at the most. */
+const CORNER = 0.25;
 
 /** Where on a line the middle of something as long as `size` stands: at `wanted`, or the nearest place where it is all inside the room, or fills it when it is longer. @param {number} wanted @param {number} from @param {number} room @param {number} size */
 const within = (wanted, from, room, size) => Math.min(Math.max(wanted, from + Math.min(room - size / 2, size / 2)), from + Math.max(room - size / 2, size / 2));
@@ -37,7 +39,7 @@ function clearOf(room, box) {
  * @param {import('js-draw').Editor} editor
  * @param {{ contents: () => import('js-draw').AbstractComponent[], seen?: (all: Rect2) => Rect2, held: () => SafeImageComponent | null, over: () => { top: number, lines: number, under: boolean, start: number, end: number, said: Rect2 | null, tray: Rect2 | null, corner: Rect2 | null }, fitted?: boolean }} options `contents`:
  *   what is on the board; `seen`: the part of what that takes up which fog leaves this seat to see; `held`: the token this seat plays with, which stays in view; `over`: what stands over the board, in pixels on the screen: how far down the options and the notices reach, the lines that are kept for
- *   them, whether a map that is seen whole may go on under the buttons in the corner, what the tools take at the start and a panel at the end, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
+ *   them, whether a map that is seen whole may go on under the buttons in the corner, and with a corner under the dice tray, what the tools take at the start and a panel at the end, the notices, the dice tray and the buttons in its corner; `fitted`: the view it starts with is the one that shows all of it
  */
 export function createView(editor, { contents, seen = (all) => all, held, over, fitted = false }) {
 	/** What the board's contents take up; none on an empty board. */
@@ -78,7 +80,7 @@ export function createView(editor, { contents, seen = (all) => all, held, over, 
 			const scale = Math.min(LARGEST, room.w / box.w, room.h / box.h);
 			const [w, h] = [box.w * scale, box.h * scale];
 			const at = Vec2.of(within(area.center.x, room.x, room.w, w), within(area.center.y, room.y, room.h, h));
-			return { scale, at, covered: [tray, corner].some((it) => it?.intersects(new Rect2(at.x - w / 2, at.y - h / 2, w, h))) };
+			return { scale, at, covered: [tray, corner].some((it) => (it?.intersection(new Rect2(at.x - w / 2, at.y - h / 2, w, h))?.area ?? 0) > (under ? w * h * CORNER : 0)) };
 		};
 		const best = laid(area);
 		if (!best.covered) return best;

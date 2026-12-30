@@ -88,7 +88,8 @@
 	}
 	.looks .own {
 		grid-column: 1 / -1;
-		grid-template-columns: 25% 1fr;
+		/* The first as wide as the columns over it, whose lines have an edge each */
+		grid-template-columns: calc(25% - 0.75 * var(--dc-space-xs) - 3px) 1fr;
 		justify-items: start;
 	}
 	.own img {

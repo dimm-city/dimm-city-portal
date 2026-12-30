@@ -19,6 +19,7 @@
 	function turn(on) {
 		open = on;
 		setLocalValue(KEPT, { ...getLocalValue(KEPT), [id]: on });
+		if (on) tick().then(() => root?.scrollIntoView({ block: 'nearest' }));
 	}
 	/** @param {boolean} on */
 	async function write(on) {

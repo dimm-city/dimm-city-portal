@@ -994,8 +994,14 @@ export async function copySeatLink(id, name) {
 /** The host lets a person they removed back in: they may join again. @param {string} seat - the seat they held */
 export const letBackIn = (seat) => changeItem('seatReadmit', { seat });
 
-/** The host keeps the turn order: as it is from now on, or null when it is over. Never rejects. @param {import('./turns.js').Turns | null} next */
-export const setTurns = (next) => changeItem('turnsSet', { turns: next });
+/** @type {Promise<{ ok: boolean, error?: string }>} */
+let turning = Promise.resolve({ ok: true });
+/**
+ * The host changes the turn order; null when it is over. One change after another, each to what the one before it left: a roll that is
+ * typed is there when "First turn" is pressed right after. Never rejects.
+ * @param {(turns: import('./turns.js').Turns | null) => import('./turns.js').Turns | null} change
+ */
+export const setTurns = (change) => (turning = turning.then(() => changeItem('turnsSet', { turns: change(get(turns)) })));
 
 /** The host locks or unlocks the table. @param {boolean} locked */
 export async function lockTable(locked) {

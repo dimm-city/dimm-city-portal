@@ -78,7 +78,7 @@
 		{#if refused}<Notice tone="danger" role="alert">This host link doesn’t work for this table. Ask for a new one.</Notice>{/if}
 		{#if expired}<Notice tone="warning" role="status">You were signed out. Open your host link again.</Notice>{/if}
 		<Panel title="Open your table">
-			<p>Open the host link you were given: it lets this browser manage the table.</p>
+			<p>Only the table’s host can manage it. If that is you, open the host link you were given.</p>
 			{#if providers.length > 0}
 				<p>Or sign in, if this table is in your account.</p>
 				<SignInLinks {providers} next="/tables/{encodeURIComponent(room)}" />

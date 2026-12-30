@@ -197,7 +197,7 @@
 	form :global(.dc-field__error[class][id]) {
 		grid-row: 3;
 	}
-	form :global(.dc-field__hint[class][id]:has(~ .dc-field__error)) {
+	form :global([data-dc='field']:has(.dc-field__error) .dc-field__hint[id]) {
 		grid-row: 4;
 	}
 	.invited {
