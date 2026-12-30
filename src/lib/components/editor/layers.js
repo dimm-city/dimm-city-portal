@@ -51,6 +51,22 @@ export function keepTokensOnTop(editor) {
 	};
 }
 
+/** What is selected here goes where somebody else moves it, and is let go when they take it off the board. @param {import('js-draw').Editor} editor */
+export function followOthers(editor) {
+	for (const tool of /** @type {any[]} */ (editor.toolController.getMatchingTools(SelectionTool))) {
+		const selection = tool.getSelection();
+		// In a drag the things are off the board until they are put down
+		if (!selection || selection.backgroundDragging || selection.activeHandle) continue;
+		const things = selection.getSelectedObjects();
+		const left = things.filter((/** @type {Component} */ thing) => editor.image.findParent(thing));
+		if (left.length < things.length) tool.setSelection(left);
+		else {
+			selection.recomputeRegion();
+			selection.updateUI();
+		}
+	}
+}
+
 /**
  * What a selection does at a table that js-draw's own does not: what is moved stays where it lies in the order, a press that moves
  * nothing is no change, and a token that is put down fills whole squares of the map. A token is made larger by its corner and never

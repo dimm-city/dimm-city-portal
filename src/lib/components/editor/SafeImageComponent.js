@@ -54,12 +54,16 @@ const LABEL_WIDTH = 2.4;
 const LABEL_SIZE = 0.8;
 /** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
 let labelLook = null;
+/** What the board of the editor in use holds in a box. @type {(box: Rect2) => AbstractComponent[]} */
+let inBox = () => [];
 /**
  * Draw each seat's name under its token as `element`'s styles say; a name that changes, or a seat that takes a token, is drawn again.
- * @param {HTMLElement} element @returns {() => void} Stops it.
+ * @param {HTMLElement} element @param {(box: Rect2) => AbstractComponent[]} contentsIn - what the board holds in a box
+ * @returns {() => void} Stops it.
  */
-export function drawTokenLabelsAs(element) {
+export function drawTokenLabelsAs(element, contentsIn) {
 	labelLook = element;
+	inBox = contentsIn;
 	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw())];
 	// A canvas draws in another face, and does not draw again, when a font has yet to load: the first name asks for it here. Where
 	// it cannot be had (the connection is out) the names keep that other face
@@ -167,7 +171,7 @@ export class SafeImageComponent extends ImageComponent {
 			fontWeight: look.fontWeight,
 			renderingStyle: { fill: Color4.fromString(look.color) }
 		};
-		const text = fitted(name, band.w * 0.94, style);
+		const text = fitted(name, this.#room() * this.image.image.width - band.h * 0.3, style);
 		const dimens = TextComponent.getTextDimens(text, style);
 		const plate = new Rect2(band.x + (band.w - dimens.w) / 2 - band.h * 0.1, band.y, dimens.w + band.h * 0.2, band.h);
 		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
@@ -177,8 +181,21 @@ export class SafeImageComponent extends ImageComponent {
 			canvas.fillRect(placed, Color4.fromString(look.backgroundColor));
 			canvas.endObject();
 		});
-		const baseline = band.y + (band.h - dimens.h) / 2 - dimens.y;
+		// By the tallest and the lowest letter, not the name's own: names in a row stand on one line
+		const line = TextComponent.getTextDimens('Hg', style);
+		const baseline = band.y + (band.h - line.h) / 2 - line.y;
 		canvas.drawText(text, this.image.transform.rightMul(Mat33.translation(Vec2.of(band.x + (band.w - dimens.w) / 2, baseline))), style);
+	}
+
+	/** How wide a token's name may be, in widths of its picture: tokens side by side share the room between them, so no name runs into the next. */
+	#room() {
+		const own = this.getPictureBBox();
+		const under = (/** @type {Rect2} */ box) => box.y + box.h * (1 + LABEL_BAND);
+		const beside = inBox(this.getBBox())
+			.filter((comp) => comp !== this && isToken(comp))
+			.map((token) => /** @type {SafeImageComponent} */ (token).getPictureBBox())
+			.filter((box) => box.y + box.h < under(own) && own.y + own.h < under(box) && Math.abs(box.center.x - own.center.x) >= own.w / 2);
+		return Math.min(LABEL_WIDTH, ...beside.map((box) => (2 * Math.abs(box.center.x - own.center.x)) / (own.w + box.w)));
 	}
 
 	/** The picture alone, without a token's band: what a token's size is measured by. */

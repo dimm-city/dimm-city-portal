@@ -51,7 +51,7 @@ import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
 import { createBoardControls } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
-import { keepTokensOnTop, mapOf, tableSelections } from './layers.js';
+import { followOthers, keepTokensOnTop, mapOf, tableSelections } from './layers.js';
 import { KeptStep } from './keptHistory.js';
 import { cancelQuestions } from '../confirm.js';
 import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
@@ -151,7 +151,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	labelLook.className = 'portal-token-label';
 	labelLook.hidden = true;
 	editorElement.appendChild(labelLook);
-	const stopLabels = drawTokenLabelsAs(labelLook);
+	const stopLabels = drawTokenLabelsAs(labelLook, (box) => _editor.image.getComponentsIntersecting(box));
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
@@ -587,6 +587,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	/** @param {boolean} [byOthers] */
 	const boardChanged = (byOthers = false) => {
 		if (destroyed || !get(canvasCurrent)) return;
+		if (byOthers) followOthers(_editor);
 		controls.map.changed();
 		grid.update();
 		fogLayer.update();
