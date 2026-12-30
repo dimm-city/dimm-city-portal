@@ -32,9 +32,9 @@ const LUCID = '2d20{success}{l}';
 const SURREAL = '2d20{success}{s}';
 
 /** Roll from `from` and wait for the result on `on`. */
-async function roll(from, on, expression) {
+async function roll(from, on, expression, diceTheme) {
 	const p = once(on, 'diceRollResult');
-	from.emit('requestDiceRoll', { expression });
+	from.emit('requestDiceRoll', { expression, diceTheme });
 	return /** @type {Promise<any>} */ (p);
 }
 
@@ -63,13 +63,14 @@ describe('Dimm City rules on the hub', () => {
 		dice(12);
 		const r = await roll(s.a, s.host, PLAIN);
 		assert.deepEqual(
-			{ ...r, at: undefined, sessionId: undefined, playerId: undefined },
+			{ ...r, at: undefined, diceTheme: undefined, sessionId: undefined, playerId: undefined },
 			{
 				sessionId: undefined,
 				playerId: undefined,
 				playerName: 'Ari',
 				expression: PLAIN,
 				result: '1d20{success}@12',
+				diceTheme: undefined,
 				at: undefined,
 				asked: PLAIN,
 				name: '1d20',
@@ -127,13 +128,14 @@ describe('Dimm City rules on the hub', () => {
 		dice(4, 17);
 		const r = await roll(s.a, s.host, PLAIN);
 		assert.deepEqual(
-			{ ...r, at: undefined, sessionId: undefined, playerId: undefined },
+			{ ...r, at: undefined, diceTheme: undefined, sessionId: undefined, playerId: undefined },
 			{
 				sessionId: undefined,
 				playerId: undefined,
 				playerName: 'Ari',
 				expression: LUCID,
 				result: '2d20{success}{l}@4,17',
+				diceTheme: undefined,
 				at: undefined,
 				asked: PLAIN,
 				name: 'Lucid',
@@ -278,13 +280,14 @@ describe('Dimm City rules on the hub', () => {
 		dice(20);
 		const r = await roll(s.host, s.a, PLAIN);
 		assert.deepEqual(
-			{ ...r, at: undefined, sessionId: undefined, playerId: undefined },
+			{ ...r, at: undefined, diceTheme: undefined, sessionId: undefined, playerId: undefined },
 			{
 				sessionId: undefined,
 				playerId: undefined,
 				playerName: 'Host',
 				expression: PLAIN,
 				result: '1d20{success}@20',
+				diceTheme: undefined,
 				at: undefined,
 				asked: PLAIN,
 				name: '1d20',
@@ -433,7 +436,7 @@ describe('no ruleset', () => {
 			assert.ok(!('diceNext' in joined.player));
 			dice(20);
 			const r = await roll(p, host, PLAIN);
-			assert.deepEqual(Object.keys(r).sort(), ['at', 'expression', 'playerId', 'playerName', 'result', 'sessionId']);
+			assert.deepEqual(Object.keys(r).sort(), ['at', 'diceTheme', 'expression', 'playerId', 'playerName', 'result', 'sessionId']);
 			assert.equal(r.result, '1d20{success}@20');
 			dice(5);
 			assert.equal((await roll(p, host, PLAIN)).expression, PLAIN, 'no carry-over');

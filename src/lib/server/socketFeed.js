@@ -8,7 +8,7 @@ import { CODES } from './codes.js';
 import { reply } from './connection.js';
 import { parseDice } from './dice.js';
 import { refusal } from './limitsOption.js';
-import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_CLIENT_ID_LENGTH, MAX_DICE_ROLLS, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
+import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES, MAX_CLIENT_ID_LENGTH, MAX_DICE_ROLLS, MAX_DICE_THEME_JSON, MAX_RULESET_TEXT, MAX_STATE_JSON, RECORD_FULL } from './limits.js';
 import { actorOf } from './records.js';
 import { newOpaqueId, seatWait } from './seats.js';
 import { countJsonNodes, isPlainObject, jsonBytes } from './values.js';
@@ -128,6 +128,17 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					}
 				}
 
+				let diceTheme = null;
+				if (isPlainObject(data.diceTheme)) {
+					try {
+						if (jsonBytes(data.diceTheme) <= MAX_DICE_THEME_JSON) {
+							diceTheme = data.diceTheme;
+						}
+					} catch {
+						diceTheme = null;
+					}
+				}
+
 				const to = recipientsOf(session, player, data?.to);
 				if (to && 'error' in to) return sendError(to.error);
 				/** @type {DiceRoll} */
@@ -138,6 +149,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 					expression: rolled.expression,
 					result,
 					...(rolled.modifier ? { modifier: rolled.modifier } : {}),
+					diceTheme,
 					at: feedTime(session),
 					...(extra ?? {}),
 					...(to ? { to } : {})

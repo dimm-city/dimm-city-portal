@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { Button, Field, Switch } from '@dimm-city/ui';
 	import { click } from './attach.js';
+	import DiceLook from './DiceLook.svelte';
 	import { PLAIN_DICE, diceNext, diceOpen, diceOptions, isHost, requestDiceRoll, rollBusy } from './PortalStore.js';
 	/** `onroll`: a roll was asked for. @type {{ onroll: () => void }} */
 	let { onroll } = $props();
@@ -75,6 +76,7 @@
 		</div>
 	{/if}
 	<Switch label="Secret roll" hint={$isHost ? 'Only you see it.' : 'Only you and the host see it.'} layout="row" bind:checked={secret} />
+	<DiceLook />
 </section>
 
 <style>
@@ -96,6 +98,9 @@
 		--dc-button-face-height: var(--dc-target-min);
 		--dc-button-padding-block: 0;
 		--dc-button-padding-inline: 0;
+		/* The fold and what it holds on the tray's own edges, as in a panel */
+		--dcg-row-padding-inline: 0px;
+		--dcg-panel-padding: var(--dc-space-sm) 0 0;
 	}
 	.dice-tray[hidden] {
 		display: none;

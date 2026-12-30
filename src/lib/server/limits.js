@@ -36,6 +36,7 @@ export const MAX_WAITING_PER_SEAT = 16;
 export const MAX_DICE_ROLLS = 50;
 export const MAX_CHAT_MESSAGES = 100;
 export const MAX_CHAT_LENGTH = 500;
+export const MAX_DICE_THEME_JSON = 2048;
 export const MAX_COMMAND_DEPTH = 8;
 export const MAX_JSON_DEPTH = 64;
 export const DEFAULT_MAX_LOG_BYTES = 16 * 1024 * 1024;

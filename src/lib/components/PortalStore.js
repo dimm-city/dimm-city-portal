@@ -1,4 +1,4 @@
-import { processDiceResult, rolling } from './DiceStore';
+import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
 import { tellNews, toast } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
@@ -1782,7 +1782,7 @@ export function requestDiceRoll(expression = '1d20', secret = false) {
 	request.timer = setTimeout(() => releaseRequest(request), ROLL_BUSY_MAX_MS);
 	inFlight.push(request);
 	updateBusy();
-	socket.emit('requestDiceRoll', { expression, ...(secret ? { to: [get(host).id] } : {}) });
+	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme), ...(secret ? { to: [get(host).id] } : {}) });
 	return true;
 }
 
@@ -1826,7 +1826,7 @@ function flushReveals() {
 		releaseShowing(seq);
 		if (!entry) continue;
 		if (entry.playerId !== get(player)?.id && get(panel) !== 'chat') chatUnread.update((n) => n + 1);
-		toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
+		if (get(showDiceResultToast)) toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
 			diceNext.set(entry.next);
@@ -1857,7 +1857,7 @@ async function onDiceRollResult(roll) {
 	}
 	rollsShowing++;
 	try {
-		const animation = processDiceResult(roll.result).catch((e) =>
+		const animation = processDiceResult(roll.result, roll.diceTheme).catch((e) =>
 			console.warn('3D roller failed; showing the result without it', e)
 		);
 		await Promise.race([animation, new Promise((resolve) => setTimeout(resolve, ROLL_REVEAL_MS))]);

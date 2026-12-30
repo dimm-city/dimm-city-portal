@@ -117,12 +117,6 @@
 	.body :global([data-dc='menu']:not(.named-menu > *)) {
 		margin-inline-end: calc(var(--dc-space-xs) - var(--dc-space-md));
 	}
-	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
-	.body :global(.dcg-fold__meta) {
-		font: var(--dc-type-small);
-		letter-spacing: normal;
-		text-transform: none;
-	}
 	@container portal (max-width: 37.5em) {
 		.side-panel {
 			border-inline-start: 0;

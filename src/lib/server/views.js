@@ -66,7 +66,7 @@ export function eventsFor(session, seat, after = 0) {
 	const events = [
 		...session.chat.filter(shown).map((m) => ({ ...head(m, m.note ? 'note' : 'chat'), data: { text: m.text, ...(m.note === 'sheet' ? { sheet: true } : {}), ...(m.to ? { to: m.to } : {}) } })),
 		...session.diceRolls.filter(shown).map((r) => {
-			const { sessionId: _s, playerId: _p, playerName: _n, at: _a, ...data } = r;
+			const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
 			return { ...head(r, 'roll'), data };
 		})
 	].sort((a, b) => a.id - b.id);

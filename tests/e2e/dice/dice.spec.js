@@ -708,6 +708,70 @@ test('a d100 is rolled with a tens die and a ones die, which show the number tol
 	}
 });
 
+test('the dice a person picks are the ones everyone sees them roll, and are kept', async ({ participant, app }) => {
+	const host = await participant('host');
+	const id = await createSession(host, app.url, 'Dana', 'Plain Game');
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// What each page's dice box draws the dice of a roll with
+	for (const page of [host, ari])
+		await page.evaluate(async () => {
+			const loaded = performance.getEntriesByType('resource').find((r) => /dice-box-threejs\.js/.test(r.name));
+			const { default: DiceBox } = await import(/* @vite-ignore */ loaded.name);
+			const roll = DiceBox.prototype.roll;
+			window.__drawn = [];
+			DiceBox.prototype.roll = function (notation) {
+				const { dice_color, label_color, dice_texture, baseScale } = this.DiceFactory;
+				window.__drawn.push([dice_color, label_color, dice_texture.name, baseScale]);
+				return roll.call(this, notation);
+			};
+		});
+	const drawn = (page) => page.evaluate(() => window.__drawn.at(-1));
+	const rolls = (page) => page.evaluate(() => window.__drawn.length);
+	/** Roll, and see it over on both pages. @param {import('@playwright/test').Page} page @param {number} n */
+	async function roll(page, n) {
+		await page.getByRole('button', { name: '1d6', exact: true }).click();
+		for (const p of [host, ari]) await expect.poll(() => rolls(p), { timeout: 45_000 }).toBe(n);
+		await expect(page.getByRole('button', { name: '1d6', exact: true })).toBeEnabled({ timeout: 45_000 });
+	}
+	for (const page of [host, ari]) await openPanel(page, 'dice');
+	await host.getByText('My dice').click();
+	await host.getByRole('radio', { name: 'Dark Royalty' }).check();
+	await host.getByLabel('Size', { exact: true }).selectOption('Large');
+	await roll(host, 1);
+	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#4b1b40', '#fbd40e', 'none', 190]);
+	// Ari's own are still the Portal's
+	await roll(ari, 2);
+	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#ef1ebf', '#ffffff', 'none', 150]);
+
+	// Colours of their own start from the look they had
+	await host.getByRole('radio', { name: 'My own' }).check();
+	await expect(host.getByLabel('Numbers')).toHaveValue('#fbd40e');
+	await host.getByLabel('Dice', { exact: true }).and(host.locator('input')).fill('#0a7d4f');
+	await host.getByLabel('Finish').selectOption('Metal');
+	await roll(host, 3);
+	for (const page of [host, ari]) expect(await drawn(page)).toEqual(['#0a7d4f', '#fbd40e', 'Stainless Steel', 190]);
+
+	await host.reload();
+	await openPanel(host, 'dice');
+	await host.getByText('My dice').click();
+	await expect(host.getByRole('radio', { name: 'My own' })).toBeChecked();
+	await expect(host.getByLabel('Finish')).toHaveValue('Metal');
+	await expect(host.getByLabel('Size', { exact: true })).toHaveValue('large');
+});
+
+test('with results over the board turned off a roll is told in the chat alone', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Plain Game');
+	await openPanel(host, 'dice');
+	await host.getByText('My dice').click();
+	await host.getByRole('switch', { name: 'Results over the board' }).click();
+	await host.getByRole('button', { name: '1d6', exact: true }).click();
+	await openPanel(host, 'chat');
+	await expect(host.locator('.side-panel:visible')).toContainText(/rolled 1d6: \d/, { timeout: 45_000 });
+	expect((await toasts(host)).filter((t) => /rolled/.test(t))).toEqual([]);
+});
+
 test('the dice stay on the board to be read beside the result, then go; a press takes them off and tells the result at once', async ({ participant, app }) => {
 	const host = await participant('host');
 	await createSession(host, app.url, 'Dana', 'Friday Game');

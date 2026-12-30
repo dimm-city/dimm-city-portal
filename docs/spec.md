@@ -280,7 +280,7 @@ JoinPayload  = SessionState & {
 Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
                                                        // reused: after a compaction ids go on counting;
                                                        // seq: the sender's own number, see 4.3
-DiceRoll     = { sessionId, playerId, playerName, expression, result, at }
+DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ChatMessage  = { id, playerId, playerName, text, at, to?, note? }   // see 4.9
 FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
 ```
@@ -311,7 +311,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
-| `requestDiceRoll` | `{ expression }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
+| `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ op, text, to? }` | whole room including sender (with `to`: those seats and the sender, 4.10) gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message, action: 'sendChat' })` to the caller only. Over the seat's rate: the same with `retryAfterMs`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `chatDelete` | `{ id }`, ack | A message goes, for everyone who was sent it (`chatDeleted({ id })`): its writer's own, or for the host any they were sent. What the hub noted itself stays. An id this seat was not sent, or that has gone, is answered `{ ok: true }`. Shares the seat's chat rate. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
@@ -429,6 +429,7 @@ There is no other trigger.
 - `result` is a string, which the 3D roller consumes:
   `${count}d${sides}${modifiers}@${v1},${v2},...` using `crypto.randomInt`.
 - `playerName` comes from the server's player record, never from the payload.
+- `diceTheme` is relayed only if it is a plain object whose JSON is at most 2048 chars, else `null`.
 - Keep the most recent 50 rolls on the session.
 
 ### 4.4 Server to client
@@ -655,7 +656,7 @@ dice = {
   whatever `after` and `label` treat as empty: use `''`). It lives with the seat, so it survives
   a reload or reconnect, is not limited to recent rolls, and cannot race between two sockets of
   one player: each `requestDiceRoll` is handled to completion before the next.
-- `requestDiceRoll({ expression: asked })` with dice rules:
+- `requestDiceRoll({ expression: asked, diceTheme })` with dice rules:
   1. validate `asked` with the pattern and caps in 4.3;
   2. `{ expression, note } = resolve(asked, player.diceState, { host })`; validate `expression`
      with the same pattern and caps (a ruleset that returns something invalid is a refusal with
@@ -965,7 +966,7 @@ joined by an invite link too), closes the table (section 4); in the next sitting
 and rolled at the table, oldest first, as this caller may see it, by the one rule the socket feed follows: a seat gets the public messages
 and rolls and the private ones it is in (as sender or recipient); the operator and a site, who hold no seat, the public ones. A private
 message or roll is never served outside its audience. Each event is `{ id, at, type: 'chat'|'roll'|'note', seat, name, data }` (a message's
-`data` is `{ text, to? }`, a note's (4.9) the same, with `sheet: true` for one about a character, a roll's its fields without the seat, name and time); `id` is its time in milliseconds, unique
+`data` is `{ text, to? }`, a note's (4.9) the same, with `sheet: true` for one about a character, a roll's its fields without the seat, name, time and dice theme); `id` is its time in milliseconds, unique
 at the table (4.9), so the numbers tell a reader nothing about what it was not sent; `after` (a whole number, default 0) gives those
 after it. The feed is what the table holds: the last 100 messages and 50 rolls a seat would be sent on joining (4.10). A seat's reads
 share its `reads` rate limit. The record's operations stay the record's (operator and site); the feed does not serve them.
@@ -1306,7 +1307,7 @@ Code: `src/lib/server/accounts/`.
 ### 5.2 Session state
 
 - Server-assigned fields (`id`, `name`, `host`, `tokenComponentId`) are **merged into** the local
-  `player` object. Local profile fields (`token`, `characters`) must survive joining.
+  `player` object. Local profile fields (`token`, `characters`, dice themes) must survive joining.
 - Every element a page adds has a whole-number z-index in that page's own class (z = `zSlot` mod `zSlots`): after each command it
   reads or makes, the page moves js-draw's counter up to the next number of its class. So two pages that add elements at the same
   moment never give them one z-index, and every page, a late joiner's and a snapshot's included, stacks them in the same order.
@@ -1485,6 +1486,10 @@ Code: `src/lib/server/accounts/`.
 - The dice tray (`DiceTray.svelte`) is a small box on the board, at any time beside whatever panel is open; its button in the bar opens it and puts
   it away. It lists `diceOptions`; choosing one requests that expression. With the common dice it takes how many and a number to add. A plain
   `d100` is thrown as two dice, one of tens and one of ones, and the two show the number that is told (`thrown`, `rolls.js`).
+- My dice, in the tray (`DiceLook.svelte`, `diceLooks.js`), is how this person's dice look: one of the ready-made looks, or their own colours and
+  finish, and one of three sizes. It is kept in the browser and goes with each roll (`diceTheme`), and every page draws the roll with it
+  (`DiceRoller.svelte`). A page takes from a theme it is sent only what is one of these looks, finishes and sizes or a colour, and the Portal's own
+  dice for the rest. Results over the board, there too, turns off this page's toasts of rolls: they are in the chat either way.
 - Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
   and what a Dimm City check adds. With Secret roll on, a player's roll goes to the host and themselves, the host's to the host alone (`to`, 4.10).
 - The rolls stay as lines of the chat, among its messages in the order they came (`ChatPanel.svelte`, from the store `diceRolls`, seeded from
@@ -1503,7 +1508,7 @@ Code: `src/lib/server/accounts/`.
 The client applies no game rules. It sends what the player asked for and renders what
 the hub reports. Section 4.7 defines the hub side. On the client:
 
-- `requestDiceRoll(asked)` sends `{ expression: asked }` and nothing else is decided
+- `requestDiceRoll(asked)` sends `{ expression: asked, diceTheme }` and nothing else is decided
   locally. There is no pending-state derivation, no per-player memory and no expression rewriting
   in the client.
 - **One roll at a time per participant.** From the moment a participant asks for a roll until

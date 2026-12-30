@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
+	import { DICE_SIZES, diceThemeOf } from './diceLooks.js';
 	import { thrown } from './rolls.js';
 
 	// The dice box finds its element by selector, so the id is unique to this page.
@@ -27,17 +28,39 @@
 	onMount(() => {
 		diceBox = new DiceBox('#' + containerId, {
 			assetPath: assetUrl('/dice/'),
-			theme_customColorset: { name: 'pink', foreground: 'white', background: '#ef1ebf', texture: 'glass', material: 'glass' },
-			baseScale: window.innerWidth > 500 ? 150 : 140
+			theme_customColorset: { ...diceThemeOf(null) }
 		});
 		ready = diceBox.initialize();
 		// A failure is told to the roll that waits for it
 		ready.catch(() => {});
 	});
 
-	/** Roll the dice of a result and resolve once they have stopped, or a press skips them. @param {string} result - as the hub gives it */
-	export async function roll(result) {
+	/** The shapes of the dice, by size: the box makes each once. @type {Record<number, object>} */
+	const shapes = {};
+
+	/** The box's materials. Its own metal mirrors a room it has not got, and comes out near black: the brushed picture on it makes it metal. */
+	const MATERIALS = /** @type {Record<string, string>} */ ({ glass: 'glass', metal: 'glass', plastic: 'none' });
+
+	/** The next dice are drawn as this theme says. @param {any} theme */
+	async function dress(theme) {
+		const { size, ...look } = diceThemeOf(theme);
+		const set = await diceBox.DiceColors.makeColorSet({ ...look, name: Object.values(look).join(' ') });
+		// The box keeps one texture for all looks that use it, and the material on that: each look has its own here
+		set.texture = { ...set.texture, material: MATERIALS[look.material] };
+		diceBox.DiceFactory.applyColorSet(set);
+		const scale = window.innerWidth > 500 ? DICE_SIZES[size].wide : DICE_SIZES[size].narrow;
+		diceBox.DiceFactory.baseScale = scale;
+		diceBox.DiceFactory.geometries = shapes[scale] ??= {};
+	}
+
+	/**
+	 * Roll the dice of a result and resolve once they have stopped, or a press skips them.
+	 * @param {string} result - as the hub gives it
+	 * @param {any} [theme] - the roller's, as it was sent; missing: the Portal's own dice
+	 */
+	export async function roll(result, theme) {
 		await ready;
+		await dress(theme);
 		// The box sized itself when it was made, and the portal may have changed size since.
 		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
 		// The box takes the dice of a roll still going off the board for these: its result waits no longer

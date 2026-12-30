@@ -382,8 +382,8 @@ describe('who sees what: a marker in every secret', () => {
 		widened: 'MK_WIDENED',
 		chatHostAnn: 'MK_CHAT_HOST_ANN',
 		chatAnnBo: 'MK_CHAT_ANN_BO',
-		rollBoAnn: '1d20+997',
-		rollHostBo: '1d20+998',
+		rollBoAnn: 'MK_ROLL_BO_ANN',
+		rollHostBo: 'MK_ROLL_HOST_BO',
 		publicChat: 'MK_PUBLIC_CHAT'
 	};
 	const ALL = Object.values(MARKS);
@@ -445,9 +445,9 @@ describe('who sees what: a marker in every secret', () => {
 		await say(ann, M.chatAnnBo, [boId]);
 		await say(bo, `${M.publicChat} 2`);
 		await say(host, `${M.publicChat} 3`);
-		bo.emit('requestDiceRoll', { expression: M.rollBoAnn, to: [annId] });
+		bo.emit('requestDiceRoll', { expression: '1d20', diceTheme: { note: M.rollBoAnn }, to: [annId] });
 		await until(() => received(ann, 'diceRollResult').length === 1, 'private roll');
-		host.emit('requestDiceRoll', { expression: M.rollHostBo, to: [boId] });
+		host.emit('requestDiceRoll', { expression: '1d20', diceTheme: { note: M.rollHostBo }, to: [boId] });
 		await until(() => received(bo, 'diceRollResult').length === 2, 'second private roll');
 		await settle();
 

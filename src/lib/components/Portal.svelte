@@ -177,6 +177,12 @@
 		/* The toasts stand under the bar and what is said on the board (measured by the editor) */
 		--dcg-toast-inset: calc(var(--portal-toast-top, 0px) + 1rem);
 	}
+	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
+	.portal-container :global(.dcg-fold__meta) {
+		font: var(--dc-type-small);
+		letter-spacing: normal;
+		text-transform: none;
+	}
 	fieldset {
 		display: contents;
 	}

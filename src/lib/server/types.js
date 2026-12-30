@@ -46,6 +46,7 @@
  * @property {string} playerName
  * @property {string} expression
  * @property {string} result
+ * @property {Object|null} diceTheme
  * @property {number} at
  * Dice rules only (the `dice` of the table's rule set):
  * @property {string} [asked]

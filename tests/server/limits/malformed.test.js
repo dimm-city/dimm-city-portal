@@ -72,10 +72,10 @@ const PAYLOADS = () => [
 	{ expression: '1dx' },
 	{ expression: '3000000d20' },
 	{ data: { commandType: 'x', n: nestedArray(1000) }, clientId: 'c' },
-	{ expression: '1d20', to: nestedArray(500) },
-	{ expression: '1d20', to: 'x' },
-	{ expression: '1d20', to: [] },
-	{ expression: '1d20', to: { a: 'x'.repeat(5000) } },
+	{ expression: '1d20', diceTheme: nestedArray(500) },
+	{ expression: '1d20', diceTheme: 'x' },
+	{ expression: '1d20', diceTheme: [] },
+	{ expression: '1d20', diceTheme: { a: 'x'.repeat(5000) } },
 	JSON.parse('{"__proto__": {"polluted": true}, "sessionId": "x"}'),
 	function () {} // not sendable, becomes undefined/null on the wire
 ];
@@ -175,8 +175,8 @@ describe('malformed input never takes the hub down', () => {
 			`{"data":{"commandType":"x","n":${'['.repeat(20000)}${']'.repeat(20000)}},"clientId":"c"}`,
 			'{"data":{"commandType":"x","n":1e999},"clientId":"c"}',
 			`{"sessionId":"x","name":${'['.repeat(5000)}${']'.repeat(5000)},"player":{"name":1e999}}`,
-			'{"expression":"1d20","to":{"a":[[[[1e999]]]]}}',
-			`{"expression":"1d20","to":${'['.repeat(30000)}${']'.repeat(30000)}}`
+			'{"expression":"1d20","diceTheme":{"a":[[[[1e999]]]]}}',
+			`{"expression":"1d20","diceTheme":${'['.repeat(30000)}${']'.repeat(30000)}}`
 		];
 		for (const state of ['outsider', 'player', 'host']) {
 			for (const event of EVENTS) {
