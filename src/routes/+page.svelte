@@ -104,7 +104,7 @@
 	<title>{inSession && $sessionName ? `${$sessionName} · Dimm City Portal` : 'Dimm City Portal'}</title>
 </svelte:head>
 {#if !inSession}<Nav />{/if}
-<main class:in-session={inSession} class:page-column={!inSession} class:hero={!inSession && !count} class:invited class:one={count === 1}>
+<main class:in-session={inSession} class:page-column={!inSession} class:hero={!inSession && !count} class:invited>
 	{#if inSession}
 		<!-- The table's name is the page's heading: read out, never drawn over the board -->
 		<h1 class="unseen">{$sessionName}</h1>
@@ -113,7 +113,7 @@
 		{#if invited}
 			<h1 class="unseen">Dimm City Portal</h1>
 		{:else if count}
-			<h1>Your tables</h1>
+			<h1 id="your-tables">Your tables</h1>
 		{:else if count === 0 && known}
 			<div class="welcome">
 				<h1>Play together online</h1>
@@ -172,33 +172,17 @@
 		gap: var(--dc-space-lg);
 		padding-block: var(--dc-space-xl) var(--dc-space-lg);
 	}
-	/* With no table yet, or by an invite link, there is one thing to do: it stands in the middle of the window */
+	/* With no table yet the page is what this is, across all of it, and the one thing to do under it */
 	main.hero:not(.in-session) {
 		align-content: center;
-		justify-content: center;
-		grid-template-columns: minmax(0, 28rem);
 		gap: var(--dc-space-xl);
 		min-block-size: calc(100svh - 9rem);
 	}
-	/* What stands there keeps its upper edge, whichever of the form's tabs is open */
-	main.hero:not(.in-session, .invited) {
-		align-content: start;
-	}
-	@media (min-width: 56rem) {
-		main.hero:not(.in-session, .invited) {
-			grid-template-columns: minmax(0, 1fr) 26rem;
-			align-items: start;
-			gap: var(--dc-space-3xl);
-			padding-block-start: max(var(--dc-space-xl), 16svh);
-		}
-		/* One table leaves room for the form beside it */
-		main.one:not(.in-session, .hero) {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-			align-items: start;
-		}
-		.one h1 {
-			grid-column: 1 / -1;
-		}
+	/* By an invite link there is that alone, in the middle of the window */
+	main.invited:not(.in-session) {
+		justify-content: center;
+		grid-template-columns: minmax(0, 28rem);
+		gap: var(--dc-space-md);
 	}
 	/* Why a person is back here, first on the page */
 	.news {
@@ -209,19 +193,38 @@
 	.news:not(:has(:global(*))) {
 		display: none;
 	}
-	main.invited:not(.in-session) {
-		gap: var(--dc-space-md);
-	}
 	.welcome {
-		container-type: inline-size;
 		display: grid;
-		gap: var(--dc-space-md);
+		gap: var(--dc-space-md) var(--dc-space-2xl);
 	}
+	/* As large as the page is wide: its longest line reaches the edge */
 	.welcome h1 {
-		/* The longest word is whole, beside the form too */
-		font-size: min(var(--dc-size-9), 17cqi);
-		line-height: 1.05;
+		font-size: min(10vw - 0.2rem, 6.8rem);
+		line-height: 1;
 		text-wrap: balance;
+	}
+	@media (min-width: 42rem) {
+		.welcome {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.welcome h1 {
+			grid-column: 1 / -1;
+		}
+	}
+	/* On a phone how it goes is told under the form, which stands in the first window whole */
+	@media (max-width: 41.99rem) {
+		.welcome {
+			display: contents;
+		}
+		.welcome h1 {
+			font-size: min(14.6vw, 6.8rem);
+		}
+		.welcome p:not(.lead) {
+			order: 1;
+		}
+		main.hero:not(.in-session, .invited) {
+			gap: var(--dc-space-lg);
+		}
 	}
 	.lead {
 		font: var(--dc-type-lead);

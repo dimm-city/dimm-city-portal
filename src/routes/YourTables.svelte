@@ -4,7 +4,8 @@
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list it is not there.
 	import { Button } from '@dimm-city/ui';
-	import { GameCard, QuietLink } from '@dimm-city/ui/game';
+	import { List, ListRow, Menu, Panel } from '@dimm-city/ui/game';
+	import { danger } from '../lib/components/DangerMark.svelte';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import { tellNews, toast } from '../lib/components/toast.js';
@@ -93,78 +94,59 @@
 		const { room, sitting, generation } = table;
 		await act('end', table, () => call('PATCH', `/rooms/${encodeURIComponent(room)}/sittings/${sitting}`, { op: opId(), sitting, generation, state: 'ended' }, table.as), table.kept ? `The session at ${table.name} has ended.` : `${table.name} is deleted.`);
 	}
+
+	/** What its host does with a table, besides playing at it. @param {(typeof tables)[number]} table */
+	const more = (table) => [
+		{ label: 'Manage table', onselect: () => window.location.assign(/** @type {string} */ (table.manage)) },
+		...(ended(table) && !table.managed ? [{ label: 'Start a session', onselect: () => start(table) }] : []),
+		...(!table.kept || !ended(table) ? [{ label: table.kept ? 'End session' : 'Delete table', icon: danger, onselect: () => end(table) }] : [])
+	];
 </script>
 
 <Ask bind:this={ask} />
 {#if tables.length}
-	<div class="cards">
-		{#each tables.slice(0, shown) as table, index (table.room)}
-			<GameCard title={table.name} headingLevel={2} description={whose(table)} meta={stateWords(table)} {index}>
-				{#snippet actions(id)}
-					<!-- The first is the table last played at: opening it is the page's one filled button -->
-					<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
-					<Button variant={index ? 'outline' : 'primary'} href="/?mode=join&session={encodeURIComponent(table.room)}" aria-describedby={id} data-sveltekit-reload="">Open</Button>
-				{/snippet}
-				{#snippet secondary(id)}
-					{#if table.manage}
-						<QuietLink href={table.manage} aria-describedby={id}>Manage</QuietLink>
-						{#if ended(table) && !table.managed}<Button variant="outline" aria-describedby={id} {...click(() => start(table))}>Start a session</Button>{/if}
-						{#if !table.kept || !ended(table)}<button type="button" class="dcg-game-card__link" data-dc-focus aria-describedby={id} {...click(() => end(table))}>{table.kept ? 'End session' : 'Delete table'}</button>{/if}
-					{/if}
-				{/snippet}
-			</GameCard>
-		{/each}
+	<div class="tables">
+		<Panel labelledby="your-tables" flush>
+			<List>
+				{#each tables.slice(0, shown) as table, index (table.room)}
+					<ListRow title={table.name} line="{whose(table)} {stateWords(table)}.">
+						{#snippet trail()}
+							{#if table.manage}<Menu label={table.name} items={more(table)} />{/if}
+							<!-- The first is the table last played at: opening it is the page's one filled button -->
+							<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
+							<Button variant={index ? 'outline' : 'primary'} href="/?mode=join&session={encodeURIComponent(table.room)}" aria-label="Open {table.name}" data-sveltekit-reload="">Open</Button>
+						{/snippet}
+					</ListRow>
+				{/each}
+			</List>
+		</Panel>
 	</div>
 	{#if tables.length > shown}<div class="do"><Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button></div>{/if}
 {/if}
 
 <style>
-	.cards {
-		/* A name somebody typed is set in the label face: the brush face has only capitals and few letters of other languages */
-		--dcg-type-gamecard-title: 700 var(--dc-size-5) / 1.25 var(--dc-font-label);
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-lg);
+	/* A table's name is what is looked for */
+	.tables :global(.dcg-row__title) {
+		font: var(--dcg-type-panel-title);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 	}
-	/* Two or three to a line, and never one alone on the last: what is left over shares a line or two evenly */
-	@media (42rem <= width < 62rem) {
-		.cards {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-			> :global(:last-child:nth-child(odd)) {
-				grid-column: 1 / -1;
-			}
+	.tables :global(.dcg-row[class]) {
+		padding-block: var(--dc-space-lg);
+	}
+	.tables :global(.dcg-row__line[class]) {
+		margin-block-start: var(--dc-space-xs);
+		text-wrap: balance;
+	}
+	/* The buttons are one column, the filled one too */
+	.tables :global(.dcg-row__trail > .dc-button) {
+		inline-size: 7.5rem;
+	}
+	@media (max-width: 30rem) {
+		.tables :global(.dcg-row__trail > .dc-button) {
+			--dc-button-mark-display: none;
+			--dc-button-mark-gap: 0px;
+			inline-size: 5.5rem;
 		}
-	}
-	@media (min-width: 62rem) {
-		.cards {
-			grid-template-columns: repeat(6, minmax(0, 1fr));
-			> :global(*) {
-				grid-column: span 2;
-			}
-			> :global(:nth-child(3n + 1):is(:nth-last-child(2), :nth-last-child(4))),
-			> :global(:nth-child(3n + 1):is(:nth-last-child(2), :nth-last-child(4)) ~ *) {
-				grid-column: span 3;
-			}
-			> :global(:only-child) {
-				grid-column: 1 / -1;
-			}
-		}
-	}
-	/* The library's inset on a phone is as deep as the frame's notch: a name would touch it */
-	.cards :global(.dcg-game-card__body) {
-		padding: var(--dc-space-lg);
-	}
-	/* The filled button is a little higher than an outline: the line under the buttons is the same in every card of a row */
-	.cards :global(.dcg-game-card__actions) {
-		align-self: stretch;
-		justify-content: space-between;
-	}
-	/* Its words end where the button over them does */
-	.cards :global(button.dcg-game-card__link) {
-		margin-inline-end: calc(-1 * var(--dc-space-xs));
-	}
-	/* As every link that stands alone (styles.css): underlined under the pointer */
-	.cards :global(.dcg-game-card__link:not(:hover)) {
-		text-decoration: none;
 	}
 </style>

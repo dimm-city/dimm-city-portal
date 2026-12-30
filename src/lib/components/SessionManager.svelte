@@ -185,6 +185,11 @@
 	}
 	@container (width >= 44rem) {
 		form {
+			--dcg-fieldrow-min: 40%;
+		}
+	}
+	@container (width >= 56rem) {
+		form {
 			--dcg-fieldrow-min: 12rem;
 		}
 	}
@@ -192,7 +197,7 @@
 	form :global(.dc-field__error[class][id]) {
 		grid-row: 3;
 	}
-	form :global(.dc-field__hint[class][id]) {
+	form :global(.dc-field__hint[class][id]:has(~ .dc-field__error)) {
 		grid-row: 4;
 	}
 	.invited {
