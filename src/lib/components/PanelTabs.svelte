@@ -71,8 +71,8 @@
 		display: flex;
 		/* Room for the first and the last tab's focus marks inside the window */
 		padding-inline: var(--dc-focus-room);
-		border-block-start: var(--dc-hairline-width) solid var(--dc-accent);
-		background: var(--dc-surface-page);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border-strong);
+		background: var(--portal-panel);
 	}
 	/* As wide as its word needs; very large text is cut short, never wider than the screen */
 	button {
@@ -85,11 +85,12 @@
 		min-height: 3rem;
 		border-block-start: var(--dc-pick-edge) solid transparent;
 		font: var(--dc-type-small);
-		color: var(--dc-text-strong);
+		color: var(--dc-text-body);
 	}
 	button[aria-expanded='true'] {
-		border-block-start-color: var(--dc-accent);
-		color: var(--dc-accent);
+		border-block-start-color: var(--portal-on-edge);
+		background: var(--portal-on);
+		color: var(--dc-text-strong);
 		font-weight: bold;
 	}
 	button:disabled {

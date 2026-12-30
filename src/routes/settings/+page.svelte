@@ -19,7 +19,7 @@
 	<title>Settings · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Settings" operator={!!operator} settings>
+<Shell title="Settings" operator={!!operator} settings narrow={operator === false}>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}
@@ -37,7 +37,6 @@
 	.parts {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
-		align-items: start;
 		gap: var(--dc-space-lg);
 	}
 </style>

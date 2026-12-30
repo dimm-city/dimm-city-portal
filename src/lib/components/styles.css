@@ -65,13 +65,11 @@
     background-color: var(--dc-surface-page);
     color: var(--dc-text-body);
     font: var(--dc-type-body);
-    /* Buttons and labels are said in the text's own face, as they are written. The brush face is for titles */
-    --dc-type-button: 600 0.9375rem / 1.25 var(--dc-font-body);
-    --dc-button-text-case: none;
-    --dc-button-tracking: normal;
-    --dc-type-label: 600 0.9375rem / 1.4 var(--dc-font-body);
-    --dc-type-label-case: none;
-    --dc-type-label-tracking: normal;
+    /* The finish of the library's game screens (night.css), which a page that also has a light look sets itself:
+       one tracking for capitals, labels in the neutral text, and the mono face for codes */
+    --dc-type-label-tracking: var(--dcg-tracking-caps);
+    --dc-text-label: var(--dc-text-body);
+    --dc-font-code: var(--dcg-night-code-font);
 }
 
 /* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
@@ -160,6 +158,8 @@
     min-block-size: var(--dc-target-min);
     color: var(--dc-text-label);
     font: var(--dc-type-label);
+    letter-spacing: var(--dc-type-label-tracking);
+    text-transform: uppercase;
 }
 .portal-container :is(.line :is(input, select), input.short) {
     block-size: var(--dc-button-height);
@@ -197,6 +197,61 @@
     color: var(--dc-danger);
 }
 
+
+/* What lies over the board: a plate with two corners cut, as the library cuts its lit panel's (the edge and the fill are two layers
+   behind what it holds, so nothing in it is clipped). `lit`: with that panel's bright frame. It needs a `position` of its own */
+.portal-container .plate {
+    --plate-edge: var(--dc-border-strong);
+    --plate-line: 1px;
+    --plate-cut: 10px;
+    isolation: isolate;
+    padding: var(--plate-line);
+    color: var(--dc-text-body);
+}
+.portal-container .plate.lit {
+    --plate-edge: var(--dcg-frame-border);
+    --plate-line: 2px;
+}
+.portal-container .plate::before,
+.portal-container .plate::after {
+    --cut: var(--plate-cut);
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--plate-edge);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+.portal-container .plate::after {
+    --cut: calc(var(--plate-cut) - 0.5858 * var(--plate-line));
+    inset: var(--plate-line);
+    background: var(--portal-panel);
+}
+@media (forced-colors: active) {
+    .portal-container .plate {
+        border: 1px solid CanvasText;
+    }
+    .portal-container .plate::before,
+    .portal-container .plate::after {
+        content: none;
+    }
+}
+
+/* Read out, never seen */
+.portal-container .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* A menu whose button has words stands at the start of its line, and its list starts with it */
+.portal-container .named-menu [popover] {
+    position-area: block-end span-inline-end;
+    margin-inline: 0;
+}
 
 /* The panels are read, not used, while play stands still: what the library draws as if it could be pressed is dimmed */
 .portal-container fieldset:disabled :is(.dc-button, .dcg-quiet-link, .named-menu) {

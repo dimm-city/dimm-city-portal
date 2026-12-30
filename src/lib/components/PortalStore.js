@@ -1,5 +1,5 @@
 import { processDiceResult, selectedDiceTheme, rolling } from './DiceStore';
-import { tellJoined, tellNews, toast } from './toast.js';
+import { tellJoined, tellNews, toast, toasts } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
@@ -902,6 +902,9 @@ function onChatDeleted(gone) {
 	chatMessages.update((all) => all.filter((m) => m.id !== gone?.id));
 }
 
+/** The toasts that offer to open a handout, by its id: they go with it. @type {Map<string, number>} */
+const itemToasts = new Map();
+
 /** @param {{ id: string }} item */
 function onItemChanged(item) {
 	if (!get(sessionId) || typeof item?.id !== 'string') return;
@@ -912,7 +915,7 @@ function onItemChanged(item) {
 	// What the host shows a player is news: its panel opens, unless they are in another one
 	itemsNew.update((ids) => [...ids, item.id]);
 	const elsewhere = !['', 'items'].includes(get(panel));
-	toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {});
+	itemToasts.set(item.id, toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, elsewhere ? { action: { label: 'Open', onaction: () => panel.set('items') } } : {}));
 	if (!elsewhere) panel.set('items');
 }
 
@@ -922,6 +925,8 @@ const itemTitle = (item) => itemParts(get(ruleSet)?.views?.items?.[item.type], i
 /** @param {{ id: string }} gone */
 function onItemRemoved(gone) {
 	const item = get(items).find((i) => i.id === gone?.id);
+	toasts.dismiss(itemToasts.get(gone?.id) ?? 0);
+	itemToasts.delete(gone?.id);
 	if (item && !get(isHost)) toast.push(`${itemTitle(item)} is no longer shown to you.`, {});
 	items.update((all) => all.filter((i) => i.id !== gone?.id));
 	itemsNew.update((ids) => ids.filter((id) => id !== gone?.id));

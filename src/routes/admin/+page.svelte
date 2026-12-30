@@ -33,6 +33,8 @@
 	/** The dialog that is open, '' for none. @type {''|'new'|'import'} */
 	let adding = $state('');
 	let error = $state('');
+	/** What is wrong with what was typed or picked, at its field. */
+	let wrong = $state('');
 	let tableName = $state('');
 	/** The import's file field. @type {HTMLInputElement|undefined} */
 	let importFile;
@@ -74,7 +76,7 @@
 
 	/** @param {''|'new'|'import'} which */
 	function open(which) {
-		error = '';
+		error = wrong = '';
 		adding = which;
 	}
 
@@ -90,12 +92,24 @@
 		else error = answer.error;
 	}
 	/** @param {SubmitEvent} event */
-	const create = (event) => put(event, tableName, (path) => call('PUT', path, { name: tableName.trim() }));
+	function create(event) {
+		event.preventDefault();
+		wrong = tableName.trim() ? '' : 'Enter the table’s name.';
+		if (!wrong) return put(event, tableName, (path) => call('PUT', path, { name: tableName.trim() }));
+	}
 	/** @param {SubmitEvent} event */
-	function bring(event) {
+	async function bring(event) {
+		event.preventDefault();
 		const file = importFile?.files?.[0];
+		wrong = file ? '' : 'Choose the file.';
+		if (!file) return;
+		try {
+			JSON.parse(await file.text());
+		} catch {
+			return void (wrong = 'This is not an exported table.');
+		}
 		// Its file is named by the table and the session it was exported from
-		return put(event, (file?.name ?? '').replace(/(-[^-]*)?\.json$/i, ''), (path) => call('PUT', `${path}/export`, file));
+		return put(event, file.name.replace(/(-[^-]*)?\.json$/i, ''), (path) => call('PUT', `${path}/export`, file));
 	}
 </script>
 
@@ -103,7 +117,7 @@
 	<title>All tables · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Settings" operator={!!operator} settings>
+<Shell title="Settings" operator={!!operator} settings narrow={operator === false}>
 	{#if operator === null || (operator && !portal)}
 		<p class="loading" role="status">Loading…</p>
 	{:else if !operator}
@@ -119,7 +133,7 @@
 				{#if tables.length > PAGE}<div class="find"><Field label="Find a table or a player" type="search" autocomplete="off" bind:value={sought} /></div>{/if}
 			</div>
 			{#if found.length}
-				<Table plain aria-label="Tables" {columns} rows={found.slice(0, shown).map(row)} />
+				<div class="rows"><Table plain aria-label="Tables" {columns} rows={found.slice(0, shown).map(row)} /></div>
 			{:else}
 				<p class="none">{tables.length ? 'No table or player has that name.' : 'No tables yet.'}</p>
 			{/if}
@@ -129,9 +143,9 @@
 {#snippet more()}<Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button>{/snippet}
 
 <Dialog open={adding === 'new'} size="compact" title="New table" onclose={() => (adding = '')}>
-	<form id="new-table" class="fields" onsubmit={create}>
+	<form id="new-table" class="fields" novalidate onsubmit={create}>
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		<Field label="Table name" hint={nameHint(tableName) ?? 'You get the links for its host next.'} maxlength={NAME_MAX} autocomplete="off" bind:value={tableName} required />
+		<Field label="Table name" hint={nameHint(tableName) ?? 'You get the links for its host next.'} maxlength={NAME_MAX} autocomplete="off" bind:value={tableName} error={wrong} oninput={() => (wrong = '')} required />
 	</form>
 	{#snippet footer()}
 		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>
@@ -139,9 +153,9 @@
 	{/snippet}
 </Dialog>
 <Dialog open={adding === 'import'} size="compact" title="Import a table" onclose={() => (adding = '')}>
-	<form id="import-table" class="fields" onsubmit={bring}>
+	<form id="import-table" class="fields" novalidate onsubmit={bring}>
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		<Field label="Exported table" hint="The file that Export the table saved, here or on another Portal." type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
+		<Field label="Exported table" hint="The file that Export the table saved, here or on another Portal." type="file" accept="application/json,.json" error={wrong} onchange={() => (wrong = '')} required {...attach((el) => (importFile = el))} />
 	</form>
 	{#snippet footer()}
 		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>
@@ -167,6 +181,10 @@
 		.do {
 			flex: 1;
 		}
+	}
+	/* Where a table stands and when it was used are one line each; names have the room */
+	.rows :global(:is(th, td):is(:nth-child(3), :nth-child(4))) {
+		white-space: nowrap;
 	}
 	.none {
 		padding: var(--dcg-panel-padding);

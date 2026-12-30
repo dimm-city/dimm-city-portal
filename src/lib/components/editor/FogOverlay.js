@@ -28,7 +28,7 @@ const SETTLE_MS = 150;
  * been still for a moment. A new operation is drawn onto the cache alone; an undo, a clear or a new list
  * draws it again. Strokes still being drawn or sent are drawn straight onto the layer, on top.
  *
- * A player's own token is drawn once more over the fog that hides it: they always see where they stand.
+ * A player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
  * @param {import('js-draw').Editor} editor
  * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined }} options `own`: this player's token
  * @returns {{ update: () => void, remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
@@ -184,7 +184,10 @@ export function addFogOverlay(editor, { translucent, own }) {
 		// As js-draw draws on its own canvas: in the screen's units
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.globalCompositeOperation = 'source-over';
-		token.render(new CanvasRenderer(ctx, editor.viewport));
+		const renderer = new CanvasRenderer(ctx, editor.viewport);
+		token.render(renderer);
+		// In full: a name cut short would tell of whoever stands beside it in the fog
+		/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).drawName(renderer, true);
 	}
 
 	function schedule() {

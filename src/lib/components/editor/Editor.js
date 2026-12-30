@@ -10,6 +10,7 @@ import Editor, {
 	UndoRedoShortcut,
 	invertCommand,
 	EditorEventType,
+	InputEvtType,
 	Duplicate,
 	Erase,
 	Color4,
@@ -39,6 +40,7 @@ import {
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { inWords } from '../refusals.js';
+import { on } from 'svelte/events';
 import { derived, get } from 'svelte/store';
 import { keepInkReadable } from './ink.js';
 import { SafeImageComponent, drawTokenLabelsAs, onPictureLoaded } from './SafeImageComponent.js';
@@ -51,9 +53,9 @@ import { PickTool } from './PickTool.js';
 import { BoxTool } from './BoxTool.js';
 import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
-import { createBoardControls } from './tools.js';
+import { createBoardControls, keysFromPage } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
-import { followOthers, giveWay, keepTokensOnTop, mapOf, tableSelections } from './layers.js';
+import { followBoard, giveWay, keepTokensOnTop, mapOf, tableSelections } from './layers.js';
 import { KeptStep } from './keptHistory.js';
 import { cancelQuestions } from '../confirm.js';
 import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
@@ -565,7 +567,9 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 							else if (pressed('SelectionTool.sendToBack', event)) controls.sendSelectionToBack();
 							else return false;
 							return true;
-						}
+						},
+						copied: controls.copy,
+						pasted: controls.paste
 					}
 				: {
 						map,
@@ -577,6 +581,20 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		),
 		{ addToFront: true }
 	);
+	listeners.push({ remove: keysFromPage(_editor) });
+	// js-draw has no Cut: what it copies is deleted
+	if (isHost)
+		listeners.push({
+			remove: on(document, 'cut', (event) => {
+				// @ts-ignore js-draw asks the same for a copy
+				if (!_editor.isEventSink(document.activeElement)) return;
+				/** @param {string} mime @param {string | Promise<Blob>} data */
+				const setData = (mime, data) => void (typeof data === 'string' && event.clipboardData?.setData(mime, data));
+				if (!_editor.toolController.dispatchInputEvent({ kind: InputEvtType.CopyEvent, setData })) return;
+				event.preventDefault();
+				controls.deleteSelection();
+			})
+		});
 
 	// A seat's view opens on what the board holds once its canvas has caught up with the hub; a rebuild keeps the view it had
 	if (!viewport) {
@@ -595,7 +613,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	/** @param {boolean} [byOthers] */
 	const boardChanged = (byOthers = false) => {
 		if (destroyed || !get(canvasCurrent)) return;
-		if (byOthers) followOthers(_editor);
+		followBoard(_editor);
 		controls.map.changed();
 		grid.update();
 		fogLayer.update();

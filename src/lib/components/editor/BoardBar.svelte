@@ -18,18 +18,23 @@
 	let { settings, board, openSceneFile, addPicture, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
-	const { canUndo, canRedo } = $derived(controls);
 	const toggleToken = () => (strip = strip === 'token' ? '' : 'token');
 
-	/** The host's, in the order they come in use: move about, draw on the board, hide parts of it. @type {{ name: import('./tools.js').ToolName, label: string, icon: string }[]} */
+	/** The host's, in groups: move about, draw on the board, hide parts of it and show the way. @type {{ name: import('./tools.js').ToolName, label: string, icon: string }[][]} */
 	const TOOLS = [
-		{ name: 'select', label: 'Select', icon: 'cursor' },
-		{ name: 'pan', label: 'Pan', icon: 'arrows-move' },
-		{ name: 'pen', label: 'Pen', icon: 'pencil' },
-		{ name: 'eraser', label: 'Eraser', icon: 'eraser' },
-		{ name: 'text', label: 'Text', icon: 'type' },
-		{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
-		{ name: 'point', label: 'Point and measure', icon: 'rulers' }
+		[
+			{ name: 'select', label: 'Select', icon: 'cursor' },
+			{ name: 'pan', label: 'Pan', icon: 'arrows-move' }
+		],
+		[
+			{ name: 'pen', label: 'Pen', icon: 'pencil' },
+			{ name: 'eraser', label: 'Eraser', icon: 'eraser' },
+			{ name: 'text', label: 'Text', icon: 'type' }
+		],
+		[
+			{ name: 'fog', label: 'Fog of war', icon: 'cloud-fog' },
+			{ name: 'point', label: 'Point and measure', icon: 'rulers' }
+		]
 	];
 
 	/** @param {import('./tools.js').ToolName} name */
@@ -45,13 +50,17 @@
 	</div>
 	{#if $isHost}
 		<div class="tools" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
-			{#each TOOLS as { name, label, icon } (name)}
-				<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+			{#each TOOLS as group, i (i)}
+				<div>
+					{#each group as { name, label, icon } (name)}
+						<BarButton name={label} {icon} pressed={$tool === name} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+					{/each}
+				</div>
 			{/each}
-			<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />
-			<BarButton name="Add a picture" icon="image" disabled={$playStopped} onclick={addPicture} />
-			<BarButton name="Undo" icon="arrow-counterclockwise" disabled={$playStopped || !$canUndo} onclick={controls.undo} />
-			<BarButton name="Redo" icon="arrow-clockwise" disabled={$playStopped || !$canRedo} onclick={controls.redo} />
+			<div>
+				<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />
+				<BarButton name="Add a picture" icon="image" disabled={$playStopped} onclick={addPicture} />
+			</div>
 		</div>
 	{/if}
 	<div class="end">
@@ -78,9 +87,18 @@
 			grid-template-columns: minmax(0, 1fr) auto;
 		}
 		align-items: center;
+		min-block-size: 3.5rem;
 		padding: var(--dc-space-xs) var(--dc-space-sm);
-		border-block-end: var(--dc-hairline-width) solid var(--dc-border-strong);
 		background: var(--portal-panel);
+	}
+	/* Its edge over the board is the frame's bright line */
+	.bar::after {
+		content: '';
+		position: absolute;
+		inset: auto 0 0;
+		block-size: 2px;
+		background: var(--dcg-frame-border);
+		pointer-events: none;
 	}
 	.start {
 		min-width: 0;
@@ -90,14 +108,24 @@
 		overflow: hidden;
 		padding-inline: var(--dc-space-sm);
 		color: var(--dc-text-strong);
+		font: var(--dcg-type-panel-title);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.tools,
+	.tools > div,
 	.end {
 		display: flex;
 		align-items: center;
 		gap: 2px;
+	}
+	/* A line between one group and the next */
+	.tools > div + div {
+		margin-inline-start: var(--dc-space-sm);
+		padding-inline-start: var(--dc-space-sm);
+		border-inline-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 	.panels {
 		display: flex;
@@ -107,7 +135,7 @@
 		justify-content: flex-end;
 	}
 	/* Two lines: the tools have the second */
-	@container portal (max-width: 64em) {
+	@container portal (max-width: 61.5em) {
 		.bar {
 			grid-template-columns: minmax(0, 1fr) auto;
 			row-gap: var(--dc-space-xs);
@@ -116,24 +144,38 @@
 			grid-area: 2 / 1 / 3 / -1;
 		}
 	}
+	/* A phone on its side: one line after all, which leaves the board more of its height */
+	@media (max-height: 30rem) {
+		@container portal (52em <= width <= 61.5em) {
+			.bar {
+				--bar-button: 2.5rem;
+				grid-template-columns: minmax(0, 1fr) auto auto;
+				column-gap: var(--dc-space-sm);
+			}
+			.tools {
+				grid-area: auto;
+			}
+		}
+	}
 	@container portal (max-width: 37.5em) {
 		.panels {
 			display: none;
 		}
 		/* Every tool in one row, on the narrowest phone and with large text too */
 		.tools {
-			gap: 0;
-			justify-content: space-between;
-			margin-inline: calc(-1 * var(--dc-space-xs));
-			> :global(button) {
-				flex: 0 1 auto;
+			margin-inline: calc(-1 * var(--dc-space-sm));
+			> div {
+				display: contents;
+			}
+			:global(button) {
+				flex: 1 1 0;
 				min-width: 0;
 			}
 			/* Their names too stay inside it */
-			> :global(:nth-child(-n + 5) > .name) {
+			> div:nth-child(-n + 2) :global(.name) {
 				justify-self: start;
 			}
-			> :global(:nth-child(n + 6) > .name) {
+			> div:nth-child(n + 3) :global(.name) {
 				justify-self: end;
 			}
 		}

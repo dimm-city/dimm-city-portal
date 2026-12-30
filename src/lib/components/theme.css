@@ -11,6 +11,10 @@
     --portal-panel: var(--dcg-surface-panel);
     --portal-panel-head: var(--dcg-surface-panel-raised);
 
+    /* What is chosen or open: the library's tint and edge for its current tab */
+    --portal-on: color-mix(in srgb, var(--dc-accent-alt) var(--dc-pick-tint), transparent);
+    --portal-on-edge: var(--dc-rule-accent);
+
     /* Borders */
     --border-width: 1px;
 }

@@ -81,6 +81,7 @@
 		flex: none;
 		justify-content: space-between;
 		align-items: center;
+		min-block-size: 3.5rem;
 		padding-inline: var(--dc-space-md) var(--dc-space-xs);
 		border-block-end: var(--dc-hairline-width) solid var(--dcg-line);
 		background: var(--portal-panel-head);
@@ -98,7 +99,13 @@
 		--dc-button-height: var(--dc-target-min);
 		--dc-button-face-height: var(--dc-target-min);
 		--dc-button-padding-block: 0;
-		--dc-button-padding-inline: var(--dc-space-sm);
+		--dc-button-padding-inline: var(--dc-space-md);
+	}
+	/* A part of the panel is named as the panel is, smaller */
+	.body :global(h3) {
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 	}
 	@media (pointer: fine) {
 		.body {
@@ -106,10 +113,21 @@
 			--dc-button-face-height: 2.25rem;
 		}
 	}
+	/* A button beside a field is as high as the field */
+	.body :global([data-dc='field'] .dc-button) {
+		--dc-button-height: var(--dc-target-min);
+		--dc-button-face-height: var(--dc-target-min);
+	}
+	/* While play stands still the dots and the arrows rest as the buttons with words do */
+	.side-panel :global([data-dc='icon-button']:is(:disabled, [aria-disabled='true'])) {
+		color: var(--dc-border-strong);
+		cursor: default;
+	}
 	footer {
 		flex: none;
-		padding: var(--dc-space-sm) var(--dc-space-md);
-		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
+		padding: var(--dc-space-md);
+		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+		background: var(--portal-panel-head);
 	}
 	/* A row's menu under the panel's Close, its dots by the panel's edge like a fold's arrow */
 	.body :global([data-dc='menu']:not(.named-menu > *)) {

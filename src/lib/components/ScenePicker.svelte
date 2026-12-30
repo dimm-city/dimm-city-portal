@@ -6,7 +6,7 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { ChevronDown, X } from '@dimm-city/ui/icons';
 	import { IconButton, Menu } from '@dimm-city/ui/game';
-	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, tableScene } from './PortalStore.js';
+	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, sessionName, tableScene } from './PortalStore.js';
 	import { attach, click } from './attach.js';
 	import { ask } from './confirm.js';
 	import SpriteIcon from './SpriteIcon.svelte';
@@ -119,53 +119,55 @@
 <div class="scenes" bind:this={root} onkeydown={keydown}>
 	<button type="button" class="current" aria-expanded={open} aria-controls="scene-list" aria-label="Scenes: {current?.name ?? ''}" data-dc-focus onclick={() => (open = !open)}>
 		<SpriteIcon name="map" />
-		<span>{current?.name ?? ''}</span>
+		<span class="names"><small>{$sessionName}</small><span>{current?.name ?? ''}</span></span>
 		<ChevronDown />
 	</button>
 	{#if open}
-		<section id="scene-list" aria-label="Scenes" data-dc-focus-room>
-			<header>
-				<h2 class="panel-title">Scenes</h2>
-				<IconButton label="Close scenes" {...click(close)}><X /></IconButton>
-			</header>
-			<ul>
-				{#each $scenes as scene (scene.id)}
-					<li data-scene={scene.id} class:on={scene.id === $sceneId}>
-						{#if renaming === scene.id}
-							<form onsubmit={named}>
-								<Field
-									label="Scene name"
-									autocomplete="off"
-									maxlength={60}
-									bind:value={name}
-									{...attach((/** @type {HTMLInputElement} */ input) => {
-										input.focus();
-										input.select();
-									})}
-								/>
-								<IconButton label="Save the name" type="submit"><SpriteIcon name="check-lg" /></IconButton>
-							</form>
-						{:else}
-							<button type="button" class="go" aria-current={scene.id === $sceneId ? 'true' : undefined} disabled={busy} data-dc-focus onclick={() => go(scene.id)}>
-								<span>{scene.name}</span>
-								{#if scene.id === $tableScene}<small>On the table</small>{/if}
-							</button>
-							<Menu label={scene.name} items={actions(scene)} />
-						{/if}
-					</li>
-				{/each}
-			</ul>
-			{#if !$playStopped}<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>{/if}
-			<div class="this">
-				{#if !$playStopped}
-					<button type="button" data-dc-focus onclick={() => (close(), onmap())}><SpriteIcon name="grid-3x3" />Map and squares</button>
-					<label data-dc-focus="within">
-						<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
-						Background colour
-					</label>
-					<button type="button" data-dc-focus onclick={() => (close(), openSceneFile())}><SpriteIcon name="folder2-open" />Open a scene file</button>
-				{/if}
-				<button type="button" data-dc-focus onclick={() => (close(), board.saveScene())}><SpriteIcon name="download" />Save this scene to a file</button>
+		<section id="scene-list" class="plate lit" aria-label="Scenes">
+			<div class="in" data-dc-focus-room>
+				<header>
+					<h2 class="panel-title">Scenes</h2>
+					<IconButton label="Close scenes" {...click(close)}><X /></IconButton>
+				</header>
+				<ul>
+					{#each $scenes as scene (scene.id)}
+						<li data-scene={scene.id} class:on={scene.id === $sceneId}>
+							{#if renaming === scene.id}
+								<form onsubmit={named}>
+									<Field
+										label="Scene name"
+										autocomplete="off"
+										maxlength={60}
+										bind:value={name}
+										{...attach((/** @type {HTMLInputElement} */ input) => {
+											input.focus();
+											input.select();
+										})}
+									/>
+									<IconButton label="Save the name" type="submit"><SpriteIcon name="check-lg" /></IconButton>
+								</form>
+							{:else}
+								<button type="button" class="go" aria-current={scene.id === $sceneId ? 'true' : undefined} disabled={busy} data-dc-focus onclick={() => go(scene.id)}>
+									<span>{scene.name}</span>
+									{#if scene.id === $tableScene}<small>On the table</small>{/if}
+								</button>
+								<Menu label={scene.name} items={actions(scene)} />
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if !$playStopped}<div class="new"><Button {busy} {...click(add)}>New scene</Button></div>{/if}
+				<div class="this">
+					{#if !$playStopped}
+						<button type="button" data-dc-focus onclick={() => (close(), onmap())}><SpriteIcon name="grid-3x3" />Map and squares</button>
+						<label data-dc-focus="within">
+							<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
+							Background colour
+						</label>
+						<button type="button" data-dc-focus onclick={() => (close(), openSceneFile())}><SpriteIcon name="folder2-open" />Open a scene file</button>
+					{/if}
+					<button type="button" data-dc-focus onclick={() => (close(), board.saveScene())}><SpriteIcon name="download" />Save this scene to a file</button>
+				</div>
 			</div>
 		</section>
 	{/if}
@@ -187,15 +189,34 @@
 		padding-inline: var(--dc-space-sm);
 		color: var(--dc-text-strong);
 	}
-	.current span,
+	.current > :global(svg) {
+		flex: none;
+	}
+	.names {
+		display: grid;
+		min-width: 0;
+		text-align: start;
+		font: var(--dcg-type-panel-title);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
+	}
+	/* The table's name over the scene's */
+	.names small {
+		font: var(--dcg-type-mono-small);
+		letter-spacing: var(--dcg-tracking-mono);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.names span,
 	.go span {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.current[aria-expanded='true'] {
-		background: color-mix(in srgb, var(--dc-accent) 18%, transparent);
-		color: var(--dc-accent);
+		background: var(--portal-on);
+		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
 	}
 	@media (hover: hover) {
 		.current[aria-expanded='false']:hover,
@@ -206,20 +227,20 @@
 	}
 	section {
 		position: absolute;
-		inset-block-start: calc(100% + var(--dc-space-xs) + 1px);
+		inset-block-start: calc(100% + var(--dc-space-sm) + var(--dc-space-xs));
 		inset-inline-start: 0;
 		z-index: 4;
 		width: min(22rem, 100cqi - 2 * var(--dc-space-sm));
-		max-height: calc(100dvh - 8rem);
+	}
+	.in {
+		max-height: calc(100dvh - 9rem);
 		overflow-y: auto;
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		background: var(--portal-panel);
-		color: var(--dc-text-body);
 	}
 	header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		min-block-size: 3.5rem;
 		padding-inline: var(--dc-space-md) var(--dc-space-xs);
 	}
 	ul {
@@ -230,11 +251,12 @@
 		align-items: center;
 		padding-inline-end: var(--dc-space-xs);
 		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
-		/* The one shown here has the accent at its edge; the others keep the room */
-		border-inline-start: 3px solid transparent;
+		/* The one shown here has its mark at the edge; the others keep the room */
+		border-inline-start: var(--dc-pick-edge) solid transparent;
 	}
 	li.on {
-		border-inline-start-color: var(--dc-accent);
+		border-inline-start-color: var(--portal-on-edge);
+		background: var(--portal-on);
 	}
 	.go {
 		position: relative;
@@ -246,7 +268,7 @@
 		gap: var(--dc-space-sm);
 		min-width: 0;
 		min-height: var(--dc-target-min);
-		padding: var(--dc-space-sm) calc(var(--dc-space-md) - 3px);
+		padding: var(--dc-space-sm) calc(var(--dc-space-md) - var(--dc-pick-edge));
 		color: inherit;
 		text-align: start;
 	}
@@ -266,7 +288,7 @@
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: end;
 		gap: var(--dc-space-xs);
-		padding: var(--dc-space-sm) 0 var(--dc-space-md) calc(var(--dc-space-md) - 3px);
+		padding: var(--dc-space-sm) 0 var(--dc-space-md) calc(var(--dc-space-md) - var(--dc-pick-edge));
 	}
 	.new {
 		padding: var(--dc-space-md);

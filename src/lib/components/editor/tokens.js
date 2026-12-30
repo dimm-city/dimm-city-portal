@@ -2,11 +2,12 @@ import { Erase, ImageComponent, Mat33, Rect2, SelectionTool, Vec2, uniteCommands
 import { get, writable } from 'svelte/store';
 import { fog, ownZ, player, players, putPicture } from '../PortalStore.js';
 import { hiddenAt } from './fogAt.js';
-import { mapOf, tokensOf } from './layers.js';
+import { mapOf, putDown, tokensOf } from './layers.js';
 import { SafeImageComponent, TOKEN_LABEL_PREFIX, tokenName } from './SafeImageComponent.js';
 import { squareSide, toSquare } from './squares.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from '../pickFile.js';
+import { colourOf, HOST_COLOUR, initials, inkOn } from '../seats.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
 export const MAX_TOKEN_SIDE = 256;
@@ -47,10 +48,6 @@ function getChosenImage() {
 	}
 }
 
-/** The colours of the plain tokens, a player each, in the order they are listed; the host's are none of them. */
-const PLAIN_COLOURS = ['#e5383b', '#2f9bff', '#2fb457', '#ffd60a', '#a855f7', '#f77f00', '#14b8a6', '#ec4899'];
-const HOST_COLOUR = '#4b5563';
-
 /**
  * A token for somebody with no picture: a disc in a colour, with the first letters of a name.
  * @param {string} name @param {string} colour @returns {Promise<string>} its data URL
@@ -67,9 +64,8 @@ async function plainToken(name, colour) {
 	draw.lineWidth = 14;
 	draw.strokeStyle = '#ffffff';
 	draw.stroke();
-	const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => [...word][0].toUpperCase()).join('');
-	const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
-	draw.fillStyle = 0.299 * r + 0.587 * g + 0.114 * b > 140 ? '#111111' : '#ffffff';
+	const letters = initials(name);
+	draw.fillStyle = inkOn(colour);
 	draw.font = `bold ${letters.length > 1 ? 100 : 130}px ${getComputedStyle(document.querySelector('.portal-container') ?? document.body).fontFamily}`;
 	// A canvas draws in another face while a font has yet to load; where it cannot be had the letters keep that other face
 	await document.fonts.load(draw.font).catch(() => {});
@@ -80,7 +76,7 @@ async function plainToken(name, colour) {
 }
 
 /** This player's token with no picture. */
-const ownPlainToken = () => plainToken(get(player)?.name ?? '', PLAIN_COLOURS[Math.max(0, get(players).findIndex((p) => p.id === get(player)?.id)) % PLAIN_COLOURS.length]);
+const ownPlainToken = () => plainToken(get(player)?.name ?? '', colourOf(get(players), get(player)?.id));
 
 /** The image a token should be made from: the player's choice, else their profile, else a plain one. */
 async function tokenSource() {
@@ -167,9 +163,9 @@ class PutFiles {
 	/**
 	 * A token of a picture. A picture on the board is a file of the table, put first and then named by its id (`file:<id>`), never carried
 	 * in the command. Null when it could not be put, which is said.
-	 * @param {string} url @param {string} name
+	 * @param {string} url @param {string} name @param {string} [plain] - the colour of a plain one
 	 */
-	async token(url, name) {
+	async token(url, name, plain) {
 		let file = this.#files.get(url);
 		if (!file) {
 			const put = await putPicture(await (await fetch(url)).blob());
@@ -183,7 +179,7 @@ class PutFiles {
 		const image = new Image();
 		image.src = url;
 		image.alt = `${TOKEN_LABEL_PREFIX}${name}`.slice(0, 80);
-		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` });
+		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` }, null, plain);
 	}
 }
 
@@ -271,7 +267,8 @@ export class HostTokens {
 	/** Put one in the view, over a free spot, selected. @param {string} typed @returns {Promise<boolean>} */
 	async add(typed) {
 		const name = numbered(typed.trim() || 'Token', new Set(tokensOn(this.editor).map(tokenName)));
-		const comp = await this.#files.token(get(this.picture) || (await plainToken(name, HOST_COLOUR)), name);
+		const picture = get(this.picture);
+		const comp = await (picture ? this.#files.token(picture, name) : this.#files.token(await plainToken(name, HOST_COLOUR), name, HOST_COLOUR));
 		if (!comp) return false;
 		ownZ();
 		await this.editor.dispatch(placement(this.editor, comp, freeSpot(this.editor, comp.getBBox().size.times(scaleOf(this.editor, comp)))));
@@ -279,21 +276,29 @@ export class HostTokens {
 		return true;
 	}
 
-	/** Copies of tokens, each beside its own, with a name of its own. @param {SafeImageComponent[]} tokens */
-	copies(tokens) {
+	/** Copies of tokens, each with a name of its own, on the free spot nearest to `by` from its own. @param {SafeImageComponent[]} tokens @param {import('js-draw').Vec2} [by] */
+	copies(tokens, by = Vec2.zero) {
 		const taken = new Set(tokensOn(this.editor).map(tokenName));
 		return tokens.map((token) => {
-			const copy = new SafeImageComponent({ ...token.image, label: `${TOKEN_LABEL_PREFIX}${numbered(tokenName(token), taken)}` });
+			const copy = new SafeImageComponent({ ...token.image, label: `${TOKEN_LABEL_PREFIX}${numbered(tokenName(token), taken)}` }, null, token.plain);
 			ownZ();
-			return { copy, command: placement(this.editor, copy, freeSpot(this.editor, token.getBBox().size, token.getBBox().center), 1) };
+			return { copy, command: placement(this.editor, copy, freeSpot(this.editor, token.getBBox().size, token.getBBox().center.plus(by)), 1) };
 		});
 	}
 
 	/** Give a token another name, in its place. @param {SafeImageComponent} token @param {string} name */
 	async rename(token, name) {
-		const comp = new SafeImageComponent({ ...token.image, label: `${TOKEN_LABEL_PREFIX}${name.trim()}`.slice(0, 80) });
-		await this.editor.dispatch(uniteCommands([new Erase([token]), this.editor.image.addElement(comp), comp.setZIndex(token.getZIndex())], { description: 'Token renamed' }));
-		select(this.editor, [comp]);
+		// The letters on a plain one are those of its name. Where their picture cannot be put, which is said, it keeps the old ones
+		const lettered = token.plain ? await this.#files.token(await plainToken(name, token.plain), name) : null;
+		if (lettered) await putDown(this.editor);
+		// Meanwhile it was taken off the board, or renamed again
+		if (this.editor.image.lookupElement(token.getId()) !== token) return;
+		const { image, base64Url } = (lettered ?? token).image;
+		const comp = new SafeImageComponent({ ...token.image, image, base64Url, label: `${TOKEN_LABEL_PREFIX}${name.trim()}`.slice(0, 80) }, null, token.plain);
+		const held = this.editor.toolController.getMatchingTools(SelectionTool).at(0)?.getSelectedObjects().includes(token);
+		this.editor.dispatch(uniteCommands([new Erase([token]), this.editor.image.addElement(comp), comp.setZIndex(token.getZIndex())], { description: 'Token renamed' }));
+		// At once, so that the options under the bar stay the token's
+		if (held) select(this.editor, [comp]);
 	}
 }
 

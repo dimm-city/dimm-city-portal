@@ -1,6 +1,7 @@
 <script>
 	// The options of the tool in hand, one row under the bar: each is one press. Nothing stands here for a tool that has none.
 	import { tick } from 'svelte';
+	import { on } from 'svelte/events';
 	import { changeFog, editor, player, playStopped } from '../PortalStore.js';
 	import { attach } from '../attach.js';
 	import { ask } from '../confirm.js';
@@ -39,6 +40,14 @@
 		if ($selection.count) strip = '';
 	});
 
+	/** A row that was asked for is put away with Escape too. @param {KeyboardEvent} event */
+	function closeOnEscape(event) {
+		if (event.key !== 'Escape') return;
+		event.stopPropagation();
+		strip = '';
+		$editor?.focus();
+	}
+
 	/** The name of the host's next token. */
 	let name = $state('');
 	/** @param {SubmitEvent} event */
@@ -70,6 +79,8 @@
 	$effect(() => controls.previewSquares(strip === 'map' || $tool === 'box'));
 	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
+	/** So is a press on the board, before it picks up something else. @param {HTMLInputElement} field */
+	const leaveOnPress = (field) => on(document, 'pointerdown', (event) => event.target !== field && field.blur(), { capture: true });
 </script>
 
 {#snippet colours(/** @type {string | null} */ now, /** @type {(value: string) => void} */ onpick)}
@@ -97,34 +108,41 @@
 	<button type="button" class="words" aria-pressed={pressed} data-dc-focus {onclick}>{label}</button>
 {/snippet}
 
+{#snippet cross()}<span class="close"><BarButton name="Close" icon="x-lg" onclick={() => (strip = '')} /></span>{/snippet}
+
 {#if $playStopped}
 	<!-- Nothing can be drawn or placed -->
 {:else if strip === 'token' && tokens}
-	<div class="options players" role="group" aria-label="Player token">
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div class="options plate players closable" role="group" aria-label="Player token" onkeydown={closeOnEscape}>
 		<img src={$preview} alt="Your token" />
 		<!-- One token to a player: once it is on the board the button finds it there -->
 		{@render words($player?.tokenComponentId ? 'Select my token' : 'Place my token', () => withToken(() => tokens.placeOrSelect()))}
 		{@render words($chosen ? 'Change the picture' : 'Choose a picture', () => withToken(() => tokens.chooseImage()))}
 		{#if $chosen}{@render words('Remove the picture', () => withToken(() => tokens.removeImage()))}{/if}
+		{@render cross()}
 	</div>
 {:else if strip === 'token' && hostTokens}
-	<form class="options" aria-label="New token" onsubmit={addToken}>
-		{#if $picture}<img src={$picture} alt="The new token" />{/if}
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<form class="options plate closable" aria-label="New token" onsubmit={addToken} onkeydown={closeOnEscape}>
 		<label class="field">Name <input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></label>
-		<div class="group">
+		<div class="group wide">
+			{#if $picture}<img src={$picture} alt="The new token" />{/if}
 			{@render words($picture ? 'Change picture' : 'Choose picture', () => hostTokens.choosePicture())}
 			{#if $picture}{@render words('Remove picture', () => ($picture = ''))}{/if}
 		</div>
 		<button type="submit" class="words do" data-dc-focus>Add token</button>
+		{@render cross()}
 	</form>
 {:else if strip === 'map'}
-	<div class="options closable" role="group" aria-label="Map">
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div class="options plate closable" role="group" aria-label="Map" onkeydown={closeOnEscape}>
 		{#if $squares}
 			<label class="field">
 				Squares across
 				<input type="number" min="1" max={MAX_ACROSS} step="any" value={$squares.across ?? ''} onchange={setAcross} onkeydown={leaveOnEnter} />
 			</label>
-			<div class="group">
+			<div class="group wide">
 				{@render words('Has a border', setBorder, !!$squares.part)}
 				{#if $squares.across}{@render words('Draw the squares', () => map.set({ lines: !$squares.lines }), $squares.lines)}{/if}
 				{@render words('Move or resize', () => (map.take(), (strip = '')))}
@@ -134,15 +152,15 @@
 		{:else}
 			{@render words('Add a map', addMap)}
 		{/if}
-		<span class="close"><BarButton name="Close" icon="x-lg" onclick={() => (strip = '')} /></span>
+		{@render cross()}
 	</div>
 {:else if $tool === 'box'}
-	<div class="options" role="group" aria-label="Map">
+	<div class="options plate" role="group" aria-label="Map">
 		<p>Drag a box round the squares, and leave the border out.</p>
 		{@render words('Cancel', () => controls.choose('select'))}
 	</div>
 {:else if $tool === 'pen'}
-	<div class="options in-hand" role="group" aria-label="Pen">
+	<div class="options plate" role="group" aria-label="Pen">
 		<div class="group" role="group" aria-label="Shape">
 			{#each SHAPES as { id, name, icon } (id)}
 				<BarButton {name} {icon} pressed={$pen.shape === id} onclick={() => ($pen.shape = id)} />
@@ -152,14 +170,14 @@
 		{@render colours($pen.colour, (colour) => ($pen.colour = colour))}
 	</div>
 {:else if $tool === 'eraser'}
-	<div class="options in-hand" role="group" aria-label="Eraser">{@render sizes('Width', ERASER_WIDTHS, $eraser, (width) => ($eraser = width))}</div>
+	<div class="options plate" role="group" aria-label="Eraser">{@render sizes('Width', ERASER_WIDTHS, $eraser, (width) => ($eraser = width))}</div>
 {:else if $tool === 'text'}
-	<div class="options in-hand" role="group" aria-label="Text">
+	<div class="options plate" role="group" aria-label="Text">
 		{@render sizes('Size', TEXT_SIZES, $text.size, (size) => ($text.size = size))}
 		{@render colours($text.colour, (colour) => ($text.colour = colour))}
 	</div>
 {:else if $tool === 'fog'}
-	<div class="options in-hand" role="group" aria-label="Fog of war">
+	<div class="options plate" role="group" aria-label="Fog of war">
 		<div class="group" role="group" aria-label="Brush">
 			{@render words('Hide', () => ($fog.mode = 'paint'), $fog.mode === 'paint')}
 			{@render words('Reveal', () => ($fog.mode = 'erase'), $fog.mode === 'erase')}
@@ -172,20 +190,20 @@
 		<BarButton name="Hide fog on my screen" icon="eye-slash" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />
 	</div>
 {:else if $tool === 'point'}
-	<div class="options" class:players={!hostTokens}>
+	<div class="options plate" class:players={!hostTokens}>
 		<p>
 			Press to point, drag to measure.{#if $squares && !$squares.across && !hostTokens}{' '}This map has no squares, so no distance is shown.{/if}
 		</p>
 		{#if hostTokens && $squares && !$squares.across}{@render words('Set the squares', () => (strip = 'map'))}{/if}
 	</div>
 {:else if $tool === 'select' && tokens === null && $selection.count}
-	<div class="options" role="group" aria-label="Selection">
+	<div class="options plate" role="group" aria-label="Selection">
 		{#if $selection.map}
 			{@render words('Done', controls.clearSelection)}
 		{:else}
 			{#if $selection.colour}{@render colours($selection.colour, controls.colourSelection)}{/if}
 			{#if $selection.token !== null}
-				<label class="field">Name <input type="text" maxlength="60" autocomplete="off" value={$selection.token} onchange={rename} onkeydown={leaveOnEnter} /></label>
+				<label class="field">Name <input type="text" maxlength="60" autocomplete="off" value={$selection.token} onchange={rename} onkeydown={leaveOnEnter} {...attach(leaveOnPress)} /></label>
 			{/if}
 			<div class="group">
 				<BarButton name="Duplicate" icon="copy" onclick={controls.duplicateSelection} />
@@ -193,7 +211,7 @@
 				<BarButton name="Send to back" icon="layer-backward" onclick={controls.sendSelectionToBack} />
 				<BarButton name="Delete" icon="trash3" onclick={controls.deleteSelection} />
 			</div>
-			{#if $selection.picture && !$squares}{@render words('Use as the map', controls.makeMap)}{/if}
+			{#if $selection.picture && !$squares}{@render words('Use as the map', () => (controls.makeMap(), (strip = 'map')))}{/if}
 		{/if}
 	</div>
 {/if}
@@ -201,18 +219,18 @@
 <style>
 	.options {
 		--bar-button: 2.25rem;
+		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--dc-space-xs) var(--dc-space-md);
-		/* Its first button under the tools' first */
-		padding: var(--dc-space-xs) var(--dc-space-sm) var(--dc-space-xs) 0;
+		margin-block-start: var(--dc-space-sm);
 		margin-inline-end: var(--dc-space-sm);
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		border-block-start: 0;
-		background: var(--portal-panel);
 		font: var(--dc-type-small);
 		pointer-events: auto;
+	}
+	.options.plate {
+		padding: var(--dc-space-xs) var(--dc-space-sm);
 	}
 	@media (pointer: coarse) {
 		.options {
@@ -240,29 +258,41 @@
 		min-block-size: var(--bar-button);
 		padding-inline: var(--dc-space-sm);
 		color: var(--dc-text-body);
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 		white-space: nowrap;
 	}
+	/* What is done at a press, not a choice that stays, has the colour of what can be pressed */
+	.words:not([aria-pressed], .do) {
+		color: var(--dc-link);
+	}
 	.words[aria-pressed='true'] {
-		background: var(--dc-accent);
-		color: var(--dc-text-on-accent);
+		background: var(--portal-on);
+		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
+		color: var(--dc-text-strong);
 	}
 	@media (hover: hover) {
-		.words:not([aria-pressed='true']):hover {
+		.words:not([aria-pressed='true'], .do):hover {
 			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
 			color: var(--dc-text-strong);
 		}
 	}
 	/* The cross stays in the corner, however many rows there are */
-	.closable {
-		position: relative;
+	.options.closable {
 		padding-inline-end: calc(var(--bar-button) + var(--dc-space-sm));
 	}
-	@container portal (max-width: 37.5em) {
-		.closable {
-			padding-inline-end: 0;
-		}
-		.closable .group {
+	@container board (max-width: 37.5em) {
+		/* Beside the cross stands the field, and what can be done has the whole line under it */
+		.closable > .field:has([type='text']),
+		.group.wide {
 			flex-basis: 100%;
+		}
+		.group.wide {
+			margin-inline-end: calc(-1 * var(--bar-button));
+		}
+		.closable .do {
+			margin-inline: auto calc(-1 * var(--bar-button));
 		}
 	}
 	.close {
@@ -271,14 +301,19 @@
 	}
 	/* What the row is for */
 	.words.do {
-		color: var(--dc-accent);
-		font-weight: bold;
+		padding-inline: var(--dc-space-md);
+		background: var(--dc-accent);
+		color: var(--dc-text-on-accent);
 	}
 	.field {
 		display: flex;
 		align-items: center;
 		gap: var(--dc-space-sm);
 		padding-inline-start: var(--dc-space-sm);
+		color: var(--dc-text-label);
+		font: var(--dc-type-label);
+		letter-spacing: var(--dc-type-label-tracking);
+		text-transform: uppercase;
 	}
 	.field input {
 		inline-size: 10rem;
@@ -287,13 +322,14 @@
 		border: var(--dc-hairline-width) solid var(--dc-border-strong);
 		background: var(--dc-surface-page);
 		color: var(--dc-text-strong);
-		font: inherit;
+		font: var(--dc-type-body);
+		letter-spacing: normal;
 	}
 	.field input[type='number'] {
 		inline-size: 5rem;
 	}
 	/* On a phone a name takes the room its line has left, so that it shares the line with what is done to the token */
-	@container portal (max-width: 37.5em) {
+	@container board (max-width: 37.5em) {
 		.field:has([type='text']),
 		.field [type='text'] {
 			flex: 1;
@@ -308,7 +344,7 @@
 		border: var(--dc-hairline-width) solid var(--dc-border-strong);
 	}
 	.swatch.chosen {
-		outline: 2px solid var(--dc-accent);
+		outline: 2px solid var(--dc-text-strong);
 		outline-offset: 2px;
 	}
 	.other {

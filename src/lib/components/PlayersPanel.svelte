@@ -9,6 +9,7 @@
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
 	import { toast } from './toast.js';
+	import SeatDisc from './SeatDisc.svelte';
 
 	/** @type {HTMLElement | undefined} */
 	let content = $state();
@@ -80,16 +81,16 @@
 	}
 </script>
 
-{#snippet person(/** @type {string} */ name, /** @type {boolean} */ connected)}
-	<span class="person">{name}{#if !connected}{' '}<small>not connected</small>{/if}</span>
+{#snippet person(/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ about)}
+	<span class="person"><SeatDisc {id} {name} /><span>{name}{#if about}{' '}<small>{about}</small>{/if}</span></span>
 {/snippet}
 
 <div class="content" bind:this={content}>
 	<ul>
-		<li>{@render person(`${$host?.name} (host)`, $host?.connected !== false)}</li>
+		<li>{@render person($host?.id ?? '', $host?.name ?? '', $host?.connected === false ? 'Host, not connected' : 'Host')}</li>
 		{#each $players as p (p.id)}
 			<li>
-				{@render person(p.name, p.connected)}
+				{@render person(p.id, p.name, p.connected ? '' : 'Not connected')}
 				{#if $isHost}<Menu label={p.name} items={actions(p)} />{/if}
 			</li>
 		{/each}
@@ -101,7 +102,7 @@
 			<ul aria-labelledby="removed-heading">
 				{#each $removedPeople as r (r.seat)}
 					<li>
-						{@render person(r.name, true)}
+						{@render person(r.seat, r.name, '')}
 						<Button variant="outline" aria-label="Let {r.name} back in" {...click(() => letIn(r))}>Let back in</Button>
 					</li>
 				{/each}
@@ -128,16 +129,22 @@
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
 		column-gap: var(--dc-space-md);
-		min-height: 3rem;
+		min-height: 3.5rem;
 	}
 	li + li {
 		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
 	/* A name can be 60 characters with no space */
 	.person {
+		display: flex;
+		align-items: center;
+		gap: var(--dc-space-sm);
+		color: var(--dc-text-strong);
+		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
 	small {
+		display: block;
 		color: var(--dc-text-muted);
 	}
 </style>

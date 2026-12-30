@@ -10,6 +10,7 @@
 	import PageTitle from './PageTitle.svelte';
 	import { sharing } from '../sharing.js';
 	import { call, freeId, hostLink, inviteLink, opId, playLink, readText, write } from './api.js';
+	import SeatDisc from '../../lib/components/SeatDisc.svelte';
 	import { deleting } from '../../lib/components/confirm.js';
 	import { day, endMessage, keptWords, stateWords, time, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
@@ -304,6 +305,7 @@
 		act('ack', () => call('POST', `${base}/sittings/${view.sitting}/ack`, { op: opId(), generation: record.generation, finalSeq: record.finalSeq, digest: record.digest }), 'The record is marked as read.');
 
 	const sitting = $derived(view?.state);
+	const players = $derived(view?.seats.filter((/** @type {{ host: boolean }} */ s) => !s.host) ?? []);
 	const between = $derived(sitting === 'none' || sitting === 'ended');
 	const canSeat = $derived(sitting === 'active');
 	// A link can be made during a sitting and between sittings (the host is handed one before the first Start), not while paused.
@@ -369,13 +371,14 @@
 				<Panel title="Players" flush foot={canSeat || !view.managed ? addPlayer : undefined}>
 					<List>
 						{#each view.seats as seat (seat.id)}
-							<ListRow title={seat.host && seat.name !== 'Host' ? `${seat.name} (host)` : seat.name}>
+							<ListRow title={seat.name} line={seat.host && seat.name !== 'Host' ? 'Host' : undefined}>
+								{#snippet lead()}<SeatDisc id={seat.id} name={seat.name} among={players} />{/snippet}
 								{#snippet trail()}
 									{#if operator && seat.host && sitting === 'none'}
 										<!-- A table made here waits for its host: their links are what comes next -->
 										<Button variant="outline" busy={busy === 'invite'} {...click(() => makeLink(seat, 'Send these to the host now. You can’t see them again.'))}>Get the host’s links</Button>
 									{:else}
-										<small>{seat.connected ? 'At the table' : 'Not connected'}</small>
+										<small class="mono" class:here={seat.connected}>{seat.connected ? 'At the table' : 'Not connected'}</small>
 										{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
 									{/if}
 								{/snippet}
@@ -393,7 +396,7 @@
 							<ol aria-label="{day}, newest first">
 								{#each events as event (event.id)}
 									<li>
-										<small>{time(event.at)}</small>
+										<small class="mono">{time(event.at)}</small>
 										<span>{#if event.type === 'chat'}<strong>{event.name}</strong> {event.data.text}{:else}{said(event)}{/if}<small>{aside(event)}</small></span>
 									</li>
 								{/each}
@@ -527,13 +530,28 @@
 		inset-block-start: var(--dc-space-sm);
 		z-index: 1;
 	}
+	/* What the Portal reads off, not what somebody wrote */
+	.mono {
+		font: var(--dcg-type-mono-small);
+		letter-spacing: var(--dcg-tracking-mono);
+		text-transform: uppercase;
+		white-space: nowrap;
+	}
+	.here {
+		color: var(--dc-link);
+	}
+	.day h3 {
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
+	}
 	/* The hour before each line, all of them in one column */
 	.day ol {
 		list-style: none;
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);
-		gap: var(--dc-space-xs) var(--dc-space-md);
-		margin-block-start: var(--dc-space-xs);
+		gap: var(--dc-space-sm) var(--dc-space-md);
+		margin-block-start: var(--dc-space-sm);
 	}
 	.day li {
 		display: grid;

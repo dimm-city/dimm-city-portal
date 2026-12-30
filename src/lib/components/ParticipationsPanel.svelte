@@ -230,23 +230,23 @@
 					<!-- The character's name and values stay in view while its sheet scrolls under them -->
 					<div class="sheet-head">
 						<div class="name">
-							<strong data-name tabindex="-1">{nameOf(target)}</strong>
+							<div>
+								{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
+								<strong data-name tabindex="-1">{nameOf(target)}</strong>
+							</div>
 							{#if menuOf(target).length}<Menu label={nameOf(target)} items={menuOf(target)} />{/if}
 						</div>
 						{#each (view.basics ?? []).slice(1) as field (field.field)}
 							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
 						{/each}
-						<div class="values">
-							{#if reads}
-								<dl class="values" aria-label="Values of {nameOf(target)}">
-									{#each view.values as v (v.field)}
-										<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-									{/each}
-								</dl>
-								<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
-							{:else}<small>Its sheet is not shown to you.</small>{/if}
-							{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
-						</div>
+						{#if reads}
+							<dl aria-label="Values of {nameOf(target)}">
+								{#each view.values as v (v.field)}
+									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
+								{/each}
+							</dl>
+							<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
+						{:else}<small>Its sheet is not shown to you.</small>{/if}
 						{#if target.shownToTable}<small role="status">Shown to the table as it was at {timeOf(target.shownToTable)}.</small>{/if}
 						{#if notice.target === target.id}
 							<div class="done">
@@ -417,21 +417,46 @@
 			background: Canvas;
 		}
 	}
-	.values {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--dc-space-xs) var(--dc-space-md);
+	.name small {
+		display: block;
+		color: var(--dc-text-muted);
+		font: var(--dcg-type-mono-small);
+		letter-spacing: var(--dcg-tracking-mono);
+		text-transform: uppercase;
 	}
-	/* Each label beside its number, "HP 9": over a row of numbers they were read apart */
-	dl.values div {
-		display: flex;
-		align-items: baseline;
-		gap: var(--dc-space-xs);
+	/* The name as the library sets one that somebody typed */
+	.name strong {
+		color: var(--dc-text-strong);
+		font: 700 var(--dc-size-4) / 1.2 var(--dc-font-label);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 	}
-	dl.values dd {
-		font-weight: bold;
+	/* Each value in a cell with its label, so that no two are read together; a line between one cell and the next */
+	dl {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+		gap: 1px;
+		border: var(--dc-hairline-width) solid var(--dcg-line);
+		background: var(--dcg-line);
+	}
+	dl div {
+		display: grid;
+		justify-items: center;
+		gap: 2px;
+		padding: var(--dc-space-sm) var(--dc-space-xs);
+		background: var(--portal-panel-head);
+		text-align: center;
+	}
+	dt {
+		color: var(--dc-text-muted);
+		font: var(--dcg-type-mono-small);
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+	dd {
 		margin: 0;
+		color: var(--dc-text-strong);
+		font: 700 var(--dc-size-5) / 1 var(--dc-font-label);
 	}
 	/* An entry's name with its Remove at the end of the line, each of its actions with its cost and Use at the end of its own */
 	.entry-head,

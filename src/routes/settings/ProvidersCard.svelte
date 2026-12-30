@@ -16,6 +16,8 @@
 	/** What is typed for each provider; the secret is cleared as soon as it is sent. @type {Record<string, { clientId: string, clientSecret: string }>} */
 	let typed = $state({ google: { clientId: '', clientSecret: '' }, itch: { clientId: '', clientSecret: '' } });
 	let error = $state('');
+	/** What is missing, at its field. */
+	let missing = $state({ clientId: '', clientSecret: '' });
 	/** The provider that is being set up, and whether its steps are open: they stay on the dialog while it fades out. */
 	let setting = $state('');
 	let open = $state(false);
@@ -57,6 +59,11 @@
 	function save(name, label, event) {
 		event.preventDefault();
 		const { clientId, clientSecret } = typed[name];
+		missing = {
+			clientId: clientId.trim() ? '' : 'Enter the client ID.',
+			clientSecret: name !== 'google' || clientSecret || state?.providers?.[name].secretSet ? '' : 'Enter the client secret.'
+		};
+		if (missing.clientId || missing.clientSecret) return;
 		return act(`save-${name}`, () => call('PUT', `/accounts/providers/${name}`, { clientId, ...(clientSecret ? { clientSecret } : {}) }), `People can sign in with ${label}.`);
 	}
 
@@ -69,6 +76,7 @@
 	/** @param {string} name */
 	function setUp(name) {
 		error = '';
+		missing = { clientId: '', clientSecret: '' };
 		setting = name;
 		open = true;
 	}
@@ -105,7 +113,7 @@
 
 <Dialog {open} title="Sign-in with {p?.label ?? ''}" onclose={() => (open = false)}>
 	{#if p}
-		<form id="provider" onsubmit={(e) => save(setting, p.label, e)}>
+		<form id="provider" novalidate onsubmit={(e) => save(setting, p.label, e)}>
 			{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 			<ol>
 				<li>
@@ -128,7 +136,7 @@
 				</li>
 				<li>
 					<p>Copy what {p.label} gives you to here.</p>
-					<Field label="Client ID" maxlength={512} autocomplete="off" bind:value={typed[setting].clientId} required />
+					<Field label="Client ID" maxlength={512} autocomplete="off" bind:value={typed[setting].clientId} error={missing.clientId} oninput={() => (missing.clientId = '')} required />
 					{#if setting === 'google'}
 						<Field
 							label="Client secret"
@@ -138,6 +146,8 @@
 							autocomplete="off"
 							spellcheck={false}
 							bind:value={typed[setting].clientSecret}
+							error={missing.clientSecret}
+							oninput={() => (missing.clientSecret = '')}
 							required={!p.secretSet}
 						/>
 					{/if}

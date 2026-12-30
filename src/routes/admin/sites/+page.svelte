@@ -5,6 +5,7 @@
 	import { Dialog, List, ListRow, Notice, Panel } from '@dimm-city/ui/game';
 	import { click } from '../../../lib/components/attach.js';
 	import { NAME_MAX, nameHint } from '../../../lib/components/names.js';
+	import { tellNews } from '../../../lib/components/toast.js';
 	import Ask from '../../manage/Ask.svelte';
 	import CopyField from '../../manage/CopyField.svelte';
 	import OperatorOnly from '../../manage/OperatorOnly.svelte';
@@ -16,8 +17,8 @@
 	/** @type {{ site: string, name: string, revoked: boolean }[]|null} */
 	let sites = $state(null);
 	let error = $state('');
-	let notice = $state('');
 	let siteName = $state('');
+	let nameError = $state('');
 	/** The key just issued: shown once. @type {{ name: string, key: string }|null} */
 	let issued = $state(null);
 	let given = $state(false);
@@ -38,12 +39,11 @@
 	async function act(what, send, done) {
 		if (sending) return;
 		sending = what;
-		error = notice = '';
+		error = '';
 		const answer = await send();
-		if (answer.ok) {
-			await load();
-			notice = done;
-		} else error = answer.error;
+		if (answer.ok) await load();
+		else error = answer.error;
+		tellNews(answer.ok ? done : '');
 		sending = '';
 		return answer;
 	}
@@ -52,6 +52,8 @@
 	async function send(event) {
 		event.preventDefault();
 		const name = siteName.trim();
+		nameError = name ? '' : 'Enter the site’s name.';
+		if (nameError) return;
 		const answer = await act('add', () => call('POST', '/sites', { name }), '');
 		if (!answer?.ok) return;
 		issued = { name, key: answer.key };
@@ -75,14 +77,13 @@
 </svelte:head>
 
 <Ask bind:this={ask} />
-<Shell title="Settings" operator={!!operator} settings>
+<Shell title="Settings" operator={!!operator} settings narrow={operator === false}>
 	{#if operator === null || (operator && !sites)}
 		<p class="loading" role="status">Loading…</p>
 	{:else if !operator}
 		<OperatorOnly />
 	{:else}
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 		<Panel title="Sites" flush foot={add}>
 			<p class="what">
 				A website of yours can open tables here and seat its players at them. Each site signs in with its own key:
@@ -103,8 +104,8 @@
 	{/if}
 </Shell>
 {#snippet add()}
-	<form class="fields short" onsubmit={send}>
-		<Field label="Add a site" hint={nameHint(siteName) ?? 'Its name. You get its key next.'} maxlength={NAME_MAX} autocomplete="off" bind:value={siteName} required>
+	<form class="fields short" novalidate onsubmit={send}>
+		<Field label="Add a site" hint={nameHint(siteName) ?? 'Its name. You get its key next.'} maxlength={NAME_MAX} autocomplete="off" bind:value={siteName} error={nameError} oninput={() => (nameError = '')} required>
 			{#snippet beside()}<Button type="submit" variant="outline" busy={sending === 'add'}>Add site</Button>{/snippet}
 		</Field>
 	</form>

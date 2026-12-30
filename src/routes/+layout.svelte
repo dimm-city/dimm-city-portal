@@ -1,5 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
+	import { AmbientBackground } from '@dimm-city/ui/game';
 	import { inSession } from '../lib/components/PortalStore.js';
 	import { readAccount } from './manage/account.js';
 	import { followSharing } from './sharing.js';
@@ -20,6 +21,8 @@
 <svelte:head>
 	<title>Dimm City Portal</title>
 </svelte:head>
+<!-- Every page but the board stands in the library's void; the board is the table itself -->
+{#if !$inSession}<div class="void"><AmbientBackground /></div>{/if}
 <div class="layout-container">
 	<section class:in-session={$inSession}>
 		{@render children()}
@@ -34,6 +37,14 @@
 </div>
 
 <style>
+	.void {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		background:
+			radial-gradient(60rem 36rem at 12% 88%, color-mix(in srgb, var(--dc-accent-alt) 13%, transparent), transparent 70%),
+			radial-gradient(70rem 40rem at 62% 18%, color-mix(in srgb, var(--dc-link) 9%, transparent), transparent 70%);
+	}
 	.layout-container {
 		display: grid;
 		/* The column is the window's width, not its widest content's: long words wrap or shrink inside it */
@@ -49,6 +60,10 @@
 		align-items: end;
 		gap: 0 var(--dc-space-lg);
 		padding-block-start: var(--dc-space-lg);
+		--dc-link: var(--dc-text-muted);
+		font: var(--dcg-type-mono);
+		letter-spacing: var(--dcg-tracking-mono);
+		text-transform: uppercase;
 		/* The links' focus marks hang below them: room above the window's bottom edge */
 		padding-bottom: var(--dc-focus-room);
 	}

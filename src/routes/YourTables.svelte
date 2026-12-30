@@ -4,24 +4,24 @@
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
 	// what it answers, and with nothing to list or to say it is not there.
 	import { Button } from '@dimm-city/ui';
-	import { List, ListRow, Menu, Notice, Panel } from '@dimm-city/ui/game';
+	import { GameCard, Notice } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
 	import Ask from './manage/Ask.svelte';
 	import { call, hostLink, hostPage, opId } from './manage/api.js';
 	import { me } from './manage/account.js';
 	import { deleting } from '../lib/components/confirm.js';
-	import { endMessage, keptWords, NOBODY, stateWords } from './manage/words.js';
+	import { endMessage, keptWords, stateWords } from './manage/words.js';
 
 	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` the host's page, for its host alone. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, managed: boolean, kept: boolean, stored: boolean, deletes: string|null, used: number, seats: { name: string, host: boolean, connected: boolean }[], as?: string, manage?: string }[]} */
 	let tables = $state([]);
-	/** `any`: whether there is a table to list, for the page round it; `null` until that is known. @type {{ any?: boolean|null }} */
-	let { any = $bindable(null) } = $props();
+	/** `count`: how many tables there are to list, for the page round them; `null` until that is known. @type {{ count?: number|null }} */
+	let { count = $bindable(null) } = $props();
 	let error = $state('');
 	let notice = $state('');
 	/** The command under way, '' for none: a second press does nothing. */
 	let busy = $state('');
-	const PAGE = 8;
+	const PAGE = 9;
 	let shown = $state(PAGE);
 	/** @type {Ask} */
 	let ask;
@@ -62,7 +62,7 @@
 		).filter((t) => t !== null);
 		// The last used first, and those of the same minute by name
 		tables = [...held, ...theirs].sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
-		any = tables.length > 0;
+		count = tables.length;
 	}
 
 	/**
@@ -86,19 +86,8 @@
 
 	/** @param {(typeof tables)[number]} table */
 	const ended = (table) => table.state === 'none' || table.state === 'ended';
-	/** What else its host can do with a table. @param {(typeof tables)[number]} table */
-	const actions = (table) => [
-		{ label: 'Manage table', href: table.manage },
-		...(ended(table) && !table.managed ? [{ label: 'Start a session', onselect: () => start(table) }] : []),
-		...(!table.kept || !ended(table) ? [{ label: table.kept ? 'End session' : 'Delete table', onselect: () => end(table) }] : [])
-	];
-
-	/** Whose table it is, and what goes on there. @param {(typeof tables)[number]} table */
-	const about = (table) => {
-		const host = table.manage ? 'You are the host' : `Hosted by ${table.seats.find((s) => s.host)?.name ?? 'somebody else'}`;
-		const now = stateWords(table);
-		return now === NOBODY ? host : `${host}, ${now.charAt(0).toLowerCase()}${now.slice(1)}`;
-	};
+	/** Whose table it is. @param {(typeof tables)[number]} table */
+	const whose = (table) => [table.manage ? 'You are the host.' : `Hosted by ${table.seats.find((s) => s.host)?.name ?? 'somebody else'}.`, table.manage ? keptWords(table, 30) : ''].join(' ').trim();
 
 	/** Ends the session, which deletes a table opened in the browser. @param {(typeof tables)[number]} table */
 	async function end(table) {
@@ -112,28 +101,34 @@
 <Ask bind:this={ask} />
 {#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 {#if tables.length}
-	<Panel title="Your tables" flush foot={tables.length > shown ? more : undefined}>
-		<List>
-			{#each tables.slice(0, shown) as table (table.room)}
-				<ListRow title={table.name} line={about(table)} says={table.manage ? keptWords(table, 30) : ''}>
-					{#snippet trail()}
-						<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
-						<Button variant="outline" href="/?mode=join&session={encodeURIComponent(table.room)}" aria-label="Open {table.name}" data-sveltekit-reload="">Open</Button>
-						<!-- Without a menu its room stays, so the Open buttons stand in one line -->
-						{#if table.manage}<Menu label="More for {table.name}" items={actions(table)} />{:else if tables.some((t) => t.manage)}<span class="no-menu"></span>{/if}
-					{/snippet}
-				</ListRow>
-			{/each}
-		</List>
-	</Panel>
+	<div class="cards">
+		{#each tables.slice(0, shown) as table, index (table.room)}
+			<GameCard title={table.name} headingLevel={2} description={whose(table)} meta={stateWords(table)} {index}>
+				{#snippet actions(id)}
+					<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
+					<Button variant="secondary" href="/?mode=join&session={encodeURIComponent(table.room)}" aria-describedby={id} data-sveltekit-reload="">Open</Button>
+				{/snippet}
+				{#snippet secondary(id)}
+					{#if table.manage}
+						<Button variant="outline" href={table.manage} aria-describedby={id}>Manage</Button>
+						{#if ended(table) && !table.managed}<Button variant="outline" aria-describedby={id} {...click(() => start(table))}>Start a session</Button>{/if}
+						{#if !table.kept || !ended(table)}<button type="button" class="dcg-game-card__link" data-dc-focus aria-describedby={id} {...click(() => end(table))}>{table.kept ? 'End session' : 'Delete table'}</button>{/if}
+					{/if}
+				{/snippet}
+			</GameCard>
+		{/each}
+	</div>
+	{#if tables.length > shown}<div class="do"><Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button></div>{/if}
 {/if}
-<!-- Under the list, which stays where it is -->
+<!-- Under the tables, which stay where they are -->
 {#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
-{#snippet more()}<Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button>{/snippet}
 
 <style>
-	/* As wide as the menu stands in the row (page.css) */
-	.no-menu {
-		inline-size: calc((1.25rem + var(--dc-target-min)) / 2);
+	.cards {
+		/* A name somebody typed is set in the label face: the brush face has only capitals and few letters of other languages */
+		--dcg-type-gamecard-title: 700 var(--dc-size-5) / 1.25 var(--dc-font-label);
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+		gap: var(--dc-space-lg);
 	}
 </style>

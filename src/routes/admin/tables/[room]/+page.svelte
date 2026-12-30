@@ -19,7 +19,7 @@
 	<title>{name || 'Table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={operator === false ? 'Settings' : ''} operator={!!operator} back={operator ? { href: '/admin', text: 'All tables' } : undefined}>
+<Shell title={operator === false ? 'Settings' : ''} narrow={operator === false} operator={!!operator} back={operator ? { href: '/admin', text: 'All tables' } : undefined}>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}

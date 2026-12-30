@@ -142,6 +142,8 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 		margin-block-start: var(--dc-space-lg);
+		/* The mark of whose turn it is stands behind its line */
+		isolation: isolate;
 	}
 	ol {
 		list-style: none;
@@ -164,16 +166,18 @@
 		grid-column: 2 / -1;
 		text-align: end;
 	}
-	/* Whose turn it is: a bar at the panel's edge */
+	/* Whose turn it is: from one edge of the panel to the other, as the library draws the current one of a list */
 	li.now {
+		color: var(--dc-text-strong);
 		font-weight: bold;
 	}
 	li.now::before {
 		content: '';
 		position: absolute;
-		inset-block: var(--dc-space-xs);
-		inset-inline-start: calc(-1 * var(--dc-space-md));
-		border-inline-start: 0.25rem solid var(--dc-accent);
+		inset: 0 calc(-1 * var(--dc-space-md));
+		z-index: -1;
+		background: var(--portal-on);
+		box-shadow: inset var(--dc-pick-edge) 0 var(--portal-on-edge);
 	}
 	small {
 		grid-column: 1 / -1;

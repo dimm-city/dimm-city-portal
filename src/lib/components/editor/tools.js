@@ -40,6 +40,33 @@ export const keysToBoard = (node) =>
 		if (event.detail && event.target instanceof Element && event.target.closest('button')) get(tableEditor)?.focus();
 	});
 
+/** What takes its keys itself: something that is typed in, a menu, a dialog. */
+const TAKES_KEYS = 'input, textarea, select, [contenteditable], [role="menu"], dialog';
+/** The keys the board has also while a button or a panel has the focus, with those of Undo and Redo: the others are theirs, or the browser's. */
+const BOARD_KEYS = /^(\d|Delete|Backspace|Shift|Control|Meta)$/;
+
+/**
+ * The board's keys work without a press on it first: all of them while the focus is on nothing, as after a reload, and those of
+ * BOARD_KEYS while it is on a button or a panel, where it stays.
+ * @param {import('js-draw').Editor} editor @returns {() => void} Stops it.
+ */
+export function keysFromPage(editor) {
+	const board = editor.getRootElement();
+	const area = /** @type {HTMLElement} */ (board.querySelector('.imageEditorRenderArea'));
+	/** @param {KeyboardEvent} event */
+	function pass(event) {
+		const at = event.target;
+		if (event.defaultPrevented || !(at instanceof Element) || board.contains(at) || at.closest(TAKES_KEYS) || document.querySelector('dialog:modal')) return;
+		if (at !== document.body && !at.matches('.portal-container')) {
+			const steps = ['jsdraw.tools.undo', 'jsdaw.tools.redo'].some((name) => editor.shortcuts.matchesShortcut(name, event));
+			if (!at.closest('.portal-container') || !(steps || BOARD_KEYS.test(event.key))) return;
+		}
+		if (!area.dispatchEvent(new KeyboardEvent(event.type, event))) event.preventDefault();
+	}
+	const stops = [on(document, 'keydown', pass), on(document, 'keyup', pass)];
+	return () => stops.forEach((stop) => stop());
+}
+
 /** Ink for lines and text. A board shows each in a shade that can be read on it (ink.js). */
 export const COLOURS = [
 	{ name: 'White', value: '#ffffff' },
@@ -93,7 +120,9 @@ export const createToolSettings = (isHost) => ({
 	pen: writable({ colour: COLOURS[2].value, width: PEN_WIDTHS[1].value, shape: SHAPES[0].id }),
 	eraser: writable(ERASER_WIDTHS[1].value),
 	text: writable({ colour: COLOURS[0].value, size: TEXT_SIZES[1].value }),
-	fog: writable({ mode: /** @type {'paint'|'erase'} */ ('paint'), width: FOG_WIDTHS[1].value, hidden: false })
+	fog: writable({ mode: /** @type {'paint'|'erase'} */ ('paint'), width: FOG_WIDTHS[1].value, hidden: false }),
+	/** What was last copied from a board, as it was then, and the mark it has on the clipboard. @type {{ mark: string, things: import('js-draw').AbstractComponent[] } | null} */
+	copied: null
 });
 
 /** @typedef {ReturnType<typeof createToolSettings>} ToolSettings */
@@ -241,6 +270,27 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 		selectThings(editor, things);
 	}
 
+	/** How far from its own a copy stands. */
+	const beside = () => Vec2.of(BESIDE, BESIDE).times(editor.viewport.getSizeOfPixelOnCanvas());
+	/** Copies of things, selected: `by` from their own, or beside them. @param {import('js-draw').AbstractComponent[]} things @param {import('js-draw').Vec2} [by] */
+	async function addCopies(things, by) {
+		const tokens = tokensOf(things);
+		const others = things.filter((thing) => !isToken(thing) && !isMap(thing));
+		const there = Mat33.translation(by ?? beside());
+		const copies = others.map((thing) => {
+			ownZ();
+			const copy = thing.clone();
+			return { copy, command: uniteCommands([editor.image.addElement(copy), copy.transformBy(there)]) };
+		});
+		const over = others.length ? raised(tokensOf(contents())) : [];
+		const made = [...copies, ...(hostTokens?.copies(tokens, by) ?? [])];
+		if (!made.length) return;
+		await editor.dispatch(uniteCommands([...copies.map((one) => one.command), ...over, ...made.slice(copies.length).map((one) => one.command)]));
+		selectThings(editor, made.map((one) => one.copy));
+		// The arrows are the copies' now
+		editor.focus();
+	}
+
 	return {
 		selection,
 		map,
@@ -270,23 +320,35 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 			if (inks.length) editor.dispatch(uniteCommands(inks.map((comp) => comp.updateStyle({ color: Color4.fromHex(colour) }))));
 			tellSelection();
 		},
-		/** Copies beside their own, selected. */
-		async duplicateSelection() {
-			const tokens = tokensOf(selected());
-			const others = selected().filter((thing) => !isToken(thing) && !isMap(thing));
-			const by = Mat33.translation(Vec2.of(BESIDE, BESIDE).times(editor.viewport.getSizeOfPixelOnCanvas()));
-			const copies = others.map((thing) => {
-				ownZ();
-				const copy = thing.clone();
-				return { copy, command: uniteCommands([editor.image.addElement(copy), copy.transformBy(by)]) };
-			});
-			const over = others.length ? raised(tokensOf(contents())) : [];
-			const made = [...copies, ...(hostTokens?.copies(tokens) ?? [])];
-			if (!made.length) return;
-			await editor.dispatch(uniteCommands([...copies.map((one) => one.command), ...over, ...made.slice(copies.length).map((one) => one.command)]));
-			selectThings(editor, made.map((one) => one.copy));
-			// The arrows are the copies' now
-			editor.focus();
+		duplicateSelection: () => addCopies(selected()),
+		/**
+		 * js-draw puts what is selected on the clipboard as a picture and as words, for other programs. It is marked there, so that a
+		 * paste here knows it. @param {import('js-draw').CopyEvent} event @returns {boolean} whether there was something to copy
+		 */
+		copy(event) {
+			const mark = `dc-copy-${Math.random()}`;
+			/** @param {string} mime @param {string | Promise<Blob>} data */
+			const setData = (mime, data) => event.setData(mime, typeof data === 'string' && mime !== 'text/plain' ? data.replace('<svg', `<svg id="${mark}"`) : data);
+			if (!select?.onCopy({ ...event, setData })) return false;
+			settings.copied = { mark, things: selected().map((thing) => thing.clone()) };
+			// The copies took places in the order things lie in
+			ownZ();
+			return true;
+		},
+		/**
+		 * What was copied from a board of this table comes back as what it was and as large, in the middle of the view.
+		 * @param {import('js-draw').PasteEvent} event @returns {boolean} whether that is on the clipboard: js-draw pastes anything else
+		 */
+		paste({ data }) {
+			const { copied } = settings;
+			if (!copied || !data.includes(copied.mark)) return false;
+			const { center } = Rect2.union(...copied.things.map((thing) => thing.getBBox()));
+			let by = editor.viewport.visibleRect.center.minus(center);
+			// Not right on what lies there already, its own or an earlier copy; a token finds its own spot
+			const first = copied.things.find((thing) => !isToken(thing))?.getBBox().center;
+			while (first && contents().some((thing) => thing.getBBox().center.eq(first.plus(by), editor.viewport.getSizeOfPixelOnCanvas()))) by = by.plus(beside());
+			addCopies(copied.things, by);
+			return true;
 		},
 		sendSelectionToBack: () => void editor.dispatch(uniteCommands(toBack(contents(), selected()))),
 		bringSelectionToFront: () => void editor.dispatch(uniteCommands(toFront(contents(), selected()))),

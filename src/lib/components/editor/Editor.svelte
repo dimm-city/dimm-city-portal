@@ -4,11 +4,12 @@
 	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
 	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BarButton from './BarButton.svelte';
 	import BoardBar from './BoardBar.svelte';
+	import Steps from './Steps.svelte';
 	import ToolOptions from './ToolOptions.svelte';
 	import { createPortalEditor } from './Editor.js';
 	import { pickScene } from './scene.js';
@@ -89,6 +90,10 @@
 	// A tool that is taken up has its own options
 	$effect(() => {
 		if ($tool) strip = '';
+	});
+	// On a phone the panel is under the board, and what is asked for on the board takes its place
+	$effect(() => {
+		if (strip && editorElement.offsetWidth === editorElement.closest('.portal-container')?.clientWidth) panel.set('');
 	});
 
 	/** Open a scene file: on this board when nothing is on it, else in a new scene, which the host sees first. */
@@ -201,7 +206,7 @@
 	</div>
 	<!-- With something to draw with in hand the board is left clear -->
 	{#if empty && !$playStopped && ($tool === 'select' || $tool === 'pan')}
-		<div class="empty">
+		<div class="empty plate lit">
 			{#if $isHost}
 				<p>Nothing is on this scene yet.</p>
 				<Button {...click(addMap)}>Add a map</Button>
@@ -214,10 +219,13 @@
 	{/if}
 	{#if board}
 		{@const { controls } = board}
-		<div class="zoom" role="group" aria-label="View" {...attach(keysToBoard)}>
-			<BarButton name="Zoom in" icon="plus-lg" onclick={controls.zoomIn} />
-			<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
-			<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
+		<div class="corner plate" {...attach(keysToBoard)}>
+			{#if $isHost}<Steps {controls} />{/if}
+			<div role="group" aria-label="View">
+				<BarButton name="Zoom out" icon="dash-lg" onclick={controls.zoomOut} />
+				<BarButton name="Zoom in" icon="plus-lg" onclick={controls.zoomIn} />
+				<BarButton name="Fit to window" icon="arrows-fullscreen" onclick={controls.fit} />
+			</div>
 		</div>
 	{/if}
 	<div class="chat-announcement" aria-live="polite">{$chatAnnouncement}</div>
@@ -229,8 +237,14 @@
 		min-width: 0;
 		min-height: 0;
 		overflow: clip;
+		/* Round the scene is the library's void, with its two lights */
+		background:
+			radial-gradient(60rem 36rem at 0 100%, color-mix(in srgb, var(--dc-accent-alt) 12%, transparent), transparent 70%),
+			radial-gradient(60rem 36rem at 100% 0, color-mix(in srgb, var(--dc-link) 10%, transparent), transparent 70%),
+			var(--dc-surface-page);
 	}
 	.canvas {
+		position: relative;
 		height: 100%;
 	}
 	/* The tool's options under the tools, and below them what the table says, centred on the board */
@@ -239,6 +253,7 @@
 		inset-block-start: 0;
 		inset-inline: 0;
 		z-index: 1;
+		container: board / inline-size;
 		display: grid;
 		justify-items: center;
 		/* Words over the board: what is drawn under them is not lost */
@@ -276,25 +291,51 @@
 		translate: -50% -50%;
 		display: grid;
 		gap: var(--dc-space-md);
-		width: max-content;
+		width: 22rem;
 		max-width: calc(100% - 2 * var(--dc-space-md));
 		text-align: center;
+		--dc-button-min-width: 100%;
 	}
-	.zoom {
+	.editor-container > .empty {
+		padding: var(--dc-space-lg);
+	}
+	.empty > p {
+		color: var(--dc-text-strong);
+		font: var(--dcg-type-panel-title);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
+		text-wrap: balance;
+	}
+	.corner {
 		position: absolute;
 		inset: auto var(--dc-space-sm) var(--dc-space-sm) auto;
 		z-index: 1;
-		display: grid;
-		border: var(--dc-hairline-width) solid var(--dc-border-strong);
-		background: var(--portal-panel);
+		display: flex;
 	}
-	/* The names stand beside the buttons: under them is the window's edge */
-	.zoom :global(.name) {
-		inset: auto calc(100% + var(--dc-space-sm)) auto auto;
+	.corner > :global(div) {
+		display: flex;
+	}
+	/* Over a phone's keyboard what is left of the board is left clear */
+	@media (max-height: 30rem) {
+		@container portal (max-width: 37.5em) {
+			:global(.in-session:has(> .side.open)) .corner {
+				display: none;
+			}
+		}
+	}
+	.corner > :global(div + div) {
+		border-inline-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	/* The names stand over the buttons: under them is the window's edge */
+	.corner :global(.name) {
+		inset: auto auto calc(100% + var(--dc-space-sm));
+	}
+	.corner > :global(:last-child .name) {
+		inset-inline-end: 0;
 	}
 	/* Large text on a phone: how to start has the room, and there is nothing yet to bring nearer */
 	@container portal (max-width: 18em) {
-		.empty ~ .zoom {
+		.empty ~ .corner {
 			display: none;
 		}
 	}

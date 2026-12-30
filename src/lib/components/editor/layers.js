@@ -9,7 +9,7 @@ import { toSquare } from './squares.js';
 /** @typedef {import('js-draw').AbstractComponent} Component */
 /** @typedef {import('./SafeImageComponent.js').SafeImageComponent} SafeImageComponent */
 
-/** Under this side, in pixels on the screen, a frame's handles would lie over what it is round. */
+/** Under this side, in pixels on the screen, a frame's handles would lie over what it is round: half of it is a handle's room. */
 const SMALL = 40;
 
 /** @param {Component[]} contents - what is on the board */
@@ -54,6 +54,11 @@ export function keepTokensOnTop(editor) {
 /** Whether what is selected is in the hand: moved, turned or sized, and not put down yet. @param {any} selection */
 const inHand = (selection) => !!selection && (selection.backgroundDragging || !!selection.activeHandle);
 
+/** Once nothing is in the hand here: until it is put down it is off the board. @param {import('js-draw').Editor} editor */
+export async function putDown(editor) {
+	while (editor.toolController.getMatchingTools(SelectionTool).some((tool) => inHand(tool.getSelection()))) await new Promise(requestAnimationFrame);
+}
+
 /**
  * Somebody else moves or deletes what is in the hand here: it is let go, back where it was, and their change stands. The two moves
  * would add up, and leave it where neither put it. @param {import('js-draw').Editor} editor @param {Record<string, any>} data - their command
@@ -67,8 +72,8 @@ export function giveWay(editor, data) {
 	}
 }
 
-/** What is selected here goes where somebody else moves it, and is let go when they take it off the board. @param {import('js-draw').Editor} editor */
-export function followOthers(editor) {
+/** What is selected goes where a change by anybody, an undo too, moves it, and is let go when it is taken off the board. @param {import('js-draw').Editor} editor */
+export function followBoard(editor) {
 	for (const tool of /** @type {any[]} */ (editor.toolController.getMatchingTools(SelectionTool))) {
 		const selection = tool.getSelection();
 		// In a drag the things are off the board until they are put down
@@ -118,12 +123,24 @@ export function tableSelections(editor, { contents, handles }) {
 		selection.childwidgets = kept;
 		// The frame is round a token's picture: the room for its name under it is not the token
 		selection.computeTightBoundingBox = () => Rect2.union(...selection.getSelectedObjects().map((/** @type {Component} */ thing) => (isToken(thing) ? /** @type {SafeImageComponent} */ (thing).getPictureBBox() : thing.getBBox())));
-		// Something small has room for its handles, which takes in a token's name; js-draw keeps far more, also after a zoom in
+		// Something small has room for its handles, and so has a token: the one at the top and the one at the lower right stand clear of
+		// it and of its name, at any zoom; js-draw keeps far more, also after a zoom in
 		selection.padRegion = () => {
 			const box = selection.selectionTightBoundingBox ?? selection.originalRegion;
 			const small = SMALL * editor.viewport.getSizeOfPixelOnCanvas();
-			selection.originalRegion = handles && Math.min(box.w, box.h) < small ? box.grownBy(small / 2) : box;
+			const tokens = tokensOf(selection.getSelectedObjects());
+			const all = Rect2.union(box, ...tokens.map((token) => token.getNameBBox()));
+			const beyond = all.bottomRight.minus(box.bottomRight);
+			const names = Math.max(box.y - all.y, Math.min(beyond.x, beyond.y));
+			selection.originalRegion = handles && (tokens.length || Math.min(box.w, box.h) < small) ? box.grownBy(small / 2 + names) : box;
 			selection.updateUI();
+		};
+		// It grows from its own corner, not from that of the frame round it
+		const { resize } = selection.transformers;
+		const measure = resize.computeOriginAndScaleRate.bind(resize);
+		resize.computeOriginAndScaleRate = () => {
+			measure();
+			resize.transformOrigin = selection.selectionTightBoundingBox.getClosestPointOnBoundaryTo(resize.transformOrigin);
 		};
 		selection.recomputeRegion();
 		selection.updateUI();

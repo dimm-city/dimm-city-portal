@@ -1019,7 +1019,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   (its host, with https when the request came so or `X-Forwarded-Proto` says https; 403 otherwise, also with no `Origin`), as must the
   sign-in. An `Authorization` header always wins over the cookie.
 - `/admin` (operator): the tables, the last used first (name, players, who is there or where it stands, when it was last used, and the site where any has one), found by a table's or a player's name; open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
-  chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, in the sites' card, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
+  chosen file). `/admin/sites`: the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
   (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
   (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats, each with whether its holder is connected and a menu (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
@@ -1031,16 +1031,17 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   has a confirming button with the same name ("Delete Friday Game"); Escape and Cancel change nothing.
 - `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`), for its operator: "Playing online", on a
   Portal at home (`HOME_SHARING`, below), and the sign-in providers (4.12). The pages link here only on the operator's own computer.
-- **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 46rem): the line above the title, the title, the cards and the
-  footer start and end on its edges. In the line above (`Nav.svelte`) stand the way back at the start, and at the end the signed-in person's name, which leads to `/account`
-  ("Sign in" for a guest where a provider is on), and Settings for the operator (All tables on `/settings` itself). A host signed in by their link has Sign out beside the title; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder.
+- **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 68rem): the bar, the title, the panels and the
+  footer start and end on its edges; a page that holds one thing (sign-in, a page that is missing, the operator's pages to anyone else) stands in the middle, 34rem wide. In the bar (`Nav.svelte`) stand the Portal's name, which leads to the front page, and at the end Settings for the operator and the signed-in person's name, which leads to `/account`
+  ("Sign in" for a guest where a provider is on); the page one is on is marked. A host signed in by their link has Sign out there; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder. A page that is reached from another
+  has the way back to it over its title (`Shell.svelte`). `/settings`, `/admin` and `/admin/sites` are one page in three tabs: General, Tables and Sites.
 - **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
   where there are any: the tables this browser holds a seat at, and, for a signed-in person (4.12), their tables on any device, the last used first (told by `deletes`, below; a table that is never deleted comes after, by name). `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
   rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows each
-  with Open (the Portal page, which rejoins with the kept seat) and, for its host, a menu of Manage (the host's page) and Delete (`PATCH
+  with Open (the Portal page, which rejoins with the kept seat) and, for its host, Manage (the host's page) and Delete table (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, which deletes a table opened in the browser, after a dialog that says so); a table the API opened has End session there, stays, ended, and is listed with its
-  state. Under each table opened in the browser stands when it is deleted if nobody plays at it (`deletes` in the answer: its last change and its `autoDeleteDays`; `null` when it is not).
+  state. On the card of each table opened in the browser stands when it is deleted if nobody plays at it (`deletes` in the answer: its last change and its `autoDeleteDays`; `null` when it is not).
 - The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
   commands.
 
@@ -1496,7 +1497,7 @@ Code: `src/lib/server/accounts/`.
 ### 5.5 Dice
 
 - The dice tray (`DiceTray.svelte`) is a small box in the board's corner, at any time beside whatever panel is open; its button in the bar opens it and
-  puts it away. It lists `diceOptions`, each a die to press, which requests that expression. The dice are pictures the dice box itself draws, in the look
+  puts it away. It lists `diceOptions` in one row, each a die to press, which requests that expression. The dice are pictures the dice box itself draws, in the look
   this person's dice have (`diePictures.js`). With the common dice it takes how many and a number to add. A plain
   `d100` is thrown as two dice, one of tens and one of ones, and the two show the number that is told (`thrown`, `rolls.js`).
 - My dice, in the tray (`DiceLook.svelte`, `diceLooks.js`), is how this person's dice look: one of the ready-made looks, or their own colours and
@@ -1504,7 +1505,7 @@ Code: `src/lib/server/accounts/`.
   (`DiceRoller.svelte`). A page takes from a theme it is sent only what is one of these looks, finishes and sizes or a colour, and the Portal's own
   dice for the rest.
 - Everyone sees who rolled what, in one toast per roll. Section 5.5.1 says how a roll is named
-  and what a Dimm City check adds. With Secret roll on, a player's roll goes to the host and themselves, the host's to the host alone (`to`, 4.10).
+  and what a Dimm City check adds. With Secret roll on (Only the host sees it, in a player's tray), a player's roll goes to the host and themselves, the host's to the host alone (`to`, 4.10).
 - The rolls stay as lines of the chat, among its messages in the order they came (`ChatPanel.svelte`, from the store `diceRolls`, seeded from
   `JoinPayload.diceRolls`, max 50). A roll in the join payload whose age (`JoinPayload.now`
   minus its `at`) is under the reveal time (6 seconds) is held back from the list until that time
@@ -1577,11 +1578,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `New chat message from NAME. N unread.` into it (N is the count the button names; NAME is set as text, never
   markup). Opening the panel (or forgetting the session) empties it. Nothing is announced while the panel is
   open (its list is a `role="log"`), nor for the page's own messages, nor for the history of a join or rejoin.
-- The panel shows each message as the sender's name, the time and the text, a private one with who it is for, and each note as one small line. The
+- The panel shows each message as the sender's name, the time and the text, a private one with who it is for, and each note as one small line. New lines come into view at the end of the list, unless the reader
+  has gone back in it: then it stays where they read. The
   text is rendered as text (Svelte's escaping, which the hub does not duplicate), never as HTML; the `http` and `https` addresses in it are links that
   open in a new tab (`links.js`). A message the seat may delete (4.9) has a button for it, which asks first.
 - To (everyone, or one person) stands over the box, and stays as it was set until it is changed or that person goes.
-- The text box has the visible label "Message", allows 500 characters (it says how many are left from 100 down), and Enter or the Send
+- The text box is named "Message" and says in itself who reads it ("Message to everyone"), allows 500 characters (it says how many are left from 100 down), and Enter or the Send
   button sends. After sending, the box is empty and keeps the focus. Opening the panel focuses the
   box; Escape or the close button closes it and the focus goes back to the button that opened it (on a phone, the tab).
   The panel is outside the editor's keyboard handling, so typing in it triggers no canvas shortcut.
@@ -1593,13 +1595,14 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 
 - No editor instance outlives its session. Leave, end, or `rejoinFailed` then create or join again
   must give a working canvas and bar without a page reload.
-- **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is 64em wide or more: the scene, the host's tools, and at the end, for a player,
-  Point and measure and Player token, then the dice, the panels and the Table menu. A player has the table's name in the scene's place. Icons alone, each with its
+- **The bar** (`BoardBar.svelte`). Over the board, in one line where the portal is more than 61.5em wide: the scene under the table's name, the host's tools, and at the end, for a player,
+  Point and measure and Player token, then the dice, the panels and the Table menu. A player has the table's name alone in that place. Icons alone, each with its
   name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
-- **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, the one in hand filled with the accent; Add a token, Add a picture, Undo and
-  Redo do their work at once. The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
+- **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, in groups with a line between them, the one in hand marked in magenta as every open panel is; Add a token and Add a picture
+  do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
   colour, the eraser's width, the text's size and colour, the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
-  map for one picture on a scene that has no map. A tool with no options has no row. The number keys choose the tools as js-draw has them, and the bar keeps in step. A thing is picked up
+  map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross or Escape. The number keys choose the tools as js-draw has them, and the bar keeps in step; they, Delete, Undo and Redo work too
+  while the focus is on nothing or on a button or a panel, but not in a field, a menu or a dialog. A thing is picked up
   where it is pressed (`PickTool.js`).
 - **Pointing and measuring** (`PointTool.js`, `PointOverlay.js`). With the tool in hand, a press points at a place and a drag measures from the middle of one square of
   the map to the middle of another, straight, in squares; on a board with no map the squares are the grid's, and on a map with none a line has no number. While the
@@ -1617,7 +1620,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear. A player
   is told that the host has put nothing on it yet.
 - **Undo** (`keptHistory.js`). The host's last 50 steps on a scene can be undone after they opened another scene and came back, or reloaded the page: they are written to the
-  browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. A canvas that had to be rebuilt (5.3) starts with none.
+  browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. What an undo takes off the board is not selected any more. A canvas that had to be rebuilt (5.3) starts with none.
 - **Turn order** (`TurnOrder.svelte`, `TurnNote.svelte`; 4.9.1). The host starts one in the Players panel, with every player's characters, or the player who has none, in it; writes what each rolled, which puts the highest
   first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("your turn" to the player whose it is), and has the host's First turn and Next turn.
 - **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause session, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
@@ -1627,7 +1630,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
   them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
-  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options of the pen, the eraser, the text and the fog are put away there while a panel is open. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
+  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options on the board are put away there while a panel is open, and what is asked for on the board closes the panel. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
@@ -1656,7 +1659,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   path, else a plain one: a disc in the player's colour with the first letters of their name (`plainToken`). A player moves their token and does nothing else to it: no key, handle or menu takes it off
   the board, turns it, sizes it or copies it.
 - **The host's tokens.** Add a token puts one on the scene, named, with a picture or a plain disc, in the middle of the view, as large as a square of the map or as the other tokens. The host selects, renames,
-  duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. Tokens stay above everything else on the board.
+  duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. The letters of a plain one follow its name. Copy, cut and paste work on tokens, pictures and drawings alike, on this scene and the table's others, and what is pasted is as large as what was copied. Tokens stay above everything else on the board.
 - Two people who drag the same token: the first to put it down moves it, and the other's drag is let go (`giveWay`, `layers.js`), as it is when somebody deletes what is being dragged.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
   picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
@@ -1696,11 +1699,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   not). Its inverse also removes nothing on a client that only deserialized the command, because
   `Duplicate` undoes by erasing the objects it holds, which are new objects there. The hub still
   accepts a host's `duplicate` without tracking it.
-- **A narrow window.** Under 64em the bar has two lines, the tools on the second. Under 37.5em (600 px at the usual text size, wider with larger text), a phone's:
+- **A narrow window.** At 61.5em and under the bar has two lines, the tools on the second (one, with smaller buttons, on a phone on its side). Under 37.5em (600 px at the usual text size, wider with larger text), a phone's:
   - the tools share the line's width, from 320 px up; with large text the scene has a line of its own, and a tool's options are one
     line that moves sideways;
   - the panels' buttons stand in a bar of tabs with their names under the board, and a panel opens over at most the lower half of the
-    board (more of it with large text or in a short window), so the board stays in view above it.
+    board (more of it with large text or in a short window), so the board stays in view above it. In a window as low as a phone's keyboard leaves, the tabs and the view's buttons are put away while a panel is open.
   The page never scrolls sideways from 320 px up, at twice the text size too.
 - **Notices.** What stands between a seat and the board is said on the board, under the bar and the tool's options, for as long as it is so: the connection is
   out, the session is paused or has ended, the host has hidden the map (a player's). Toasts stand under them.
@@ -1722,14 +1725,14 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     zoom and rotation: `cover` fills the visible area, `paint` and `erase` stroke the points with round caps and
     joins at `width` (a single point is a filled disc of that diameter), `erase` removing what is under it. It
     is black. Players see it at full opacity. The host's layer has CSS opacity 0.5, so it is translucent as a
-    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, but a player's own token is drawn once more over the fog that hides it: they always see where they stand.
+    whole and overlapping strokes do not darken each other. The fog is drawn over tokens, but a player's own token is drawn once more, with its name, over the fog that hides it: they always see where they stand.
   - The host's tool: `FogTool`, a js-draw `BaseTool` added to the host's tool controller as a primary tool (choosing it
     switches the pen off). It receives canvas coordinates, keeps a stroke's points that are at least an eighth of the
     brush width apart plus the first and last, shows it as pending while it is drawn and until the hub has answered, and
     sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
   - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Hide all (`fogAdd` of
-    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". The bar's Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one.
+    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one.
     "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.

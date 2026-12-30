@@ -33,13 +33,16 @@
 		justify-content: end;
 	}
 	p {
+		margin-block-start: var(--dc-space-xs);
 		color: var(--dc-text-muted);
+		font: var(--dcg-type-mono-small);
+		letter-spacing: var(--dcg-tracking-mono);
+		text-transform: uppercase;
 	}
-	/* The brush face has only capitals and few letters of other languages */
+	/* A name somebody typed is set in the label face, as on its card: the brush face has few letters of other languages */
 	h1.named {
-		font: 700 var(--dc-size-7) / 1.2 var(--dc-font-body);
-		letter-spacing: normal;
+		font: 700 var(--dc-size-7) / 1.2 var(--dc-font-label);
+		letter-spacing: var(--dcg-tracking-caps);
 		word-spacing: normal;
-		text-transform: none;
 	}
 </style>

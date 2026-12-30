@@ -1,4 +1,4 @@
-import { AbstractComponent, Color4, ImageComponent, Mat33, Rect2, TextComponent, Vec2 } from 'js-draw';
+import { AbstractComponent, Color4, ImageComponent, Mat33, Rect2, SVGRenderer, TextComponent, Vec2 } from 'js-draw';
 import { get } from 'svelte/store';
 import { host, pictureAccess, pictureUrl, players } from '../PortalStore.js';
 import { drawAsGiven } from './ink.js';
@@ -132,10 +132,14 @@ export class SafeImageComponent extends ImageComponent {
 	/** The scene's map lies fast, so that nobody drags, erases or selects it by accident, but while the host moves it. */
 	loose = false;
 
-	/** @param {ConstructorParameters<typeof ImageComponent>[0]} image @param {MapSquares | null} [map] - set: it is its scene's map */
-	constructor(image, map = null) {
+	/**
+	 * @param {ConstructorParameters<typeof ImageComponent>[0]} image @param {MapSquares | null} [map] - set: it is its scene's map
+	 * @param {string} [plain] - the colour of a token that is a disc with the letters of its name; '' for one with a picture
+	 */
+	constructor(image, map = null, plain = '') {
 		super(image);
 		this.map = map;
+		this.plain = plain;
 	}
 
 	isSelectable() {
@@ -143,7 +147,7 @@ export class SafeImageComponent extends ImageComponent {
 	}
 
 	serializeToJSON() {
-		return { ...super.serializeToJSON(), ...(this.map ? { map: this.map } : {}) };
+		return { ...super.serializeToJSON(), ...(this.map ? { map: this.map } : {}), ...(this.plain ? { plain: this.plain } : {}) };
 	}
 
 	/**
@@ -162,7 +166,8 @@ export class SafeImageComponent extends ImageComponent {
 		canvas.startObject(this.contentBBox);
 		if (!broken) {
 			try {
-				canvas.drawImage(this.image);
+				// On the clipboard it is the picture this page has: nothing can read the table's file by its name
+				canvas.drawImage(canvas instanceof SVGRenderer ? { ...this.image, base64Url: element.src } : this.image);
 			} catch (e) {
 				console.warn('Skipped an image that could not be drawn', e);
 			}
@@ -172,11 +177,11 @@ export class SafeImageComponent extends ImageComponent {
 		if (canvas === board?.display.getWetInkRenderer()) this.drawName(canvas, true);
 	}
 
-	/** A token has its name under it, part of the token: it moves and scales with it. @param {any} canvas @param {boolean} [alone] - no other is in its way */
-	drawName(canvas, alone = false) {
+	/** How its name is written under it, in the picture's own units; null for an image that has none. @param {boolean} [alone] - no other is in its way */
+	#written(alone = false) {
 		const band = bandOf(this.image);
 		const name = band && labelLook ? tokenName(this) : '';
-		if (!band || !name || !labelLook) return;
+		if (!band || !name || !labelLook) return null;
 		const look = getComputedStyle(labelLook);
 		const style = {
 			size: band.h * LABEL_SIZE,
@@ -189,17 +194,28 @@ export class SafeImageComponent extends ImageComponent {
 		const text = fitted(name, room * this.image.image.width - band.h * 0.3, style);
 		const dimens = TextComponent.getTextDimens(text, style);
 		const plate = new Rect2(band.x + (band.w - dimens.w) / 2 - band.h * 0.1, top, dimens.w + band.h * 0.2, band.h);
-		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
-		const placed = plate.transformedBoundingBox(this.image.transform);
-		drawAsGiven(() => {
-			canvas.startObject(placed);
-			canvas.fillRect(placed, Color4.fromString(look.backgroundColor));
-			canvas.endObject();
-		});
 		// By the tallest and the lowest letter, not the name's own: names in a row stand on one line
 		const line = TextComponent.getTextDimens('Hg', style);
-		const baseline = top + (band.h - line.h) / 2 - line.y;
-		canvas.drawText(text, this.image.transform.rightMul(Mat33.translation(Vec2.of(band.x + (band.w - dimens.w) / 2, baseline))), style);
+		const start = Vec2.of(band.x + (band.w - dimens.w) / 2, top + (band.h - line.h) / 2 - line.y);
+		return { text, style, start, plate: plate.transformedBoundingBox(this.image.transform), surface: Color4.fromString(look.backgroundColor) };
+	}
+
+	/** A token has its name under it, part of the token: it moves and scales with it. @param {any} canvas @param {boolean} [alone] - no other is in its way */
+	drawName(canvas, alone = false) {
+		const name = this.#written(alone);
+		if (!name) return;
+		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
+		drawAsGiven(() => {
+			canvas.startObject(name.plate);
+			canvas.fillRect(name.plate, name.surface);
+			canvas.endObject();
+		});
+		canvas.drawText(name.text, this.image.transform.rightMul(Mat33.translation(name.start)), name.style);
+	}
+
+	/** Where its name stands on the board; its picture's place when it has none. */
+	getNameBBox() {
+		return this.#written()?.plate ?? this.getPictureBBox();
 	}
 
 	/**
@@ -235,16 +251,17 @@ export class SafeImageComponent extends ImageComponent {
 
 	/** A copy of the map is a picture on it: a scene has one map. */
 	createClone() {
-		return new SafeImageComponent({ ...this.image });
+		return new SafeImageComponent({ ...this.image }, null, this.plain);
 	}
 }
 
 AbstractComponent.registerComponent('image-component', (/** @type {any} */ data) => {
 	const file = typeof data?.src === 'string' ? FILE_SRC.exec(data.src)?.[1] : undefined;
 	const map = mapSquares(data?.map);
-	if (!file) return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image, map); // a table from before pictures were files
+	const plain = /^#[0-9a-f]{6}$/.test(data?.plain) ? data.plain : '';
+	if (!file) return new SafeImageComponent(ImageComponent.deserializeFromJSON(data).image, map, plain); // a table from before pictures were files
 	const image = ImageComponent.deserializeFromJSON({ ...data, src: BLANK }).image;
-	const component = new SafeImageComponent({ ...image, base64Url: data.src }, map);
+	const component = new SafeImageComponent({ ...image, base64Url: data.src }, map, plain);
 	// The picture is read as this seat: a file it may not read is never drawn.
 	image.image.onload = () => {
 		/** @type {any} */ (component).recomputeBBox();

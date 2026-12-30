@@ -48,11 +48,17 @@ export function thrown(result) {
  */
 export const rollText = (r) => `${r.playerName} ${rollWords(r)}`;
 
+/** What fell, where that is not what the roll comes to: `4 + 5 + 3`, or `6, 15, kept 15`. @param {ReturnType<typeof rollParts>} r */
+export function rollNumbers(r) {
+	const added = r.modifier ? ` ${r.modifier > 0 ? '+' : '-'} ${Math.abs(r.modifier)}` : '';
+	if (r.dice.length < 2 && !added) return '';
+	return r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')}${added}`;
+}
+
 /** The same line without the name, for a log that names the player apart. @param {ReturnType<typeof rollParts>} r */
 export function rollWords(r) {
-	const added = r.modifier ? ` ${r.modifier > 0 ? '+' : '-'} ${Math.abs(r.modifier)}` : '';
-	const numbers =
-		r.dice.length < 2 && !added ? `${r.kept}` : r.picked ? `${r.dice.join(', ')}, kept ${r.kept}` : `${r.dice.join(' + ')}${added} = ${r.kept}`;
+	const fell = rollNumbers(r);
+	const numbers = !fell ? `${r.kept}` : r.picked ? fell : `${fell} = ${r.kept}`;
 	let text = `rolled ${r.name}${r.note ? ` (${r.note})` : ''}: ${numbers}.`;
 	if (r.outcome) text += ` ${r.outcome}.`;
 	if (r.description) text += ` ${r.description}.`;

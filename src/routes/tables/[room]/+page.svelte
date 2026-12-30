@@ -54,7 +54,7 @@
 	<title>{name || 'Your table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={access && !gone ? '' : 'Your table'} back={{ href: '/', text: 'Your tables' }} onsignout={access === 'link' && kept ? signOut : undefined}>
+<Shell title={access && !gone ? '' : 'Your table'} narrow={access !== null && (!access || gone)} back={{ href: '/', text: 'Your tables' }} onsignout={access === 'link' && kept ? signOut : undefined}>
 	{#if access === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if gone}

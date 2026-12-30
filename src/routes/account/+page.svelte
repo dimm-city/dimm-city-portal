@@ -7,14 +7,13 @@
 	import Shell from '../manage/Shell.svelte';
 	import { click } from '../../lib/components/attach.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
+	import { tellNews } from '../../lib/components/toast.js';
 	import SignInLinks from '../manage/SignInLinks.svelte';
 	import { call } from '../manage/api.js';
 	import { claimHeld, heldCount, me, providers, PROVIDERS, setMe, signOut, whoAmI } from '../manage/account.js';
 
 	let name = $state('');
 	let error = $state('');
-	/** What the last press did. @type {{ text: string, tone: 'success' | 'info' }} */
-	let notice = $state({ text: '', tone: 'success' });
 	let busy = $state(false);
 	/** Whether this page's own question who is signed in is answered: a name typed before that would be written over. */
 	let asked = $state(false);
@@ -41,8 +40,8 @@
 		const claimed = await claimHeld();
 		keeping = false;
 		held = 0;
-		if (claimed === 0) notice = { text: 'Nothing here could be added: those tables are gone, or already someone’s.', tone: 'info' };
-		else notice = { text: claimed === 1 ? 'A table from this browser is now yours.' : `${claimed} tables from this browser are now yours.`, tone: 'success' };
+		if (claimed === 0) tellNews('Nothing here could be added: those tables are gone, or already someone’s.');
+		else tellNews(claimed === 1 ? 'A table from this browser is now yours.' : `${claimed} tables from this browser are now yours.`);
 	}
 
 	/** @param {SubmitEvent} event */
@@ -50,19 +49,19 @@
 		event.preventDefault();
 		if (busy) return;
 		busy = true;
-		error = notice.text = '';
+		error = '';
 		const answer = await call('PATCH', '/accounts/me', { name });
 		busy = false;
 		if (answer.ok && $me) {
 			setMe({ ...$me, name: answer.name });
 			name = answer.name;
-			notice = { text: 'Your name is saved.', tone: 'success' };
 		} else error = answer.error;
+		tellNews(answer.ok ? 'Your name is saved.' : '');
 	}
 
 	async function leave() {
 		await signOut();
-		notice.text = '';
+		tellNews('');
 	}
 </script>
 
@@ -70,16 +69,15 @@
 	<title>Your account · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title={$me || !asked ? 'Your account' : 'Sign in'} note={$me ? `Signed in with ${PROVIDERS[$me.provider] ?? $me.provider}` : ''}>
+<Shell title={$me || !asked ? 'Your account' : 'Sign in'} narrow note={$me ? `Signed in with ${PROVIDERS[$me.provider] ?? $me.provider}` : ''}>
 	{#snippet actions()}
 		{#if $me}<Button variant="outline" {...click(leave)}>Sign out</Button>{/if}
 	{/snippet}
 	{#if !asked}
 		<p class="loading" role="status">Loading…</p>
 	{:else if $me}
-		{#if notice.text}<Notice tone={notice.tone} role="status">{notice.text}</Notice>{/if}
 		<Panel title="At the table">
-			<form class="fields short" onsubmit={rename}>
+			<form class="fields" onsubmit={rename}>
 				<Field label="Your name" hint={nameHint(name) ?? 'Shown to everyone at your tables.'} maxlength={NAME_MAX} autocomplete="off" bind:value={name} {error} oninput={() => (error = '')} required>
 					{#snippet beside()}<Button type="submit" variant="outline" {busy}>Save</Button>{/snippet}
 				</Field>
@@ -94,7 +92,7 @@
 	{:else}
 		{#if outcome === 'failed'}<Notice tone="danger" role="alert">That sign-in did not work. Try again.</Notice>{/if}
 		{#if outcome === 'off'}<Notice tone="danger" role="alert">That way of signing in is not turned on here.</Notice>{/if}
-		<Panel title={$providers.length > 0 ? 'Your tables on any device' : 'No sign-in here'}>
+		<Panel lit title={$providers.length > 0 ? 'Your tables on any device' : 'No sign-in here'}>
 			{#if $providers.length > 0}
 				<p>Sign in and your tables follow you from one device to the next. You can always play as a guest.</p>
 				<SignInLinks providers={$providers} next="/account" />

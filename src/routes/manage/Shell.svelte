@@ -9,10 +9,10 @@
 
 	/**
 	 * `title`: '' where the page has its own; `operator`: the page is the operator's; `settings`: it is one of the tabs of the settings;
-	 * `back`: the page this one is reached from.
-	 * @type {{ title?: string, note?: string, operator?: boolean, settings?: boolean, back?: { href: string, text: string }, onsignout?: () => void, actions?: import('svelte').Snippet, children: import('svelte').Snippet }}
+	 * `back`: the page this one is reached from; `narrow`: it holds one thing, which stands in the middle.
+	 * @type {{ title?: string, narrow?: boolean, note?: string, operator?: boolean, settings?: boolean, back?: { href: string, text: string }, onsignout?: () => void, actions?: import('svelte').Snippet, children: import('svelte').Snippet }}
 	 */
-	let { title = '', note = '', operator = false, settings = false, back, onsignout, actions, children } = $props();
+	let { title = '', narrow = false, note = '', operator = false, settings = false, back, onsignout, actions, children } = $props();
 	const TABS = [
 		{ href: '/settings', label: 'General' },
 		{ href: '/admin', label: 'Tables' },
@@ -22,8 +22,8 @@
 
 <Nav {operator} {onsignout} />
 <!-- What was done is said as it is at the table, over the page: nothing on it moves -->
-<ToastRegion {toasts} placement="top" max={2} />
-<main class="page-column">
+<div class="said"><ToastRegion {toasts} max={2} /></div>
+<main class="page-column" class:narrow>
 	{#if back}<a class="link back" href={back.href}><ChevronLeft /> {back.text}</a>{/if}
 	{#if title}<PageTitle {title} {note} {actions} />{/if}
 	{#if settings && operator}
@@ -33,12 +33,23 @@
 </main>
 
 <style>
+	/* As low as the table's own */
+	.said {
+		--dcg-toast-padding-block: 2px;
+	}
+	.said :global(.dcg-toast--dismissable[class]) {
+		padding-inline-start: var(--dc-space-md);
+	}
 	main {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		align-content: start;
 		gap: var(--dc-space-lg);
 		padding-block-start: var(--dc-space-xl);
+	}
+	main.narrow {
+		inline-size: min(100% - 2 * var(--dc-space-md), 34rem);
+		padding-block-start: clamp(var(--dc-space-xl), 14svh, 9rem);
 	}
 	.back {
 		justify-self: start;

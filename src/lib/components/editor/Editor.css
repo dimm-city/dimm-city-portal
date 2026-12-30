@@ -18,6 +18,8 @@
     --shadow-color: var(--dc-link);
     /* As tall as the room it has, at any time: a window resized, a phone turned */
     height: 100%;
+    /* The void shows round the scene (Editor.svelte) */
+    background: none;
 }
 
 /* js-draw's text and sound helpers sit at the canvas's left edge: room there for their focus marks */

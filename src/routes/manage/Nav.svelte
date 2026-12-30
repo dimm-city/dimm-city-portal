@@ -62,8 +62,15 @@
 		min-inline-size: 0;
 		gap: 0 var(--dc-space-lg);
 	}
+	/* In the voice of every other thing that is pressed; a person's name as they typed it */
 	nav > * {
 		color: var(--dc-text-body);
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-decoration: none;
+	}
+	nav > :not([aria-label]) {
+		text-transform: uppercase;
 	}
 	/* A name can be 60 characters */
 	nav a:last-child {
@@ -71,13 +78,20 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	nav > :hover {
+		color: var(--dc-link);
+	}
 	nav [aria-current] {
 		color: var(--dc-text-strong);
-		font-weight: bold;
+		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
 	}
 	@media (max-width: 30rem) {
 		nav {
 			gap: 0 var(--dc-space-md);
+		}
+		/* The city's name tells it, and leaves the room to a person's */
+		.brand {
+			font-size: 0;
 		}
 	}
 </style>

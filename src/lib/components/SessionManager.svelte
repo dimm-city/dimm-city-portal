@@ -1,6 +1,6 @@
 <script>
 	import { Button, Field } from '@dimm-city/ui';
-	import { Notice, Panel } from '@dimm-city/ui/game';
+	import { FieldRow, Name, Notice, Panel } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/game/theme.css';
 	import ModeTabs from './ModeTabs.svelte';
 	import {
@@ -84,9 +84,9 @@
 
 <div class="session-form-container">
 	<!-- Who was invited reads the table's name over the form; else the two uses of the form are its title -->
-	<Panel lit title={invitedView ? 'Join a table' : undefined} region={invitedView} above={invitedView ? undefined : modes}>
+	<Panel lit title={invitedView && !invitedName ? 'Join a table' : undefined} region={invitedView} labelledby={invitedName ? 'portal-invited' : undefined} above={invitedView ? undefined : modes}>
 		{#if invitedName}
-			<p class="invited">{invitedName}</p>
+			<div class="invited"><Name id="portal-invited" kicker="You are invited to" name={invitedName} /></div>
 			{#if $invitedTable.paused}<p>The session is paused. You can join and wait for the host.</p>{/if}
 		{/if}
 		{#if $notice}<Notice role="status">{$notice}</Notice>{/if}
@@ -97,63 +97,66 @@
 		{/if}
 		{#if invitedView && $joinRefusal}<Notice tone="danger" role="alert">{$joinRefusal}</Notice>{/if}
 		<form novalidate onsubmit={submit} bind:this={form}>
-			{#if !$signedIn}
-				<Field
-					label="Your name"
-					name="player-name"
-					bind:value={$player.name}
-					hint={nameHint($player?.name)}
-					error={nameError || $nameRefusal}
-					oninput={() => {
-						nameError = '';
-						$nameRefusal = '';
-					}}
-					maxlength={NAME_MAX}
-					required
-				/>
-			{/if}
-			{#if $sessionMode !== 'join'}
-				<Field
-					label="Table name"
-					name="portal-name"
-					bind:value={portalName}
-					hint={nameHint(portalName)}
-					error={tableError}
-					oninput={() => (tableError = '')}
-					maxlength={NAME_MAX}
-					required
-				/>
-				{#if ruleSets.length}
-					<Field control="select" label="Rule set" hint="Sets the dice and the characters." bind:value={ruleSet}>
-						<option value="">No rule set (plain dice)</option>
-						{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
-					</Field>
+			<FieldRow action={send}>
+				{#if !$signedIn}
+					<Field
+						label="Your name"
+						name="player-name"
+						bind:value={$player.name}
+						hint={nameHint($player?.name)}
+						error={nameError || $nameRefusal}
+						oninput={() => {
+							nameError = '';
+							$nameRefusal = '';
+						}}
+						maxlength={NAME_MAX}
+						required
+					/>
 				{/if}
-			{:else if !invitedView}
-				<Field
-					label="Invite link"
-					hint="Or the table’s ID."
-					name="portal-id"
-					bind:value={portalId}
-					error={idError || $joinRefusal}
-					oninput={() => {
-						idError = '';
-						$joinRefusal = '';
-					}}
-					required
-				/>
-			{/if}
-			<Button type="submit" busy={$entering}>{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>
+				{#if $sessionMode !== 'join'}
+					<Field
+						label="Table name"
+						name="portal-name"
+						bind:value={portalName}
+						hint={nameHint(portalName)}
+						error={tableError}
+						oninput={() => (tableError = '')}
+						maxlength={NAME_MAX}
+						required
+					/>
+					{#if ruleSets.length}
+						<Field control="select" label="Rule set" hint="Sets the dice and the characters." bind:value={ruleSet}>
+							<option value="">No rule set (plain dice)</option>
+							{#each ruleSets as set (set.name)}<option value={set.name}>{set.title}</option>{/each}
+						</Field>
+					{/if}
+				{:else if !invitedView}
+					<Field
+						label="Invite link"
+						hint="Or the table’s ID."
+						name="portal-id"
+						bind:value={portalId}
+						error={idError || $joinRefusal}
+						oninput={() => {
+							idError = '';
+							$joinRefusal = '';
+						}}
+						required
+					/>
+				{/if}
+			</FieldRow>
 		</form>
 	</Panel>
 </div>
 {#snippet modes()}<ModeTabs />{/snippet}
+{#snippet send()}<Button type="submit" busy={$entering}>{$sessionMode === 'join' ? 'Join table' : 'Create table'}</Button>{/snippet}
 
 <style>
 	/* One width in both modes, that of the page it stands on (page.css), and no wider than the screen */
 	.session-form-container {
 		inline-size: min(100% - 2 * var(--dc-space-md), 28rem);
 		margin-inline: auto;
+		container-type: inline-size;
 		/* The fields run the card's width: they are not held at the measure of running text */
 		--dc-measure: none;
 	}
@@ -164,15 +167,18 @@
 			inline-size: min(100% - 2 * var(--dc-space-xs), 28rem);
 		}
 	}
+	/* One field under another, or all in one line where the page gives the form its whole width */
 	form {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-md);
+		--dcg-fieldrow-min: 100%;
+		--dc-button-min-width: 100%;
 	}
-	/* The table's name, as its host typed it */
+	@container (width >= 44rem) {
+		form {
+			--dcg-fieldrow-min: 12rem;
+		}
+	}
 	.invited {
-		font: 700 var(--dc-size-6) / 1.2 var(--dc-font-body);
-		color: var(--dc-text-strong);
-		overflow-wrap: anywhere;
+		padding-block: var(--dc-space-md);
+		text-align: center;
 	}
 </style>

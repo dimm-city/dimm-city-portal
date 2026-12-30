@@ -27,7 +27,8 @@
 	}
 	button {
 		padding: var(--dc-space-sm);
-		border-block-end: 3px solid transparent;
+		/* Above too, so the words stand in the middle */
+		border-block: 3px solid transparent;
 		font: var(--dcg-type-tab);
 		letter-spacing: var(--dcg-tracking-caps);
 		text-transform: uppercase;
@@ -37,13 +38,24 @@
 		color: var(--dc-text-strong);
 	}
 	button[aria-pressed='true'] {
-		border-block-end-color: var(--dc-accent);
+		border-block-end-color: var(--portal-on-edge);
+		background: var(--portal-on);
 		color: var(--dc-text-strong);
+	}
+	/* Over a form in one line they are as wide as their words, and start where its fields do */
+	@container (width >= 44rem) {
+		.modes {
+			grid-template-columns: repeat(2, auto);
+			justify-content: start;
+		}
+		button {
+			padding-inline: var(--dcg-panel-padding);
+		}
 	}
 	@media (forced-colors: active) {
 		/* These colours show a see-through line too */
 		button {
-			border-block-end-color: Canvas;
+			border-block-color: Canvas;
 		}
 		button[aria-pressed='true'] {
 			border-block-end-color: Highlight;

@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import { ConfirmDialog, ToastRegion } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/fonts.css';
+	import '@dimm-city/ui/game/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
 	import BoardNote from './BoardNote.svelte';
 	import SessionManager from './SessionManager.svelte';
@@ -188,12 +189,6 @@
 	.portal-container :global(.dcg-toast--dismissable) {
 		padding-inline-start: var(--dc-space-sm);
 	}
-	/* What a fold says under its name, as other small text: the library's face for it is not one the Portal ships */
-	.portal-container :global(.dcg-fold__meta) {
-		font: var(--dc-type-small);
-		letter-spacing: normal;
-		text-transform: none;
-	}
 	fieldset {
 		display: contents;
 	}
@@ -213,7 +208,7 @@
 	.in-session > :global(*) {
 		--portal-tools-start: 15rem;
 	}
-	@container portal (max-width: 64em) {
+	@container portal (max-width: 61.5em) {
 		.in-session > :global(*) {
 			--portal-tools-start: var(--dc-space-sm);
 		}
@@ -266,9 +261,17 @@
 			max-height: 100%;
 			overflow: clip;
 		}
-		/* What is left of the screen beside a panel is the board's: the options of the tool in hand come back when it closes */
-		.in-session:has(> .side.open) :global(.options.in-hand) {
+		/* What is left of the screen beside a panel is the board's: its options come back when the panel closes */
+		.in-session:has(> .side.open) :global(:is(.options, .empty > .dc-button--outline)) {
 			display: none;
+		}
+	}
+	/* Over a phone's keyboard the tabs give their room to the board: the panel has its own Close */
+	@media (max-height: 30rem) {
+		@container portal (max-width: 37.5em) {
+			.tab-bar:has(~ .side.open) {
+				display: none;
+			}
 		}
 	}
 </style>

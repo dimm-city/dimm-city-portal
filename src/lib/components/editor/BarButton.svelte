@@ -52,13 +52,11 @@
 			color var(--dc-dur-state) ease-out,
 			background-color var(--dc-dur-state) ease-out;
 	}
-	button[aria-expanded='true'] {
-		background: color-mix(in srgb, var(--dc-accent) 18%, transparent);
-		color: var(--dc-accent);
-	}
-	button[aria-pressed='true'] {
-		background: var(--dc-accent);
-		color: var(--dc-text-on-accent);
+	/* In hand, chosen or open: as the library draws the current one of its tabs */
+	button:is([aria-expanded='true'], [aria-pressed='true']) {
+		background: var(--portal-on);
+		box-shadow: inset 0 calc(-1 * var(--dc-pick-edge)) var(--portal-on-edge);
+		color: var(--dc-text-strong);
 	}
 	.swatch {
 		width: 1.25rem;
@@ -66,11 +64,12 @@
 		border: var(--dc-hairline-width) solid var(--dc-border-strong);
 	}
 	/* A colour is chosen by a ring round it: the accent behind it would change how it looks */
-	button.colour {
+	button.colour[aria-pressed] {
 		background: none;
+		box-shadow: none;
 	}
 	.colour[aria-pressed='true'] > .swatch {
-		outline: 2px solid var(--dc-accent);
+		outline: 2px solid var(--dc-text-strong);
 		outline-offset: 2px;
 	}
 	button:disabled {

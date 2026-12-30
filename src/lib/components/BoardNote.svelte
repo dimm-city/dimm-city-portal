@@ -11,7 +11,7 @@
 	let { label, actions = [], busy = false, children } = $props();
 </script>
 
-<div class="note" role="group" aria-label={label}>
+<div class="note plate" role="group" aria-label={label}>
 	<p role="status">{@render children()}</p>
 	{#if actions.length}
 		<div>
@@ -25,21 +25,23 @@
 
 <style>
 	.note {
+		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
 		gap: var(--dc-space-xs) var(--dc-space-md);
-		padding: var(--dc-space-xs) var(--dc-space-md);
-		border: var(--dc-hairline-width) solid var(--dc-accent);
-		background: var(--portal-panel);
-		color: var(--dc-text-strong);
-		font: var(--dc-type-small);
+		font: var(--dc-type-body);
 		pointer-events: auto;
 	}
+	.note.plate {
+		--plate-edge: var(--dc-accent);
+		padding: var(--dc-space-xs) var(--dc-space-md);
+		color: var(--dc-text-strong);
+	}
 	/* Its last button by the edge */
-	.note:has(.act) {
-		padding-inline-end: var(--dc-space-xs);
+	.note.plate:has(.act) {
+		padding-inline-end: var(--dc-space-sm);
 	}
 	p {
 		overflow-wrap: anywhere;
@@ -55,13 +57,15 @@
 		place-items: center;
 		min-block-size: 2.25rem;
 		padding-inline: var(--dc-space-md);
-		color: var(--dc-text-body);
+		color: var(--dc-link);
+		font: var(--dcg-type-tab);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
 		text-decoration: none;
 	}
 	.do {
 		background: var(--dc-accent);
 		color: var(--dc-text-on-accent);
-		font-weight: bold;
 	}
 	/* What is said and what can be done about it share the line of a phone */
 	@container portal (max-width: 37.5em) {

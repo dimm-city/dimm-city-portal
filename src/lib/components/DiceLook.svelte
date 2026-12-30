@@ -1,11 +1,9 @@
 <script>
 	// How this person's dice look, for everyone they roll in front of: a ready-made look or their own colours, and the size.
-	import { ChevronDown } from '@dimm-city/ui/icons';
 	import { DICE_LOOKS, DICE_SIZES, FINISHES, OWN } from './diceLooks.js';
 	import { roller, selectedDiceTheme } from './DiceStore.js';
 
 	const uid = $props.id();
-	let open = $state(false);
 	const own = $derived($selectedDiceTheme.name === OWN);
 	const looks = $derived([...DICE_LOOKS, { ...$selectedDiceTheme, name: OWN }]);
 	const finish = $derived(FINISHES.find((f) => f.texture === $selectedDiceTheme.texture && f.material === $selectedDiceTheme.material) ?? FINISHES[1]);
@@ -13,7 +11,7 @@
 	/** A d20 in each look, by the look's name. @type {Record<string, string>} */
 	const pictures = $state({});
 	$effect(() => {
-		if (!open || !$roller) return;
+		if (!$roller) return;
 		for (const look of looks)
 			$roller.picture('d20', look).then(
 				(src) => (pictures[look.name] = src),
@@ -34,49 +32,35 @@
 	}
 </script>
 
-<details bind:open>
-	<summary class="line" data-dc-focus>My dice <ChevronDown /></summary>
-	<div class="look">
-		<div class="looks" role="radiogroup" aria-label="Look">
-			{#each looks as { name } (name)}
-				<label class:own={name === OWN} title={name === OWN ? undefined : name} data-dc-focus="within">
-					<input type="radio" name="{uid}-look" value={name} aria-label={name === OWN ? undefined : name} checked={name === $selectedDiceTheme.name} onchange={() => pick(name)} />
-					<img src={pictures[name]} alt="" />
-					{#if name === OWN}My own colours{/if}
-				</label>
-			{/each}
-		</div>
-		{#if own}
-			<label class="line">Dice colour <input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></label>
-			<label class="line">Number colour <input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></label>
-			<label class="line">
-				Finish
-				<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
-					{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
-				</select>
+<div class="look">
+	<div class="looks" role="radiogroup" aria-label="Look">
+		{#each looks as { name } (name)}
+			<label class:own={name === OWN} title={name === OWN ? undefined : name} data-dc-focus="within">
+				<input type="radio" name="{uid}-look" value={name} aria-label={name === OWN ? undefined : name} checked={name === $selectedDiceTheme.name} onchange={() => pick(name)} />
+				<img src={pictures[name]} alt="" />
+				{#if name === OWN}My own colours{/if}
 			</label>
-		{/if}
+		{/each}
+	</div>
+	{#if own}
+		<label class="line">Dice colour <input type="color" value={$selectedDiceTheme.background} onchange={(event) => change({ background: event.currentTarget.value })} /></label>
+		<label class="line">Number colour <input type="color" value={$selectedDiceTheme.foreground} onchange={(event) => change({ foreground: event.currentTarget.value })} /></label>
 		<label class="line">
-			Size
-			<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
-				{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
+			Finish
+			<select aria-label="Finish" value={finish.label} onchange={(event) => finishAs(event.currentTarget.value)}>
+				{#each FINISHES as { label } (label)}<option>{label}</option>{/each}
 			</select>
 		</label>
-	</div>
-</details>
+	{/if}
+	<label class="line">
+		Size
+		<select aria-label="Size" value={$selectedDiceTheme.size} onchange={(event) => change({ size: event.currentTarget.value })}>
+			{#each Object.entries(DICE_SIZES) as [size, { label }] (size)}<option value={size}>{label}</option>{/each}
+		</select>
+	</label>
+</div>
 
 <style>
-	details {
-		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
-	}
-	summary {
-		--dc-focus-host-edge: calc(-1 * (var(--dc-focus-room) + var(--dc-focus-offset)));
-		position: relative;
-		cursor: pointer;
-	}
-	details[open] > summary > :global(svg) {
-		rotate: 180deg;
-	}
 	.look {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -105,7 +89,8 @@
 		justify-self: center;
 	}
 	.looks label:has(:checked) {
-		border-color: var(--dc-accent);
+		border-color: var(--portal-on-edge);
+		background: var(--portal-on);
 	}
 	@media (hover: hover) {
 		.looks label:hover {
