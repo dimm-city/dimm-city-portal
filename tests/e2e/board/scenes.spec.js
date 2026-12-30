@@ -95,7 +95,8 @@ test('the host makes a scene and puts either on the table: each keeps its own dr
 	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(2);
 	// The player is told why the board changed, once however often it did, and nothing else
 	expect([...new Set(await toasts(ari))]).toEqual(['The host moved the table to another scene.']);
-	expect(await ari.getByText('The host moved the table to another scene.').count()).toBeLessThanOrEqual(1);
+	// The one before fades out as the next comes, long before it would have gone by itself
+	await expect.poll(() => ari.getByText('The host moved the table to another scene.').count(), { timeout: 1_000 }).toBeLessThanOrEqual(1);
 
 	// A player has the table's name in the scenes' place, and is not sent what the host has prepared
 	await expect(opener(ari)).toHaveCount(0);

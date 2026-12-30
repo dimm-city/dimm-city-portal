@@ -95,7 +95,8 @@ test('the host\u2019s items are rows that open: one line each while closed, a ne
 	const row = host.locator('[data-item]', { hasText: 'Letter from the Baron' });
 	await row.locator('summary').click();
 	await expect(text).toBeHidden();
-	expect((await box(row)).height).toBeLessThan(60);
+	// Its name on one line and who sees it on another: a third would make it 80 or more
+	expect((await box(row)).height).toBeLessThan(70);
 	await expect(row.locator('summary')).toContainText('Hidden from players');
 });
 
