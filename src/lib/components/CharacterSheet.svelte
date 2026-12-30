@@ -312,6 +312,10 @@
 			/* Over the focus marks of what scrolls under it */
 			z-index: calc(var(--dc-focus-layer) + 1);
 		}
+		/* What the keyboard goes to stops clear of it */
+		.sheet :global([data-dc-focus]) {
+			scroll-margin-block-start: 7rem;
+		}
 	}
 	@media (forced-colors: active) {
 		.head {

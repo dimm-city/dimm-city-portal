@@ -199,8 +199,8 @@
 			<li class="empty">No messages or rolls yet.</li>
 		{/each}
 	</ol>
+	{#if missed}<div class="missed"><div class="plate"><button type="button" data-dc-focus onclick={toEnd}>New messages <SpriteIcon name="arrow-down" /></button></div></div>{/if}
 	{#snippet foot()}
-		{#if missed}<div class="missed plate"><button type="button" data-dc-focus onclick={toEnd}>New messages <SpriteIcon name="arrow-down" /></button></div>{/if}
 		<form onsubmit={submit}>
 			{#if others.length}
 				<Field label="To" control="select" layout="row" disabled={closed} bind:value={to}>
@@ -307,12 +307,16 @@
 		padding-inline-start: var(--dc-space-md);
 		border-inline-start: var(--dc-hairline-width) solid var(--dcg-line);
 	}
-	/* Back to the end, over the line that is written in */
+	/* Back to the end: at the foot of the list as it is scrolled, taking no room in it */
 	.missed {
-		position: absolute;
-		inset: auto auto calc(100% + var(--dc-space-sm)) 50%;
-		translate: -50% 0;
-		> button {
+		position: sticky;
+		inset-block-end: var(--dc-space-sm);
+		z-index: 2;
+		display: grid;
+		align-content: end;
+		justify-content: center;
+		block-size: 0;
+		button {
 			display: flex;
 			align-items: center;
 			gap: var(--dc-space-sm);
@@ -325,11 +329,12 @@
 			white-space: nowrap;
 		}
 	}
-	.missed.plate {
+	.missed > .plate {
+		position: relative;
 		--plate-edge: var(--dc-link);
 	}
 	@media (pointer: coarse) {
-		.missed > button {
+		.missed button {
 			min-block-size: var(--dc-target-min);
 		}
 	}

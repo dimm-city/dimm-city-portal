@@ -70,7 +70,7 @@
 	/* Bright beside the page's column (page.css), and faint behind its words, which a line would strike out or underline */
 	.signals {
 		--beside: calc(50% - 34rem);
-		--faint: rgb(0 0 0 / 0.25);
+		--faint: rgb(0 0 0 / 0.12);
 		position: absolute;
 		inset: 0;
 		mask: linear-gradient(to right, black calc(var(--beside) - 4rem), var(--faint) var(--beside), var(--faint) calc(100% - var(--beside)), black calc(100% - var(--beside) + 4rem));

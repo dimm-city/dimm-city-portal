@@ -60,7 +60,7 @@ const LETTERS = 13;
 const PLATE = 1.4;
 const BESIDE = 0.3;
 const WIDEST = 12.5;
-const SHORTEST = 2.6;
+const SHORTEST = 5;
 /** A token smaller than this, in pixels on the screen, has its name only while it is selected, or the seat's own: the names would cover the map. */
 const NAMED = 20;
 /** How far the frame of what is selected stands out from it, in pixels, and how large it is at the least: its handles do not lie over a small token. */

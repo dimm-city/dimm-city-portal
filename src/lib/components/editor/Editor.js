@@ -565,6 +565,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const pan = _editor.toolController.getPrimaryTools().find((tool) => tool instanceof PanZoomTool);
 	/** @param {string} name - js-draw's own @param {import('js-draw').KeyPressEvent | import('js-draw').KeyUpEvent} event */
 	const pressed = (name, event) => _editor.shortcuts.matchesShortcut(`jsdraw.tools.${name}`, event);
+	/** W and S are the two buttons' keys, and go as far as they do. @param {import('js-draw').KeyPressEvent} event */
+	const zooms = (event) => {
+		const way = pressed('PanZoom.zoomIn', event) ? view.zoomIn : pressed('PanZoom.zoomOut', event) && view.zoomOut;
+		if (way) way();
+		return !!way;
+	};
 	const pick = new PickTool(
 		_editor,
 		isHost
@@ -579,6 +585,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 							if (one) controls.choose(one.name);
 							return true;
 						}
+						if (zooms(event)) return true;
 						// With the fog brush in hand Undo is the fog's, as the button's is, and there is no Redo (js-draw's own name for that key)
 						if (!fogTool?.isEnabled()) return false;
 						if (pressed('undo', event)) controls.undo();
@@ -600,7 +607,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					putDown: () => controls.choose('pan'),
 					things: () => [tokens?.getToken()].filter((token) => !!token),
 					keeps: (event) =>
-						['Delete', 'Backspace'].includes(event.key) || (pressed('undo', event) && _editor.history.undoStackSize <= (tokens?.placedAt ?? 0)),
+						zooms(event) || ['Delete', 'Backspace'].includes(event.key) || (pressed('undo', event) && _editor.history.undoStackSize <= (tokens?.placedAt ?? 0)),
 					otherwise: pan
 				}
 	);
