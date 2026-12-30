@@ -4,7 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, isHost, playStopped, renameScene, sceneId, scenes } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, players, playStopped, renameScene, sceneId, scenes } from '../PortalStore.js';
 	import { click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BarButton from './BarButton.svelte';
@@ -12,7 +12,7 @@
 	import ToolOptions from './ToolOptions.svelte';
 	import { createPortalEditor } from './Editor.js';
 	import { pickScene } from './scene.js';
-	import { pickFile } from './tokens.js';
+	import { pickFile } from '../pickFile.js';
 	import { createToolSettings } from './tools.js';
 
 	/** `children` stand on the board, under the bar: what the table says on it. @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet }} */
@@ -169,6 +169,7 @@
 			<p>Nothing is on this scene yet.</p>
 			<Button {...click(addPicture)}>Add a map</Button>
 			<Button variant="outline" {...click(openScene)}>Open a scene file</Button>
+			{#if !$players.length}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
 		</div>
 	{/if}
 	{#if board}

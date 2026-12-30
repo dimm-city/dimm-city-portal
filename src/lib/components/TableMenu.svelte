@@ -1,7 +1,7 @@
 <script>
-	// What a person seldom does at the table: the host's page for it, and ending or leaving it.
+	// What a person seldom does at the table: the host's page for it, and pausing, ending or leaving it.
 	import { Menu } from '@dimm-city/ui/game';
-	import { apiTable, endSession, hostPageLink, isHost, leaveSession, scenes, tableLocked } from './PortalStore.js';
+	import { apiTable, endSession, hostPageLink, isHost, leaveSession, managed, pauseSession, playStopped, scenes, tableLocked } from './PortalStore.js';
 	import { ask } from './confirm.js';
 	import { showWarning } from './StoreUtils.js';
 
@@ -40,7 +40,12 @@
 		if (!$isHost) return [{ label: 'Leave table', onselect: leave }];
 		// The host's page for this table, where the site serves it: it leads back here
 		const manage = hostPageLink();
-		return [...(manage ? [{ label: 'Manage table', onselect: () => window.location.assign(manage) }] : []), { label: 'End session', onselect: end }];
+		return [
+			...(manage ? [{ label: 'Manage table', onselect: () => window.location.assign(manage) }] : []),
+			// A site that runs its tables resumes them itself
+			...($managed || $playStopped ? [] : [{ label: 'Pause session', onselect: pauseSession }]),
+			{ label: 'End session', onselect: end }
+		];
 	});
 </script>
 

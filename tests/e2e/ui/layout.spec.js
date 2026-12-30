@@ -1,13 +1,13 @@
 import { test, expect } from '../helpers/fixtures.js';
 import { barButton, chooseEntry, chooseTool, createSession, drawStroke, elementsOfKind, inApp, joinIn, joinSession, layoutProblems, openPanel } from '../helpers/portal.js';
 
-test('at 375 px wide a player still has the dice, as a tab', async ({ participant, app }) => {
+test('at 375 px wide a player has the dice and the players as tabs', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 700 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await expect(ari.locator('.tab-bar').getByRole('button', { name: 'Roll dice' })).toBeVisible();
-	for (const name of ['Player token', 'Players', 'Table']) await expect(barButton(ari, name)).toBeVisible();
+	for (const name of ['Dice', 'Players']) await expect(ari.locator('.tab-bar').getByRole('button', { name })).toBeVisible();
+	for (const name of ['Player token', 'Table']) await expect(barButton(ari, name)).toBeVisible();
 });
 
 /** The form is on the page, and nothing runs past the window. */
@@ -43,7 +43,7 @@ for (const width of [320, 375, 700, 1030, 1280]) {
 	});
 }
 
-test('a name of 60 characters without a space wraps in the roll message, the player list and the recent rolls', async ({
+test('a name of 60 characters without a space wraps in the roll message, the player list and the chat', async ({
 	participant,
 	app
 }) => {
@@ -54,8 +54,8 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	await joinSession(ari, app.url, id, name);
 
 	// The player list: the entry is inside its box, and the whole name is in it.
-	await barButton(ari, 'Players').click();
-	const entry = ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem').filter({ hasText: name });
+	await openPanel(ari, 'players');
+	const entry = ari.getByRole('region', { name: 'Players' }).getByRole('listitem').filter({ hasText: name });
 	await expect(entry).toBeVisible();
 	const listed = await entry.evaluate((li) => ({
 		over: li.scrollWidth - li.clientWidth,
@@ -66,7 +66,7 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	expect(listed.right, JSON.stringify(listed)).toBeLessThanOrEqual(listed.box);
 	await ari.keyboard.press('Escape');
 
-	// A roll: the message is inside the window and carries the whole name, and so does the list of rolls.
+	// A roll: the message is inside the window and carries the whole name, and so does the chat.
 	await openPanel(ari, 'dice');
 	await ari.getByRole('button', { name: 'Lucid', exact: true }).click();
 	const toastFit = () =>
@@ -94,9 +94,8 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 		)
 		.toBe('fits');
 
-	await openPanel(ari, 'dice');
-	const rolls = ari.getByRole('list', { name: 'Recent rolls' });
-	const row = rolls.locator('li', { hasText: name });
+	await openPanel(ari, 'chat');
+	const row = ari.getByRole('log', { name: 'Chat messages' }).locator('li', { hasText: name });
 	await expect(row).toBeVisible();
 	const fit = await row.evaluate((li) => ({
 		over: li.scrollWidth - li.clientWidth,
@@ -105,13 +104,11 @@ test('a name of 60 characters without a space wraps in the roll message, the pla
 	}));
 	expect(fit.over, JSON.stringify(fit)).toBe(0);
 	expect(fit.right, JSON.stringify(fit)).toBeLessThanOrEqual(fit.box);
-	// The list is not cut off in a scroll box of its own inside the menu, which scrolls as a whole (Minor 7)
-	expect(await rolls.evaluate((l) => [l.scrollHeight - l.clientHeight, getComputedStyle(l).overflowY])).toEqual([0, 'visible']);
 });
 
 test('the dialog opens with the library\'s own entrance, and the page asks for no animation stylesheet', async ({ participant, app }) => {
 	const requested = [];
-	const host = await participant('host');
+	const host = await participant('host', { manualConfirm: true });
 	host.on('request', (r) => /animate(\.min)?\.css/.test(r.url()) && requested.push(r.url()));
 	await host.route(/animate(\.min)?\.css/, (route) => route.abort());
 	await createSession(host, app.url, 'Dana', 'Friday Game');
@@ -125,7 +122,7 @@ test('the dialog opens with the library\'s own entrance, and the page asks for n
 			}
 		}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
 	});
-	await barButton(host, 'Players').click();
+	await chooseEntry(host, 'End session');
 	await expect(host.locator('dialog[open]')).toBeVisible();
 	expect(await host.evaluate(() => window.__dialogAnimations)).toBeGreaterThan(0);
 	expect(requested).toEqual([]);
@@ -216,7 +213,7 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 	participant,
 	app
 }) => {
-	const page = await participant('large', { viewport: { width: 375, height: 700 } });
+	const page = await participant('large', { viewport: { width: 375, height: 700 }, manualConfirm: true });
 	await largeText(page);
 	await page.goto(app.url);
 	// The page follows the browser's text size: nothing pins it to 16 px
@@ -231,14 +228,14 @@ test('at twice the browser text size nothing runs past a 375 px window: the form
 	await createSession(page, app.url, 'Dana', 'Friday Game');
 	expect(await pageWidth(page)).toBe(375);
 	await openPanel(page, 'dice');
-	await expect(page.locator('.dice-menu')).toBeVisible();
+	await expect(page.locator('.dice-tray')).toBeVisible();
 	expect(await pageWidth(page)).toBe(375);
-	const menu = await page.locator('.dice-menu').boundingBox();
+	const menu = await page.locator('.dice-tray').boundingBox();
 	expect(menu.x).toBeGreaterThanOrEqual(0);
 	expect(menu.x + menu.width).toBeLessThanOrEqual(375);
 
 	await page.keyboard.press('Escape');
-	await barButton(page, 'Players').click();
+	await chooseEntry(page, 'End session');
 	const dialog = page.locator('dialog[open]');
 	await expect(dialog).toBeVisible();
 	const box = await dialog.boundingBox();
@@ -370,7 +367,7 @@ for (const width of [375, 1440]) {
 		await largeText(page);
 		await createSession(page, app.url, 'Dana', 'Friday Game');
 		// The first and the last of the bar, where a name could run out of the window
-		for (const name of ['Pan', 'Eraser', 'Players']) {
+		for (const name of ['Pan', 'Eraser', width === 375 ? 'Fog of war' : 'Players']) {
 			const button = barButton(page, name);
 			await button.hover();
 			const label = button.getByText(name, { exact: true });
@@ -430,7 +427,7 @@ test('at twice the text size a panel and a tool’s options fit: at 1440 px, and
 					return r.width && (r.left < 0 || r.right > innerWidth);
 				}).length
 			);
-		expect(await outside('.side-panel'), `${width}: dice`).toBe(0);
+		expect(await outside('.dice-tray'), `${width}: dice`).toBe(0);
 		await page.keyboard.press('Escape');
 		for (const name of ['Pen', 'Text', 'Fog of war']) {
 			await chooseTool(page, name);

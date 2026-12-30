@@ -223,21 +223,3 @@ test('at 320 px the dialog and every answer are inside the window, the three of 
 	await no(host).click();
 });
 
-test('the player list is the library\'s Dialog, named by its title', async ({
-	participant,
-	app
-}) => {
-	const host = await participant('host');
-	await createSession(host, app.url, 'Dana', 'Friday Game');
-	for (const [store, title] of [
-		['showPlayerList', 'Players']
-	]) {
-		await inApp(host, ({ m }, s) => m[s].set(true), store);
-		await expect(open(host)).toBeVisible();
-		await expect(open(host)).toHaveClass(/dcg-dialog/);
-		await expect(open(host)).not.toHaveClass(/dcg-dialog--compact/);
-		await expect(host.getByRole('dialog', { name: title })).toBeVisible();
-		await inApp(host, ({ m }, s) => m[s].set(false), store);
-		await expect(open(host)).toHaveCount(0);
-	}
-});

@@ -1,25 +1,35 @@
 <script>
-	// What the host shows the players. The host has a row for each item, which opens on what it holds and who sees it; a player reads
-	// the items they were shown.
-	import { Button, ButtonRow, Field } from '@dimm-city/ui';
-	import { Fold, QuietLink } from '@dimm-city/ui/game';
+	// The handouts: what the host shows the players, a letter, a picture, a clue. The host has a row for each, which opens on what it
+	// holds and who sees it, and keeps the ones nobody sees yet as notes; a player reads those they were shown.
+	import { Button, Field } from '@dimm-city/ui';
+	import { Fold } from '@dimm-city/ui/game';
 	import { tick } from 'svelte';
 	import { randomId } from '../id.js';
-	import { deleteItem, hideItem, isHost, items, putItem, players, ruleSet, showItem } from './PortalStore.js';
+	import { deleteItem, hideItem, isHost, items, players, putItem, putPicture, ruleSet, showItem, updateItem } from './PortalStore.js';
 	import NamedMenu from './NamedMenu.svelte';
 	import Picture from './Picture.svelte';
-	import { itemParts } from './participationView.js';
+	import { fileIdOf, itemParts } from './participationView.js';
 	import { toast } from './toast.js';
 	import { click } from './attach.js';
 	import { ask } from './confirm.js';
+	import { pickFile } from './pickFile.js';
+
+	/** What the host writes at the table; a site's items have types of their own. */
+	const OWN = 'note';
 
 	/** The host's rows that are open, by item id. @type {Record<string, boolean>} */
 	let opened = $state({});
-	let adding = $state(false);
+	/** What the form writes: `new`, an item's id, or nothing while it is closed. */
+	let writing = $state('');
 	let title = $state('');
 	let text = $state('');
-	// An item needs a title: an empty one is told at the field
+	/** The picture as it is at the table, and one chosen in its place, with an address to show it by. */
+	let picture = $state('');
+	/** @type {{ file: File, url: string } | null} */
+	let chosen = $state.raw(null);
+	// A handout needs a title: an empty one is told at the field
 	let titleError = $state('');
+	let pictureError = $state('');
 	let busy = $state(false);
 	/** @type {HTMLElement | undefined} */
 	let root = $state();
@@ -34,63 +44,103 @@
 	/** Put the keyboard on something the panel draws next. @param {string} what a selector in the panel */
 	const focus = (what) => tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(what))?.focus());
 
-	/** The form for a new item, or back from it. @param {boolean} on */
-	function form(on) {
-		adding = on;
-		title = text = titleError = '';
-		focus(on ? '#item-title' : '[data-add]');
+	/** @param {File | null} file */
+	function choose(file) {
+		if (chosen) URL.revokeObjectURL(chosen.url);
+		chosen = file && { file, url: URL.createObjectURL(file) };
+		pictureError = '';
+	}
+	/** Open the form, empty or on an item. @param {any} [item] */
+	function write(item) {
+		writing = item?.id ?? 'new';
+		title = item?.data?.title ?? '';
+		text = item?.data?.text ?? '';
+		picture = fileIdOf(item?.data?.picture);
+		titleError = '';
+		choose(null);
+		focus('#item-title');
+	}
+	function close() {
+		const was = writing;
+		writing = '';
+		choose(null);
+		focus(was === 'new' ? '[data-add]' : `[data-item="${was}"] [data-edit]`);
 	}
 
 	/** @param {SubmitEvent} event */
-	async function add(event) {
+	async function save(event) {
 		event.preventDefault();
 		if (busy) return;
 		if (!title.trim()) {
-			titleError = 'Enter a title for the item.';
+			titleError = 'Enter a title.';
 			return void focus('#item-title');
 		}
-		const id = randomId();
 		busy = true;
-		const added = await done(putItem({ id, type: 'note', data: { title: title.trim(), text } }));
+		await send();
 		busy = false;
-		if (!added) return;
+	}
+	async function send() {
+		const isNew = writing === 'new';
+		const id = isNew ? randomId() : writing;
+		let file = picture;
+		if (chosen) {
+			const put = await putPicture(chosen.file);
+			if (!put.ok) return void (pictureError = put.error);
+			file = put.file;
+		}
+		const { picture: _was, ...rest } = isNew ? {} : ($items.find((i) => i.id === id)?.data ?? {});
+		const data = { ...rest, title: title.trim(), text, ...(file ? { picture: file } : {}) };
+		const files = file ? [file] : [];
+		if (!(await done(isNew ? putItem({ id, type: OWN, data, files }) : updateItem(id, data, files)))) return;
 		opened[id] = true;
-		form(false);
+		close();
 	}
 
 	// An item's data is the site's or the host's: it is drawn as text, never as markup, through its type's view when the rule set
 	// gives one (labels and fields by path, a picture by file id, a safe link) and as a plain entry when it does not.
 	/** @param {any} item */
-	const partsOf = (item) => itemParts($ruleSet?.views?.items?.[item.type], item);
+	const viewOf = (item) => $ruleSet?.views?.items?.[item.type];
+	/** @param {any} item */
+	const partsOf = (item) => itemParts(viewOf(item), item);
 	/** Deleting cannot be undone: ask first. @param {any} item */
 	async function remove(item) {
-		if (!(await ask({ title: 'Delete item?', message: `“${partsOf(item).title}” goes for everyone it was shown to. This can’t be undone.`, yes: 'Delete item' }))) return;
+		if (!(await ask({ title: 'Delete handout?', message: `“${partsOf(item).title}” goes for everyone it was shown to. This can’t be undone.`, yes: 'Delete handout' }))) return;
 		if (await done(deleteItem(item.id))) focus('[data-add]');
 	}
 
 	/** The seats an item is shown to, when it is shown to some of them. @param {any} item @returns {string[]} */
 	const seatsOf = (item) => (Array.isArray(item.audience) ? item.audience : []);
-	/** Who sees an item, said on its row. @param {any} item */
+	/** @param {string} id */
+	const nameOf = (id) => $players.find((p) => p.id === id)?.name ?? 'a player who left';
+	/** Who an item is shown to, said on its row. @param {any} item */
 	const seenBy = (item) => {
 		if (item.audience === 'everyone') return 'Shown to everyone';
-		const n = seatsOf(item).length;
-		return n ? `Shown to ${n} player${n === 1 ? '' : 's'}` : 'Hidden from players';
-	};
-	/** @param {string[]} seats */
-	const names = (seats) => seats.map((id) => $players.find((p) => p.id === id)?.name ?? 'a player who left').join(', ');
-	/** Who an item can still be shown to: one press shows it. @param {any} item */
-	const showTo = (item) => {
-		const everyone = item.audience === 'everyone';
 		const seats = seatsOf(item);
+		return seats.length ? `Shown to ${seats.map(nameOf).join(', ')}` : 'Only you see it';
+	};
+	/** Who may be shown an item, or have it hidden from them again: one press each. @param {any} item */
+	const audienceOf = (item) => {
+		const everyone = item.audience === 'everyone';
+		const all = $players.map((p) => p.id);
+		const seats = everyone ? all : seatsOf(item).filter((id) => all.includes(id));
+		/** @param {string[]} to */
+		const show = (to) => done(to.length ? showItem(item.id, to) : hideItem(item.id));
 		return [
-			{ label: 'Everyone', disabled: everyone, onselect: () => done(showItem(item.id, 'everyone')) },
-			...$players.map((p) => ({ label: p.name, disabled: everyone || seats.includes(p.id), onselect: () => done(showItem(item.id, [...seats, p.id])) }))
+			everyone || seats.length
+				? { label: 'Hide from everyone', onselect: () => done(hideItem(item.id)) }
+				: { label: 'Show to everyone', onselect: () => done(showItem(item.id, 'everyone')) },
+			...(!everyone && seats.length ? [{ label: 'Show to everyone', onselect: () => done(showItem(item.id, 'everyone')) }] : []),
+			...$players.map((p) =>
+				seats.includes(p.id)
+					? { label: `Hide from ${p.name}`, onselect: () => show(seats.filter((id) => id !== p.id)) }
+					: { label: `Show to ${p.name}`, onselect: () => show([...seats, p.id]) }
+			)
 		];
 	};
 </script>
 
 {#snippet content(/** @type {ReturnType<typeof itemParts>} */ parts)}
-	{#if parts.picture}<Picture id={parts.picture.file} alt={parts.picture.alt} />{/if}
+	{#if parts.picture}<Picture id={parts.picture.file} alt={parts.picture.alt} title={parts.title} />{/if}
 	{#if parts.fields.length}
 		<dl>
 			{#each parts.fields as f, i (i)}<div><dt>{f.label}</dt><dd>{f.value}</dd></div>{/each}
@@ -98,6 +148,26 @@
 	{/if}
 	{#if parts.text}<p>{parts.text}</p>{/if}
 	{#if parts.link}<a class="link" href={parts.link.href} target="_blank" rel="noopener noreferrer">{parts.link.label}</a>{/if}
+{/snippet}
+
+{#snippet form()}
+	<form novalidate onsubmit={save}>
+		<Field label="Title" id="item-title" autocomplete="off" maxlength={100} required bind:value={title} error={titleError} oninput={() => (titleError = '')} />
+		<Field label="Text" control="textarea" rows={5} maxlength={2000} bind:value={text} />
+		<div class="picture" role="group" aria-labelledby="item-picture">
+			<span class="label" id="item-picture">Picture</span>
+			{#if chosen}<img src={chosen.url} alt="" />{:else if picture}<Picture id={picture} />{/if}
+			<div class="actions">
+				<Button variant="outline" {...click(async () => choose((await pickFile('image/*')) ?? chosen?.file ?? null))}>{chosen || picture ? 'Change' : 'Choose a picture'}</Button>
+				{#if chosen || picture}<Button variant="outline" {...click(() => (choose(null), (picture = '')))}>Remove</Button>{/if}
+			</div>
+			{#if pictureError}<p class="error" role="alert">{pictureError}</p>{/if}
+		</div>
+		<div class="actions">
+			<Button type="submit" {busy}>Save</Button>
+			<Button variant="outline" {...click(close)}>Cancel</Button>
+		</div>
+	</form>
 {/snippet}
 
 <div class="items" bind:this={root}>
@@ -108,46 +178,29 @@
 					{@const parts = partsOf(item)}
 					<li data-item={item.id}>
 						<Fold title={parts.title} meta={seenBy(item)} bind:open={() => opened[item.id] ?? false, (v) => (opened[item.id] = v)}>
-							{@render content(parts)}
-							{#if seatsOf(item).length}<small>Shown to {names(seatsOf(item))}.</small>{/if}
-							<div class="actions">
-								<NamedMenu text="Show to" label="Show to: {parts.title}" items={showTo(item)} />
-								{#if item.audience === 'everyone' || seatsOf(item).length}
-									<QuietLink type="button" aria-label="Hide {parts.title}" {...click(() => done(hideItem(item.id)))}>Hide</QuietLink>
-								{/if}
-								<QuietLink type="button" tone="danger" aria-label="Delete {parts.title}" {...click(() => remove(item))}>Delete</QuietLink>
-							</div>
+							{#if writing === item.id}
+								{@render form()}
+							{:else}
+								{@render content(parts)}
+								<div class="actions">
+									<NamedMenu text="Who sees it" label="Who sees it: {parts.title}" items={audienceOf(item)} />
+									<!-- A site's item, or one the rule set lays out, is written elsewhere -->
+									{#if item.type === OWN && !viewOf(item)}<Button variant="outline" data-edit="" aria-label="Edit {parts.title}" {...click(() => write(item))}>Edit</Button>{/if}
+									<Button variant="outline" tone="danger" aria-label="Delete {parts.title}" {...click(() => remove(item))}>Delete</Button>
+								</div>
+							{/if}
 						</Fold>
 					</li>
 				{/each}
 			</ul>
-		{:else if !adding}<p class="empty">No items yet. Players see an item when you show it to them.</p>{/if}
-		{#if adding}
-			<form novalidate onsubmit={add}>
-				<Field
-					label="Title"
-					id="item-title"
-					autocomplete="off"
-					maxlength={100}
-					required
-					bind:value={title}
-					error={titleError}
-					oninput={() => (titleError = '')}
-				/>
-				<Field label="Text" control="textarea" rows={4} maxlength={2000} bind:value={text} />
-				<ButtonRow>
-					<Button type="submit" {busy}>Add item</Button>
-					<Button variant="outline" {...click(() => form(false))}>Cancel</Button>
-				</ButtonRow>
-			</form>
-		{:else}
-			<div><Button variant="outline" data-add="" {...click(() => form(true))}>Add item</Button></div>
-		{/if}
+		{:else if !writing}<p class="empty">Letters, pictures and clues for your players. Only you see one until you show it.</p>{/if}
+		{#if writing === 'new'}{@render form()}
+		{:else if !writing}<div><Button variant="outline" data-add="" {...click(() => write())}>New handout</Button></div>{/if}
 	{:else}
 		<ul>
 			{#each $items as item (item.id)}
 				{@const parts = partsOf(item)}
-				<li data-item={item.id}><strong>{parts.title}</strong>{@render content(parts)}</li>
+				<li class="shown" data-item={item.id}><strong>{parts.title}</strong>{@render content(parts)}</li>
 			{/each}
 		</ul>
 	{/if}
@@ -175,16 +228,40 @@
 	li {
 		overflow-wrap: anywhere;
 	}
+	.shown {
+		display: grid;
+		justify-items: start;
+		gap: var(--dc-space-sm);
+	}
+	.shown + .shown {
+		padding-block-start: var(--dc-space-md);
+		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
 	p {
 		white-space: pre-wrap;
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--dc-space-xs) var(--dc-space-md);
-		/* The menu's words start where the text above does */
-		margin-inline-start: calc(-1 * var(--dc-space-xs));
+		gap: var(--dc-space-sm);
+	}
+	.picture {
+		display: grid;
+		justify-items: start;
+		gap: var(--dc-space-sm);
+	}
+	.label {
+		color: var(--dc-text-label);
+		font: var(--dc-type-label);
+		letter-spacing: var(--dc-type-label-tracking);
+		text-transform: var(--dc-type-label-case);
+	}
+	img {
+		max-width: 100%;
+		max-height: 12rem;
+	}
+	.error {
+		color: var(--dc-danger);
 	}
 	.empty,
 	dt {

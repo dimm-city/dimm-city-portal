@@ -39,8 +39,8 @@ export const fileIdOf = (value) => (typeof value === 'string' && /^[A-Za-z0-9_-]
 const plain = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 
 /**
- * What an item shows, from its type's view (data the rule set gives) or, with none or a malformed one, as the plain entry always was:
- * the title (or the type) and the text. Every value is read from the item's `data` by path, a picture is a file's id and a link
+ * What an item shows, from its type's view (data the rule set gives) or, with none or a malformed one, as a plain entry: the title
+ * (or the type), the text and the picture. Every value is read from the item's `data` by path, a picture is a file's id and a link
  * passes `sheetHref`.
  * @param {any} view @param {any} item
  * @returns {{ title: string, text: string, fields: { label: string, value: string }[], picture: { file: string, alt: string } | null, link: { label: string, href: string } | null }}
@@ -49,7 +49,10 @@ export function itemParts(view, item) {
 	const data = item?.data;
 	const text = plain(data?.text);
 	const title = plain(data?.title) || String(item?.type ?? '');
-	if (!view || typeof view !== 'object' || Array.isArray(view)) return { title, text, fields: [], picture: null, link: null };
+	if (!view || typeof view !== 'object' || Array.isArray(view)) {
+		const file = fileIdOf(data?.picture);
+		return { title, text, fields: [], picture: file ? { file, alt: title } : null, link: null };
+	}
 	const fields = (Array.isArray(view.fields) ? view.fields : [])
 		.map((/** @type {any} */ f) => ({ label: plain(f?.label), value: plain(valueAt(data, plain(f?.field))) }))
 		.filter((/** @type {{ label: string, value: string }} */ f) => f.label && f.value);

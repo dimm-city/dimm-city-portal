@@ -1,23 +1,27 @@
 <script>
-	// The table's panels, one open at a time: icons in the bar, or on a phone tabs with their names at the bottom of the screen.
+	// The dice, and the table's panels, one open at a time: icons in the bar, or on a phone tabs with their names at the bottom of the
+	// screen.
 	import { assetUrl } from './assets.js';
-	import { chatUnread, isHost, items, panel, playStopped, ruleSet, targets } from './PortalStore.js';
+	import { chatUnread, diceOpen, isHost, items, panel, playStopped, ruleSet, targets } from './PortalStore.js';
 	import BarButton from './editor/BarButton.svelte';
 
 	/** `named`: the phone's tabs. @type {{ named?: boolean }} */
 	let { named = false } = $props();
 
 	const PANELS = [
-		{ name: 'items', label: 'Items', icon: 'box' },
+		{ name: 'dice', label: 'Dice', icon: 'dice-5' },
+		{ name: 'items', label: 'Handouts', icon: 'file-earmark-text' },
 		{ name: 'characters', label: 'Characters', icon: 'person' },
 		{ name: 'chat', label: 'Chat', icon: 'chat-dots' },
-		{ name: 'dice', label: 'Roll dice', icon: 'dice-5' }
+		{ name: 'players', label: 'Players', icon: 'people' }
 	];
 	const here = $derived(
 		PANELS.filter(({ name }) => (name === 'items' ? $isHost || $items.length : name === 'characters' ? $ruleSet?.views?.participation && $targets.length : true))
 	);
 	/** @param {string} name */
-	const press = (name) => ($panel = $panel === name ? '' : name);
+	const press = (name) => (name === 'dice' ? ($diceOpen = !$diceOpen) : ($panel = $panel === name ? '' : name));
+	/** @param {string} name */
+	const isOpen = (name) => (name === 'dice' ? $diceOpen : $panel === name);
 	// A panel that has gone (the last item was taken back) is not left open on nothing
 	$effect(() => {
 		if ($panel && !here.some((p) => p.name === $panel)) $panel = '';
@@ -33,7 +37,7 @@
 				data-tab={name}
 				data-dc-focus
 				class:unread={unread > 0}
-				aria-expanded={$panel === name}
+				aria-expanded={isOpen(name)}
 				aria-label={unread ? `${label}, ${unread} unread` : undefined}
 				disabled={name === 'dice' && $playStopped}
 				onclick={() => press(name)}
@@ -41,7 +45,7 @@
 				<span class="icon" aria-hidden="true">
 					<svg width="100%" height="100%" fill="currentColor"><use href="{assetUrl('/assets/bootstrap-icons.svg')}#{icon}" /></svg>
 				</span>
-				{label}
+				<span class="label">{label}</span>
 			</button>
 		{/each}
 	</div>
@@ -51,7 +55,7 @@
 			name={label}
 			{icon}
 			tab={name}
-			expanded={$panel === name}
+			expanded={isOpen(name)}
 			unread={name === 'chat' ? $chatUnread : 0}
 			disabled={name === 'dice' && $playStopped}
 			onclick={() => press(name)}
@@ -67,7 +71,7 @@
 		border-block-start: var(--dc-hairline-width) solid var(--dc-accent);
 		background: var(--dc-surface-page);
 	}
-	/* As wide as its word needs, so that large text still fits four */
+	/* As wide as its word needs; very large text is cut short, never wider than the screen */
 	button {
 		display: grid;
 		flex: 1 1 auto;
@@ -88,6 +92,11 @@
 	button:disabled {
 		opacity: 0.45;
 		cursor: not-allowed;
+	}
+	.label {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.icon {
 		position: relative;

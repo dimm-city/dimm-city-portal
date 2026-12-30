@@ -1,8 +1,9 @@
 // A picture is at most MAX_FILE_BYTES (5 MB), a table's files at most MAX_TABLE_FILE_BYTES (50 MB), by HTTP and by the socket.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi, newSite, openTable, putFile, png, sitWith, ticketFor } from '../apiFixtures.js';
-import { emitAck } from '../fixtures.js';
+import { startApi, newSite, openTable, getRaw, putFile, png, sitWith, ticketFor } from '../apiFixtures.js';
+import { addElement, emitAck, fenceOf, imageElem } from '../fixtures.js';
+import { sender } from '../storeFixtures.js';
 import { testRuleSet } from '../testRuleSet.js';
 import { MAX_FILE_BYTES, MAX_FILES, MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES, MAX_TABLE_FILE_BYTES, PICTURE_REFUSAL, isPicture } from '../../../src/lib/server/files.js';
 
@@ -55,6 +56,30 @@ describe('a picture of 5 MB', () => {
 		const full = await putFile(t.api, t.table, 'one-more', png(99));
 		assert.equal(full.status, 413);
 		assert.match(full.body.error, /50 MB in all/);
+		await t.close();
+	});
+
+	test('at a full table the host\u2019s next picture frees their own that nothing names any more: never one in use, one just put, or the site\u2019s', async (ctx) => {
+		const t = await world();
+		const put = (file, mark, size = MAX_FILE_BYTES) => emitAck(t.host, 'filePut', { file, type: 'image/png', bytes: big(mark, size) });
+		const now = Date.now;
+		const long = ctx.mock.method(Date, 'now', () => now() - 11 * 60_000);
+		for (const [i, file] of ['map', 'letter', 'old-1', 'old-2'].entries()) assert.equal((await put(file, 10 + i)).ok, true);
+		for (let i = 0; i < 5; i++) assert.equal((await putFile(t.api, t.table, `site-${i}`, big(20 + i, MAX_FILE_BYTES))).status, 200);
+		assert.equal((await sender(t.host).send(addElement({ ...imageElem('m'), data: { ...imageElem('m').data, src: 'file:map' } }))).ok, true);
+		assert.equal((await emitAck(t.host, 'itemPut', { ...fenceOf(t.host), op: 'letter', item: { id: 'i', type: 'note', audience: 'host', data: { title: 'A letter', picture: 'letter' }, files: ['letter'] } })).ok, true);
+		assert.equal((await put('new-1', 30)).ok, true);
+
+		// Put a moment ago, a picture may still be on its way to the board
+		const early = await put('new-2', 31);
+		assert.match(early.error, /50 MB in all/);
+
+		long.mock.restore();
+		assert.equal((await put('new-2', 31)).ok, true);
+		// The oldest went, and no more than the new one needed
+		const left = [];
+		for (const file of ['map', 'letter', 'old-1', 'old-2', 'site-0', 'new-1', 'new-2']) if ((await getRaw(t.api, t.site.key, `/rooms/c12/files/${file}`)).status === 200) left.push(file);
+		assert.deepEqual(left, ['map', 'letter', 'old-2', 'site-0', 'new-1', 'new-2']);
 		await t.close();
 	});
 });

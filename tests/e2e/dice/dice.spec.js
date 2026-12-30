@@ -58,9 +58,9 @@ test('with no rule set the dice menu offers d4 to d100 and how many, and rolls t
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await openPanel(host, 'dice');
-	const menu = host.locator('.dice-menu');
+	const menu = host.locator('.dice-tray');
 	await expect(menu.getByRole('button')).toHaveText(['1d4', '1d6', '1d8', '1d10', '1d12', '1d20', '1d100']);
-	const count = menu.getByLabel('How many dice');
+	const count = menu.getByLabel('How many');
 	// Out of the hub's limits: told at the field, and nothing is rolled
 	await count.fill('51');
 	await menu.getByRole('button', { name: '51d6', exact: true }).or(menu.getByRole('button', { name: '1d6', exact: true })).click();
@@ -79,10 +79,9 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await openPanel(host, 'dice');
-	const menu = host.locator('.dice-menu');
-	await menu.getByLabel('How many dice').fill('2');
+	const menu = host.locator('.dice-tray');
+	await menu.getByLabel('How many').fill('2');
 	const field = menu.getByLabel('Modifier');
-	await expect(field).toHaveAccessibleDescription('Added to the total');
 	// Not a whole number: told at the field, and nothing is rolled
 	await field.fill('2.5');
 	await menu.getByRole('button', { name: '2d6', exact: true }).click();
@@ -97,7 +96,7 @@ test('with no rule set the dice menu takes a modifier, sent with the roll and to
 	const dc = await participant('dc');
 	await createSession(dc, app.url, 'Dana', 'Dimm Game', 'dimm-city');
 	await openPanel(dc, 'dice');
-	await expect(dc.locator('.dice-menu').getByLabel('Modifier')).toHaveCount(0);
+	await expect(dc.locator('.dice-tray').getByLabel('Modifier')).toHaveCount(0);
 });
 
 test('a roll gives one toast per client naming the roller, and own buttons are disabled meanwhile', { tag: '@smoke' }, async ({
@@ -140,8 +139,10 @@ test('a roll gives one toast per client naming the roller, and own buttons are d
 	expect(changes.at(-1).disabled).toBe(false);
 	expect(await diceButtonChanges(bo)).toEqual([]);
 
-	// The roll is in the recent list, in the toast's own words (Minor 6).
-	await expect(bo.getByRole('list', { name: 'Recent rolls' }).getByRole('listitem').first()).toHaveText((await rolled(bo))[0]);
+	// The roll is in the chat, in the toast's own words.
+	await openPanel(bo, 'chat');
+	const told = (await rolled(bo))[0];
+	await expect(bo.getByRole('log', { name: 'Chat messages' })).toContainText(told.slice(told.indexOf('rolled')));
 });
 
 test('a stroke drawn while dice are on screen is drawn, kept and seen by the other page', async ({ participant, app }) => {
@@ -392,12 +393,12 @@ for (const how of ['reload', 'reconnect']) {
 		expect((await state(ari)).diceRolls).toEqual([]);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('');
 		await openPanel(ari, 'dice');
-		await expect(ari.locator('.dice-menu .pending')).toHaveCount(0);
+		await expect(ari.locator('.dice-tray .pending')).toHaveCount(0);
 
 		// Listed: it is what a revealed roll sets.
 		await expect.poll(async () => (await state(ari)).diceRolls.length, { timeout: 15_000 }).toBe(1);
 		expect(await inApp(ari, ({ m, g }) => g(m.diceNext))).toBe('Lucid');
-		await expect(ari.locator('.dice-menu .pending')).toHaveText('Your next roll is Lucid.');
+		await expect(ari.locator('.dice-tray .pending')).toHaveText('Your next roll is Lucid.');
 		other.disconnect();
 	});
 }
@@ -648,13 +649,34 @@ test('a second rejoin while a roll held back by the first is still waiting: the 
 	other.disconnect();
 });
 
-test('the open dice panel names itself and its list of rolls once each, on a solid surface', async ({ participant, app }) => {
-	const page = await participant('panel', { viewport: { width: 700, height: 800 } });
-	await createSession(page, app.url, 'Dana', 'Tray');
-	await openPanel(page, 'dice');
-	const dice = page.getByRole('region', { name: 'Dice', exact: true });
-	await expect(dice.getByRole('heading')).toHaveText(['Dice', 'Recent rolls']);
-	await expect(dice).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+test('a secret roll is the host\u2019s alone, and a player\u2019s is theirs and the host\u2019s', async ({ participant, app }) => {
+	const host = await participant('host', { reducedMotion: 'reduce' });
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const [ari, bo] = [await participant('ari', { reducedMotion: 'reduce' }), await participant('bo', { reducedMotion: 'reduce' })];
+	await joinSession(ari, app.url, id, 'Ari');
+	await joinSession(bo, app.url, id, 'Bo');
+	const rolls = (page) => inApp(page, ({ m, g }) => g(m.diceRolls).length);
+	const secretly = async (page) => {
+		await openPanel(page, 'dice');
+		await page.getByRole('switch', { name: 'Secret roll' }).click();
+		await page.getByRole('button', { name: '1d20', exact: true }).click();
+	};
+	await secretly(host);
+	await expect.poll(async () => (await toasts(host)).at(-1)).toMatch(/^Dana rolled 1d20: \d+\. A secret roll\.$/);
+	await secretly(ari);
+	for (const page of [ari, host]) await expect.poll(async () => (await toasts(page)).at(-1)).toMatch(/^Ari rolled 1d20: \d+\. A secret roll\.$/);
+	await openPanel(ari, 'chat');
+	await expect(ari.getByRole('log', { name: 'Chat messages' }).getByRole('listitem')).toHaveCount(1);
+	expect(await rolls(host)).toBe(2);
+
+	// One for everyone, which comes after them: it is all that Bo has
+	await openPanel(host, 'dice');
+	await openPanel(host, 'dice');
+	await host.getByRole('switch', { name: 'Secret roll' }).click();
+	await host.getByRole('button', { name: '1d6', exact: true }).click();
+	await expect.poll(async () => await toasts(bo)).toEqual([expect.stringMatching(/^Dana rolled 1d6: \d+\.$/)]);
+	expect(await rolls(bo)).toBe(1);
+	expect(await bo.content()).not.toContain('1d20:');
 });
 
 test('a d100 is rolled with a tens die and a ones die, which show the number told', async ({ participant, app }) => {
@@ -699,7 +721,7 @@ test('the dice stay on the board to be read beside the result, then go; a press 
 	await expect(dice).toHaveCount(1);
 	await expect(dice).toHaveCount(0, { timeout: 8_000 });
 
-	// The panel is still open for the next roll. Escape while they roll: the dice go and the result is there long before they would have settled
+	// The tray is still out for the next roll. Escape while they roll: the dice go and the result is there long before they would have settled
 	await roll();
 	await expect(dice).toHaveCount(1, { timeout: 15_000 });
 	await host.keyboard.press('Escape');

@@ -10,22 +10,31 @@ test('the host is named the host, never by one game’s word', async ({ particip
 	await joinSession(ari, app.url, id, 'Ari');
 
 	await barButton(host, 'Players').click();
-	const roster = host.getByRole('dialog', { name: 'Players' });
+	const roster = host.getByRole('region', { name: 'Players' });
 	await expect(roster.getByRole('listitem').first()).toHaveText(/^Dana \(host\)/);
 	await expect(roster).not.toContainText('Dream Master');
 });
 
-test('the host’s bar has one way to the invite link: no settings button that opens only the link', async ({ participant, app }) => {
+test('the invite link is with the players, and on an empty table where the host starts', async ({ participant, app }) => {
 	const host = await participant('host');
-	await createSession(host, app.url, 'Dana', 'Friday Game');
-	await expect(host.getByRole('button', { name: /invite/i })).toHaveCount(1);
-	await expect(host.getByRole('button', { name: /^settings$/i })).toHaveCount(0);
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	await expect(host.locator('.bar').getByRole('button', { name: /invite/i })).toHaveCount(0);
+	const start = host.getByRole('button', { name: 'Invite players' });
+	await expect(start).toHaveCount(1);
+	await barButton(host, 'Players').click();
+	await expect(host.getByRole('region', { name: 'Players' }).getByRole('button', { name: 'Invite players' })).toBeVisible();
+	const ari = await participant('ari');
+	await joinSession(ari, app.url, id, 'Ari');
+	// Once somebody is here it is in the panel alone, and a player has none
+	await expect(start).toHaveCount(1);
+	await barButton(ari, 'Players').click();
+	await expect(ari.getByRole('button', { name: /invite/i })).toHaveCount(0);
 });
 
 test('invite says the link was copied, and the link is what was copied', async ({ participant, app }) => {
 	const host = await participant('host', { permissions: ['clipboard-read', 'clipboard-write'] });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
-	await barButton(host, 'Invite').click();
+	await host.getByRole('button', { name: 'Invite players' }).click();
 	await expect.poll(async () => (await toasts(host)).at(-1)).toBe('Invite link copied.');
 	expect(await host.evaluate(() => navigator.clipboard.readText())).toContain(`session=${id}`);
 });
@@ -126,7 +135,7 @@ test('a player can see who is at the table', async ({ participant, app }) => {
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	await barButton(ari, 'Players').click();
-	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
+	await expect(ari.getByRole('region', { name: 'Players' }).getByRole('listitem')).toHaveText([/^Dana \(host\)/, /^Ari/]);
 });
 
 test('everyone already at the table is told when someone joins', async ({ participant, app }) => {
@@ -383,20 +392,20 @@ test('a name someone at the table already has is refused at the name field, and 
 	expect((await state(twin)).sessionId).toBe(id);
 });
 
-test('the host removes a player from the Players dialog, after a yes, and the player is told why on the form', async ({ participant, app }) => {
+test('the host removes a player from the Players panel, after a yes, and the player is told why on the form', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
 	// A player has no Remove
 	await barButton(ari, 'Players').click();
-	await expect(ari.getByRole('dialog', { name: 'Players' }).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+	await expect(ari.getByRole('region', { name: 'Players' }).getByRole('button', { name: /^Remove/ })).toHaveCount(0);
 	await barButton(host, 'Players').click();
-	const roster = host.getByRole('dialog', { name: 'Players' });
+	const roster = host.getByRole('region', { name: 'Players' });
 	await expect(roster.getByRole('button', { name: /^Remove/ })).toHaveCount(1); // none for the host's own line
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
 	const asked = roster.getByRole('group', { name: 'Remove Ari?' });
-	await expect(asked).toHaveAccessibleDescription('They can come back with the invite link unless you also lock the table.');
+	await expect(asked).toHaveAccessibleDescription('They can come back with the invite link unless you lock the table.');
 	await asked.getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(roster.getByRole('listitem')).toHaveText([/^Dana \(host\)/]);
 	await expect.poll(async () => (await state(ari)).inSession).toBe(false);
@@ -404,12 +413,12 @@ test('the host removes a player from the Players dialog, after a yes, and the pl
 	await expect(ari.getByText(/no longer valid/)).toHaveCount(0);
 });
 
-test('after a Remove the keyboard goes to the next row\'s Remove, else the dialog', async ({ participant, app }) => {
+test('after a Remove the keyboard goes to the next row\'s Remove, else the panel', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	for (const name of ['Ari', 'Bo']) await joinSession(await participant(name.toLowerCase()), app.url, id, name);
 	await barButton(host, 'Players').click();
-	const roster = host.getByRole('dialog', { name: 'Players' });
+	const roster = host.getByRole('region', { name: 'Players' });
 	const yes = roster.getByRole('group', { name: /^Remove/ }).getByRole('button', { name: 'Remove', exact: true });
 	await roster.getByRole('button', { name: 'Remove Ari' }).click();
 	await yes.click();

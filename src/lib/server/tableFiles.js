@@ -16,6 +16,9 @@ import { viewer } from './views.js';
 /** @typedef {import('./callers.js').Caller} Caller */
 /** @typedef {import('./rateLimit.js').Rule} Rule */
 
+/** A picture the host puts is named by the board or a handout moments later: until then it is not one that nothing uses. */
+const PLACED_WITHIN = 10 * 60_000;
+
 /**
  * @param {{
  *   fileBytes: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['fileBytes'],
@@ -24,6 +27,9 @@ import { viewer } from './views.js';
  * }} deps - `readRule`: the rate rule a seat's reads are held to (`limits.reads`)
  */
 export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
+	/** When a table's pictures were put by its host, while that is still soon ago. @type {WeakMap<SessionRecord, Map<string, number>>} */
+	const justPut = new WeakMap();
+
 	/**
 	 * The files the board names: in the snapshot, and in the commands kept since. Every seat may read them (the board is shared and
 	 * carries no secret), and one of them is not taken away. Kept for each snapshot and read forward as commands arrive.
@@ -78,6 +84,7 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
 	 * participation's copy or basics, the board) is not taken away: a sheet keeps its pictures to the end of the sitting.
 	 * A player puts the picture of their own token: their earlier pictures nothing names are freed by the put (`MAX_PLAYER_FILES`).
+	 * The host's erased maps and deleted handouts leave pictures behind: a table that is full frees those, the oldest first.
 	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
 	 */
 	function decideFile(session, kind, p, caller) {
@@ -113,8 +120,21 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 				return { error: playersFilesRefusal(MAX_PLAYERS_FILES, MAX_PLAYERS_FILE_BYTES), status: 413, code: CODES.filesFull };
 			}
 		}
-		if (files.size >= MAX_FILES) return { error: `A table holds at most ${MAX_FILES} files.`, status: 413, code: CODES.filesFull };
-		if ([...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES) return { error: TABLE_FILES_REFUSAL, status: 413, code: CODES.filesFull };
+		const full = () => {
+			if (files.size >= MAX_FILES) return `A table holds at most ${MAX_FILES} files.`;
+			return [...files.values()].reduce((n, f) => n + f.size, p.bytes.length) > MAX_TABLE_FILE_BYTES ? TABLE_FILES_REFUSAL : '';
+		};
+		const now = Date.now();
+		const placing = new Map([...(justPut.get(session) ?? [])].filter(([f, at]) => files.has(f) && now - at < PLACED_WITHIN));
+		if (by !== undefined && by === session.host.id) {
+			placing.set(id, now);
+			if (full()) {
+				const kept = new Set([...takenFiles(session), ...boardsFiles(session), ...placing.keys()]);
+				for (const [f, meta] of files) if (full() && meta.by === by && !kept.has(f) && files.delete(f)) freed.push(f);
+			}
+		}
+		const refused = full();
+		if (refused) return { error: refused, status: 413, code: CODES.filesFull };
 		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
 		return {
 			change: { files },
@@ -122,6 +142,7 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
 			apply() {
 				session.files = files;
+				if (placing.size) justPut.set(session, placing);
 				for (const f of freed) dropBytes(session, f);
 			}
 		};

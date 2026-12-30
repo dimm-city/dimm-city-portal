@@ -86,6 +86,8 @@
 			ruleSets = [...new Map((portal.ruleSets ?? []).map((/** @type {{ name: string, title: string }} */ r) => [r.name, r])).values()];
 		});
 		load();
+		const timer = setInterval(refresh, READ_MS);
+		return () => clearInterval(timer);
 	});
 
 	/** The form takes what the table has now, except in a field being edited. @param {Record<string, any>} table */
@@ -96,6 +98,20 @@
 		const form = /** @type {Record<string, string|boolean>} */ (settings);
 		for (const [key, value] of Object.entries(now)) if (form[key] === settingsRead[key]) form[key] = value;
 		settingsRead = now;
+	}
+
+	/** How often the page is read again while it is looked at: who is at the table, whether it plays, what is said. */
+	const READ_MS = 10_000;
+	/** What the table is now, where nothing here waits for an answer. */
+	async function refresh() {
+		if (document.hidden || busy || !view || view.state === 'closed') return;
+		const answer = await call('GET', `/rooms/${encodeURIComponent(room)}`);
+		if (busy || !answer.ok) return;
+		if (answer.state !== view.state || answer.sitting !== view.sitting) return load();
+		view = answer;
+		name = answer.name;
+		readSettings(answer);
+		await readEvents();
 	}
 
 	/** The table's log, read whole: it holds the last hundred messages and fifty rolls. */
@@ -391,7 +407,6 @@
 			<Card title="Log" headingLevel={2}>
 				{#if logFailed}<Notice tone="danger" role="alert">The log could not be loaded.</Notice>
 				{:else if !events.length}<p>Nothing has been said or rolled yet.</p>{/if}
-				<ButtonRow><Button variant="outline" busy={busy === 'log'} {...click(readEvents)}>{logFailed ? 'Try again' : 'Show newer'}</Button></ButtonRow>
 				{#if events.length}
 					<ol class="lines" aria-label="Log, newest first">
 						{#each events.slice(0, eventsShown) as event (event.id)}

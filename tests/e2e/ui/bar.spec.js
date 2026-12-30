@@ -22,16 +22,16 @@ const panel = (page, name) => page.getByRole('region', { name, exact: true });
 /** On how many lines these stand: how many heights their middles are at. */
 const lines = (buttons) => Promise.all(buttons.map(async (b) => b.boundingBox())).then((boxes) => new Set(boxes.map((b) => Math.round((b.y + b.height / 2) / 4))).size);
 
-test('on a wide window the bar is one line: the scene, the tools, Invite, the panels and the Table menu; a player has no tools', async ({ participant, app }) => {
+test('on a wide window the bar is one line: the scene, the tools, the panels and the Table menu; a player has no tools', async ({ participant, app }) => {
 	const host = await participant('host', { viewport: { width: 1280, height: 800 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
-	const ends = ['Invite', 'Players', 'Items', 'Chat', 'Roll dice', 'Table'];
+	const ends = ['Dice', 'Handouts', 'Chat', 'Players', 'Table'];
 	const all = [host.getByRole('button', { name: 'Scenes: Scene 1' }), ...[...TOOLS, ...ends].map((name) => barButton(host, name))];
 	for (const button of all) await expect(button).toBeVisible();
 	expect(await lines(all)).toBe(1);
 	expect((await layoutProblems(host)).problems).toEqual([]);
 	await barButton(host, 'Table').click();
-	await expect(host.getByRole('menuitem')).toHaveText(['Manage table', 'End session']);
+	await expect(host.getByRole('menuitem')).toHaveText(['Manage table', 'Pause session', 'End session']);
 	await host.keyboard.press('Escape');
 	await expect(barButton(host, 'Table')).toBeFocused();
 
@@ -40,7 +40,7 @@ test('on a wide window the bar is one line: the scene, the tools, Invite, the pa
 	await expect(ari.locator('.bar')).toContainText('Friday Game');
 	await expect(ari.getByRole('toolbar')).toHaveCount(0);
 	await expect(ari.locator('.bar').getByRole('button')).toHaveCount(5);
-	for (const name of ['Player token', 'Players', 'Chat', 'Roll dice', 'Table']) await expect(barButton(ari, name)).toBeVisible();
+	for (const name of ['Player token', 'Dice', 'Chat', 'Players', 'Table']) await expect(barButton(ari, name)).toBeVisible();
 	await barButton(ari, 'Table').click();
 	await expect(ari.getByRole('menuitem')).toHaveText(['Leave table']);
 });
@@ -73,22 +73,44 @@ test('a panel opens beside the board, one at a time, and takes the keyboard; Esc
 	await createSession(host, app.url, 'Dana', 'Friday Game');
 	const board = async () => (await host.locator(canvasSelector).boundingBox()).width;
 	const wide = await board();
-	for (const [button, title] of [['Items', 'Items'], ['Chat', 'Chat'], ['Roll dice', 'Dice']]) {
-		await barButton(host, button).click();
-		await expect(panel(host, title)).toBeVisible();
+	for (const name of ['Handouts', 'Chat', 'Players']) {
+		await barButton(host, name).click();
+		await expect(panel(host, name)).toBeVisible();
 		await expect(host.locator('.side-panel:visible')).toHaveCount(1);
-		await expect(barButton(host, button)).toHaveAttribute('aria-expanded', 'true');
-		expect(await panel(host, title).evaluate((p) => p.contains(document.activeElement)), title).toBe(true);
+		await expect(barButton(host, name)).toHaveAttribute('aria-expanded', 'true');
+		expect(await panel(host, name).evaluate((p) => p.contains(document.activeElement)), name).toBe(true);
 		// Beside the board, not over it
 		await expect.poll(board).toBeLessThan(wide - 200);
 	}
 	await host.keyboard.press('Escape');
 	await expect(host.locator('.side-panel:visible')).toHaveCount(0);
-	await expect(barButton(host, 'Roll dice')).toBeFocused();
+	await expect(barButton(host, 'Players')).toBeFocused();
 	await expect.poll(board).toBe(wide);
-	await barButton(host, 'Items').click();
-	await barButton(host, 'Items').click();
-	await expect(panel(host, 'Items')).toBeHidden();
+	await barButton(host, 'Handouts').click();
+	await barButton(host, 'Handouts').click();
+	await expect(panel(host, 'Handouts')).toBeHidden();
+});
+
+test('the dice are a tray on the board, out beside an open panel until they are put away', async ({ participant, app }) => {
+	const host = await participant('host');
+	await createSession(host, app.url, 'Dana', 'Friday Game');
+	await barButton(host, 'Chat').click();
+	const board = await host.locator(canvasSelector).boundingBox();
+	await barButton(host, 'Dice').click();
+	const tray = panel(host, 'Dice');
+	await expect(tray).toBeVisible();
+	await expect(tray).toBeFocused();
+	await expect(panel(host, 'Chat')).toBeVisible();
+	expect(await host.locator(canvasSelector).boundingBox()).toEqual(board);
+	// It stays for the next throw, whose result is in the chat
+	await tray.getByRole('button', { name: '1d20', exact: true }).click();
+	await expect(panel(host, 'Chat')).toContainText(/rolled 1d20: \d+/, { timeout: 45_000 });
+	await expect(tray).toBeVisible();
+	await tray.getByRole('button', { name: '1d6', exact: true }).focus();
+	await host.keyboard.press('Escape');
+	await expect(tray).toBeHidden();
+	await expect(barButton(host, 'Dice')).toBeFocused();
+	await expect(panel(host, 'Chat')).toBeVisible();
 });
 
 test('at 375 px the host erases a stroke with Eraser and adds a text with Text, and a player sees both', async ({ participant, app }) => {
@@ -145,24 +167,24 @@ for (const [width, doubled] of [[320, false], [375, false], [375, true]]) {
 	});
 }
 
-test('on a phone the panels are tabs under the board: one open at a time, over its lower half', async ({ participant, app }) => {
+test('on a phone the panels are tabs under the board: one open at a time, over its lower half, or the dice', async ({ participant, app }) => {
 	const host = await participant('host', { viewport: { width: 430, height: 932 } });
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari', { viewport: { width: 375, height: 812 } });
 	await joinSession(ari, app.url, id, 'Ari');
-	await expect(host.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Items', 'Chat', 'Roll dice']);
-	// A player with nothing shown to them has no Items
-	await expect(ari.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Chat', 'Roll dice']);
+	await expect(host.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Dice', 'Handouts', 'Chat', 'Players']);
+	// A player with nothing shown to them has no Handouts
+	await expect(ari.getByRole('group', { name: 'Panels' }).getByRole('button')).toHaveText(['Dice', 'Chat', 'Players']);
 	for (const page of [host, ari]) expect((await layoutProblems(page)).problems).toEqual([]);
 
 	const shown = {
-		Items: host.getByRole('button', { name: 'Add item' }),
+		Handouts: host.getByRole('button', { name: 'New handout' }),
 		Chat: host.getByRole('textbox', { name: 'Message', exact: true }),
-		'Roll dice': host.getByRole('button', { name: '1d20', exact: true })
+		Players: panel(host, 'Players').getByText('Dana (host)')
 	};
 	const [bar, tabs] = [await host.locator('.bar').boundingBox(), await host.locator('.tab-bar').boundingBox()];
 	const middle = (bar.y + bar.height + tabs.y) / 2;
-	for (const name of ['Items', 'Chat', 'Roll dice', 'Items']) {
+	for (const name of ['Handouts', 'Chat', 'Players', 'Handouts']) {
 		await tab(host, name).click();
 		for (const [other, content] of Object.entries(shown)) {
 			await expect(tab(host, other)).toHaveAttribute('aria-expanded', String(other === name));
@@ -179,29 +201,33 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await tab(host, 'Chat').click();
 	const send = await host.getByRole('button', { name: 'Send', exact: true }).boundingBox();
 	expect(430 - (send.x + send.width)).toBeCloseTo((await shown.Chat.boundingBox()).x, 0);
-	await tab(host, 'Items').click();
+	await tab(host, 'Handouts').click();
 	// The same tab closes it
-	await tab(host, 'Items').click();
-	await expect(shown.Items).toBeHidden();
+	await tab(host, 'Handouts').click();
+	await expect(shown.Handouts).toBeHidden();
 
 	// Closing the chat, and a roll, which makes way for the dice, give the keyboard back to the tab
 	await tab(host, 'Chat').click();
 	await host.keyboard.press('Escape');
 	await expect(tab(host, 'Chat')).toBeFocused();
-	await tab(host, 'Roll dice').click();
-	await shown['Roll dice'].click();
-	await expect(shown['Roll dice']).toBeHidden();
-	await expect(tab(host, 'Roll dice')).toBeFocused();
+	const d20 = panel(host, 'Dice').getByRole('button', { name: '1d20', exact: true });
+	await tab(host, 'Dice').click();
+	const tray = await panel(host, 'Dice').boundingBox();
+	expect(Math.abs(tray.y + tray.height - tabs.y)).toBeLessThanOrEqual(1);
+	expect([tray.x, tray.width]).toEqual([0, 430]);
+	await d20.click();
+	await expect(d20).toBeHidden();
+	await expect(tab(host, 'Dice')).toBeFocused();
 
 	// What the host shows a player opens for them, and a message that came in is marked on the tab
-	await tab(host, 'Items').click();
-	await shown.Items.click();
+	await tab(host, 'Handouts').click();
+	await shown.Handouts.click();
 	await host.getByLabel('Title', { exact: true }).fill('A letter');
-	await shown.Items.click();
-	await host.getByRole('button', { name: 'Show to: A letter' }).click();
-	await host.getByRole('menuitem', { name: 'Everyone' }).click();
-	await expect(panel(ari, 'Items').getByText('A letter', { exact: true })).toBeVisible();
-	await expect(tab(ari, 'Items')).toHaveAttribute('aria-expanded', 'true');
+	await host.getByRole('button', { name: 'Save', exact: true }).click();
+	await host.getByRole('button', { name: 'Who sees it: A letter' }).click();
+	await host.getByRole('menuitem', { name: 'Show to everyone' }).click();
+	await expect(panel(ari, 'Handouts').getByText('A letter', { exact: true })).toBeVisible();
+	await expect(tab(ari, 'Handouts')).toHaveAttribute('aria-expanded', 'true');
 	await tab(host, 'Chat').click();
 	await shown.Chat.fill('hello');
 	await shown.Chat.press('Enter');
@@ -210,6 +236,6 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	// Wider, there are no tabs: the panel stands beside the board, as it was left
 	await ari.setViewportSize({ width: 1024, height: 768 });
 	await expect(ari.getByRole('group', { name: 'Panels' })).toHaveCount(0);
-	await expect(panel(ari, 'Items').getByText('A letter', { exact: true })).toBeVisible();
-	await expect(barButton(ari, 'Roll dice')).toBeVisible();
+	await expect(panel(ari, 'Handouts').getByText('A letter', { exact: true })).toBeVisible();
+	await expect(barButton(ari, 'Dice')).toBeVisible();
 });

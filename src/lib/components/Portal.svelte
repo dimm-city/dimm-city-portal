@@ -9,14 +9,15 @@
 	import GiftsPanel from './GiftsPanel.svelte';
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
 	import PanelTabs from './PanelTabs.svelte';
-	import PlayersDialog from './PlayersDialog.svelte';
+	import PlayersPanel from './PlayersPanel.svelte';
 	import ChatPanel from './ChatPanel.svelte';
-	import DicePanel from './DicePanel.svelte';
+	import DiceTray from './DiceTray.svelte';
 	import SidePanel from './SidePanel.svelte';
 
 	import {
 		connectionStatus,
 		connectPortal,
+		diceOpen,
 		disconnectPortal,
 		fog,
 		hostPageLink,
@@ -72,9 +73,9 @@
 
 	/** @type {HTMLElement | undefined} */
 	let tabs = $state();
-	/** The dice are thrown on the board: on a phone, where the panel takes half of it, it makes way. */
+	/** The dice are thrown on the board: on a phone, where the tray covers much of it, it makes way. */
 	function rolled() {
-		if (tabs?.checkVisibility()) $panel = '';
+		if (tabs?.checkVisibility()) $diceOpen = false;
 	}
 
 	// A question belongs to the session it was asked in
@@ -119,7 +120,6 @@
 	{:else if !$inSession}
 		<SessionManager ruleSets={config.ruleSets} />
 	{:else}
-		<PlayersDialog />
 		<!-- The bar and the board. What stands between the seat and the board is said on it, whatever panel is open -->
 		<Editor backgroundImageUrl={config.backgroundImageUrl}>
 			<!-- Standing while the connection is out: a toast that faded left no sign of it -->
@@ -140,19 +140,20 @@
 			<!-- A player whose whole board the host has covered is told why it is blank -->
 			{#if !$isHost && $fog.at(-1)?.op === 'cover'}<Notice role="status">The host has hidden the map.</Notice>{/if}
 		</Editor>
+		<fieldset disabled={$playStopped}><DiceTray onroll={rolled} /></fieldset>
 		<!-- Before the panels: the next Tab stop after a tab is its panel -->
 		<div class="tab-bar" bind:this={tabs}><PanelTabs named /></div>
 		<div class="side" class:open={$panel}>
 			<!-- Read, not used, while play stands still: every control in the panels is off -->
 			<fieldset disabled={$playStopped}>
-				<SidePanel name="items" title="Items">
+				<SidePanel name="items" title="Handouts">
 					<ItemsPanel />
 					<GiftsPanel />
 				</SidePanel>
 				<SidePanel name="characters" title="Characters"><ParticipationsPanel /></SidePanel>
-				<SidePanel name="dice" title="Dice"><DicePanel onroll={rolled} /></SidePanel>
 			</fieldset>
 			<ChatPanel />
+			<SidePanel name="players" title="Players"><PlayersPanel /></SidePanel>
 		</div>
 	{/if}
 	<!-- One dice box for the portal's life; away from a table its layer is hidden and cleared -->
@@ -196,6 +197,11 @@
 	.in-session > :global(:is(.editor-container, .dice-container)) {
 		grid-area: 2 / 1 / 3 / 2;
 	}
+	.in-session :global(.dice-tray) {
+		z-index: 2;
+		grid-area: 2 / 1 / 3 / 2;
+		place-self: start end;
+	}
 	.side {
 		grid-area: 2 / 2 / 3 / 3;
 		min-height: 0;
@@ -216,6 +222,10 @@
 		.tab-bar {
 			display: block;
 			grid-area: 4 / 1 / 5 / -1;
+		}
+		.in-session :global(.dice-tray) {
+			grid-column: 1 / -1;
+			place-self: end stretch;
 		}
 		.side {
 			grid-area: 3 / 1 / 4 / -1;

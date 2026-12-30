@@ -1,7 +1,7 @@
 import { AbstractComponent, BackgroundComponent, uniteCommands } from 'js-draw';
 import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
-import { pickFile } from './tokens.js';
+import { pickFile } from '../pickFile.js';
 import { inlinePictures } from '../pictureFit.js';
 import { get } from 'svelte/store';
 

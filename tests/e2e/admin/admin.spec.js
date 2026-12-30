@@ -103,10 +103,9 @@ test.describe('a table, from open to delete', () => {
 		expect((await state(ana)).player.name).toBe('Ana');
 		expect(ana.url()).not.toContain('secret');
 
-		// The log is the events feed: what Ana says at the table, as the operator may see it.
+		// The log is the events feed: what Ana says at the table, as the operator may see it. The page reads it by itself.
 		await inApp(ana, ({ m }) => m.sendChat('Hello from Ana'));
-		await page.getByRole('button', { name: 'Show newer' }).click();
-		await expect(page.getByRole('list', { name: 'Log, newest first' })).toContainText('Hello from Ana');
+		await expect(page.getByRole('list', { name: 'Log, newest first' })).toContainText('Hello from Ana', { timeout: 15_000 });
 
 		// What is typed in the settings stays while another command reads the table again
 		await page.getByLabel('Table name', { exact: true }).fill('Friday Night');
@@ -506,7 +505,7 @@ test.describe('your tables, for a visitor with no key', () => {
 		const id = await createSession(visitor, app.url, 'Vi', 'Thursday Table', 'dimm-city');
 		const ari = await participant('ari');
 		await joinSession(ari, app.url, id, 'Ari');
-		await barButton(ari, 'Roll dice').click();
+		await barButton(ari, 'Dice').click();
 		await ari.getByRole('button', { name: '2d20', exact: true }).click();
 		await expect.poll(async () => (await toasts(ari)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 }).toBe(1);
 		const told = (await toasts(ari)).find((t) => /rolled/.test(t));

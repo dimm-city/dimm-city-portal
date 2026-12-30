@@ -1,9 +1,7 @@
 <script>
 	// The table's bar: the scene, the tools, and the panels and people of the table. One line on a wide window; two where it is
 	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs).
-	import { Button } from '@dimm-city/ui';
-	import { copySessionUrl, editor, isHost, playStopped, sessionName, showPlayerList } from '../PortalStore.js';
-	import { click } from '../attach.js';
+	import { editor, isHost, playStopped, sessionName } from '../PortalStore.js';
 	import PanelTabs from '../PanelTabs.svelte';
 	import ScenePicker from '../ScenePicker.svelte';
 	import TableMenu from '../TableMenu.svelte';
@@ -53,8 +51,6 @@
 	{/if}
 	<div class="end">
 		{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={tokenOpen} disabled={$playStopped} onclick={ontoken} />{/if}
-		{#if $isHost}<Button variant="outline" {...click(copySessionUrl)}>Invite</Button>{/if}
-		<BarButton name="Players" icon="people" onclick={() => showPlayerList.set(true)} />
 		<div class="panels"><PanelTabs /></div>
 		<TableMenu {board} />
 	</div>
@@ -100,23 +96,6 @@
 	.end {
 		justify-content: flex-end;
 	}
-	/* The last button's name ends where the button does, inside the window */
-	.end :global(> :last-child .name) {
-		justify-self: end;
-	}
-	.end > :global(.dc-button) {
-		flex: none;
-		margin-inline-end: var(--dc-space-sm);
-		--dc-button-face-height: var(--dc-target-min);
-		--dc-button-padding-block: 0;
-		--dc-button-padding-inline: var(--dc-space-md);
-	}
-	@media (pointer: fine) {
-		.end > :global(.dc-button) {
-			--dc-button-height: 2.25rem;
-			--dc-button-face-height: 2.25rem;
-		}
-	}
 	/* Two lines: the tools have the second */
 	@container portal (max-width: 64em) {
 		.bar {
@@ -130,10 +109,6 @@
 	@container portal (max-width: 37.5em) {
 		.panels {
 			display: none;
-		}
-		.end > :global(.dc-button) {
-			margin-inline-end: 0;
-			--dc-button-padding-inline: var(--dc-space-sm);
 		}
 		/* Eight tools in a row, on the narrowest phone and with large text too */
 		.tools {
@@ -163,7 +138,7 @@
 		}
 		.end {
 			justify-content: space-between;
-			> :global(button:not(.dc-button)) {
+			> :global(button) {
 				flex: 0 1 auto;
 				min-width: 0;
 			}

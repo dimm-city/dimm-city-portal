@@ -14,16 +14,20 @@
 </span>
 
 <style>
-	/* The library's menu button is a square for one glyph: this one is as wide as its words */
+	/* The library's menu button is a square for one glyph: this one is an outline button like those beside it */
 	.named-menu :global([data-dc='icon-button']) {
 		inline-size: auto;
-		padding-inline: var(--dc-space-xs);
-		margin-inline-end: calc(-1 * var(--dc-space-xs));
+		block-size: var(--dc-button-face-height);
+		padding-inline: var(--dc-button-padding-inline);
+		border: var(--dc-button-outline-border);
+		color: var(--dc-link);
 	}
 	.text {
 		display: flex;
 		align-items: center;
 		gap: var(--dc-space-xs);
-		font: var(--dc-type-body);
+		font: var(--dc-type-button);
+		letter-spacing: var(--dc-button-tracking);
+		text-transform: var(--dc-button-text-case);
 	}
 </style>

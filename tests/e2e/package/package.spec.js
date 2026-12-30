@@ -33,7 +33,6 @@ test('the portal draws every icon it shows a host and a player from the bundled 
 		expect(boxes.filter((w) => w < 5), who).toEqual([]);
 	}
 	// The component library draws its own marks; the chat panel's Send is from the sprite
-	await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 	await openPanel(host, 'chat');
 	await expect(host.getByRole('region', { name: 'Chat', exact: true }).locator('use').first()).toHaveAttribute('href', '/assets/bootstrap-icons.svg#send');
 });
@@ -292,7 +291,7 @@ test('one dice box serves every session of a page: sessions do not leave WebGL c
 	});
 	await createSession(host, app.url, 'Dana', 'First');
 	const roll = async (count) => {
-		await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
+		await host.getByRole('button', { name: 'Dice', exact: true }).click();
 		await host.getByRole('button', { name: '1d20', exact: true }).click();
 		await expect
 			.poll(async () => (await toasts(host)).filter((t) => /rolled/.test(t)).length, { timeout: 45_000 })

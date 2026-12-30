@@ -137,8 +137,10 @@ export const gifts = writable([]);
  */
 export const ruleSet = writable(null);
 
-/** The panel open beside the board, one at a time; '' when none is. @type {import('svelte/store').Writable<'' | 'items' | 'characters' | 'chat' | 'dice'>} */
+/** The panel open beside the board, one at a time; '' when none is. @type {import('svelte/store').Writable<'' | 'items' | 'characters' | 'chat' | 'players'>} */
 export const panel = writable('');
+/** The dice are out: a small tray on the board, whatever panel is open beside it. */
+export const diceOpen = writable(false);
 
 /** The scene on the table: every seat knows its id, and the board a page draws is that scene's. */
 export const sceneId = writable('');
@@ -218,7 +220,6 @@ function departed(next) {
 		.map((p) => ({ name: p.name, tokenComponentId: p.tokenComponentId }));
 }
 
-export let showPlayerList = writable(false);
 
 export let inSession = derived([sessionId], ($sessionId) => {
 	return $sessionId != null && $sessionId.toString() > '';
@@ -685,7 +686,7 @@ function resetSession() {
 	diceNext.set('');
 	snapshotWanted.set(false);
 	clearBusy();
-	showPlayerList.set(false);
+	diceOpen.set(false);
 	maxCommandBytes = Infinity;
 	player.update((p) => {
 		const { id, tokenComponentId, ...profile } = p ?? {};
@@ -877,7 +878,7 @@ function onItemChanged(item) {
 	items.update((all) => (known ? all.map((i) => (i.id === item.id ? item : i)) : [...all, item]));
 	if (known || get(isHost)) return;
 	// What the host shows a player is news: its panel opens, unless they are in another one
-	toast.push(`${itemTitle(item)} was shown to you: it is under Items.`, {});
+	toast.push(`${itemTitle(item)} was shown to you: it is under Handouts.`, {});
 	panel.update((open) => open || 'items');
 }
 
@@ -1098,6 +1099,8 @@ export const putItem = (item) => changeItem('itemPut', { item: { audience: 'host
 export const showItem = (id, audience) => changeItem('itemAudience', { id, audience, version: versionOf(id) });
 /** @param {string} id */
 export const hideItem = (id) => changeItem('itemAudience', { id, audience: 'host' });
+/** Host only: what an item holds, and the files it names. @param {string} id @param {Record<string, any>} data @param {string[]} files */
+export const updateItem = (id, data, files) => changeItem('itemUpdate', { id, version: versionOf(id), data, files });
 /** @param {string} id */
 export const deleteItem = (id) => changeItem('itemDelete', { id });
 
@@ -1114,19 +1117,20 @@ export const correctValues = (target, expect, set) => changeItem('valuesCorrect'
  * Send a chat message. When the hub refused it (too fast, the sitting paused) or gave no answer, `error` says so and the caller keeps
  * the text to send again. Never rejects.
  * @param {string} text
+ * @param {string} [to] the one seat it is for besides the sender; for everyone without it
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
-export async function sendChat(text) {
+export async function sendChat(text, to = '') {
 	if (!socket) return { ok: false, error: NOT_DONE };
 	// The same text sent again, after no answer, is the same message: the hub answers it once.
-	if (text !== chatPending.text) chatPending = { text, op: randomId() };
-	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text, op: chatPending.op }).catch(() => null);
+	if (text !== chatPending.text || to !== chatPending.to) chatPending = { text, to, op: randomId() };
+	const answer = await socket.timeout(10000).emitWithAck('sendChat', { text, op: chatPending.op, ...(to ? { to: [to] } : {}) }).catch(() => null);
 	if (answer?.ok !== true) return { ok: false, error: answer?.error ?? 'No answer from the Portal. Send it again.' };
-	chatPending = { text: null, op: '' };
+	chatPending = { text: null, to: '', op: '' };
 	return { ok: true };
 }
-/** The message last sent and not answered yet, with its operation id. @type {{ text: string|null, op: string }} */
-let chatPending = { text: null, op: '' };
+/** The message last sent and not answered yet, with its operation id. @type {{ text: string|null, to: string, op: string }} */
+let chatPending = { text: null, to: '', op: '' };
 
 /** How long after the hub could not load the session the page tries to rejoin again. */
 const REJOIN_RETRY_MS = 2000;
@@ -1299,12 +1303,15 @@ export function endSession() {
 
 const sendEnd = () => changeSitting('endSession', 'The session could not be ended.', 'No answer. The session may still be running.');
 
+/** Host only: play stands still for everyone until it is resumed. */
+export const pauseSession = () => changeSitting('pauseSitting', 'The session could not be paused.', 'No answer. The session may still be running.');
+
 /** Host only: play goes on after a pause. */
 export const resumeSession = () => changeSitting('resumeSitting', 'The session could not be resumed.', 'No answer. The session may still be paused.');
 
 /**
  * Send a change of the sitting and show what refused it: the hub answers only through the acknowledgement.
- * @param {'endSession' | 'resumeSitting'} event
+ * @param {'endSession' | 'pauseSitting' | 'resumeSitting'} event
  * @param {string} refused - what is said when the hub gives no reason
  * @param {string} silent - what is said when it does not answer
  */
@@ -1744,9 +1751,10 @@ function clearBusy() {
  * Ask the hub for a roll. Nothing is queued while offline: the roll is not sent and the user is told.
  * While one of the player's own rolls is in progress nothing is sent either.
  * @param {string} expression
+ * @param {boolean} [secret] - only the host sees it, and the player who rolls
  * @returns {boolean} true when the request was sent, false when it was not.
  */
-export function requestDiceRoll(expression = '1d20') {
+export function requestDiceRoll(expression = '1d20', secret = false) {
 	if (!get(player) || !socket) return false;
 	if (!socket.connected || dropped) {
 		toast.push('You are offline, so that roll was not sent.', { classes: ['warning'] });
@@ -1758,7 +1766,7 @@ export function requestDiceRoll(expression = '1d20') {
 	request.timer = setTimeout(() => releaseRequest(request), ROLL_BUSY_MAX_MS);
 	inFlight.push(request);
 	updateBusy();
-	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme) });
+	socket.emit('requestDiceRoll', { expression, diceTheme: get(selectedDiceTheme), ...(secret ? { to: [get(host).id] } : {}) });
 	return true;
 }
 
@@ -1785,6 +1793,7 @@ function describeRoll(roll) {
 		seq: ++rollSeq,
 		playerId: roll?.playerId,
 		at: roll?.at,
+		to: roll?.to,
 		...rollParts(roll)
 	};
 }
@@ -1800,7 +1809,7 @@ function flushReveals() {
 		unlisted.delete(seq);
 		releaseShowing(seq);
 		if (!entry) continue;
-		if (get(showDiceResultToast)) toast.push(rollText(entry), {});
+		if (get(showDiceResultToast)) toast.push(`${rollText(entry)}${entry.to ? ' A secret roll.' : ''}`, {});
 		if (entry.playerId === get(player)?.id && entry.seq > diceNextSeq) {
 			diceNextSeq = entry.seq;
 			diceNext.set(entry.next);

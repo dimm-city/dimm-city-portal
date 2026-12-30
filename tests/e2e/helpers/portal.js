@@ -225,7 +225,7 @@ export async function inScenes(page, name) {
 	await page.getByRole('region', { name: 'Scenes' }).getByRole('button', { name, exact: true }).click();
 }
 
-/** Open a panel, from the bar or from a phone's tabs. @param {import('@playwright/test').Page} page @param {'items' | 'characters' | 'chat' | 'dice'} name */
+/** Open a panel, from the bar or from a phone's tabs. @param {import('@playwright/test').Page} page @param {'items' | 'characters' | 'chat' | 'dice' | 'players'} name */
 export const openPanel = (page, name) => page.locator(`[data-tab="${name}"]`).filter({ visible: true }).click();
 
 /**
@@ -341,7 +341,7 @@ export function recordDiceButtons(page) {
 		new MutationObserver((records) => {
 			for (const r of records) {
 				const button = /** @type {HTMLButtonElement} */ (r.target);
-				if (button.closest('.dice-menu .choices')) {
+				if (button.closest('.dice-tray .choices')) {
 					window.__diceButtons.push({ label: button.textContent, disabled: button.disabled });
 				}
 			}

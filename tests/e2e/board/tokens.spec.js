@@ -145,8 +145,8 @@ test('every leaver is named in one toast, offered once, and the table\'s other t
 	await expect(host.getByRole('button', { name: 'Remove token', exact: true })).toHaveCount(0);
 	// Left unanswered, it removes nothing, and a roll's toast is still shown beside it.
 	expect((await elements(host)).map((e) => e.id)).toContain(ariToken);
-	await host.getByRole('button', { name: 'Roll dice', exact: true }).click();
-	await host.locator('.dice-menu').getByRole('button', { name: '1d20', exact: true }).click();
+	await host.getByRole('button', { name: 'Dice', exact: true }).click();
+	await host.locator('.dice-tray').getByRole('button', { name: '1d20', exact: true }).click();
 	await expect(host.locator('.dcg-toast', { hasText: 'Dana rolled 1d20' })).toBeVisible({ timeout: 45_000 });
 
 	await host.getByRole('button', { name: 'Remove tokens' }).click();

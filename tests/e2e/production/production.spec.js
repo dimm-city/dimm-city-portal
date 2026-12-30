@@ -85,7 +85,7 @@ test('the built app: create a session, join by the invite link, roll', async ({ 
 	await ari.getByRole('button', { name: 'Join table' }).click();
 	await expect(tableEntry(ari, 'Leave table')).toHaveCount(1);
 
-	await ari.getByRole('button', { name: 'Roll dice', exact: true }).click();
+	await ari.getByRole('button', { name: 'Dice', exact: true }).click();
 	await ari.getByRole('button', { name: '1d20', exact: true }).click();
 	for (const page of [host, ari]) {
 		await expect
@@ -170,7 +170,7 @@ for (const colorScheme of ['light', 'dark']) {
 
 		await openPanel(host, 'dice');
 		await expect(host.getByRole('button', { name: '1d20', exact: true })).toBeVisible();
-		const dice = await host.evaluate(contrasts, '.dice-menu .choices .dc-button__label');
+		const dice = await host.evaluate(contrasts, '.dice-tray .choices .dc-button__label');
 		expect(dice.map((d) => d.label)).toEqual(['1d20', '2d20', 'Lucid', 'Surreal']);
 		// The library Button draws its fill on its face, inside the button: the label is what sits on it.
 		for (const { label, ratio } of dice) expect(ratio, label).toBeGreaterThanOrEqual(4.5);
@@ -258,7 +258,7 @@ test('HOME_SHARING: the host picks a way in when they invite, and the link they 
 		await host.getByLabel('Your Name').fill('Dana');
 		await host.getByLabel('Table Name').fill('Friday Game');
 		await host.getByRole('button', { name: 'Create table' }).click();
-		await host.getByRole('button', { name: 'Invite', exact: true }).click();
+		await host.getByRole('button', { name: 'Invite players' }).click();
 		const dialog = host.getByRole('dialog', { name: 'Invite your friends' });
 		await dialog.getByRole('button', { name: 'Use a quick link' }).click();
 		await dialog.getByRole('button', { name: 'Copy invite link' }).click();

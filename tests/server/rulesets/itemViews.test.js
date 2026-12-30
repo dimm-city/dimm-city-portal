@@ -52,6 +52,7 @@ describe('item views', () => {
 		for (const view of [undefined, null, 'x', [], 7]) assert.deepEqual(itemParts(view, item), plain, JSON.stringify(view));
 		assert.deepEqual(itemParts({ title: 'nope', fields: [{ field: 'nope', label: 'N' }], picture: { field: 'image' }, link: { label: 'Open', field: 'url' } }, item), plain);
 		assert.deepEqual(itemParts(handout, { type: 'handout' }), { title: 'handout', text: '', fields: [], picture: null, link: null });
+		assert.deepEqual(itemParts(undefined, { type: 'handout', data: { ...item.data, picture: 'pic_1' } }), { ...plain, picture: { file: 'pic_1', alt: 'Hello' } });
 		assert.equal(fileIdOf('../x'), '');
 		assert.equal(fileIdOf('data:image/png;base64,AA'), '');
 		assert.equal(fileIdOf('a-b_1'), 'a-b_1');

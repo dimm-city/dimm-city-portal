@@ -10,7 +10,7 @@
 	/**
 	 * `log`: what it holds is a log, whose lines are read out as they come, and which the keyboard can scroll; `foot` stays in view
 	 * under what scrolls.
-	 * @type {{ name: 'items' | 'characters' | 'chat' | 'dice', title: string, log?: boolean, children: import('svelte').Snippet, foot?: import('svelte').Snippet }}
+	 * @type {{ name: 'items' | 'characters' | 'chat' | 'players', title: string, log?: boolean, children: import('svelte').Snippet, foot?: import('svelte').Snippet }}
 	 */
 	let { name, title, log = false, children, foot } = $props();
 
@@ -35,7 +35,8 @@
 	const close = () => ($panel = '');
 	/** @param {KeyboardEvent} event */
 	function keydown(event) {
-		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		// In a picture's dialog it closes that
+		if (event.key !== 'Escape' || event.defaultPrevented || /** @type {Element} */ (event.target).closest('dialog')) return;
 		event.stopPropagation();
 		close();
 	}
@@ -93,6 +94,19 @@
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scrollbar-width: thin;
+	}
+	/* One size for every button in a panel, a finger high where fingers press it */
+	.body {
+		--dc-button-height: var(--dc-target-min);
+		--dc-button-face-height: var(--dc-target-min);
+		--dc-button-padding-block: 0;
+		--dc-button-padding-inline: var(--dc-space-sm);
+	}
+	@media (pointer: fine) {
+		.body {
+			--dc-button-height: 2.25rem;
+			--dc-button-face-height: 2.25rem;
+		}
 	}
 	footer {
 		flex: none;

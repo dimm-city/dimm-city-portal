@@ -3,7 +3,7 @@
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try. Each form is a
 	// SheetForm, which sends exactly what the declaration says (docs/rulesets.md, "Forms").
 	import { Button, ButtonRow, Field } from '@dimm-city/ui';
-	import { Fold, Notice, QuietLink } from '@dimm-city/ui/game';
+	import { Fold, Notice } from '@dimm-city/ui/game';
 	import { correctValues, gifts, hideSheet, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { ask } from './confirm.js';
@@ -183,7 +183,7 @@
 												<div class="entry-head">
 													<strong>{textAt(entry, list.label)}</strong>
 													{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
-														<QuietLink type="button" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</QuietLink>
+														<Button variant="outline" tone="danger" data-remove="" aria-label="Remove {textAt(entry, list.label)}" {...click(() => remove(target, list, entry, i))}>Remove</Button>
 													{/if}
 												</div>
 												{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}

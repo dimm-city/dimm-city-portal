@@ -59,13 +59,13 @@ test('a Pause shows on every seat’s table while it lasts, a message typed mean
 test('while the session is paused what the hub would refuse is switched off, and what it allows is not', async ({ participant, app }) => {
 	const { api, as, fence, host, ana } = await managedTable(participant, app, 'p3');
 	await openPanel(host, 'items');
-	await host.getByRole('button', { name: 'Add item' }).click();
+	await host.getByRole('button', { name: 'New handout' }).click();
 	await host.getByLabel('Title', { exact: true }).fill('Clue');
-	await host.getByRole('button', { name: 'Add item' }).click();
-	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeEnabled();
+	await host.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(host.getByRole('button', { name: 'Who sees it: Clue' })).toBeEnabled();
 	await chooseTool(host, 'Pan');
-	const refused = ['Select', 'Pen', 'Eraser', 'Text', 'Fog of war', 'Add a picture', 'Roll dice'];
-	const allowed = ['Pan', 'Invite', 'Players', 'Items', 'Chat'];
+	const refused = ['Select', 'Pen', 'Eraser', 'Text', 'Fog of war', 'Add a picture', 'Dice'];
+	const allowed = ['Pan', 'Players', 'Handouts', 'Chat'];
 	for (const name of [...refused, ...allowed]) await expect(barButton(host, name), name).toBeEnabled();
 
 	const paused = await api.sittings.pause(as, { ...fence, op: 'p3-pause' });
@@ -74,14 +74,14 @@ test('while the session is paused what the hub would refuse is switched off, and
 	for (const name of refused) await expect(barButton(host, name), name).toBeDisabled();
 	for (const name of allowed) await expect(barButton(host, name), name).toBeEnabled();
 	for (const name of ['Manage table', 'End session']) await expect(tableEntry(host, name), name).toBeEnabled();
-	for (const name of ['Player token', 'Roll dice']) await expect(barButton(ana, name), name).toBeDisabled();
+	for (const name of ['Player token', 'Dice']) await expect(barButton(ana, name), name).toBeDisabled();
 	// The scene on the table can be kept in a file, and none put in its place
 	await barButton(host, /^Scenes: /).click();
 	const scenes = host.getByRole('region', { name: 'Scenes' });
 	await expect(scenes.getByRole('button', { name: 'Save this scene to a file' })).toBeEnabled();
 	for (const name of ['New scene', 'Open a scene file']) await expect(scenes.getByRole('button', { name })).toHaveCount(0);
 	await host.keyboard.press('Escape');
-	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeDisabled();
+	await expect(host.getByRole('button', { name: 'Who sees it: Clue' })).toBeDisabled();
 	// A press on the board draws nothing and is told off by nobody
 	await drag(host, [
 		[450, 300],
@@ -96,14 +96,20 @@ test('while the session is paused what the hub would refuse is switched off, and
 
 	expect((await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'p3-resume' })).ok).toBe(true);
 	for (const name of refused) await expect(barButton(host, name), name).toBeEnabled();
-	await expect(host.getByRole('button', { name: 'Show to: Clue' })).toBeEnabled();
+	await expect(host.getByRole('button', { name: 'Who sees it: Clue' })).toBeEnabled();
 });
 
-test('the host of their own table resumes it from the board', async ({ participant, app }) => {
+test('the host of their own table pauses and resumes it from the board', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
+	await chooseEntry(host, 'Pause session');
+	await expect(pausedLine(ari)).toBeVisible();
+	await host.getByRole('button', { name: 'Resume', exact: true }).click();
+	for (const page of [host, ari]) await expect(pausedLine(page)).toHaveCount(0);
+
+	// And from its page
 	await chooseEntry(host, 'Manage table');
 	await host.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(pausedLine(ari)).toBeVisible();
