@@ -11,11 +11,12 @@ server install it and choose it as the default of a browser-made table.
   throws at startup. `GET /portal` lists the installed `{ name, version }`.
 - Chosen per table, by name, as a setting of the table: `settings.ruleset` on `rooms.put` and the table manager's
   "Rule set" select (`null` clears it). A table made in the browser takes the name from the client option
-  `ruleSet` (`createSession` sends it; an unknown name is refused).
+  `ruleSet` (`createSession` sends it; an unknown name is refused); its host may change it on the table's page while the table has no characters.
 - Pinned by name and version at Start (`sittings.start`): the newest installed version of the chosen name, or the
   `ruleset: { name, version }` the Start names (the same name as the table's). A version this Portal lacks is
   refused with 409 at Start and at Resume; the table keeps its setting. The pin is in the record, so a sitting
-  is always replayed by the version it was played with.
+  is always replayed by the version it was played with. A table opened in the browser pins none: it has no record, and plays by the newest
+  installed version.
 
 ## The module
 
@@ -28,6 +29,7 @@ export default {
   actions: {
     'dimm-city/use': {
       who: ['owner'],            // 'owner' (the seat of the participation) and/or 'host'
+      browser: ['owner', 'host'], // optional: who may take it at a table opened in the browser, in place of `who`
       roll: (input) => [],       // optional: the dice expressions the Portal rolls for it (at most 8)
       act({ before, sheet, ref, input, rolls }) {
         return { result: { hp: 10, ap: 4, dreamCredits: 0 } }; // or { error: 'why', status: 409 }
@@ -48,7 +50,7 @@ checked: replay it from the record alone (`before`, the sheet named by `ref`, th
 `rolls`) and the result is the recorded one.
 
 `act` gets `before` (the participation's tracked values now), `sheet` (the participation's sheet), `ref`
-(a plain object of at most 4000 bytes of JSON whose shape is the rule set's, such as Dimm City's `{ abilityId, revision, actionId }`, or none), `input` (an object of at most 4000 bytes of JSON) and `rolls`, each
+(a plain object of at most 4000 bytes of JSON whose shape is the rule set's, such as Dimm City's `{ abilityId, revision, actionId }`, or none), `input` (an object of at most 4000 bytes of JSON), `op` (the operation's id, for an entry that needs an id of its own) and `rolls`, each
 a copy. It returns `{ result }`, the participation's tracked values after the action: every value it has, by the
 same names, each a finite number, and nothing else. Or it returns `{ error, status?, field? }`, a refusal that changes and
 records nothing and answers the caller alone with its words (cut to 300 characters), its status (a 4xx; any
@@ -133,7 +135,7 @@ forms: [{
   question, sends `action` with `fixed` and, for each input path, the first of the entry's fields that has a
   value. An entry with none of them has no Remove.
 
-Who is offered an action is the action's `who`, which the Portal sends with the views as
+Who is offered an action is the action's `who`, at a table opened in the browser its `browser` where it has one, which the Portal sends with the views as
 `{ action: [roles] }`; the hub enforces it again on every run. The Portal reads no number out of a sheet or a
 view: the rule set's `act` does.
 
@@ -161,24 +163,34 @@ audience, basics for the others. The seat runs an action with the socket event `
 delivered as a values change to the seats that may read the participation. A refusal goes to the caller alone.
 The owner's "Correct a value" is the existing `values.correct`, drawn in a part of its own under the actions.
 
+## Characters written at the table
+
+A site puts its players' characters on its tables (`targets.put`). At a table opened in the browser there is no site: a player adds, renames and
+takes away their own characters, and the host anybody's (`targetPut`, `targetDelete`, docs/spec.md 4.3). The form asks for the view's `basics`, by their
+labels and fields (each a key of its own, no path: `basics.name`), and a number for each of its `values`. The character starts with an empty sheet; what fills it are the rule set's own actions, so a rule
+set for such tables has one that writes entries and lets `browser` name who may take it. What an action or a correction did is a line of the chat (docs/spec.md 4.9): its `notice`, and the
+values it changed.
+
 ## The Dimm City rule set
 
-`packages/ruleset-dimm-city` (`dimm-city@1.1.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
+`packages/ruleset-dimm-city` (`dimm-city@1.2.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
 It tracks `hp`, `ap` and `dreamCredits` and has these actions; each refuses an input key it does not take and a
-result below zero (409):
+result below zero (409), but for damage, which stops at 0:
 
 - `dimm-city/use` (owner): `ref` names a card's action in the sheet, `input` `{}`, or `{ ap }` for a cost
   that is a range; a card with no cost (`cost: null`) is played by hand and debits nothing.
 - `dimm-city/adjust-spend` (owner): `{ debit: { ap?, dreamCredits? }, reason }`, debited once, with no approval.
 - `dimm-city/spend` (owner): the values spent by name, `{ ap: 3, dreamCredits: 1 }`.
-- `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`.
+- `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`, which stops at 0.
 - `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 - `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug` or `effect` (gear is handed out with Give only; `gear` is a 409). For the first two `ref` is the id of a
   prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of
   `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet, an aug a `cyberneticId` (else a 409 at `ref`). An effect's `ref` is its
   text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
-- `dimm-city/remove` (host): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
+- `dimm-city/write` (nobody at a site's table; owner and host at one opened in the browser): `{ kind, name, cost? }`, an `ability`, a piece of `gear` or an `aug` written by
+  hand, `name` 1 to 100 characters. An ability has one use, which costs `cost` (values by name, none for nothing).
+- `dimm-city/remove` (host; at a table opened in the browser the owner too): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
   An unknown entry or prepared card is a 404.
 
 Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a

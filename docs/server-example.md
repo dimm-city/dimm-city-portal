@@ -3,7 +3,7 @@
 The portal hub is a Socket.IO event handler. `createPortalServer(io, options)` attaches it to a
 Socket.IO `Server` and returns `{ version, io, flush }`. Sessions are kept in memory, so they end when the
 process stops, unless you pass `storage` (or set `DATA_DIR` for `server.js`): then they survive a restart and are
-kept for 30 days after their last change (see "Keeping sessions across restarts").
+kept for 180 days after their last change (see "Keeping sessions across restarts").
 
 There are three ways to run it. Whichever you use, the client connects to the path `/portal-hub`
 unless you set `hubPath` in the [portal configuration](configuration.md).
@@ -36,7 +36,7 @@ It reads these environment variables:
   Unset, or the header absent: the connection's own address. Behind a proxy every connection has the proxy's address, so
   without it all clients share the per-address limits. Set it only when a proxy you control always sets the header.
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Made if it
-  does not exist. Unset: nothing is kept, as before. Sessions nobody has changed for 30 days are deleted.
+  does not exist. Unset: nothing is kept, as before. Tables nobody has changed for 180 days are deleted.
   The server says at startup whether `DATA_DIR` is set and where; it does not check that the directory can be
   written. One the server cannot write to shows as `Portal storage failed; the session carries on in memory`
   with the error, logged when saving a session starts to fail; saving is tried again with the next change (for a bind mount, see the note on its owner in the
@@ -236,7 +236,7 @@ With `storage`, a session is written as it changes and loaded again the first ti
 rejoins it with a seat after a restart. `createFileStorage(directory)` is exported next to
 `createPortalServer`: one directory per session holding `meta.json`, a file for each part of the metadata, `snapshot.json`
 and `commands.ndjson` (configuration.md, "A table's metadata in parts"). It deletes nothing by itself: the hub's hourly
-sweep deletes a table nobody has used for its `autoDeleteDays` (30 by default), a browser's table as well.
+sweep deletes a table nobody has used for its `autoDeleteDays` (180 by default), a browser's table as well.
 
 ```js
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
@@ -298,7 +298,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `playerCommands` | burst 60, 20 a second | canvas commands from a player's seat |
 | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
 | `diceRolls` | burst 10, 60 a minute | `requestDiceRoll`, per seat |
-| `chat` | burst 10, 30 a minute | `sendChat`, per seat |
+| `chat` | burst 10, 30 a minute | `sendChat` and `chatDelete`, per seat; `point`, per seat, counted by itself |
 | `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear` and `fogLoad` (opening a scene file), host's seat |
 | `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
 | `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. For `connections` it is called before the handshake, with only the `headers`, `address` and `query` of the request. A throw falls back to `handshake.address` |

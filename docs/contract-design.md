@@ -86,7 +86,7 @@ One set of commands. **Who is calling decides what they may do**, not which scre
 | --- | --- |
 | `GET /rooms` | The tables this caller may manage. |
 | `PUT /rooms/{room}` | Open a table or change its settings (section 8). |
-| `GET /rooms/{room}` | The table as it stands, as this caller may see it. With `?view=access` it leaves out the items, the gift list and each participation's sheet and basics: what a site needs to decide access, at a size that does not grow with the sheets. For a site, the operator and a host it also has `retiredSeats: [{ id, incarnation }]`: for each seat id the table has had, the last incarnation that has been taken away (every one before it has been too). A seat taken away before anything was registered for it is there as well, so a site tells a removed seat from one it has not seen yet. Beside it, `hostRemovedSeats: [{ id, incarnation }]` (`[]` when none): for each seat id, the last incarnation the host removed with the Players dialog's Remove in this sitting, read from the sitting's `seat.delete` lines whose actor is the host. A site's own seat delete is never in it, and it may be older than the id's entry in `retiredSeats` (the seat added again and later ended by the site). |
+| `GET /rooms/{room}` | The table as it stands, as this caller may see it. With `?view=access` it leaves out the items, the gift list and each participation's sheet and basics: what a site needs to decide access, at a size that does not grow with the sheets. For a site, the operator and a host it also has `retiredSeats: [{ id, incarnation }]`: for each seat id the table has had, the last incarnation that has been taken away (every one before it has been too). A seat taken away before anything was registered for it is there as well, so a site tells a removed seat from one it has not seen yet. Beside it, `hostRemovedSeats: [{ id, incarnation }]` (`[]` when none): for each seat id, the last incarnation the host removed with the Players panel's Remove in this sitting, read from the sitting's `seat.delete` lines whose actor is the host. A site's own seat delete is never in it, and it may be older than the id's entry in `retiredSeats` (the seat added again and later ended by the site). |
 | `POST /rooms/{room}/sittings` | Start a sitting (on a table a site opened, only that site may; the host and the operator are refused 403). Pause, resume and end it with `PATCH /rooms/{room}/sittings/{sitting}`; on a table a site opened only that site resumes it, and Pause and End stay with the host and the operator. |
 | `PATCH /rooms/{room}` `{ state: "closed" }` | Close it: refuse every later command and discard the unfinished sitting. It answers a receipt; the sitting cannot be read. |
 | `DELETE /rooms/{room}` | Remove it and everything in it. |
@@ -442,7 +442,7 @@ Each set on the server, and a site can set them per table when it opens one.
 | Setting | Default |
 | --- | --- |
 | End a sitting by itself after no activity | 30 days; can be turned off |
-| Delete a table by itself after no change | 30 days for a table the Portal opened; off for a site's tables, which the site deletes |
+| Delete a table by itself after no change | 180 days for a table the Portal opened; off for a site's tables, which the site deletes |
 | Invite links | On; a site switches them off for its tables, which are joined by ticket only |
 | Private messages and rolls for guests | On |
 | Who may open a table | Anyone; or only sites and the operator |

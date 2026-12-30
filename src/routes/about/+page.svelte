@@ -15,11 +15,13 @@
 
 		<h2>At the table</h2>
 		<ul>
-			<li>A shared board: the host draws, writes and adds pictures, and each player moves their own token.</li>
+			<li>A shared board: the host’s map with its squares, tokens for the players and for everyone they meet, drawings and notes.</li>
+			<li>Pointing at a place and measuring a distance, seen by everyone.</li>
 			<li>Fog of war, which the host paints over the board and takes away again.</li>
-			<li>Dice, and the recent rolls for everyone to see.</li>
-			<li>Chat, and items the host shows to everyone or to one player.</li>
-			<li>Scenes: a board for each place, ready before play. The host puts one on the table, for everyone.</li>
+			<li>Dice for everyone to see, or rolled in secret.</li>
+			<li>Characters, with the values, abilities and gear of the rule set the table plays by.</li>
+			<li>Chat, with everyone or with one person, and handouts the host shows to everyone or to some.</li>
+			<li>Scenes: a board for each place, prepared by the host alone and shown when it is ready.</li>
 		</ul>
 
 		<h2>Made by</h2>
