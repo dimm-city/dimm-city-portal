@@ -194,32 +194,21 @@ async function pickTokenPicture() {
 	}
 }
 
-/** The file each picture put at this table is, by the picture's data URL: a token's picture is put once, then referred to. */
-class PutFiles {
-	/** @type {Map<string, string>} */
-	#files = new Map();
-
-	/**
-	 * A token of a picture. A picture on the board is a file of the table, put first and then named by its id (`file:<id>`), never carried
-	 * in the command. Null when it could not be put, which is said.
-	 * @param {string} url @param {string} name @param {string} [plain] - the colour of a plain one
-	 */
-	async token(url, name, plain) {
-		let file = this.#files.get(url);
-		if (!file) {
-			const put = await putPicture(await (await fetch(url)).blob());
-			if (!put.ok) {
-				showError(put.error);
-				return null;
-			}
-			file = put.file;
-			this.#files.set(url, file);
-		}
-		const image = new Image();
-		image.src = url;
-		image.alt = `${TOKEN_LABEL_PREFIX}${name}`.slice(0, 80);
-		return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${file}` }, null, plain);
+/**
+ * A token of a picture. A picture on the board is a file of the table, put first and then named by its id (`file:<id>`), never carried
+ * in the command. Null when it could not be put, which is said.
+ * @param {string} url @param {string} name @param {string} [plain] - the colour of a plain one
+ */
+async function tokenOf(url, name, plain) {
+	const put = await putPicture(await (await fetch(url)).blob(), true);
+	if (!put.ok) {
+		showError(put.error);
+		return null;
 	}
+	const image = new Image();
+	image.src = url;
+	image.alt = `${TOKEN_LABEL_PREFIX}${name}`.slice(0, 80);
+	return new SafeImageComponent({ ...(await ImageComponent.fromImage(image, Mat33.identity)).image, base64Url: `file:${put.file}` }, null, plain);
 }
 
 /** The tokens on a board, whoever's they are. @param {import('js-draw').Editor} editor */
@@ -299,7 +288,6 @@ export function numbered(name, taken) {
 
 /** The host's tokens on one editor instance: a monster, a guard, a cart. The host puts as many as they like, each with a name. */
 export class HostTokens {
-	#files = new PutFiles();
 	/** The picture the next one is made from; '' for a plain one. */
 	picture = writable('');
 	/** The pictures of those that were put on the board, by their names without a number. @type {Map<string, string>} */
@@ -330,7 +318,7 @@ export class HostTokens {
 	async add(typed) {
 		const name = numbered(typed.trim() || 'Token', new Set(tokensOn(this.editor).map(tokenName)));
 		const picture = get(this.picture);
-		const comp = await (picture ? this.#files.token(picture, name) : this.#files.token(await plainToken(name, HOST_COLOUR), name, HOST_COLOUR));
+		const comp = await (picture ? tokenOf(picture, name) : tokenOf(await plainToken(name, HOST_COLOUR), name, HOST_COLOUR));
 		if (!comp) return false;
 		ownZ();
 		await this.editor.dispatch(placement(this.editor, comp, freeSpot(this.editor, this.view, comp)));
@@ -355,7 +343,7 @@ export class HostTokens {
 	/** Give a token another name, in its place. @param {SafeImageComponent} token @param {string} name */
 	async rename(token, name) {
 		// The letters on a plain one are those of its name. Where their picture cannot be put, which is said, it keeps the old ones
-		const lettered = token.plain ? await this.#files.token(await plainToken(name, token.plain), name) : null;
+		const lettered = token.plain ? await tokenOf(await plainToken(name, token.plain), name) : null;
 		if (lettered) await putDown(this.editor);
 		// Meanwhile it was taken off the board, or renamed again
 		if (this.editor.image.lookupElement(token.getId()) !== token) return;
@@ -372,8 +360,6 @@ export class HostTokens {
  * Places, finds and replaces the local player's token on one editor instance.
  */
 export class TokenController {
-	#files = new PutFiles();
-
 	/** @param {import('js-draw').Editor} editor @param {import('./view.js').View} view */
 	constructor(editor, view) {
 		this.editor = editor;
@@ -527,6 +513,6 @@ export class TokenController {
 	async #makeComponent() {
 		const { url, failed } = await ownPicture();
 		if (failed) showWarning('Your token’s picture could not be loaded, so it has the plain one.');
-		return this.#files.token(url, get(player)?.name ?? '');
+		return tokenOf(url, get(player)?.name ?? '');
 	}
 }

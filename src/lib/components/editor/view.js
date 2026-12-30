@@ -13,7 +13,7 @@ const LARGEST = 2;
 const ROW = 3.25;
 /** Round the contents: to what stands over the board, with room for the handle over a token that is selected there, to the corner's buttons, and to the window's edges, in pixels on the screen. */
 const TOP = 28;
-const GAP = 8;
+const GAP = 16;
 const EDGE = 16;
 /** A square, or a token where there are none, is too small to play by under so many pixels, and is made so many: a target a finger can press. */
 const SMALL = 28;

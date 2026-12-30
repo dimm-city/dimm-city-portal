@@ -1,4 +1,4 @@
-import { AbstractComponent, Color4, ImageComponent, Mat33, Path, Rect2, SVGRenderer, SelectionTool, TextComponent, Vec2, pathToRenderable } from 'js-draw';
+import { AbstractComponent, Color4, EditorEventType, ImageComponent, Mat33, Path, Rect2, SVGRenderer, SelectionTool, TextComponent, Vec2, pathToRenderable } from 'js-draw';
 import { get } from 'svelte/store';
 import { host, pictureAccess, pictureUrl, player, players } from '../PortalStore.js';
 import { drawSquares } from './Grid.js';
@@ -75,8 +75,8 @@ const measured = new Map();
 const MEASURE = 100;
 
 /**
- * Draw each token's name under it as `element`'s styles say, over the tokens beside it; a name that changes, or a seat that takes a
- * token, is drawn again.
+ * Draw each token's name under it as `element`'s styles say, over the tokens beside it; a name that changes, a seat that takes a
+ * token, or a selection, whose names stand under its frame, has them drawn again.
  * @param {HTMLElement} element @param {import('js-draw').Editor} editor @param {(at: import('js-draw').Point2) => boolean} hides - whether fog
  *   hides a place from this seat: what stands there has no name, and no name beside it gives way to it
  * @returns {() => void} Stops it.
@@ -92,7 +92,7 @@ export function drawTokenLabelsAs(element, editor, hides) {
 		const shown = editor.image.getAllComponents().filter((comp) => isToken(comp) && !hides(comp.getReach().middle));
 		for (const name of namesOf(/** @type {SafeImageComponent[]} */ (shown), viewport.transform)) if (name.plate.intersects(seen)) write(canvas, viewport.transform, name);
 	};
-	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw())];
+	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw()), editor.notifier.on(EditorEventType.SelectionUpdated, () => redraw()).remove];
 	// A canvas draws in another face, and does not draw again, when a font has yet to load: the first name asks for it here. Where
 	// it cannot be had (the connection is out) the names keep that other face
 	const again = () => {
@@ -138,6 +138,9 @@ function nameOf(token, to) {
 	const half = Math.min(measure(text).w, WIDEST) * (LETTERS / 2);
 	return placed({ token, text, at: inView(middle.x, across, half + BESIDE * LETTERS), half, plate: new Rect2(0, middle.y + down + under, 0, LETTERS * PLATE) });
 }
+
+/** What a token's name takes up on the board, in full. @param {SafeImageComponent} token @param {import('js-draw').Viewport} viewport */
+export const nameBox = (token, viewport) => nameOf(token, viewport.canvasToScreenTransform)?.plate.transformedBoundingBox(viewport.screenToCanvasTransform) ?? token.getPictureBBox();
 
 /** The middle of a name that reaches `wide` to each side: under its token's, or as far to the side as keeps it on the screen and under the token still. @param {number} at @param {number} across @param {number} wide */
 function inView(at, across, wide) {

@@ -354,6 +354,14 @@
 			margin-inline: auto calc(-1 * var(--bar-button));
 		}
 	}
+	/* The map's four are two and two where a line has not the room for all */
+	@container board (max-width: 26em) {
+		.of-scene > .group.wide {
+			display: grid;
+			grid-template-columns: repeat(2, max-content);
+			justify-items: start;
+		}
+	}
 	.close {
 		position: absolute;
 		inset: var(--dc-space-xs) var(--dc-space-xs) auto auto;

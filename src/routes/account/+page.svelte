@@ -9,7 +9,7 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { tellNews } from '../../lib/components/toast.js';
 	import SignInLinks from '../manage/SignInLinks.svelte';
-	import { call, reach } from '../manage/api.js';
+	import { call, reach, toWrong } from '../manage/api.js';
 	import { claimHeld, heldCount, me, providers, PROVIDERS, setMe, signOut, whoAmI } from '../manage/account.js';
 
 	let name = $state('');
@@ -50,7 +50,7 @@
 		event.preventDefault();
 		if (busy) return;
 		error = name.trim() ? '' : 'Enter your name.';
-		if (error) return;
+		if (error) return toWrong(event.currentTarget);
 		busy = true;
 		const answer = await call('PATCH', '/accounts/me', { name });
 		busy = false;
@@ -72,9 +72,6 @@
 </svelte:head>
 
 <Shell title={$me || !asked ? 'Your account' : 'Sign in'} narrow note={$me ? `Signed in with ${PROVIDERS[$me.provider] ?? $me.provider}` : ''}>
-	{#snippet actions()}
-		{#if $me}<Button variant="outline" {...click(leave)}>Sign out</Button>{/if}
-	{/snippet}
 	{#if !asked}
 		<p class="loading" role="status">Loading…</p>
 	{:else if $me}
@@ -91,6 +88,7 @@
 				<div class="do"><Button busy={keeping} {...click(keep)}>{keeping ? 'Adding…' : 'Add to my account'}</Button></div>
 			</Panel>
 		{/if}
+		<div class="do"><Button variant="outline" {...click(leave)}>Sign out</Button></div>
 	{:else}
 		{#if outcome === 'failed'}<Notice tone="danger" role="alert">That sign-in did not work. Try again.</Notice>{/if}
 		{#if outcome === 'off'}<Notice tone="danger" role="alert">That way of signing in is not turned on here.</Notice>{/if}

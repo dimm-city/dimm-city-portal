@@ -1062,9 +1062,10 @@ async function changeItem(event, fields) {
  * participation then names the file by that id. A picture larger than a file may be, or than the connection carries, is made
  * smaller first (`fitPicture`); one that cannot be is refused with the limit. Never rejects.
  * @param {Blob} blob - a picture
+ * @param {boolean} [board] - for the board: one that this seat put before is that file again
  * @returns {Promise<{ ok: true, file: string } | { ok: false, error: string }>}
  */
-export async function putPicture(blob) {
+export async function putPicture(blob, board = false) {
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
 	const fitted = await fitPicture(blob, Math.min(MAX_PICTURE_BYTES, maxCommandBytes), canvasEncoder(blob));
 	if (!fitted.ok) return fitted;
@@ -1072,8 +1073,8 @@ export async function putPicture(blob) {
 	try {
 		// Read first: `timeout` holds for whatever the socket sends next, so nothing may come between it and this
 		const bytes = await fitted.blob.arrayBuffer();
-		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes });
-		return result?.ok ? { ok: true, file } : { ok: false, error: result?.error ? inWords(result.error) : 'That picture could not be used.' };
+		const result = await socket.timeout(ANSWER_MS).emitWithAck('filePut', { op: randomId(), file, type: fitted.blob.type, bytes, board });
+		return result?.ok ? { ok: true, file: result.file } : { ok: false, error: result?.error ? inWords(result.error) : 'That picture could not be used.' };
 	} catch {
 		return { ok: false, error: 'The picture may not have been sent. Look at the board before you try again.' };
 	}
@@ -1373,7 +1374,7 @@ export function getInviteUrl(id = get(sessionId)) {
 export function copySessionUrl() {
 	const blocked = get(inviteBlocked);
 	if (blocked) return blocked();
-	copyLink(getInviteUrl(), 'Invite link copied.');
+	copyLink(getInviteUrl(), get(tableLocked) ? 'Invite link copied. The table is locked: nobody new can join until you unlock it.' : 'Invite link copied.');
 }
 
 /** @param {string} link @param {string} done - what is said once it is copied */

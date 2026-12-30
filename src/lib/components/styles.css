@@ -151,7 +151,7 @@
 
 
 /* An outline button beside a filled one has the room of that one's plate under it: their faces start and end on one line */
-.portal-container :is(.do, .actions, .dcg-panel__foot, .dcg-dialog__footer):has(> .dc-button:not(.dc-button--outline)) > .dc-button--outline {
+.portal-container :is(.do, .actions, .dcg-panel__foot, .dcg-dialog__footer):has(.dc-button:not(.dc-button--outline)) > :is(.dc-button--outline, .named-menu) {
     margin-block-end: var(--dc-button-plate-offset);
 }
 

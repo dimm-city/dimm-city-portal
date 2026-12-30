@@ -9,7 +9,7 @@
 	import CopyField from './CopyField.svelte';
 	import PageTitle from './PageTitle.svelte';
 	import { sharing } from '../sharing.js';
-	import { call as request, freeId, hostLink, inviteLink, opId, playLink, readText } from './api.js';
+	import { call as request, freeId, hostLink, inviteLink, opId, playLink, readText, toWrong } from './api.js';
 	import { danger } from '../../lib/components/DangerMark.svelte';
 	import SeatDisc from '../../lib/components/SeatDisc.svelte';
 	import { deleting } from '../../lib/components/confirm.js';
@@ -188,7 +188,7 @@
 		const kept = operator ? { invites, privateForGuests: guestsPrivate, autoEndDays, autoDeleteDays } : {};
 		const wrong = 'Enter 1 or more, or leave it empty.';
 		settingsErrors = { name: name.trim() ? '' : 'Enter the table’s name.', ruleset: '', autoEnd: Number.isNaN(autoEndDays) ? wrong : '', autoDelete: Number.isNaN(autoDeleteDays) ? wrong : '' };
-		if (Object.values(settingsErrors).some(Boolean)) return;
+		if (Object.values(settingsErrors).some(Boolean)) return toWrong(event.currentTarget);
 		// The table is read again as saved: nothing is being edited any more
 		const answer = await act('settings', () => call('PUT', base, { name, settings: { ...kept, ruleset: ruleset || null } }), 'The settings are saved.', () => {
 			settingsRead = $state.snapshot(settings);
@@ -204,7 +204,7 @@
 	async function addSeat(event) {
 		event.preventDefault();
 		seatNameError = seatName.trim() ? '' : 'Enter a name.';
-		if (seatNameError) return;
+		if (seatNameError) return toWrong(event.currentTarget);
 		const taken = view.seats.map((/** @type {{ id: string }} */ s) => s.id);
 		const seat = { id: freeId(seatName, taken, 'seat'), name: seatName.trim(), host: false };
 		const answer = await act('seat', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, { name: seat.name }));
@@ -229,7 +229,7 @@
 		const seat = renaming;
 		const name = newName.trim();
 		renameError = name ? '' : 'Enter the new name.';
-		if (renameError) return;
+		if (renameError) return toWrong(document.getElementById('rename'));
 		const answer = await act('rename', () => write('PUT', `${base}/seats/${encodeURIComponent(seat.id)}`, { name }), `${seat.name} is now called ${name}.`);
 		if (answer?.ok) open = '';
 		else if (answer) {
@@ -394,7 +394,7 @@
 						{#if unreached}
 							<p>Your friends can’t reach this computer yet. {#if operator}<a href="/settings">Set up playing online</a> first, then send them {view.kept ? 'their links' : 'the invite link'}.{/if}</p>
 						{:else}
-							<CopyField label="Invite link" hint="Anyone you send it to can join." value={inviteLink(room)} action="Copy link" />
+							<CopyField label="Invite link" hint={view.locked ? 'The table is locked: nobody new can join until the host unlocks it at the table, under Players.' : 'Anyone you send it to can join.'} value={inviteLink(room)} action="Copy link" />
 						{/if}
 					</Panel>
 				{/if}

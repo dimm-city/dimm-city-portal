@@ -7,7 +7,7 @@
 	import { click } from '../../lib/components/attach.js';
 	import Ask from '../manage/Ask.svelte';
 	import CopyField from '../manage/CopyField.svelte';
-	import { BASE, call } from '../manage/api.js';
+	import { BASE, call, toWrong } from '../manage/api.js';
 	import { sharing } from '../sharing.js';
 	import { tellNews } from '../../lib/components/toast.js';
 
@@ -63,7 +63,7 @@
 			clientId: clientId.trim() ? '' : 'Enter the client ID.',
 			clientSecret: name !== 'google' || clientSecret || state?.providers?.[name].secretSet ? '' : 'Enter the client secret.'
 		};
-		if (missing.clientId || missing.clientSecret) return;
+		if (missing.clientId || missing.clientSecret) return toWrong(event.currentTarget);
 		return act(`save-${name}`, () => call('PUT', `/accounts/providers/${name}`, { clientId, ...(clientSecret ? { clientSecret } : {}) }), `People can sign in with ${label}.`);
 	}
 

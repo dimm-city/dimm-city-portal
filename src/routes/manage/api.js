@@ -2,12 +2,19 @@
 // the browser keeps (HttpOnly: this code never sees the credential it stands for), or, for "Your tables", the seat this
 // browser already keeps for a table (`Authorization: Seat table:seat:secret`, as a site would send it).
 
+import { tick } from 'svelte';
 import { get, writable } from 'svelte/store';
 import { inviteOrigin } from '../../lib/components/PortalStore.js';
 import { inWords } from '../../lib/components/refusals.js';
 import { randomId } from '../../lib/id.js';
 
 export const BASE = '/portal-api';
+
+/** Put the keyboard in the first field of a form that says what is wrong with it. @param {EventTarget | null} form */
+export async function toWrong(form) {
+	await tick();
+	/** @type {HTMLElement | null | undefined} */ (/** @type {HTMLElement | null} */ (form)?.querySelector('[aria-invalid="true"]'))?.focus();
+}
 
 /** An operation id for a write: the caller's, and new for each intended change. */
 export const opId = () => randomId();

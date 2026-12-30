@@ -84,6 +84,7 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 	/**
 	 * Put a file at the table, or take it away. A file id is put once, and a file something refers to (an item, a
 	 * participation's copy or basics, the board) is not taken away: a sheet keeps its pictures to the end of the sitting.
+	 * A picture for the board (`board`) that the seat put before is that file again: a token has one, in however many scenes it stands.
 	 * A player puts the picture of their own token: their earlier pictures nothing names are freed by the put (`MAX_PLAYER_FILES`).
 	 * The host's erased maps and deleted handouts leave pictures behind: a table that is full frees those, the oldest first.
 	 * @param {SessionRecord} session @param {'put'|'delete'} kind @param {Record<string, any>} p @param {Caller} caller
@@ -108,11 +109,19 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 		if (!isPicture(p.type, p.bytes)) return { error: PICTURE_REFUSAL, status: 400 };
 		// A seat's file is marked with the seat: board material (a token, a map), which a player may place too (`pictureRefusal`).
 		const by = caller.kind === 'seat' ? caller.seat : undefined;
+		const digest = sha256(p.bytes);
+		if (by !== undefined && p.board) {
+			const taken = takenFiles(session);
+			const [same, meta] = [...files].find(([f, m]) => m.by === by && m.sha256 === digest && m.type === p.type && !taken.has(f)) ?? [];
+			if (same && meta) return { answer: { ok: true, file: same, size: meta.size, sha256: digest }, apply: () => void justPut.get(session)?.set(same, Date.now()) };
+		}
 		/** @type {string[]} */
 		const freed = [];
 		if (by !== undefined && !(/** @type {any} */ (caller).host)) {
 			for (const [f, meta] of files) if (meta.by === by && !named(session, f) && files.delete(f)) freed.push(f);
-			if ([...files.values()].filter((f) => f.by === by).length >= MAX_PLAYER_FILES) {
+			// Those that only a scene set aside names are kept for it, however long it is not shown
+			const [here, aside] = [boardFiles(session), sceneFiles(session)];
+			if ([...files].filter(([f, meta]) => meta.by === by && (here.has(f) || !aside.has(f))).length >= MAX_PLAYER_FILES) {
 				wantCompaction([session], 0);
 				return { error: 'Your earlier token pictures are still in the board\u2019s history. They are freed when the host\u2019s canvas is next saved; try again in a moment.', status: 413, code: CODES.filesFull };
 			}
@@ -136,10 +145,10 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 		}
 		const refused = full();
 		if (refused) return { error: refused, status: 413, code: CODES.filesFull };
-		files.set(id, { type: p.type, size: p.bytes.length, sha256: sha256(p.bytes), ...(by === undefined ? {} : { by }) });
+		files.set(id, { type: p.type, size: p.bytes.length, sha256: digest, ...(by === undefined ? {} : { by }) });
 		return {
 			change: { files },
-			answer: { ok: true, file: id, size: p.bytes.length, sha256: sha256(p.bytes) },
+			answer: { ok: true, file: id, size: p.bytes.length, sha256: digest },
 			prepare: () => /** @type {NonNullable<typeof fileBytes>} */ (fileBytes).put(session.sessionId, id, p.bytes),
 			apply() {
 				session.files = files;

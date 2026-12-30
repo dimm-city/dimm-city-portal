@@ -78,7 +78,9 @@
 			// A refusal that names an input (by the path the action is sent it at) is said at that input's field.
 			const input = result.field && (form.inputs ?? []).find((i) => (action.input?.[i.name] ?? i.name) === result.field);
 			if (input) return refuse({ [input.name]: result.error ?? '' });
-			return void (refusal = result.error ?? '');
+			refusal = result.error ?? '';
+			await tick();
+			return void element?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
 		}
 		typed = {};
 	}

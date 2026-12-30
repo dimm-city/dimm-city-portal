@@ -50,7 +50,8 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 	Object.assign(layer.style, { position: 'absolute', pointerEvents: 'none' });
 	if (translucent) layer.style.opacity = HOST_OPACITY;
 	area.style.position = 'relative';
-	area.appendChild(layer);
+	// Under what is in this seat's hand: js-draw draws that on the canvas over its first (Editor.css)
+	canvas.after(layer);
 	const ctx = /** @type {CanvasRenderingContext2D} */ (layer.getContext('2d'));
 	const cache = document.createElement('canvas');
 	const cacheCtx = /** @type {CanvasRenderingContext2D} */ (cache.getContext('2d'));
@@ -221,7 +222,8 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 		ctx.restore();
 		if (!translucent) paintVoid(w, h, dpr);
 		const token = /** @type {import('./SafeImageComponent.js').SafeImageComponent | null | undefined} */ (own());
-		if (!token || !inFog(token.getRoom())) return;
+		// In the hand it is off the board, and drawn over this
+		if (!token || !editor.image.findParent(token) || !inFog(token.getRoom())) return;
 		// As js-draw draws on its own canvas: in the screen's units
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.globalCompositeOperation = 'source-over';
@@ -272,6 +274,10 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 	observer?.observe(canvas);
 	const theme = matchMedia('(prefers-color-scheme: dark)');
 	theme.addEventListener('change', schedule);
+	// The token may have been taken in the hand, or put down where it was
+	const HAND = /** @type {const} */ (['pointermove', 'pointerup', 'pointercancel']);
+	const inHand = (/** @type {PointerEvent} */ event) => void ((event.buttons || event.type !== 'pointermove') && schedule());
+	for (const type of HAND) editor.getRootElement().addEventListener(type, inHand, true);
 	return {
 		update: schedule,
 		remove() {
@@ -280,6 +286,7 @@ export function addFogOverlay(editor, { translucent, own, scene }) {
 			unsubscribe();
 			observer?.disconnect();
 			theme.removeEventListener('change', schedule);
+			for (const type of HAND) editor.getRootElement().removeEventListener(type, inHand, true);
 			listeners.forEach((listener) => listener.remove());
 			layer.remove();
 		},

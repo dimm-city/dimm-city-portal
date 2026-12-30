@@ -66,6 +66,7 @@ export function createCommandHandlers({ api, context, show, hide, rules }) {
 			generation: session.generationId,
 			file: payload.file,
 			type: payload.type,
+			...(payload.board === true ? { board: true } : {}),
 			bytes: payload.bytes instanceof ArrayBuffer ? Buffer.from(payload.bytes) : payload.bytes
 		}));
 		through('fileGet', 'files.get', (payload) => ({ file: payload.file }));

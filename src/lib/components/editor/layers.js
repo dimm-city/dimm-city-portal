@@ -4,7 +4,7 @@
 import { Mat33, Rect2, SelectionTool, Vec2, Viewport, uniteCommands } from 'js-draw';
 import { ownZ } from '../PortalStore.js';
 import { boxFrame } from './BoxTool.js';
-import { frameRoom, isMap, isToken } from './SafeImageComponent.js';
+import { frameRoom, isMap, isToken, nameBox } from './SafeImageComponent.js';
 import { squareSide, squaresOf, toSquares } from './squares.js';
 
 /** @typedef {import('js-draw').AbstractComponent} Component */
@@ -142,6 +142,11 @@ export function tableSelections(editor, { contents, handles }) {
 			const pixel = editor.viewport.getSizeOfPixelOnCanvas();
 			return frameRoom(tight().minDimension / pixel) * pixel;
 		};
+		// Under one token its name is under the frame; round several the frame has their names in it
+		const withNames = () => {
+			const things = selection.getSelectedObjects();
+			return things.length > 1 ? Rect2.union(tight(), ...tokensOf(things).map((token) => nameBox(token, editor.viewport))) : tight();
+		};
 		selection.padRegion = () => {
 			selection.originalRegion = tight().grownBy(room());
 			selection.updateUI();
@@ -149,7 +154,7 @@ export function tableSelections(editor, { contents, handles }) {
 		Object.defineProperty(selection, 'region', {
 			get: () => {
 				const upright = selection.getTransform().rightMul(Mat33.zRotation(-selection.regionRotation, selection.preTransformRegion.center));
-				return tight().transformedBoundingBox(upright).grownBy(room());
+				return withNames().transformedBoundingBox(upright).grownBy(room());
 			}
 		});
 		// It grows from its own corner, not from that of the frame round it

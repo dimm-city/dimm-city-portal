@@ -8,7 +8,7 @@
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
-	import { call, freeId, reach } from '../manage/api.js';
+	import { call, freeId, reach, toWrong } from '../manage/api.js';
 	import { lastUsed, names, NOBODY, STATE_WORDS } from '../manage/words.js';
 
 	/** Who may create a table on the front page (`whoMayOpen`). @type {Record<string, string>} */
@@ -95,14 +95,15 @@
 	function create(event) {
 		event.preventDefault();
 		wrong = tableName.trim() ? '' : 'Enter the table’s name.';
-		if (!wrong) return put(event, tableName, (path) => call('PUT', path, { name: tableName.trim() }));
+		if (wrong) return toWrong(event.currentTarget);
+		return put(event, tableName, (path) => call('PUT', path, { name: tableName.trim() }));
 	}
 	/** @param {SubmitEvent} event */
 	async function bring(event) {
 		event.preventDefault();
 		const file = importFile?.files?.[0];
 		wrong = file ? '' : 'Choose the file.';
-		if (!file) return;
+		if (!file) return toWrong(event.currentTarget);
 		try {
 			JSON.parse(await file.text());
 		} catch {
@@ -145,7 +146,7 @@
 <Dialog open={adding === 'new'} size="compact" title="New table" onclose={() => (adding = '')}>
 	<form id="new-table" class="fields" novalidate onsubmit={create}>
 		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-		<Field label="Table name" hint={nameHint(tableName) ?? 'You get the links for its host next.'} maxlength={NAME_MAX} autocomplete="off" bind:value={tableName} error={wrong} oninput={() => (wrong = '')} required />
+		<Field label="Table name" hint={nameHint(tableName) ?? 'The links for its host are on its page.'} maxlength={NAME_MAX} autocomplete="off" bind:value={tableName} error={wrong} oninput={() => (wrong = '')} required />
 	</form>
 	{#snippet footer()}
 		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>

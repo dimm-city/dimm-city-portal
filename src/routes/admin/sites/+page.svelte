@@ -10,7 +10,7 @@
 	import CopyField from '../../manage/CopyField.svelte';
 	import OperatorOnly from '../../manage/OperatorOnly.svelte';
 	import Shell from '../../manage/Shell.svelte';
-	import { call, reach } from '../../manage/api.js';
+	import { call, reach, toWrong } from '../../manage/api.js';
 
 	/** `null` while it is not known. @type {boolean|null} */
 	let operator = $state(null);
@@ -53,7 +53,7 @@
 		event.preventDefault();
 		const name = siteName.trim();
 		nameError = name ? '' : 'Enter the site’s name.';
-		if (nameError) return;
+		if (nameError) return toWrong(event.currentTarget);
 		const answer = await act('add', () => call('POST', '/sites', { name }), '');
 		if (!answer?.ok) return;
 		issued = { name, key: answer.key };

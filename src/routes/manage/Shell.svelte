@@ -11,9 +11,9 @@
 	/**
 	 * `title`: '' where the page has its own; `operator`: the page is the operator's; `settings`: it is one of the tabs of the settings;
 	 * `back`: the page this one is reached from; `narrow`: it holds one thing, which stands in the middle.
-	 * @type {{ title?: string, narrow?: boolean, note?: string, operator?: boolean, settings?: boolean, back?: { href: string, text: string }, onsignout?: () => void, actions?: import('svelte').Snippet, children: import('svelte').Snippet }}
+	 * @type {{ title?: string, narrow?: boolean, note?: string, operator?: boolean, settings?: boolean, back?: { href: string, text: string }, onsignout?: () => void, children: import('svelte').Snippet }}
 	 */
-	let { title = '', narrow = false, note = '', operator = false, settings = false, back, onsignout, actions, children } = $props();
+	let { title = '', narrow = false, note = '', operator = false, settings = false, back, onsignout, children } = $props();
 	const TABS = [
 		{ href: '/settings', label: 'General' },
 		{ href: '/admin', label: 'Tables' },
@@ -26,7 +26,7 @@
 <div class="said"><ToastRegion {toasts} max={2} /></div>
 <main class="page-column" class:narrow>
 	{#if back}<a class="link back" href={back.href}><ChevronLeft /> {back.text}</a>{/if}
-	{#if title}<PageTitle {title} {note} {actions} />{/if}
+	{#if title}<PageTitle {title} {note} />{/if}
 	{#if settings && operator}
 		<LinkTabs label="Settings" items={TABS} current={page.url.pathname} />
 	{/if}

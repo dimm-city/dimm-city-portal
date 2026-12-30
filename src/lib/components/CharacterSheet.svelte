@@ -225,7 +225,7 @@
 								{#snippet use(/** @type {any} */ a)}
 									{#if may(list.actions.use)}
 										{@const form = useForm(list, entry, a)}
-										<div class={{ asks: form.inputs.length }}><SheetForm {form} send={sender(form)} /></div>
+										<div class={form.inputs.length ? 'asks' : 'use'}><SheetForm {form} send={sender(form)} /></div>
 									{/if}
 								{/snippet}
 								<div class="row" data-action={single ? textAt(uses[0], list.actions.key) : undefined}>
@@ -372,6 +372,16 @@
 		order: 1;
 		flex: 1 0 100%;
 		padding-block: var(--dc-space-xs);
+	}
+	/* Use alone keeps its place in the line, and the answer to it has the line under */
+	.use,
+	.use :global(:is(form, :has(> form))) {
+		display: contents;
+	}
+	.use :global([data-dc='notice'][class]) {
+		order: 1;
+		flex: 1 0 100%;
+		margin-block-end: var(--dc-space-sm);
 	}
 	.remove {
 		color: var(--dc-text-muted);

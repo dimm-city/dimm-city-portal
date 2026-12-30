@@ -491,7 +491,7 @@ the seat from every scene (the hub takes it off, 4.6).
   The table's lock keeps them out: the host's switch in the Players panel sends `tableLock`. While a
   table is locked nobody new joins by its link, guest or signed in; a seat that exists (a rejoin, a link that names a seat, a
   user's own seat) still comes back. `locked` is stored with the table and is in every `playersUpdated`, so everyone sees that the
-  table is locked. The question to remove someone says who can come back: a signed-in person's account not until the host lets
+  table is locked; `GET /rooms/{room}` answers `locked: true` while it is. The question to remove someone says who can come back: a signed-in person's account not until the host lets
   them back in, and anyone by the link (a guest, or that person signed out or with another account) unless the table is locked.
 
 A browser's table keeps no record (section 8's record is a managed table's), so neither change is a record line; a browser's
@@ -1886,14 +1886,15 @@ command, snapshot, item, target or chat message, and a new write that carries on
 `data`, or in a participation's basics or copy) is refused with "A picture is a file of the table: put it as a file first, then name it
 by its id. A data URL is not accepted (a picture a table saved that way can be moved or erased, not added again)." (`pictures.js`).
 - **Putting.** Through the one files command (`files.put`: `authorize`, `writeOp`, magic-byte type, 5 MB, 100 files, 50 MB), by HTTP, by the
-  socket event `filePut` (`{ op?, file, type, bytes }`, acked `{ ok, … }`) or the function. A client uploads first, then refers. A file a
+  socket event `filePut` (`{ op?, file, type, bytes, board? }`, acked `{ ok, file, … }`) or the function. A client uploads first, then refers. With `board: true`, a picture for the board, one that the same seat put before
+  and that no item or participation names is that file again: the answer names it, and nothing is added. So a token's picture is one file, in however many scenes the token stands. A file a
   seat puts is marked with the seat (`by`).
 - **A player's token.** **Deviation from the design's table**, which gives `files.put` to the host, the site and the operator: players
   choose their own token pictures (they did before pictures were files, as data URLs in their commands), so a player seat puts too, and
   never deletes. Bounded so it cannot crowd the host: a player's put first frees that seat's earlier files that nothing names (the token's
-  picture is replaced, not kept), a seat holds at most 3 (`MAX_PLAYER_FILES`: a token changed twice before the board is compacted; past it
+  picture is replaced, not kept), a seat holds at most 3 on the board that is shown (`MAX_PLAYER_FILES`: a token changed twice before the board is compacted; those that only a scene set aside names are not counted; past it
   413, and a compaction is wanted, which frees the ones only the board's history named), and the players' files together are at most
-  half of the table's (`MAX_PLAYERS_FILES` 50, `MAX_PLAYERS_FILE_BYTES` 10 MB, 413 past either), so the host always has the other half.
+  half of the table's (`MAX_PLAYERS_FILES` 50, `MAX_PLAYERS_FILE_BYTES` 25 MB, 413 past either), so the host always has the other half.
   Nobody frees or overwrites another seat's file (a file id is put once). One line of `callers.js` takes the player's put back.
 - **How the board names a file.** An image component's `data.src` is `file:<id>` (the id pattern of files), as a participation's basics
   name theirs. A command or snapshot naming a file that is not the table's is refused ("That picture is not a file of this table: <id>.

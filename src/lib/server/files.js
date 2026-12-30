@@ -11,8 +11,8 @@ import { MAX_FILE_BYTES, MAX_FILES, MAX_TABLE_FILE_BYTES, megabytes } from '../f
 
 export { MAX_FILE_BYTES, MAX_FILES, MAX_TABLE_FILE_BYTES };
 /**
- * What a player seat may hold: the picture of its own token, replaced rather than kept (a put frees the seat's earlier pictures that
- * nothing names any more), so 3 covers a token changed twice before the host's canvas is compacted. The players' files together
+ * What a player seat may hold on the board that is shown: the picture of its own token, replaced rather than kept (a put frees the seat's
+ * earlier pictures that nothing names any more), so 3 covers a token changed twice before the host's canvas is compacted. The players' files together
  * are at most half of the table's, so the host always has the other half.
  */
 export const MAX_PLAYER_FILES = 3;

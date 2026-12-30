@@ -117,6 +117,28 @@ describe('who puts a file', () => {
 		await t.close();
 	});
 
+	test('a token has one picture in however many scenes it stands, and each of them may have another', async () => {
+		const t = await world({ compactAfterCommands: 100 });
+		const ana = sender(t.ana, 'a');
+		const put = (who, file, n, board = true) => emitAck(who, 'filePut', { file, type: 'image/png', bytes: png(n), board });
+		const nextScene = async (name) => assert.equal((await emitAck(t.host, 'sceneShow', { id: (await emitAck(t.host, 'sceneAdd', { name })).sceneId })).ok, true);
+		for (let i = 0; i < 6; i++) {
+			const same = await put(t.ana, `same-${i}`, 1);
+			assert.deepEqual([same.ok, same.file], [true, 'same-0'], `scene ${i}`);
+			assert.equal((await ana.send(addElement(picture(`token-${i}`, `file:${same.file}`)))).ok, true);
+			await nextScene(`Same ${i}`);
+		}
+		for (let i = 0; i < 6; i++) {
+			assert.equal((await put(t.ana, `other-${i}`, 10 + i)).file, `other-${i}`);
+			assert.equal((await ana.send(addElement(picture(`other-${i}`, `file:other-${i}`)))).ok, true);
+			await nextScene(`Other ${i}`);
+		}
+		assert.equal((await put(t.bo, 'bo', 1)).file, 'bo', 'another seat\u2019s picture is its own file');
+		assert.equal((await put(t.host, 'map', 30)).file, 'map');
+		assert.equal((await put(t.host, 'handout', 30, false)).file, 'handout', 'an item\u2019s picture is no file of the board');
+		await t.close();
+	});
+
 	test('the players\u2019 pictures together are at most half of the table\u2019s, so the host always has the other half', async () => {
 		const t = await world();
 		const big = (n) => Buffer.concat([png(n), Buffer.alloc(MAX_FILE_BYTES - png(n).length)]);

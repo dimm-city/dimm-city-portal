@@ -393,6 +393,12 @@
 	.editor-container > .empty {
 		padding: var(--dc-space-lg);
 	}
+	/* Beside the dice tray, 26rem wide in the lower corner, where a panel has made the board narrow */
+	@container board (min-width: 50em) {
+		:global(.in-session:has(.dice-tray:not([hidden]))) .empty {
+			inset-inline-start: max(50%, 38rem);
+		}
+	}
 	.empty > p {
 		color: var(--dc-text-strong);
 		font: var(--dcg-type-panel-title);

@@ -25,6 +25,11 @@
     background: none;
 }
 
+/* What is in the hand is drawn here, over the fog */
+.portal-container .wetInkCanvas {
+    position: relative;
+}
+
 /* The colours of the void round the scene, for the fog that hides it from a player (FogOverlay.js) */
 .portal-container .dc-fog-overlay {
     color: var(--dc-surface-page);

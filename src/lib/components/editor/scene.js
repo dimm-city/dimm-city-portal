@@ -186,7 +186,7 @@ export async function loadScene(editor, chrome, { elements, fog: fogOps, backgro
 			if (image && DATA_IMAGE.test(image.base64Url)) {
 				let file = putAs.get(image.base64Url);
 				if (!file) {
-					const put = await putPicture(await (await fetch(image.base64Url)).blob());
+					const put = await putPicture(await (await fetch(image.base64Url)).blob(), true);
 					if (!put.ok) {
 						reasons.add(put.error);
 						skipped++;

@@ -190,6 +190,7 @@
 	}
 	.portal-loading {
 		display: grid;
+		max-inline-size: none;
 		min-block-size: 60dvh;
 		place-items: center;
 		color: var(--dc-text-strong);
@@ -213,6 +214,9 @@
 		.in-session > :global(*) {
 			--portal-tools-start: var(--dc-space-sm);
 		}
+	}
+	.in-session > .portal-loading {
+		grid-area: 1 / 1 / -1 / -1;
 	}
 	.in-session > :global(.bar) {
 		grid-area: 1 / 1 / 2 / -1;
@@ -265,6 +269,15 @@
 		/* What is left of the screen beside a panel is the board's: its options come back when the panel closes */
 		.in-session:has(> .side.open) :global(:is(.options, .empty > .dc-button--outline)) {
 			display: none;
+		}
+		/* An empty board has nothing to look at closer: the one thing to do on it has the room, under what is said there */
+		.in-session:has(> .side.open) :global(.empty) {
+			inset-block: auto var(--dc-space-sm);
+			translate: -50%;
+			padding-block: var(--dc-space-md);
+			& + :global(.corner) {
+				display: none;
+			}
 		}
 	}
 	/* Over a phone's keyboard the tabs give their room to the board: the panel has its own Close */

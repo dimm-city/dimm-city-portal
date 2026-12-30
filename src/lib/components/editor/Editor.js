@@ -287,7 +287,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 			const src = elem.data.src;
 			let file = putAs.get(src);
 			if (!file) {
-				const put = await putPicture(await (await fetch(src)).blob());
+				const put = await putPicture(await (await fetch(src)).blob(), true);
 				if (!put.ok) return put.error;
 				file = put.file;
 				putAs.set(src, file);
