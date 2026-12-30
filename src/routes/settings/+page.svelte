@@ -19,7 +19,7 @@
 	<title>Settings · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Settings">
+<Shell title="Settings" operator={!!operator}>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}

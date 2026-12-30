@@ -22,6 +22,10 @@
 		border: var(--dc-button-outline-border);
 		color: var(--dc-link);
 	}
+	/* Nor does it reach past its end, as the glyph's square does */
+	.named-menu :global(.dcg-menu) {
+		margin: 0;
+	}
 	.text {
 		display: flex;
 		align-items: center;

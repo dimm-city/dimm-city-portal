@@ -39,7 +39,7 @@ test('invite says the link was copied, and the link is what was copied', async (
 	expect(await host.evaluate(() => navigator.clipboard.readText())).toContain(`session=${id}`);
 });
 
-test('an empty scene says how to start, to the host alone, and makes way for whoever draws', async ({ participant, app }) => {
+test('an empty scene says so, and to the host how to start, and makes way for whoever draws', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
 	const empty = host.getByText('Nothing is on this scene yet.');
@@ -48,6 +48,8 @@ test('an empty scene says how to start, to the host alone, and makes way for who
 	await expect(host.getByRole('button', { name: 'Open a scene file' })).toBeVisible();
 	const ari = await participant('ari');
 	await joinSession(ari, app.url, id, 'Ari');
+	const waiting = ari.getByText('The host has put nothing on the board yet.');
+	await expect(waiting).toBeVisible();
 	await expect(ari.getByRole('button', { name: 'Add a map' })).toHaveCount(0);
 
 	// With the pen in hand the board is clear: a stroke starts where the button was
@@ -60,6 +62,7 @@ test('an empty scene says how to start, to the host alone, and makes way for who
 	await chooseTool(host, 'Select');
 	await expect(empty).toHaveCount(0);
 	await expect(host.getByRole('button', { name: 'Add a map' })).toHaveCount(0);
+	await expect(waiting).toHaveCount(0);
 });
 
 test('an invite link opens a form that asks only for the name: no table id, rule set or switch to opening a table', async ({ participant, app }) => {

@@ -5,11 +5,11 @@
 	import { click } from '../../lib/components/attach.js';
 	import Nav from './Nav.svelte';
 
-	/** `named`: the title is a name somebody typed, and is set as they typed it; `note` stands under it. @type {{ title: string, named?: boolean, note?: string, back?: { href: string, text: string }, onsignout?: () => void, children: import('svelte').Snippet }} */
-	let { title, named = false, note = '', back = { href: '/', text: 'Home' }, onsignout, children } = $props();
+	/** `named`: the title is a name somebody typed, and is set as they typed it; `note` stands under it; `operator`: the page is the operator's. @type {{ title: string, named?: boolean, note?: string, operator?: boolean, back?: { href: string, text: string }, onsignout?: () => void, children: import('svelte').Snippet }} */
+	let { title, named = false, note = '', operator = false, back = { href: '/', text: 'Home' }, onsignout, children } = $props();
 </script>
 
-<Nav {back} />
+<Nav {back} {operator} />
 <main class="page-column">
 	<header>
 		<div class="title">

@@ -135,7 +135,7 @@
 </svelte:head>
 
 <Ask bind:this={ask} />
-<Shell title="Portal admin">
+<Shell title="Portal admin" operator={!!operator}>
 	{#if operator === null || (operator && !portal)}
 		<p class="loading" role="status">Loading…</p>
 	{:else if !operator}
@@ -203,8 +203,6 @@
 				</Field>
 			</form>
 		</Card>
-
-		<p><a class="link" href="/settings">Sign-in settings</a></p>
 	{/if}
 </Shell>
 
@@ -219,7 +217,6 @@
 	form {
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 		align-items: start;
-		column-gap: var(--dc-space-xl);
 	}
 	form > :global(button) {
 		grid-column: 1 / -1;

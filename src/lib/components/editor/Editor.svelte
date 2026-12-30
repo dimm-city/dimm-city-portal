@@ -183,12 +183,16 @@
 		<div class="notices">{@render children?.(hidden)}</div>
 	</div>
 	<!-- With something to draw with in hand the board is left clear -->
-	{#if empty && $isHost && !$playStopped && ($tool === 'select' || $tool === 'pan')}
+	{#if empty && !$playStopped && ($tool === 'select' || $tool === 'pan')}
 		<div class="empty">
-			<p>Nothing is on this scene yet.</p>
-			<Button {...click(addMap)}>Add a map</Button>
-			<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>
-			{#if !$players.length && !$preparing}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
+			{#if $isHost}
+				<p>Nothing is on this scene yet.</p>
+				<Button {...click(addMap)}>Add a map</Button>
+				<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>
+				{#if !$players.length && !$preparing}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
+			{:else}
+				<p>The host has put nothing on the board yet.</p>
+			{/if}
 		</div>
 	{/if}
 	{#if board}

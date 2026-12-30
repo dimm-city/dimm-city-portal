@@ -209,10 +209,13 @@
 		await makeLink(seat, `Copy ${seat.name}’s link now. You can’t see it again.`);
 	}
 
-	/** @param {{ id: string }} seat */
-	function openRename(seat) {
+	/** @param {{ id: string, name: string }} seat */
+	async function openRename(seat) {
 		renaming = renaming === seat.id ? '' : seat.id;
-		newName = renameError = '';
+		newName = seat.name;
+		renameError = '';
+		await tick();
+		/** @type {HTMLInputElement | null} */ (document.querySelector('[data-rename]'))?.select();
 	}
 
 	/** @param {{ id: string, name: string }} seat */
@@ -355,6 +358,7 @@
 									<Field
 										label="New name"
 										aria-label="New name for {seat.name}"
+										data-rename=""
 										hint={nameHint(newName)}
 										maxlength={NAME_MAX}
 										autocomplete="off"
@@ -490,7 +494,6 @@
 	.settings {
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
 		align-items: start;
-		column-gap: var(--dc-space-xl);
 	}
 	.settings > :global(button) {
 		grid-column: 1 / -1;

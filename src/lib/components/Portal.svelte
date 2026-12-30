@@ -78,6 +78,13 @@
 	function rolled() {
 		if (tabs?.checkVisibility()) $diceOpen = false;
 	}
+	// Nor do the dice and a panel stand open together there: what is opened last stays
+	$effect(() => {
+		if ($panel && tabs?.checkVisibility()) $diceOpen = false;
+	});
+	$effect(() => {
+		if ($diceOpen && tabs?.checkVisibility()) $panel = '';
+	});
 
 	// A question belongs to the session it was asked in
 	$effect(() => {

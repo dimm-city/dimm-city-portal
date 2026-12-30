@@ -211,7 +211,13 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await host.keyboard.press('Escape');
 	await expect(tab(host, 'Chat')).toBeFocused();
 	const d20 = panel(host, 'Dice').getByRole('button', { name: '1d20', exact: true });
+	await tab(host, 'Players').click();
 	await tab(host, 'Dice').click();
+	await expect(shown.Players).toBeHidden();
+	await tab(host, 'Players').click();
+	await expect(d20).toBeHidden();
+	await tab(host, 'Dice').click();
+	await expect(shown.Players).toBeHidden();
 	const tray = await panel(host, 'Dice').boundingBox();
 	expect(Math.abs(tray.y + tray.height - tabs.y)).toBeLessThanOrEqual(1);
 	expect([tray.x, tray.width]).toEqual([0, 430]);

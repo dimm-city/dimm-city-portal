@@ -33,11 +33,18 @@ test.describe('the operator is whoever is at the computer the Portal runs on', (
 		await openAsOperator(page, app);
 		await expect(page.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: /sign (in|out)/i })).toHaveCount(0);
+		// Their two pages lead to each other
+		await page.getByRole('link', { name: 'Settings', exact: true }).click();
+		await expect(page.getByRole('heading', { name: 'Sign-in', exact: true })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
+		await page.getByRole('link', { name: 'All tables' }).click();
+		await expect(page.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible();
 		const visitor = await participant('visitor');
 		for (const path of ['/admin', '/admin/tables/any', '/settings']) {
 			await visitor.goto(app.url + path);
 			await expect(visitor.getByText('This page opens only on the computer the Portal runs on.'), path).toBeVisible();
 			await expect(visitor.getByRole('textbox'), path).toHaveCount(0);
+			await expect(visitor.getByRole('link', { name: /^(Settings|All tables)$/ }), path).toHaveCount(path === '/admin/tables/any' ? 1 : 0);
 		}
 		await visitor.getByRole('main').getByRole('link', { name: 'Home' }).click();
 		await expect(visitor.getByRole('heading', { name: 'Create a table' })).toBeVisible();
@@ -247,11 +254,13 @@ test.describe('a table, from open to delete', () => {
 		expect((await page.locator('.manager').boundingBox()).width - seats.width).toBeLessThan(60);
 		expect(add.width).toBeLessThanOrEqual(seats.width);
 
-		// Rename opens under the row, and its button says so
+		// Rename opens under the row with the name it has, ready to be typed over, and its button says so
 		await expect(actions[1]).toHaveAttribute('aria-expanded', 'false');
 		await actions[1].click();
 		await expect(actions[1]).toHaveAttribute('aria-expanded', 'true');
 		expect((await row.getByLabel('New name for Ana').boundingBox()).y).toBeGreaterThan(last.y + last.height);
+		await expect(row.getByLabel('New name for Ana')).toBeFocused();
+		await expect(row.getByLabel('New name for Ana')).toHaveValue('Ana');
 		await actions[1].click();
 		await expect(row.getByLabel('New name for Ana')).toHaveCount(0);
 

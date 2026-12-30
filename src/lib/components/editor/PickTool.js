@@ -41,7 +41,15 @@ export class PickTool extends BaseTool {
 	/** @param {import('js-draw').KeyPressEvent} event */
 	onKeyPress(event) {
 		this.#shift = !!event.shiftKey;
-		return this.keeps(event) || this.#step(event);
+		return this.keeps(event) || this.#letGo(event) || this.#step(event);
+	}
+
+	/** Escape lets go of what is selected. @param {import('js-draw').KeyPressEvent} event */
+	#letGo({ key }) {
+		const select = this.editor.toolController.getMatchingTools(SelectionTool)[0];
+		if (key !== 'Escape' || !select?.getSelection()) return false;
+		select.clearSelection();
+		return true;
 	}
 
 	/** An arrow moves a token by a square of the map, where it has them. @param {import('js-draw').KeyPressEvent} event */

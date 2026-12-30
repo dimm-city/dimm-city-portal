@@ -273,6 +273,8 @@ test('what is moved stays where it lies among the others, and is brought to the 
 	};
 	const lower = await add('#aa6633');
 	await host.keyboard.press('Escape');
+	// The first one is let go before the next comes, whose options are waited for
+	await expect(options(host, 'Selection')).toBeHidden();
 	const upper = await add('#33aa66');
 	const between = async (page) => (await order(page)).filter((id) => id === lower || id === upper);
 	const drop = await onScreen(host, middle(await at(host, upper)));

@@ -5,8 +5,8 @@
 	import { sharing } from '../sharing.js';
 	import { me, providers } from './account.js';
 
-	/** `back` is where the way back leads; none on the front page. @type {{ back?: { href: string, text: string } }} */
-	let { back } = $props();
+	/** `back` is where the way back leads; none on the front page. `operator`: the page is theirs, and leads to their others. @type {{ back?: { href: string, text: string }, operator?: boolean }} */
+	let { back, operator = false } = $props();
 	const here = $derived(page.url.pathname);
 </script>
 
@@ -18,7 +18,8 @@
 				{#if $me}<a class="link" href="/account" aria-label="{$me.name}, your account">{$me.name}</a>
 				{:else if $providers.length > 0}<a class="link" href="/account">Sign in</a>{/if}
 			{/if}
-			{#if $sharing?.state && here !== '/settings'}<a class="link" href="/settings">Settings</a>{/if}
+			{#if here === '/settings'}{#if operator}<a class="link" href="/admin">All tables</a>{/if}
+			{:else if operator || $sharing?.state}<a class="link" href="/settings">Settings</a>{/if}
 		</div>
 	</nav>
 {/if}

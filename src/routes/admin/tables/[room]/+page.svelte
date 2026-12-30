@@ -21,7 +21,7 @@
 	<title>{name || 'Table'} · Portal admin</title>
 </svelte:head>
 
-<Shell title={name || 'Table'} named={!!name} {note} back={{ href: '/admin', text: 'All tables' }}>
+<Shell title={name || 'Table'} named={!!name} {note} operator={!!operator} back={{ href: '/admin', text: 'All tables' }}>
 	{#if operator === null}
 		<p class="loading" role="status">Loading…</p>
 	{:else if operator}

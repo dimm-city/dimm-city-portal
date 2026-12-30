@@ -1021,7 +1021,7 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   Portal at home (`HOME_SHARING`, below), and the sign-in providers (4.12). The pages link here only on the operator's own computer.
 - **The pages' frame.** Every page but the board stands on one centred column (`.page-column` in `page.css`, 46rem): the line above the title, the title, the cards and the
   footer start and end on its edges. In the line above (`Nav.svelte`) stand the way back at the start, and at the end the signed-in person's name, which leads to `/account`
-  ("Sign in" for a guest where a provider is on), and Settings for the operator. A host signed in by their link has Sign out beside the title; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder.
+  ("Sign in" for a guest where a provider is on), and Settings for the operator (All tables on `/settings` itself). A host signed in by their link has Sign out beside the title; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder.
 - **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
   where there are any: the tables this browser holds the host seat of, and, for a signed-in person (4.12), their tables on any device. `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
@@ -1596,7 +1596,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
   players and Back to the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
   scene file and Save this scene to a file.
-- **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear.
+- **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear. A player
+  is told that the host has put nothing on it yet.
 - **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause session, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
   player's has Leave table. Leaving asks nothing: the seat is kept. Manage table is
   there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
@@ -1604,7 +1605,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
   them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
-  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
+  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
