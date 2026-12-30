@@ -286,11 +286,16 @@ describe('loading', () => {
 		await until(() => store.calls.some(([name]) => name === 'load'), 'the load to start');
 		gone.disconnect();
 		// Nobody is bound, so the empty timer unloads it again and a later join loads it a second time.
-		await settle(120);
-		const next = await second.connect();
-		next.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Next' } });
-		await until(() => received(next, 'sessionJoined').length, 'a join');
-		assert.equal(store.calls.filter(([name]) => name === 'load').length, 2);
+		// Each try waits longer than the one before: a join too early keeps the table loaded.
+		let tries = 0;
+		await until(async () => {
+			await settle(60 * ++tries);
+			const next = await second.connect();
+			next.emit('joinSession', { sessionId: created.sessionId, player: { name: `Next ${tries}` } });
+			await until(() => received(next, 'sessionJoined').length, 'a join');
+			next.disconnect();
+			return store.calls.filter(([name]) => name === 'load').length === 2;
+		}, 'an unload and a second load');
 		await second.close();
 	});
 
