@@ -78,10 +78,10 @@
 					<p>Tailscale asks whether this computer may have a public address. Allow it there. This page goes on by itself.</p>
 				{:else}
 					{#if $sharing?.url}
-						<h3>Your address is almost ready…</h3>
+						<h3 class="waits">Your address is almost ready…</h3>
 						<p><strong class="address">{$sharing.url}</strong> is yours. It can take a few minutes until it works everywhere.</p>
 					{:else}
-						<h3>Getting your address…</h3>
+						<h3 class="waits">Getting your address…</h3>
 						<p>This can take a minute.</p>
 					{/if}
 				{/if}
@@ -101,6 +101,28 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
+	}
+	/* Something goes on, on this computer: a ring that fades and comes back, as the library's own (Loading) */
+	.waits::before {
+		content: '';
+		display: inline-block;
+		box-sizing: border-box;
+		inline-size: 0.75em;
+		block-size: 0.75em;
+		margin-inline-end: var(--dc-space-xs);
+		border: var(--dcg-loading-ring-width) solid var(--dc-link);
+		border-radius: 50%;
+		animation: wait var(--dcg-dur-pulse) ease-in-out infinite;
+	}
+	@keyframes wait {
+		50% {
+			opacity: 0.25;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.waits::before {
+			animation: none;
+		}
 	}
 	ul {
 		list-style: none;

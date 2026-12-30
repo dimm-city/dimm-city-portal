@@ -61,6 +61,8 @@ const PLATE = 1.4;
 const BESIDE = 0.3;
 const WIDEST = 12.5;
 const SHORTEST = 2.6;
+/** A token smaller than this, in pixels on the screen, has its name only while it is selected, or the seat's own: the names would cover the map. */
+const NAMED = 20;
 /** How far the frame of what is selected stands out from it, in pixels, and how large it is at the least: its handles do not lie over a small token. */
 const FRAME = 4;
 const LEAST_FRAME = 40;
@@ -160,7 +162,7 @@ function placed(name) {
 
 /**
  * The names under tokens as they are drawn, the first the lowest. One right over another token goes between the two. Names side by side
- * share what is between them; one that would lie over that of a token further up, or over a token's face, is left out. That of the seat's
+ * share what is between them; one that would lie over that of a token further up, or over a token's face, is left out, and so is that of a very small one. That of the seat's
  * own token, and of one that is selected, is there in full, whatever is beside it.
  * @param {SafeImageComponent[]} tokens @param {Mat33} to - from the board to the screen
  */
@@ -191,7 +193,8 @@ function namesOf(tokens, to) {
 	for (const name of [...all.filter(stays), ...all.filter((one) => !stays(one))]) {
 		const meets = shown.some((other) => level(name, other) && Math.abs(name.at - other.at) < reach(name, other) + reach(other, name));
 		const covers = faces.some(({ token, middle, across, down }) => token !== name.token && Rect2.fromCorners(middle.minus(Vec2.of(across, down).times(0.5)), middle.plus(Vec2.of(across, down).times(0.5))).intersects(name.plate));
-		if (stays(name) || !(meets || covers)) shown.push(name);
+		const small = faces.some(({ token, across }) => token === name.token && 2 * across < NAMED);
+		if (stays(name) || !(meets || covers || small)) shown.push(name);
 	}
 	return shown
 		.map((name) => {

@@ -21,29 +21,42 @@
 	const actions = $derived($isHost && !$playStopped && $turns?.order.length ? [{ label: $turns.round ? 'Next turn' : 'First turn', main: !$preparing && !empty, onpress: goOn }] : []);
 </script>
 
-<BoardNote label="Turn order" {actions} {busy} yours={mine(now) && !$playStopped}>
+<BoardNote label="Turn order" {actions} {busy} yours={mine(now) && !$playStopped} steady={actions.length > 0}>
 	{#if now}
-		{#if mine(now)}<strong class="mine">Your turn</strong>{:else}<strong>{now.name}’s turn</strong>{/if}
-		<small>Round {$turns?.round}{#if next}. Next: {mine(next) ? 'you' : next.name}{/if}</small>
+		<span class="turn">{#if mine(now)}<strong class="mine">Your turn</strong>{:else}<strong>{now.name}’s turn</strong>{/if}
+		<small>Round {$turns?.round}{#if next}. Next: {mine(next) ? 'you' : next.name}{/if}</small></span>
 	{:else}
 		{$isHost ? 'Set the turn order in Players.' : 'The host is setting the turn order.'}
 	{/if}
 </BoardNote>
 
 <style>
-	small {
-		margin-inline-start: var(--dc-space-sm);
+	/* On one line, long names cut; on a narrow board what comes next is under whose turn it is */
+	.turn {
+		display: flex;
+		align-items: baseline;
+		gap: var(--dc-space-sm);
 	}
-	/* On a narrow board what comes next is under whose turn it is, each on one line */
+	strong,
+	small {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* Whose turn it is keeps the room it needs, and what comes next has the rest */
+	strong {
+		flex-shrink: 0;
+		max-inline-size: 65%;
+	}
 	@container board (max-width: 37.5em) {
+		.turn {
+			display: block;
+		}
 		strong,
 		small {
 			display: block;
-			margin: 0;
-			overflow: hidden;
+			max-inline-size: none;
 			line-height: 1.3;
-			text-overflow: ellipsis;
-			white-space: nowrap;
 		}
 	}
 	.mine {

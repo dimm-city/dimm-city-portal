@@ -546,14 +546,18 @@
 			display: none;
 		}
 	}
-	/* The map has the whole window: what is said stands in the middle, under the scene and the panels, and with room for them between
-	   those the options of the tool in hand */
+	/* The names of the options' buttons stand over what is under them */
+	.row > :global(.options) {
+		z-index: 1;
+	}
+	/* The map has the whole window: what is said stands in the middle, between the scene and the panels where they leave the room, and
+	   keeps its place as the options of the tool in hand come and go under it */
 	:global(.free) > .editor-container {
 		.on-board {
 			inset: var(--floats) var(--panel) auto var(--floats);
 		}
 		.row {
-			flex-flow: column;
+			flex-flow: column-reverse;
 			align-items: center;
 			> .notices {
 				align-self: center;

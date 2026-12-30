@@ -344,13 +344,28 @@ export class HostTokens {
 	async rename(token, name) {
 		// The letters on a plain one are those of its name. Where their picture cannot be put, which is said, it keeps the old ones
 		const lettered = token.plain ? await tokenOf(await plainToken(name, token.plain), name) : null;
-		if (lettered) await putDown(this.editor);
+		await this.#instead(token, name, lettered ?? token, token.plain, 'Token renamed');
+	}
+
+	/** Give a token another picture, which the host picks; the next of its name has it too. @param {SafeImageComponent} token */
+	async changePicture(token) {
+		const name = tokenName(token);
+		const url = await pickTokenPicture();
+		const made = url && (await tokenOf(url, name));
+		if (!made) return;
+		this.#known.set(unnumbered(name), url);
+		await this.#instead(token, name, made, null, 'Token picture');
+	}
+
+	/** Put a token with this name and the picture of `like` in the place of one. @param {SafeImageComponent} token @param {string} name @param {SafeImageComponent} like @param {string | null | undefined} plain @param {string} description */
+	async #instead(token, name, like, plain, description) {
+		if (like !== token) await putDown(this.editor);
 		// Meanwhile it was taken off the board, or renamed again
 		if (this.editor.image.lookupElement(token.getId()) !== token) return;
-		const { image, base64Url } = (lettered ?? token).image;
-		const comp = new SafeImageComponent({ ...token.image, image, base64Url, label: `${TOKEN_LABEL_PREFIX}${name.trim()}`.slice(0, 80) }, null, token.plain);
+		const { image, base64Url } = like.image;
+		const comp = new SafeImageComponent({ ...token.image, image, base64Url, label: `${TOKEN_LABEL_PREFIX}${name.trim()}`.slice(0, 80) }, null, plain);
 		const held = this.editor.toolController.getMatchingTools(SelectionTool).at(0)?.getSelectedObjects().includes(token);
-		this.editor.dispatch(uniteCommands([new Erase([token]), this.editor.image.addElement(comp), comp.setZIndex(token.getZIndex())], { description: 'Token renamed' }));
+		this.editor.dispatch(uniteCommands([new Erase([token]), this.editor.image.addElement(comp), comp.setZIndex(token.getZIndex())], { description }));
 		// At once, so that the options under the bar stay the token's
 		if (held) select(this.editor, [comp]);
 	}

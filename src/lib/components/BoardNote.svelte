@@ -1,19 +1,21 @@
 <script>
 	// Something said on the board that stays until it is over, with what can be done about it.
 	/**
-	 * `yours`: it is this seat's to act on now, and stands out.
+	 * `yours`: it is this seat's to act on now, and stands out. `steady`: its words change while its button is pressed again and again,
+	 * which stays where it is.
 	 * @type {{
 	 *   label: string,
 	 *   actions?: { label: string, main?: boolean, onpress?: () => unknown, href?: string }[],
 	 *   busy?: boolean,
 	 *   yours?: boolean,
+	 *   steady?: boolean,
 	 *   children: import('svelte').Snippet
 	 * }}
 	 */
-	let { label, actions = [], busy = false, yours = false, children } = $props();
+	let { label, actions = [], busy = false, yours = false, steady = false, children } = $props();
 </script>
 
-<div class={["note plate", { yours }]} role="group" aria-label={label}>
+<div class={["note plate", { yours, steady }]} role="group" aria-label={label}>
 	<p role="status">{@render children()}</p>
 	{#if actions.length}
 		<div>
@@ -58,6 +60,11 @@
 	p {
 		min-inline-size: 0;
 		overflow-wrap: anywhere;
+	}
+	.steady {
+		inline-size: 30rem;
+		max-inline-size: 100%;
+		justify-content: space-between;
 	}
 	.note div {
 		display: flex;

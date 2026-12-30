@@ -37,6 +37,11 @@
     border-color: color-mix(in srgb, var(--dc-link) 10%, transparent) transparent color-mix(in srgb, var(--dc-accent-alt) 12%, transparent);
 }
 
+/* It is also given the keys by a press or as an options row closes, and has no marks of its own then */
+.portal-container .imageEditorRenderArea:focus-visible {
+    outline: none;
+}
+
 /* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges, and
    so does the library's backing line (data-dc-focus-backing, 1px further out than the marks) */
 .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {

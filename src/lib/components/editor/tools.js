@@ -348,6 +348,7 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 		},
 		/** @param {string} name */
 		renameToken: (name) => hostTokens?.rename(/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (selected()[0]), name),
+		changeTokenPicture: () => hostTokens?.changePicture(/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (selected()[0])),
 		/** The map's squares are shown to the host while they are set. @param {{ across: number | null } | null} squares */
 		previewSquares: (squares) => grid.preview(squares),
 		/** The host drags a box round the squares of a map with a border. @returns {Promise<boolean>} whether they did */

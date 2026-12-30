@@ -1,6 +1,7 @@
 import Editor, {
 	ImageComponent,
 	Mat33,
+	KeyBinding,
 	PanZoomTool,
 	PenTool,
 	SelectionTool,
@@ -69,10 +70,19 @@ const DATA_IMAGE = /^data:image\//;
 /** While the hub wants a snapshot, how often the host looks for a quiet moment to take it. */
 const SNAPSHOT_POLL_MS = 500;
 
-/** What js-draw's keys do to a selection and a player's do not. */
-const PLAYER_HAS_NOT = ['duplicateSelection', 'sendToBack', 'rotateCCW', 'rotateCW', ...['shrink', 'stretch'].flatMap((change) => ['x', 'y', 'xy'].map((side) => `${change}.${side}`))].map(
-	(name) => `jsdraw.tools.SelectionTool.${name}`
-);
+/**
+ * js-draw has more on plain letters and signs than the table tells of: a word typed with the board in hand tilted the view, or bent a
+ * token. The arrows move, W and S zoom, and the rest have no key.
+ */
+const KEYS = Object.fromEntries([
+	...['Left', 'Right', 'Up', 'Down'].flatMap((way) => ['PanZoom.move', 'SelectionTool.translate'].map((does) => [`jsdraw.tools.${does}${way}`, [KeyBinding.fromString(`Arrow${way}`)]])),
+	...['shrink', 'stretch'].flatMap((change) => ['x', 'y', 'xy'].map((side) => [`jsdraw.tools.SelectionTool.${change}.${side}`, []])),
+	...['PanZoom.rotateViewClockwise', 'PanZoom.rotateViewCounterClockwise', 'SelectionTool.rotateCW', 'SelectionTool.rotateCCW', 'increaseSize', 'decreaseSize'].map((does) => [`jsdraw.tools.${does}`, []])
+]);
+/** What the keys do to a selection and a player's do not: their token is moved, not copied or put under the others. */
+const PLAYER_HAS_NOT = { 'jsdraw.tools.SelectionTool.duplicateSelection': [], 'jsdraw.tools.SelectionTool.sendToBack': [] };
+/** How far two fingers turn, in radians, before the view does: a pinch is never quite straight, and a map stands upright. */
+const TWIST = 0.5;
 
 /**
  * Tools a player keeps: moving the view, selecting (and so moving their token) and the keyboard
@@ -111,8 +121,7 @@ function restrictToolsForPlayer(_editor) {
  */
 export function createPortalEditor(editorElement, { backgroundImageUrl = '', isHost, settings, over, viewport, fitted, kept = [], rebuild, onempty, onhidden, onmap }) {
 	const _editor = new Editor(editorElement, {
-		// A player's token is moved, not turned, sized or copied
-		keyboardShortcutOverrides: isHost ? {} : Object.fromEntries(PLAYER_HAS_NOT.map((id) => [id, []])),
+		keyboardShortcutOverrides: { ...KEYS, ...(isHost ? {} : PLAYER_HAS_NOT) },
 		iconProvider: new BoardIcons(),
 		localization: { ...getLocalizationTable(['en']), enterTextToInsert: 'Text' }
 	});
@@ -120,6 +129,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	// js-draw's helpers that say what is on the board, in words and by sound, know nothing of the fog and would tell a player what it hides
 	_editor.toolController.removeAndDestroyTools(_editor.toolController.getMatchingTools(SoundUITool));
 	for (const teller of _editor.getRootElement().querySelectorAll('.textRendererOutputContainer, .js-draw-sound-ui-toggle')) teller.remove();
+
+	for (const tool of _editor.toolController.getMatchingTools(PanZoomTool)) /** @type {any} */ (tool).initialRotationSnapAngle = TWIST;
 
 	let destroyed = false;
 	// The tokens lie over the ink, wherever they are moved

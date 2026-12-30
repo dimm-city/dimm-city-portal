@@ -192,8 +192,8 @@
 					/>
 				</span>
 			</label>
-			{#if badAcross}<small id="across-error" class="error" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
-			{#if $squares.across}<Switch label="Show squares" bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />{/if}
+			{#if badAcross}<small id="across-error" class="error plate" role="alert">Enter 1 to {MAX_ACROSS}.</small>{/if}
+			<Switch label="Show squares" disabled={!(counted ?? $squares).across} bind:checked={() => $squares?.lines ?? false, (lines) => map.set({ lines })} />
 			<div class="group wide">
 				{@render words('Change picture', addMap)}
 				{@render words($squares.part ? 'Keep border' : 'Skip border', setBorder, undefined, $squares.part ? 'Keep border: squares all over the map' : 'Skip border: no squares on the map’s border')}
@@ -261,6 +261,7 @@
 				</label>
 			{/if}
 			<div class="group">
+				{#if $selection.token !== null}<BarButton name="Change picture" icon="image" onclick={controls.changeTokenPicture} />{/if}
 				<BarButton name="Duplicate" icon="copy" onclick={controls.duplicateSelection} />
 				<BarButton name="Bring to front" icon="layer-forward" onclick={controls.bringSelectionToFront} />
 				<BarButton name="Send to back" icon="layer-backward" onclick={controls.sendSelectionToBack} />
@@ -381,8 +382,16 @@
 	.of-scene {
 		column-gap: var(--dc-space-sm);
 		> .field > span {
-			inline-size: 3.5rem;
+			inline-size: 3rem;
 		}
+	}
+	/* Under the row, so that nothing in it moves from under the pointer */
+	.error.plate {
+		--plate-edge: var(--dc-danger);
+		position: absolute;
+		inset-block-start: calc(100% + var(--dc-space-xs));
+		inset-inline-start: 0;
+		padding: var(--dc-space-xs) var(--dc-space-sm);
 	}
 	/* The map's four are two and two where a line has not the room for all */
 	@container board (max-width: 26em) {
@@ -391,6 +400,10 @@
 			grid-template-columns: repeat(2, max-content);
 			justify-items: start;
 		}
+	}
+	/* The last of them takes the map away: it keeps from the cross */
+	.of-scene.closable {
+		padding-inline-end: calc(var(--bar-button) + var(--dc-space-md));
 	}
 	.close {
 		position: absolute;

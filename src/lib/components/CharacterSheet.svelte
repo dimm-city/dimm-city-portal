@@ -309,7 +309,8 @@
 			position: sticky;
 			/* The panel's edge, over its own inset */
 			top: calc(-1px - var(--dc-space-md));
-			z-index: 1;
+			/* Over the focus marks of what scrolls under it */
+			z-index: calc(var(--dc-focus-layer) + 1);
 		}
 	}
 	@media (forced-colors: active) {

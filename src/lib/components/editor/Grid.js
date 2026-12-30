@@ -7,11 +7,14 @@ import { GRID, partOf } from './squares.js';
 const LINE = ['rgba(135, 135, 135, 0.14)'];
 /** The lines of a map's squares, on whatever picture: a light one with a dark one along it, so that one of the two is seen. */
 const MAP_LINES = ['rgba(255, 255, 255, 0.4)', 'rgba(0, 0, 0, 0.4)'];
+/** The dashes of the lines that only the host sees, while they set the squares, in pixels on the screen, and their own colours. */
+const DASH = [3, 5];
+const GUIDES = ['rgba(255, 255, 255, 0.7)', 'rgba(0, 0, 0, 0.7)'];
 
 /** Below this many screen pixels per cell the grid is hidden: it would only wash the canvas grey. */
 const MIN_CELL_PX = 5;
 
-/** The host sets the squares of the map now: as many as they typed are drawn on their own page, whether they are for the table or not. @type {{ across: number | null } | null} */
+/** The host sets the squares of the map now: as many as they typed are drawn on their own page, dashed when they are not shown. @type {{ across: number | null } | null} */
 let previewed = null;
 
 /**
@@ -41,7 +44,9 @@ export function drawSquares(canvas, map) {
 	const whole = (/** @type {number} */ n) => (Math.round(n * ratio - wide / 2) + wide / 2) / ratio;
 	ctx.save();
 	ctx.lineWidth = wide / ratio;
-	(map ? MAP_LINES : LINE).forEach((colour, i) => {
+	const guides = !!map && !map.map?.lines;
+	if (guides) ctx.setLineDash(DASH);
+	(guides ? GUIDES : map ? MAP_LINES : LINE).forEach((colour, i) => {
 		ctx.strokeStyle = colour;
 		ctx.beginPath();
 		for (const line of lines) {

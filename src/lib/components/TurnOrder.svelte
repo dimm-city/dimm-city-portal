@@ -44,13 +44,16 @@
 	/** @param {string} what */
 	const focus = (what) => tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(what))?.focus());
 
-	/** Everybody at the table: a player's characters by name, or the player who has none. */
-	async function start() {
+	/** Everybody at the table: a player's characters by name, or the player who has none. @returns {Turn[]} */
+	function everybody() {
 		const view = $ruleSet?.views?.participation;
-		const order = $players.flatMap((p) => {
+		return $players.flatMap((p) => {
 			const names = $targets.filter((t) => t.seat === p.id && t.state === 'present').map((t) => nameOf(view, t.basics));
 			return (names.filter(Boolean).length ? names.filter(Boolean) : [p.name]).map((name) => ({ id: randomId(), name, roll: null, seat: p.id }));
 		});
+	}
+	async function start() {
+		const order = everybody();
 		if (await set(() => ({ round: 0, now: '', order }))) goOn();
 	}
 	async function end() {
@@ -78,8 +81,10 @@
 		event.preventDefault();
 		nameError = name.trim() ? '' : 'Enter a name.';
 		if (nameError) return focus('form input');
-		const id = randomId();
-		if (!(await set((turns) => turns && withTurn(turns, { id, name: name.trim(), roll: null })))) return;
+		// Somebody who came later is told when it is their turn, as those who were there are
+		const named = everybody().find((turn) => turn.name.toLowerCase() === name.trim().toLowerCase());
+		const { id } = named ?? { id: randomId() };
+		if (!(await set((turns) => turns && withTurn(turns, named ?? { id, name: name.trim(), roll: null })))) return;
 		name = '';
 		focus(`[data-turn="${id}"] input`);
 	}

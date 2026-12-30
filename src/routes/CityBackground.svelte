@@ -23,9 +23,11 @@
 	<div class="light"></div>
 	<div class="light magenta"></div>
 	<AmbientBackground />
-	{#each SIGNALS as { at, time, since, down, back, magenta, wide } (at)}
-		<i class:down class:back class:magenta class:wide style:--at={at} style:--time="{time}s" style:--since="-{since}s"></i>
-	{/each}
+	<div class="signals">
+		{#each SIGNALS as { at, time, since, down, back, magenta, wide } (at)}
+			<i class:down class:back class:magenta class:wide style:--at={at} style:--time="{time}s" style:--since="-{since}s"></i>
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -64,6 +66,14 @@
 		to {
 			transform: translate(24vw, 14vh);
 		}
+	}
+	/* Bright beside the page's column (page.css), and faint behind its words, which a line would strike out or underline */
+	.signals {
+		--beside: calc(50% - 34rem);
+		--faint: rgb(0 0 0 / 0.25);
+		position: absolute;
+		inset: 0;
+		mask: linear-gradient(to right, black calc(var(--beside) - 4rem), var(--faint) var(--beside), var(--faint) calc(100% - var(--beside)), black calc(100% - var(--beside) + 4rem));
 	}
 	/* A bright head with a trail behind it, drawn across and turned for one that runs down */
 	i {
