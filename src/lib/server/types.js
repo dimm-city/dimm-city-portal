@@ -20,6 +20,7 @@
  * @property {string|null} userId - the site's user id (see `authenticate`); never sent to a client
  * @property {string|null} [person] - the person the seat's invite secret stands for (`linkPerson`, seats.js): a site's ticket named them while `personSecret` was the seat's secret; null when nobody is, or when tickets under that secret named two people. Never sent to a client, never exported
  * @property {string|null} [personSecret] - the `secretHash` under which `person` was remembered: a new invite makes it stale, so the new link stands for nobody until a ticket names someone
+ * @property {number} colour - which of the seats' colours a player has, by number, for as long as the seat stands (`freeColour`, seats.js); 0 and unused for the host
  * @property {string|null} tokenComponentId
  * @property {number} [tokenScene] - the scene (`SessionRecord.scene`) this seat last placed its token on; none before its first
  * @property {number} connections
@@ -34,8 +35,9 @@
  * @typedef {Object} Command
  * @property {number} id
  * @property {string} playerId
- * @property {string} clientId
+ * @property {string} clientId - '' for one of the hub's own (`takingOff`, boardCommands.js)
  * @property {number} seq
+ * @property {string} [seat] - the seat that was removed, in the hub's command that takes its tokens off
  * @property {Object} data
  */
 
@@ -69,7 +71,8 @@
  * @property {string} text
  * @property {number} at
  * @property {string[]} [to] - a private message: the seats that get it, the sender among them
- * @property {string} op - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
+ * @property {string} [op] - the sender's operation id: the same message sent again is answered from this one; never sent to anyone
+ * @property {'sheet'|'table'} [note] - no message: the hub's own line of what the seat did, to a character's sheet or at the table (`note`, roomSockets.js)
  */
 
 /**
@@ -82,6 +85,9 @@
  * @property {string} epoch - random, chosen each time the session is created or loaded into memory; a client that sees it change knows the hub restarted
  * @property {string} name
  * @property {number} scene - each Load scene of the host's advances it; 0 before the first. A seat with no token for it is asked to place one (M16)
+ * @property {Scene[]} scenes - the table's scenes, in the order they were made (`scenes.js`)
+ * @property {string} sceneId - the id of the scene on the table: its elements, commands, tokens and fog are the session's own
+ * @property {boolean} [unstored] - read from storage in the middle of showing a scene (`restoreSession`): its board is still to be stored
  * @property {PlayerRecord} host
  * @property {Map<string, PlayerRecord>} players - every player including the host, by id
  * @property {DiceRoll[]} diceRolls - what `trimFeed` keeps: each seat's most recent MAX_DICE_ROLLS
@@ -100,6 +106,7 @@
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
  * @property {string|null} ruleSetName - the rule set the table has chosen (a setting): the next Start pins its newest installed version
+ * @property {import('./turns.js').Turns|null} turns - the turn order the host keeps (`turns.js`); null for none
  * @property {Map<string, { type: string, size: number, sha256: string, by?: string }>} files - the files at the table; the bytes are in storage
  * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete
@@ -127,7 +134,20 @@
  */
 
 /**
- * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[] }} Effect
+ * A board set aside (`boardOf`, scenes.js): the last snapshot's elements, who owns each element id seen, the seats' tokens with the
+ * incarnation each seat had, the commands after the snapshot, and the fog.
+ * @typedef {{ elements: Record<string, any>[], owners: [string, string, boolean][], tokens: Record<string, string>, seats: Record<string, number>, commands: Command[], fog: Record<string, any>[] }} SceneBoard
+ */
+
+/**
+ * A scene of a table.
+ * @typedef {{ id: string, name: string, board: SceneBoard|null, cost: number }} Scene - `board`: null for the one on the table (and for
+ *   one with nothing on it yet); `cost`: what `board` counts for, 0 without one
+ */
+
+/**
+ * @typedef {{ op: 'add'|'erase'|'transform', ids: string[], kinds: string[], moves?: boolean }} Effect - `moves`: a player's
+ *   transform that only moves, neither turning nor sizing
  */
 
 /**

@@ -2,8 +2,21 @@ import { get, writable } from 'svelte/store';
 import { inSession, sessionId } from './PortalStore.js';
 
 /**
- * The yes-or-no question the Portal's dialog shows now, or null.
- * @type {import('svelte/store').Writable<{ text: string, yes: string, no: string, also?: string, title?: string, resolve: (said: boolean | 'also') => void } | null>}
+ * A yes-or-no question. `title` asks it, `message` says what follows from a yes and `yes` is the button that does it, in red unless
+ * the answer is `undoable`. The pages outside a session ask in the same shape (src/routes/manage/Ask.svelte).
+ * @typedef {{ title: string, message: string, yes: string, undoable?: boolean }} Question
+ */
+
+/** Before a table is deleted, wherever that is done. @param {string} name @returns {Question} */
+export const deleting = (name) => ({
+	title: `Delete ${name}?`,
+	message: 'Its scenes, characters, handouts and chat are deleted for everyone. This can’t be undone.',
+	yes: 'Delete table'
+});
+
+/**
+ * The question the Portal's dialog shows now, or null.
+ * @type {import('svelte/store').Writable<Question & { resolve: (said: boolean) => void } | null>}
  */
 export const question = writable(null);
 
@@ -11,25 +24,21 @@ export const question = writable(null);
 const waiting = [];
 
 /**
- * Ask a question in the Portal's own dialog. Answers true only if the person said yes and the page is still
- * in the session the question was asked in.
- * @param {string} text what is asked, shown as text
- * @param {string} yes the label of the button that answers yes
- * @param {string} no the label of the button that answers no
- * @param {{ also?: string, title?: string }} [more] `also`, the label of a second way to say yes, between no and yes: the
- *   promise then answers 'also' for it; `title`, the dialog's title when it is not the yes label
- * @returns {Promise<boolean | 'also'>}
+ * Ask a question in the Portal's own dialog. Answers true only if the person said yes and the page is still in the session the question
+ * was asked in.
+ * @param {Question} asking
+ * @returns {Promise<boolean>}
  */
-export function ask(text, yes, no, { also, title } = {}) {
+export function ask(asking) {
 	const asked = get(sessionId);
-	return new Promise((/** @type {(said: boolean | 'also') => void} */ resolve) => {
-		const q = { text, yes, no, ...(also ? { also } : {}), ...(title ? { title } : {}), resolve };
+	return new Promise((/** @type {(said: boolean) => void} */ resolve) => {
+		const q = { ...asking, resolve };
 		if (get(question)) waiting.push(q);
 		else question.set(q);
-	}).then((said) => (said && get(inSession) && get(sessionId) === asked ? said : false));
+	}).then((said) => said && get(inSession) && get(sessionId) === asked);
 }
 
-/** Answer the open question; the next one, if any, is shown. @param {boolean | 'also'} said */
+/** Answer the open question; the next one, if any, is shown. @param {boolean} said */
 export function answer(said) {
 	const q = get(question);
 	if (!q) return;

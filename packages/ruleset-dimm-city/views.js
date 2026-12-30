@@ -7,6 +7,10 @@ export const VALUES = [
 	{ field: 'dreamCredits', label: 'Dream Credits' }
 ];
 
+/** What a press on a value sends to lower and to raise it: losing HP is damage, anything else is spent, and the host awards. */
+const LESS = (/** @type {string} */ field) => (field === 'hp' ? { action: 'dimm-city/damage', input: 'amount' } : { action: 'dimm-city/spend', input: field });
+const MORE = (/** @type {string} */ field) => ({ action: 'dimm-city/award', input: field });
+
 /** A whole-number input for each tracked value: the amounts of a spend, an award or an adjustment. */
 const AMOUNTS = VALUES.map((v) => ({ name: v.field, label: v.label, kind: 'whole' }));
 /** The amounts an award adds or an adjustment takes away: 1 or more (a spend may name 0). */
@@ -27,10 +31,12 @@ export const views = {
 	participation: {
 		/** What every seat sees of a character. */
 		basics: [{ field: 'name', label: 'Name' }],
-		values: VALUES,
+		values: VALUES.map((v) => ({ ...v, less: LESS(v.field), more: MORE(v.field) })),
 		/** The site's own page for the character, read from the copy's data. Editing stays there. */
 		link: { label: 'Open personal sheet', field: 'sheetUrl' },
 		lists: [
+			// What holds for the character now stands first, under the values
+			{ title: 'Effects', path: 'effects', label: 'text', remove: remove('effect', ['text']) },
 			{
 				title: 'Abilities',
 				path: 'cards',
@@ -42,21 +48,40 @@ export const views = {
 			},
 			// An entry the site sent has its own id; one the host added or gave has the prepared card's
 			{ title: 'Gear', path: 'gear', label: 'name', remove: remove('gear', ['gift', 'id']) },
-			{ title: 'Augs', path: 'augs', label: 'name', remove: remove('aug', ['gift', 'id']) },
-			{ title: 'Effects', path: 'effects', label: 'text', remove: remove('effect', ['text']) }
+			{ title: 'Augs', path: 'augs', label: 'name', remove: remove('aug', ['gift', 'id']) }
 		],
-		/** The forms of the sheet, each one sentence on what it does. The host's first, then the owner's; each seat sees the ones it may use. */
+		/**
+		 * The forms of the sheet, each seat sees the ones it may use. The first four add to a list and stand at it; all but the effect are written
+		 * by hand, at a table whose sheets no site sends. The host's others come next, then the owner's.
+		 */
 		forms: [
 			{
-				label: 'Damage',
-				about: 'Takes HP for a hit. It needs no note, and the host or the character\u2019s player may record it.',
-				inputs: [{ name: 'amount', label: 'HP lost', kind: 'whole', min: 1 }],
-				actions: [{ action: 'dimm-city/damage', label: 'Damage' }]
+				label: 'Add an effect',
+				list: 'effects',
+				inputs: [{ name: 'ref', label: 'Effect', kind: 'text', max: 200 }],
+				actions: [{ action: 'dimm-city/add', label: 'Add effect', fixed: { kind: 'effect' } }]
+			},
+			{
+				label: 'Add an ability',
+				list: 'cards',
+				inputs: [{ name: 'name', label: 'Ability', kind: 'text', max: 100 }, ...VALUES.map((v) => ({ name: v.field, label: `${v.label} cost`, kind: 'whole' }))],
+				actions: [{ action: 'dimm-city/write', label: 'Add ability', fixed: { kind: 'ability' }, input: Object.fromEntries(VALUES.map((v) => [v.field, `cost.${v.field}`])) }]
+			},
+			{
+				label: 'Add gear',
+				list: 'gear',
+				inputs: [{ name: 'name', label: 'Gear', kind: 'text', max: 100 }],
+				actions: [{ action: 'dimm-city/write', label: 'Add gear', fixed: { kind: 'gear' } }]
+			},
+			{
+				label: 'Add an aug',
+				list: 'augs',
+				inputs: [{ name: 'name', label: 'Aug', kind: 'text', max: 100 }],
+				actions: [{ action: 'dimm-city/write', label: 'Add aug', fixed: { kind: 'aug' } }]
 			},
 			{
 				label: 'Change values',
-				about: 'Adds to or takes away from the values, with a note the player is shown. Taking away needs the note.',
-				inputs: [...CHANGES, { name: 'note', label: 'Note', kind: 'text' }],
+				inputs: [...CHANGES, { name: 'note', label: 'Note', kind: 'text', hint: 'The player sees this.' }],
 				actions: [
 					{ action: 'dimm-city/award', label: 'Add' },
 					{ action: 'dimm-city/adjust', label: 'Take away', input: DEBIT }
@@ -64,7 +89,6 @@ export const views = {
 			},
 			{
 				label: 'Add a card',
-				about: 'Puts one of the prepared cards on the sheet as an ability or an aug. Gear is handed out from Gifts.',
 				inputs: [
 					{ name: 'kind', label: 'Add as', kind: 'choice', options: [{ value: 'ability', label: 'Ability' }, { value: 'aug', label: 'Aug' }] },
 					{
@@ -79,22 +103,15 @@ export const views = {
 				actions: [{ action: 'dimm-city/add', label: 'Add card' }]
 			},
 			{
-				label: 'Add an effect',
-				about: 'Puts an effect on the sheet, in a few words. Remove it from the Effects list.',
-				inputs: [{ name: 'ref', label: 'Effect', kind: 'text', max: 200 }],
-				actions: [{ action: 'dimm-city/add', label: 'Add effect', fixed: { kind: 'effect' } }]
-			},
-			{
 				label: 'Spend',
-				about: 'Takes from your values for something no card\u2019s action covers.',
+				about: 'For anything your cards don\u2019t cover.',
 				inputs: AMOUNTS,
 				actions: [{ action: 'dimm-city/spend', label: 'Spend' }]
 			},
 			{
-				label: 'Pay another amount',
-				about: 'Uses a card\u2019s action at a cost other than its card\u2019s, with the reason. The host sees it.',
-				inputs: [{ name: 'action', label: 'Card action', kind: 'entry', list: 'cards' }, ...AMOUNTS, { name: 'reason', label: 'Reason', kind: 'text' }],
-				actions: [{ action: 'dimm-city/adjust-spend', label: 'Pay', input: DEBIT }]
+				label: 'Use at another cost',
+				inputs: [{ name: 'action', label: 'Card action', kind: 'entry', list: 'cards' }, ...AMOUNTS, { name: 'reason', label: 'Reason', kind: 'text', hint: 'The host sees this.' }],
+				actions: [{ action: 'dimm-city/adjust-spend', label: 'Use', input: DEBIT }]
 			}
 		]
 	}

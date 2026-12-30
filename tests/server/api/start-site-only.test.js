@@ -129,6 +129,8 @@ describe('only the site starts a sitting on a table it runs', () => {
 		assert.equal((await t.call(t.operator, 'GET', '/rooms/c12')).body.managed, true);
 		assert.equal((await t.call(t.operator, 'PUT', '/rooms/own', { name: 'Own' })).status, 200);
 		assert.equal((await t.call(t.operator, 'GET', '/rooms/own')).body.managed, false);
+		// The API opened both, so both stay when their session ends
+		for (const room of ['c12', 'own']) assert.equal((await t.call(t.operator, 'GET', `/rooms/${room}`)).body.kept, true);
 		await t.close();
 	});
 });

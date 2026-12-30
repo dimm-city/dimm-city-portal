@@ -2,7 +2,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { decideItem, MAX_ITEM_IDS } from '../../../src/lib/server/items.js';
-import { startHub, createSession, joinSession, received, settle, emitAck, fenceOf } from '../fixtures.js';
+import { startHub, createSession, joinSession, received, settle, emitAck, fenceOf, said, written } from '../fixtures.js';
 import { removeTmpDirs, rejoin, tmpDir, until } from '../storeFixtures.js';
 
 after(removeTmpDirs);
@@ -231,15 +231,15 @@ describe('the feeds: private talk takes no room from anyone else', () => {
 		for (let i = 1; i <= 5; i++) host.emit('sendChat', { op: crypto.randomUUID(), text: `s${i}`, to: [annId] });
 		for (let i = 1; i <= 50; i++) host.emit('requestDiceRoll', { expression: '1d6' });
 		for (let i = 1; i <= 3; i++) host.emit('requestDiceRoll', { expression: '1d8', to: [annId] });
-		await until(() => received(ann, 'chatMessage').length === 105 && received(ann, 'diceRollResult').length === 53, 'the messages and rolls');
+		await until(() => said(ann).length === 105 && received(ann, 'diceRollResult').length === 53, 'the messages and rolls');
 		const later = await t.connect();
 		const joined = await joinSession(later, created.sessionId);
-		assert.deepEqual(joined.chat.map((m) => m.id), Array.from({ length: 100 }, (_, i) => i + 1), 'the whole public window, no gap at its start');
+		assert.deepEqual(joined.chat.map((m) => m.id), Array.from({ length: 100 }, (_, i) => i + 4), 'the whole public window, no gap at its start');
 		assert.equal(joined.diceRolls.length, 50);
 		ann.disconnect();
 		const back = (await rejoin(t, { ...annJoined, sessionId: created.sessionId })).joined;
 		assert.equal(back.chat.length, 100);
-		assert.deepEqual(back.chat.slice(-5).map((m) => m.text), ['s1', 's2', 's3', 's4', 's5']);
+		assert.deepEqual(written(back.chat).slice(-5).map((m) => m.text), ['s1', 's2', 's3', 's4', 's5']);
 		assert.equal(back.diceRolls.length, 50);
 		assert.deepEqual(back.diceRolls.slice(-3).map((r) => r.expression), ['1d8', '1d8', '1d8']);
 		await t.close();
@@ -334,14 +334,14 @@ describe('private messages and rolls', () => {
 		host.emit('sendChat', { op: crypto.randomUUID(), text: 'public one' });
 		host.emit('sendChat', { op: crypto.randomUUID(), text: 'secret to Ann', to: [annId] });
 		bo.emit('sendChat', { op: crypto.randomUUID(), text: 'public two' });
-		await until(() => received(bo, 'chatMessage').length === 2 && received(ann, 'chatMessage').length === 3, 'the messages');
+		await until(() => said(bo).length === 2 && said(ann).length === 3, 'the messages');
 		await settle();
-		assert.deepEqual(received(bo, 'chatMessage').map(([m]) => m.text), ['public one', 'public two']);
-		assert.deepEqual(received(ann, 'chatMessage').map(([m]) => m.text), ['public one', 'secret to Ann', 'public two']);
-		assert.deepEqual(received(host, 'chatMessage').map(([m]) => m.id).filter((id) => typeof id === 'number'), [1, 2], 'public ids have no gap');
+		assert.deepEqual(said(bo).map((m) => m.text), ['public one', 'public two']);
+		assert.deepEqual(said(ann).map((m) => m.text), ['public one', 'secret to Ann', 'public two']);
+		assert.deepEqual(said(host).map((m) => m.id).filter((id) => typeof id === 'number'), [3, 4], 'public ids have no gap');
 		const later = await t.connect();
 		const joined = await joinSession(later, created.sessionId);
-		assert.deepEqual(joined.chat.map((m) => m.text), ['public one', 'public two']);
+		assert.deepEqual(written(joined.chat).map((m) => m.text), ['public one', 'public two']);
 		await t.close();
 	});
 

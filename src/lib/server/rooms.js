@@ -7,10 +7,11 @@ import { cleanFogOp } from './boardCommands.js';
 import { authorize } from './callers.js';
 import { CODES } from './codes.js';
 import { itemFor } from './items.js';
-import { CONTRACT, MAX_AUTO_DAYS, MAX_FOG_OPS, RESERVE_MISSING, SETTING_NAMES } from './limits.js';
+import { CONTRACT, DAY_MS, MAX_AUTO_DAYS, MAX_FOG_OPS, RESERVE_MISSING, SETTING_NAMES } from './limits.js';
 import { freezeHeader, reserveMissing, sha256 } from './records.js';
 import { readExport } from './roomExport.js';
-import { newestPin } from './rulesets.js';
+import { newestPin, pinKey, ruleSetFor } from './rulesets.js';
+import { FIRST_SCENE, firstScenes } from './scenes.js';
 import { newPlayer, newSecret } from './seats.js';
 import { targetFor } from './targets.js';
 import { cleanName, fail, hashSecret, isPlainObject } from './values.js';
@@ -26,6 +27,7 @@ import { randomBytes } from 'crypto';
  *   adminState: ReturnType<typeof import('./admin.js').createAdmin>,
  *   roomStorage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>,
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
+ *   io: import('socket.io').Server,
  *   sessions: Map<string, SessionRecord>,
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   peekSession: (sessionId: string) => Promise<import('./loader.js').TableState|null>,
@@ -35,11 +37,11 @@ import { randomBytes } from 'crypto';
  *   defaults: { autoEndDays: number|null, autoDeleteDays: number|null, privateForGuests: boolean }
  * }} deps - `defaults`: what a table opened without its own settings is given (dispatch.js asks again a command for an id another request is opening)
  */
-export function createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults }) {
+export function createRooms({ writing, adminState, roomStorage, sockets, io, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults }) {
 	const { inOrder, store, metaOf, trackWriter, persistSnapshot, writers } = writing;
 	const { admin, apiIds, opening, saveAdmin } = adminState;
 	const { storage, fileBytes, keepsRecords } = roomStorage;
-	const { destroySession } = sockets;
+	const { destroySession, hasBoundSockets } = sockets;
 	const { autoEndDays, autoDeleteDays, privateForGuests } = defaults;
 
 	/** Store a change to the table's own settings, then say so. Resolves false when it could not be stored. @param {SessionRecord} session @param {Record<string, any>} [change] - none: the whole table */
@@ -104,6 +106,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			epoch: randomBytes(12).toString('base64url'),
 			name: settings.name ?? p.room,
 			scene: 0,
+			scenes: firstScenes(),
+			sceneId: FIRST_SCENE,
 			host,
 			players: new Map([[host.id, host]]),
 			diceRolls: [],
@@ -116,6 +120,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			records: new Map(),
 			ruleset: null,
 			ruleSetName: settings.ruleSetName ?? null,
+			turns: null,
 			files: new Map(),
 			closed: null,
 			commands: [],
@@ -188,8 +193,13 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		const given = roomSettings({ name, settings });
 		if ('error' in given) return fail(given.status ?? 400, given.error);
 		const { doc } = read;
-		const fog = doc.fog.map(cleanFogOp);
-		if (fog.length > MAX_FOG_OPS || fog.includes(null)) return fail(400, 'That is not a room export: its fog.');
+		/** @type {{ fog: Record<string, any>[] }[]} */
+		const fogged = [doc, ...doc.scenes.flatMap((/** @type {import('./types.js').Scene} */ s) => s.board ?? [])];
+		for (const board of fogged) {
+			const fog = board.fog.map(cleanFogOp).filter((op) => op !== null);
+			if (fog.length !== board.fog.length || fog.length > MAX_FOG_OPS) return fail(400, 'That is not a room export: its fog.');
+			board.fog = fog;
+		}
 		const paused = doc.state === 'paused';
 		// A paused room is imported only with room in its record for every reduction it still needs (an ended one is never resumed).
 		if (paused && reserveMissing({ count: doc.record.lines.length, lines: doc.record.lines }, { targets: doc.targets, seats: doc.seats.length - 1, items: doc.items })) return fail(409, RESERVE_MISSING, { code: CODES.reserveMissing });
@@ -209,6 +219,8 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			activeAt: Date.now(),
 			// The board is the export's: it carries no scene number, so its seats are asked for a token at the next Load scene
 			scene: 0,
+			scenes: doc.scenes,
+			sceneId: doc.sceneId,
 			targets: doc.targets,
 			gifts: doc.gifts,
 			epochs: doc.epochs,
@@ -222,7 +234,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			items: doc.items,
 			itemsGone: doc.itemsGone,
 			itemOps: [],
-			fog,
+			fog: doc.fog,
 			seq: doc.seq,
 			records: paused ? [[doc.sitting, { state: 'paused', count: doc.record.lines.length, generations: doc.record.generations, header: null, seats: doc.seats, ...(doc.record.reductionsOnly ? { reductionsOnly: true } : {}) }]] : [],
 			ruleset: doc.ruleset,
@@ -259,20 +271,34 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		});
 	}
 
-	/** Change a table's name or settings. @param {SessionRecord} session @param {Record<string, any>} p */
-	async function updateRoom(session, p) {
+	/**
+	 * Change a table's name or settings. The host changes the name and the rule set of a table opened in the browser; every other
+	 * setting, and an API table's, is the operator's or the site's.
+	 * @param {SessionRecord} session @param {Caller} caller @param {Record<string, any>} p
+	 */
+	async function updateRoom(session, caller, p) {
 		if (session.closed) return fail(409, 'That table is closed.', { code: CODES.roomClosed });
+		if (caller.kind === 'seat' && (session.api || Object.keys(p.settings ?? {}).some((k) => k !== 'ruleset'))) return fail(403, 'Only the name and the rule set of a table opened in the browser are its host\u2019s to change.');
 		const settings = roomSettings(p);
 		if ('error' in settings) return fail(settings.status ?? 400, settings.error);
-		if (!(await commitMeta(session, settings))) return fail(503, 'That change could not be saved. Try again.');
-		const { name, ...kept } = settings;
-		if (name !== undefined) session.name = name;
-		Object.assign(session, kept);
+		const { name, ruleSetName, ...kept } = settings;
+		/** @type {Partial<SessionRecord>} */
+		const change = { ...kept, ...(name === undefined ? {} : { name }) };
+		// A browser's table has the one sitting: it plays by the rule set at once. Its characters are made for the one it has.
+		if (session.api) Object.assign(change, ruleSetName === undefined ? {} : { ruleSetName });
+		else if (ruleSetName !== undefined && ruleSetName !== (session.ruleset?.name ?? null)) {
+			if ([...session.targets.values()].some((t) => t.state === 'present')) return fail(409, 'The characters at this table are made for its rule set. Remove them first.', { field: 'ruleset' });
+			change.ruleset = ruleSetName === null ? null : newestPin(ruleSets, ruleSetName);
+		}
+		if (!(await commitMeta(session, change))) return fail(503, 'That change could not be saved. Try again.');
+		Object.assign(session, change);
+		if (change.ruleset !== undefined) for (const q of session.players.values()) q.diceState = '';
+		io.to(session.sessionId).emit('tableChanged', { sessionId: session.sessionId, name: session.name, ruleset: ruleSetFor(session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined, !!session.api) });
 		if (session.api && admin.rooms.has(session.sessionId)) {
 			admin.rooms.set(session.sessionId, { owner: session.owner, name: session.name });
 			await saveAdmin().catch((e) => console.error('Portal could not save its tables', e));
 		}
-		return roomView(session, { kind: 'operator' });
+		return roomView(session, caller);
 	}
 
 	/** What a delete answers, the first time and on a repeat. @param {string} id */
@@ -306,6 +332,10 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		);
 	}
 
+	/** When a stored table is deleted if nobody plays at it (the sweep of PortalServer.js), or null. @param {SessionRecord} session */
+	const deletesAt = (session) =>
+		storage && session.autoDeleteDays ? new Date((hasBoundSockets(session) ? Date.now() : session.activeAt) + session.autoDeleteDays * DAY_MS).toISOString() : null;
+
 	/**
 	 * The table as one caller may see it: staff (a site or an operator, who are no seat) see what the host does and the participations that have left, a seat what its audiences allow. `compact` leaves out what
 	 * grows with a sitting and no access decision needs: the items, and each participation's sheet and basics.
@@ -324,11 +354,20 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 			state: stateOf(session),
 			// Whether a site runs this table: its sittings are started by that site alone (the screens offer no Start).
 			managed: session.owner !== null,
+			// Whether the table stays when its session ends: one opened in the browser goes with it.
+			kept: !!session.api,
+			// Whether this Portal stores its tables: with no storage one goes when the Portal stops.
+			stored: !!storage,
+			// For the list of a seat's tables: when anything of this one was last stored, the last seat leaving included. Whoever is there now is in `seats`.
+			...(caller.kind === 'seat' ? { active: new Date(session.activeAt).toISOString() } : {}),
+			deletes: deletesAt(session),
 			ruleset: session.ruleset,
 			sitting: session.sittingId || null,
 			generation: session.generationId || null,
-			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.ruleSetName },
-			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(staff ? { incarnation: p.incarnation } : {}) })),
+			settings: { invites: session.invites, privateForGuests: session.privateForGuests, autoEndDays: session.autoEndDays, autoDeleteDays: session.autoDeleteDays, ruleset: session.api ? session.ruleSetName : (session.ruleset?.name ?? null) },
+			// Its host has locked it: nobody new joins by its link.
+			...(session.locked ? { locked: true } : {}),
+			seats: [...session.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.host, connected: p.connections > 0, ...(p.host ? {} : { colour: p.colour }), ...(staff ? { incarnation: p.incarnation } : {}) })),
 			...(compact ? {} : { items: [...session.items.values()].map((item) => itemFor(seat, item)).filter((item) => item !== null) }),
 			...(compact && staff ? { retiredSeats: retiredSeats(session), hostRemovedSeats: hostRemovedSeats(session) } : {}),
 			...(compact || !staff ? {} : { gifts: session.gifts ?? [] }),
@@ -351,7 +390,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		});
 
 	/**
-	 * The seats the host removed (the Players dialog's Remove) in this sitting, from its record's `seat.delete` lines whose actor is
+	 * The seats the host removed (the Players panel's Remove) in this sitting, from its record's `seat.delete` lines whose actor is
 	 * the host, not a site or the operator: for each id, the last incarnation the host removed. A seat that may delete a seat is the
 	 * host's (`callers.js`), and a person is one only as a table's host, as `decideSeat` takes a Remove to be the host's. The lines are
 	 * the record's, so this holds through a restart, a Pause and a Resume. @param {SessionRecord} session
@@ -370,6 +409,15 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 	/** A participation without its sheet and basics. @param {Record<string, any>} target */
 	const lean = ({ sheet: _sheet, basics: _basics, ...rest }) => rest;
 
+	/**
+	 * What the operator's list says of a table: where it stands, who has a seat and is there, and when it was last used.
+	 * @param {import('./loader.js').TableState} table
+	 */
+	const standing = (table) => {
+		const seats = [...table.players.values()].map(({ name, host, connections }) => ({ name, host, connected: !!connections }));
+		return { state: stateOf(table), seats, active: new Date(seats.some((s) => s.connected) ? Date.now() : table.activeAt).toISOString() };
+	};
+
 	/** @param {Caller} caller */
 	async function roomsList(caller) {
 		const denied = authorize(caller, 'rooms.list');
@@ -381,16 +429,17 @@ export function createRooms({ writing, adminState, roomStorage, sockets, session
 		const rooms = [];
 		for (const [room, r] of listed) {
 			const session = await peekSession(room).catch(() => null);
-			rooms.push({ room, name: r.name, ...(session ? { state: stateOf(session) } : {}), ...(caller.kind === 'operator' ? { owner: r.owner } : {}) });
+			if (caller.kind === 'operator') rooms.push({ room, name: r.name, ...(session ? standing(session) : {}), owner: r.owner });
+			else rooms.push({ room, name: r.name, ...(session ? { state: stateOf(session) } : {}) });
 		}
 		if (caller.kind !== 'operator') return { ok: true, rooms };
 		// The operator sees every table: the ones a browser opened too, with no owner. One in memory is read there; a stored one from its
 		// metadata alone, so the list loads no table (a loaded table is held, and the sweep would keep it).
 		const live = [...sessions.values()].filter((s) => !s.api);
-		for (const s of live) rooms.push({ room: s.sessionId, name: s.name, state: stateOf(s), owner: null });
+		for (const s of live) rooms.push({ room: s.sessionId, name: s.name, ...standing(s), owner: null });
 		const inMemory = new Set(live.map((s) => s.sessionId));
 		for (const m of (await storage?.browserTables?.()) ?? []) {
-			if (!inMemory.has(m.id)) rooms.push({ room: m.id, name: m.name, state: stateOf(/** @type {any} */ (m)), owner: null });
+			if (!inMemory.has(m.id)) rooms.push({ room: m.id, name: m.name, ...standing(/** @type {any} */ (m)), owner: null });
 		}
 		return { ok: true, rooms };
 	}

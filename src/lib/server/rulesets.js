@@ -9,6 +9,9 @@
  *     give?: ({ data, gift, entryId }) => ({ data }) | ({ error, status? }),
  *     views?: { participation: { ... } } }
  *
+ * `who` may take an action; `browser`, when it is there, who may at a table opened in the browser, whose sheets its own people
+ * write (no site sends them): an action only for those has an empty `who`.
+ *
  * An action that declares `gifts: true` is also given the sitting's prepared `gifts`, and `op` (the operation's id) always. It may answer
  * `{ result, data }`: `data` is then the participation's sheet data after the action (the Portal checks only its size), the same
  * as a Give leaves it. An action without `data` leaves the sheet as it is.
@@ -46,7 +49,7 @@ export const titleOf = (set) => set.title ?? set.name;
 /** `name@version`, the key a pin is looked up by. @param {{ name: string, version: string }} pin */
 export const pinKey = ({ name, version }) => `${name}@${version}`;
 
-/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
+/** @typedef {{ name: string, version: string, title?: string, dice?: Record<string, (...args: any[]) => any>, views?: Record<string, any>, give?: (args: { data: unknown, gift: { id: string, name: string, data: unknown }, entryId: string }) => Record<string, any>, actions: Record<string, { who: string[], browser?: string[], gifts?: boolean, roll?: (input: any) => string[], act: (args: Record<string, any>) => Record<string, any> }> }} RuleSet */
 
 /** The installed rule sets by `name@version`; throws for a module that is not one. @param {unknown} list @returns {Map<string, RuleSet>} */
 export function installRuleSets(list) {
@@ -61,7 +64,8 @@ export function installRuleSets(list) {
 		const actions = set.actions;
 		if (!actions || typeof actions !== 'object') throw bad(`${pinKey(set)} needs actions`);
 		for (const [name, a] of Object.entries(actions)) {
-			if (!a || typeof a.act !== 'function' || !Array.isArray(a.who) || a.who.length < 1 || a.who.some((/** @type {string} */ w) => !WHO.includes(w)) || (a.roll !== undefined && typeof a.roll !== 'function')) {
+			const roles = (/** @type {unknown} */ who, least = 1) => Array.isArray(who) && who.length >= least && who.every((w) => WHO.includes(w));
+			if (!a || typeof a.act !== 'function' || !roles(a.who, a.browser ? 0 : 1) || (a.browser !== undefined && !roles(a.browser)) || (a.roll !== undefined && typeof a.roll !== 'function')) {
 				throw bad(`${pinKey(set)}: action ${name} needs who (owner and/or host) and act`);
 			}
 		}
@@ -109,6 +113,10 @@ const isObject = (v, need, may = []) =>
 const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map((x) => x[key])).size === v.length;
 /** A picture: `field` is where the item's or entry's data holds the file's id, `alt` where it holds the picture's description. */
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
+/** What a press on a value sends to lower or to raise it: an action, and the input path the amount goes to. @param {any} s */
+const stepOk = (s) => s === undefined || (isObject(s, ['action', 'input']) && word(s.action) && word(s.input));
+/** A tracked value, and what lowers and raises it. */
+const valueOk = (/** @type {any} */ v) => isObject(v, ['field', 'label'], ['less', 'more']) && word(v.field) && word(v.label) && stepOk(v.less) && stepOk(v.more);
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
 /** A whole number a form's input may be bounded by. @param {unknown} n */
 const bound = (n) => n === undefined || Number.isSafeInteger(n);
@@ -118,11 +126,17 @@ const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && wo
 const matchOk = (/** @type {any} */ m) =>
 	isObject(m, ['input', 'when']) && word(m.input) && plainObject(m.when) && Object.values(m.when).every((w) => isObject(w, ['has', 'none']) && word(w.has) && word(w.none));
 /**
- * An input of a form (docs/rulesets.md, "Forms"): a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
+ * An input of a form (docs/rulesets.md, "Forms"), with a sentence under it when it has a `hint`: a whole number (`min`, `max`), a line of text (`max`), a choice from a fixed list
  * (`options`) or from the sitting's prepared gifts (`from: 'gifts'`, narrowed by `match`), or one of the character's own card actions (`entry`, `list`).
  * @param {any} i
  */
-const inputOk = (i) =>
+const inputOk = (i) => {
+	if (!plainObject(i)) return false;
+	const { hint, ...asked } = i;
+	return (hint === undefined || word(hint)) && askedOk(asked);
+};
+/** @param {any} i - an input without its `hint` */
+const askedOk = (i) =>
 	isObject(i, ['name', 'label', 'kind'], ['min', 'max', 'options', 'from', 'list', 'match']) &&
 	word(i.name) &&
 	word(i.label) &&
@@ -143,10 +157,11 @@ const matchedOk = (i, inputs) => {
 	const by = inputs.find((o) => o.name === i.match.input && o.options);
 	return !!by && by.options.length === Object.keys(i.match.when).length && by.options.every((/** @type {any} */ o) => Object.hasOwn(i.match.when, o.value));
 };
-/** A form: its name, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
+/** A form: its name, the list it adds to and stands at, one sentence on what it does, its inputs (at most one `entry`) and the actions it sends. @param {any} f */
 const formOk = (f) =>
-	isObject(f, ['label', 'actions'], ['about', 'inputs']) &&
+	isObject(f, ['label', 'actions'], ['about', 'inputs', 'list']) &&
 	word(f.label) &&
+	(f.list === undefined || word(f.list)) &&
 	(f.about === undefined || word(f.about)) &&
 	(f.inputs === undefined || (listOf(f.inputs, inputOk, 'name') && f.inputs.filter((/** @type {any} */ i) => i.kind === 'entry').length <= 1 && f.inputs.every((/** @type {any} */ i) => matchedOk(i, f.inputs)))) &&
 	Array.isArray(f.actions) &&
@@ -177,10 +192,12 @@ const itemsOk = (items) => !!items && typeof items === 'object' && !Array.isArra
 const participationOk = (p) =>
 	isObject(p, [], ['basics', 'values', 'link', 'lists', 'forms']) &&
 	(p.basics === undefined || listOf(p.basics, fieldOk, 'field')) &&
-	(p.values === undefined || listOf(p.values, fieldOk, 'field')) &&
+	(p.values === undefined || listOf(p.values, valueOk, 'field')) &&
 	(p.link === undefined || fieldOk(p.link)) &&
 	(p.lists === undefined || listOf(p.lists, listOk, 'path')) &&
 	(p.forms === undefined || listOf(p.forms, formOk, 'label')) &&
+	// A form at a list names one of the view's
+	(p.forms ?? []).every((/** @type {any} */ f) => f.list === undefined || (p.lists ?? []).some((/** @type {any} */ l) => l.path === f.list)) &&
 	// An `entry` input names a list of the view that has actions
 	(p.forms ?? []).every((/** @type {any} */ f) => (f.inputs ?? []).every((/** @type {any} */ i) => i.kind !== 'entry' || (p.lists ?? []).some((/** @type {any} */ l) => l.path === i.list && l.actions)));
 
@@ -194,9 +211,12 @@ export function newestPin(sets, name) {
 	return found ? { name: found.name, version: found.version } : null;
 }
 
-/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set */
-export const ruleSetFor = (set) =>
-	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, a.who])) } : null;
+/** Who may take an action at a table: `api`, one opened over the API, or one opened in the browser. @param {{ who: string[], browser?: string[] }} action @param {boolean} api */
+export const whoMay = (action, api) => (api ? action.who : (action.browser ?? action.who));
+
+/** What a seat is sent of its table's rule set: the pin, the views to draw and who may take each action. @param {RuleSet|undefined} set @param {boolean} api */
+export const ruleSetFor = (set, api) =>
+	set ? { name: set.name, title: titleOf(set), version: set.version, views: set.views ?? {}, who: Object.fromEntries(Object.entries(set.actions).map(([name, a]) => [name, whoMay(a, api)])) } : null;
 
 /** A result is the participation's values, every one and no other, each a finite number. @param {unknown} result @param {Record<string, number>} values */
 const resultOk = (result, values) => valuesOk(result, new Set(Object.keys(values))) && Object.keys(/** @type {object} */ (result)).length === Object.keys(values).length;

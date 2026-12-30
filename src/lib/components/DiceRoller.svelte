@@ -1,146 +1,141 @@
 <script>
-	import { createEventDispatcher, onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
-	const dispatcher = createEventDispatcher();
+	import { DICE_SIZES, diceThemeOf } from './diceLooks.js';
+	import { diePictures } from './diePictures.js';
+	import { thrown } from './rolls.js';
 
 	// The dice box finds its element by selector, so the id is unique to this page.
 	const containerId = 'dice-container-' + Math.random().toString(36).slice(2);
 	/** @type {HTMLElement} */
 	let container;
-	let rolling = $state(false);
-	/**
-	 * @typedef {Object} Props
-	 * @property {string} [diceSize]
-	 * @property {boolean} [shown] false away from a table: the layer is hidden and its dice cleared
-	 */
+	/** How long the dice stay on the board once they have stopped: long enough to read them beside the result. */
+	const RESTING_MS = 4000;
+	/** The dice are on the board: rolling, or at rest until they are read. */
+	let onBoard = $state(false);
+	/** Ends the wait for the dice that are rolling now. @type {(() => void) | null} */
+	let land = null;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let resting;
+	/** @type {{ shown?: boolean }} - false away from a table: the layer is hidden and its dice cleared */
+	let { shown = true } = $props();
 
-	/** @type {Props} */
-	let { diceSize = 'medium', shown = true } = $props();
-
-	// $: diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-	// $: scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-
-	/**
-	 * @type {DiceBox}
-	 */
+	/** @type {DiceBox} */
 	let diceBox;
+	/** Settled once the box can roll. @type {Promise<void>} */
+	let ready;
 
-	let defaultDiceConfig = {
-		assetPath: '/dice/', // Replaced with the `assetsBase` version when the dice box is created.
-		sounds: false,
-		volume: 100,
-		sound_dieMaterial: 'plastic',
-		theme_customColorset: {
-			name: 'pink',
-			foreground: 'white',
-			background: '#ef1ebf',
-			texture: 'glass',
-			description: 'Default pink dice',
-			material: 'glass',
-			scale: 0
-		},
-		theme_colorset: 'pink',
-		baseScale: 110,
-		strength: 1,
-		onRollComplete: (/** @type {any} */ result) => {
-			//rolling = false;
-			dispatcher('rollCompleted', result);
-		}
-	};
+	onMount(() => {
+		diceBox = new DiceBox('#' + containerId, {
+			assetPath: assetUrl('/dice/'),
+			theme_customColorset: { ...diceThemeOf(null) }
+		});
+		ready = diceBox.initialize();
+		// A failure is told to the roll that waits for it
+		ready.catch(() => {});
+	});
 
-	function initDiceBox() {
-		if (diceBox) return;
-		let diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-		defaultDiceConfig.baseScale = scale;
-		defaultDiceConfig.assetPath = assetUrl('/dice/');
-		console.log('Initializing dice box...', defaultDiceConfig);
-		diceBox = new DiceBox('#' + containerId, defaultDiceConfig);
-		diceBox.initialize();
-		//}
+	/** The shapes of the dice, by size: the box makes each once. @type {Record<number, object>} */
+	const shapes = {};
+
+	/** The box's materials. Its own metal mirrors a room it has not got, and comes out near black: the brushed picture on it makes it metal. */
+	const MATERIALS = /** @type {Record<string, string>} */ ({ glass: 'glass', metal: 'glass', plastic: 'none' });
+
+	/** The box's colours for a theme. @param {any} theme */
+	async function colourSet(theme) {
+		const { size, ...look } = diceThemeOf(theme);
+		const set = await diceBox.DiceColors.makeColorSet({ ...look, name: Object.values(look).join(' ') });
+		// The box keeps one texture for all looks that use it, and the material on that: each look has its own here
+		return { ...set, texture: { ...set.texture, material: MATERIALS[look.material] } };
 	}
-	// This function will be called from the main component to roll the dice
+	/** The next dice are drawn as this theme says. @param {any} theme */
+	async function dress(theme) {
+		diceBox.DiceFactory.applyColorSet(await colourSet(theme));
+		const { size } = diceThemeOf(theme);
+		const scale = window.innerWidth > 500 ? DICE_SIZES[size].wide : DICE_SIZES[size].narrow;
+		diceBox.DiceFactory.baseScale = scale;
+		diceBox.DiceFactory.geometries = shapes[scale] ??= {};
+	}
+
+	/** @type {ReturnType<typeof diePictures> | undefined} */
+	let pictures;
+	/** The address of a picture of one of the dice in a theme. @param {string} type - `d4` to `d100` @param {any} theme */
+	export async function picture(type, theme) {
+		await ready;
+		return (pictures ??= diePictures(diceBox, colourSet)).of(type, theme);
+	}
+	onDestroy(() => pictures?.close());
+
 	/**
-	 * @param {any} result
-	 * @param {{ name: string; }} diceTheme
-	 * @param {any} diceId
+	 * Roll the dice of a result and resolve once they have stopped, or a press skips them.
+	 * @param {string} result - as the hub gives it
+	 * @param {any} [theme] - the roller's, as it was sent; missing: the Portal's own dice
 	 */
-	export async function roll(result, diceTheme, diceId) {
-		rolling = true;
-		initDiceBox();
-
-		if (!diceTheme) diceTheme = defaultDiceConfig.theme_customColorset;
-
-		let diceSizeModifier =
-			diceSize === 'x-large' ? 130 : diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-		// eslint-disable-next-line no-unused-vars
-		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-		// Roll the dice associated with the specific player's result
-		console.log('Rolling', result, diceTheme, diceId);
-
-		// Update the theme
-		diceTheme.name += new Date().getTime().toString();
-		//FIXME: figure out scaling dice properly
-		//diceTheme.scale = scale;
-		diceBox.theme_customColorset = diceTheme;
-		//diceBox.DiceFactory.updateConfig({baseScale: scale, scale: true});
+	export async function roll(result, theme) {
+		await ready;
+		await dress(theme);
 		// The box sized itself when it was made, and the portal may have changed size since.
 		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
-		await diceBox.loadTheme(diceTheme);
-		await diceBox.resizeWorld();
-		// Roll the dice
-		const output = await diceBox.roll(result);
-		rolling = false;
-		return output;
+		// The box takes the dice of a roll still going off the board for these: its result waits no longer
+		land?.();
+		clearTimeout(resting);
+		onBoard = true;
+		/** @type {() => void} */
+		let mine = () => {};
+		const landed = new Promise((/** @type {(v?: any) => void} */ resolve) => (land = mine = resolve));
+		try {
+			await Promise.race([diceBox.roll(thrown(result)), landed]);
+		} finally {
+			if (land === mine) {
+				land = null;
+				resting = setTimeout(() => (onBoard = false), RESTING_MS);
+			}
+		}
+	}
+
+	/** Take the dice off the board: a roll still going is over, and its result can be told. */
+	function skip() {
+		if (!onBoard) return;
+		clearTimeout(resting);
+		onBoard = false;
+		land?.();
 	}
 
 	export function clear() {
-		if (diceBox) diceBox.clearDice();
+		skip();
+		diceBox?.clearDice();
 	}
-	onMount(() => {
-		initDiceBox();
-	});
 	$effect(() => {
 		if (!shown) clear();
 	});
 </script>
 
-<div id={containerId} class="dice-container" class:rolling class:away={!shown} bind:this={container}></div>
+<!-- A press anywhere, or Escape, skips the dice. The press does its own work too: the dice take none -->
+<svelte:window onpointerdowncapture={skip} onkeydowncapture={(event) => event.key === 'Escape' && skip()} />
+
+<div id={containerId} class="dice-container" class:on-board={onBoard && shown} bind:this={container}></div>
 
 <style>
+	/* Over the board (Portal.svelte places it) while there are dice on it. Hidden otherwise, not removed: the box measures it when a
+	   roll starts. */
 	.dice-container {
 		inset: 0;
 		position: absolute;
-		z-index: -10;
-		opacity: 0.2;
-		filter: blur(3px);
-		transform: scale(0.8) translate3d(12px, -50px, 3em);
-		transition: all 750ms cubic-bezier(0.455, 0.03, 0.515, 0.955);
-		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
-		transition-delay: 400ms;
 		overflow: hidden;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity var(--dc-dur-enter) ease-out,
+			visibility 0s var(--dc-dur-enter);
+		/* Over the tool options too: a die that lands there is read */
+		z-index: 2;
 		/* The dice are only drawn: a stroke started while they roll belongs to the canvas under them. */
 		pointer-events: none;
 	}
-	.dice-container.rolling {
-		z-index: unset;
+	.dice-container.on-board {
 		opacity: 1;
-		filter: blur(0px);
-		transform: scale(1);
-		transition-delay: 0ms;
-		transition: all var(--dc-dur-enter) cubic-bezier(0.6, 0.04, 0.98, 0.335);
-		transition-timing-function: linear;
-	}
-	/* Away from a table the layer is not left over the form; hidden, not removed, as below */
-	.dice-container.away {
-		visibility: hidden;
-	}
-	/* In forced colours decorative layers behind text go, so text sits on Canvas with no backplates: the faded dice between rolls are ambient; a roll still shows. Hidden, not removed:
-	   the box measures its container when a roll starts. */
-	@media (forced-colors: active) {
-		.dice-container:not(.rolling) {
-			visibility: hidden;
-		}
+		visibility: visible;
+		transition-delay: 0s;
 	}
 </style>

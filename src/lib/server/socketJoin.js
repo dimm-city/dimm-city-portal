@@ -9,7 +9,8 @@ import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { LIST_FULL, MAX_PLAYERS } from './limits.js';
 import { newestPin } from './rulesets.js';
-import { newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
+import { FIRST_SCENE, firstScenes } from './scenes.js';
+import { freeColour, newOpaqueId, newPlayer, newSecret, seatOf } from './seats.js';
 import { cleanName } from './values.js';
 import { randomBytes } from 'crypto';
 
@@ -25,7 +26,7 @@ const LOCKED = 'This table is locked. Ask the host to let you in.';
 const doorShut = (session, user) => (user && session.removed.some((r) => r.userId === user.id) ? REMOVED : session.locked ? LOCKED : null);
 
 /** A name someone at the table already has, told at the name field. */
-const NAME_TAKEN = 'Someone at this table already has that name. Choose another.';
+const NAME_TAKEN = 'Someone at this table already has that name. Choose another, or ask the host for a new link if it is your seat.';
 
 /**
  * Whether a seat at the table has `name`, case and surrounding spaces aside. @param {SessionRecord} session @param {string} name
@@ -61,7 +62,7 @@ const nameTaken = (session, name) => {
 export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSets, writing, storage, sockets, accountsOf, listFull, joinPayload, whenLoaded }) {
 	const { sessions } = tables;
 	const { inOrder, store, metaOf, trackWriter, writers } = writing;
-	const { bind, unbind, broadcastPlayers } = sockets;
+	const { bind, unbind, broadcastPlayers, note } = sockets;
 	// Rate-limit buckets per client address, for `createSession` and `joinSession`.
 	/** @type {Map<string, Bucket>} */
 	const createBuckets = new Map();
@@ -74,7 +75,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			if (socket.data.sessionId) return sendError('Already at a table.');
 			const user = users.get(socket);
 			if (user ? !user.canCreate : policy.guestsCanCreate === false) return sendError('You are not allowed to create a table.');
-			if (policy.whoMayOpen === 'sites') return sendError('Tables here are created by sites and the operator.');
+			if (policy.whoMayOpen === 'sites') return sendError('You can’t create a table here. To join one, open its invite link.');
 			if (policy.whoMayOpen === 'people' && !user?.person) return sendError('Sign in to create a table here.');
 			if (user?.person && listFull(user.id)) return sendError(LIST_FULL);
 			if (sessions.size >= rules.sessions || (rules.sessions !== Infinity && tables.openedBy(address()) >= rules.sessions * rules.addressShare)) {
@@ -113,6 +114,8 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				epoch: randomBytes(12).toString('base64url'),
 				name: sessionName,
 				scene: 0,
+				scenes: firstScenes(),
+				sceneId: FIRST_SCENE,
 				host,
 				players: new Map([[host.id, host]]),
 				diceRolls: [],
@@ -125,6 +128,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				records: new Map(),
 				ruleset,
 				ruleSetName: null,
+				turns: null,
 				files: new Map(),
 				closed: null,
 				commands: [],
@@ -163,14 +167,16 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			);
 		});
 
-		// The name of the table an invite link names, before joining: nothing else about it. Counted as a join is.
+		// What the form of an invite link says of its table before joining: its name, whether it is paused or locked, and whether whoever asks
+		// (a user of the site, a signed-in person) has a seat there. Counted as a join is.
 		on('tableName', (data, ack) => {
 			const wait = addressWait(joinBuckets, rules.joinSession, address());
 			if (wait) return reply(ack, refusal(wait));
 			const sessionId = typeof data?.sessionId === 'string' ? data.sessionId : '';
 			whenLoaded(socket, sessionId, (session) => {
-				if (!session || session.api) return reply(ack, { ok: false, error: ended.has(sessionId) ? 'That table has ended.' : 'No table has that ID.' });
-				reply(ack, { ok: true, name: session.name });
+				if (!session || session.api) return reply(ack, { ok: false, error: ended.has(sessionId) ? 'That table was deleted.' : 'No table has that ID.' });
+				const user = users.get(socket);
+				reply(ack, { ok: true, name: session.name, paused: session.paused, locked: session.locked, seated: !!user && !!seatOf(session, user.id) });
 			});
 		});
 
@@ -182,7 +188,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 			whenLoaded(socket, sessionId, (session) => {
 				if (socket.data.sessionId) return sendError('Already at a table.');
 				// The seats of a table the API opened are the site's to make.
-				if (!session || session.api) return sendError(ended.has(sessionId) ? 'That table has ended.' : 'No table has that ID.');
+				if (!session || session.api) return sendError(ended.has(sessionId) ? 'That table was deleted.' : 'No table has that ID.');
 				const user = users.get(socket);
 				const seat = user ? seatOf(session, user.id) : undefined;
 				const shut = seat ? null : doorShut(session, user);
@@ -209,7 +215,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				const secret = newSecret();
 				const player = newPlayer(playerName, false, user?.id ?? null, secret);
 				inOrder(session, () => {
-					if (session.sittingEnded) return sendError('That table has ended.');
+					if (session.sittingEnded) return sendError('That table was deleted.');
 					// The user's other tab may have been given a seat meanwhile: it is theirs too.
 					const given = user ? seatOf(session, user.id) : undefined;
 					if (given) return socket.connected && !socket.data.sessionId ? announce(given, undefined) : undefined;
@@ -220,11 +226,14 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 					for (const p of session.players.values()) if (!p.host) others += 1;
 					if (others >= MAX_PLAYERS) return sendError('This table is full.');
 					if (!user && nameTaken(session, playerName)) return sendError(NAME_TAKEN, { field: 'name' });
+					player.colour = freeColour(session);
+					const line = note(session, player, 'joined the table.');
 					return store(
 						session,
-						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player] }), false),
+						() => storage?.saveMeta(session.sessionId, metaOf(session, { players: [...session.players.values(), player], ...line.change }), false),
 						() => {
 							session.players.set(player.id, player);
+							line.tell();
 							if (socket.connected && !socket.data.sessionId) announce(player, secret);
 						},
 						() => sendError('You could not be seated. Try again in a moment.')

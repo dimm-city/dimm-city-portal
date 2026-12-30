@@ -1,234 +1,193 @@
 <script>
-	// The operator's page: every table, the sites that may open tables, and the commands that make or remove them.
+	// Every table of the Portal, for its operator, and the two ways to put one there.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { Button, Card, Field } from '@dimm-city/ui';
-	import { click } from '../../lib/components/attach.js';
-	import Ask from '../manage/Ask.svelte';
-	import CopyField from '../manage/CopyField.svelte';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Dialog, Notice, Panel, Table } from '@dimm-city/ui/game';
+	import { attach, click } from '../../lib/components/attach.js';
+	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
+	import OperatorOnly from '../manage/OperatorOnly.svelte';
 	import Shell from '../manage/Shell.svelte';
-	import SignIn from '../manage/SignIn.svelte';
-	import { call } from '../manage/api.js';
+	import { call, freeId, reach, toWrong } from '../manage/api.js';
+	import { lastUsed, names, NOBODY, STATE_WORDS } from '../manage/words.js';
 
-	/** `null` while it is not known whether the operator is signed in. @type {boolean|null} */
-	let signedIn = $state(null);
-	/** @type {{ room: string, name: string, state?: string, owner: string|null }[]} */
+	/** Who may create a table on the front page (`whoMayOpen`). @type {Record<string, string>} */
+	const WHO_MAY = { anyone: 'Anyone can create a table on the front page.', people: 'People who are signed in can create a table on the front page.', sites: 'Only you and your sites can create tables.' };
+	const PAGE = 20;
+
+	/** `null` while it is not known. @type {boolean|null} */
+	let operator = $state(null);
+	/** The last used first; one that could not be read has its name alone. @type {{ room: string, name: string, state?: string, seats?: { name: string, host: boolean, connected: boolean }[], active?: string, owner: string|null }[]} */
 	let tables = $state([]);
-	/** @type {{ site: string, name: string, revoked: boolean, createdAt: string }[]} */
+	/** @type {{ site: string, name: string }[]} */
 	let sites = $state([]);
 	/** @type {Record<string, any>|null} */
 	let portal = $state(null);
-	let error = $state('');
-	let notice = $state('');
-	/** @type {Ask} */
-	let ask;
-
-	let tableId = $state('');
-	let tableIdError = $state('');
-	let tableName = $state('');
-	let importId = $state('');
-	/** @type {FileList|null} */
-	let importFiles = $state(null);
-	let siteName = $state('');
-	/** The key just issued: shown once. @type {{ name: string, key: string }|null} */
-	let issued = $state(null);
-	/** The form being sent, '' for none: a second press does not send it again. */
-	let sending = $state('');
-
-	async function load() {
-		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
-		if (rooms.status === 401) {
-			signedIn = false;
-			return;
-		}
-		portal = about;
-		sites = siteList.sites ?? [];
-		tables = rooms.rooms ?? [];
-	}
-
-	onMount(async () => {
-		const answer = await call('GET', '/session');
-		signedIn = answer.ok && answer.role === 'operator';
-		if (signedIn) await load();
+	let sought = $state('');
+	let shown = $state(PAGE);
+	const found = $derived.by(() => {
+		const words = sought.trim().toLowerCase();
+		return tables.filter((t) => [t.name, ...(t.seats ?? []).map((s) => s.name)].some((name) => name.toLowerCase().includes(words)));
 	});
 
-	/** @param {{ role: string }} who */
-	async function signedInAs(who) {
-		signedIn = who.role === 'operator';
-		if (signedIn) await load();
+	/** The dialog that is open, '' for none. @type {''|'new'|'import'} */
+	let adding = $state('');
+	let error = $state('');
+	/** What is wrong with what was typed or picked, at its field. */
+	let wrong = $state('');
+	let tableName = $state('');
+	/** The import's file field. @type {HTMLInputElement|undefined} */
+	let importFile;
+	/** A second press does not send it again. */
+	let sending = $state(false);
+
+	onMount(async () => {
+		operator = (await reach('/session')).role === 'operator';
+		if (!operator) return;
+		const [rooms, siteList, about] = await Promise.all([call('GET', '/rooms'), call('GET', '/sites'), call('GET', '/portal')]);
+		sites = siteList.sites ?? [];
+		tables = (rooms.rooms ?? []).toSorted((/** @type {any} */ a, /** @type {any} */ b) => (b.active ?? '').localeCompare(a.active ?? ''));
+		portal = about;
+	});
+
+	const columns = $derived([
+		{ key: 'name', label: 'Table' },
+		{ key: 'players', label: 'Players' },
+		{ key: 'now', label: 'Now' },
+		{ key: 'used', label: 'Last used' },
+		// Said only where a site has tables here
+		...(tables.some((t) => t.owner) ? [{ key: 'site', label: 'Site' }] : [])
+	]);
+	/** @param {(typeof tables)[number]} table */
+	const row = ({ room, name, state, seats = [], active, owner }) => {
+		const here = seats.filter((s) => s.connected).length;
+		return {
+			name,
+			value: room,
+			href: `/admin/tables/${encodeURIComponent(room)}`,
+			cells: {
+				players: names(seats),
+				now: here ? `${here} at the table` : state === 'active' ? NOBODY : (STATE_WORDS[state ?? ''] ?? ''),
+				used: active ? lastUsed(active) : '',
+				...(owner ? { site: sites.find((s) => s.site === owner)?.name ?? owner } : {})
+			}
+		};
+	};
+
+	/** @param {''|'new'|'import'} which */
+	function open(which) {
+		error = wrong = '';
+		adding = which;
 	}
 
-	async function signOut() {
-		await call('DELETE', '/session');
-		signedIn = false;
-		tables = [];
-		sites = [];
-		issued = null;
-	}
-
-	/** @param {Record<string, any>} answer @param {string} done */
-	async function finish(answer, done) {
-		error = answer.ok ? '' : answer.error;
-		notice = answer.ok ? done : '';
-		if (answer.status === 401) signedIn = false;
-		if (answer.ok) await load();
-		return answer.ok;
-	}
-
-	/** @param {SubmitEvent} event */
-	async function openTable(event) {
+	/** Put a table there, and go to it. @param {SubmitEvent} event @param {string} name - what its id is made of @param {(path: string) => Promise<Record<string, any>>} send */
+	async function put(event, name, send) {
 		event.preventDefault();
 		if (sending) return;
-		sending = 'table';
-		const id = tableId.trim();
-		const path = `/rooms/${encodeURIComponent(id)}`;
-		// The same command changes a table that is there: an id in use is refused first, as an import refuses it
-		const there = await call('GET', path);
-		if (there.ok) tableIdError = `“${there.name}” already has this id. Choose another.`;
-		else if (there.status !== 404) await finish(there, '');
-		else {
-			const answer = await call('PUT', path, { name: tableName.trim() });
-			if (answer.ok) return goto(`/admin/tables/${encodeURIComponent(id)}`);
-			await finish(answer, '');
-		}
-		sending = '';
+		sending = true;
+		const path = `/rooms/${freeId(name, tables.map((t) => t.room), 'table')}`;
+		const answer = await send(path);
+		sending = false;
+		if (answer.ok) goto(`/admin/tables/${path.slice('/rooms/'.length)}`);
+		else error = answer.error;
 	}
-
 	/** @param {SubmitEvent} event */
-	async function importTable(event) {
+	function create(event) {
 		event.preventDefault();
-		const file = importFiles?.[0];
-		if (!file) return;
-		const id = importId.trim();
-		const answer = await call('PUT', `/rooms/${encodeURIComponent(id)}/export`, file);
-		if (answer.ok) return goto(`/admin/tables/${encodeURIComponent(id)}`);
-		await finish(answer, '');
+		wrong = tableName.trim() ? '' : 'Enter the table’s name.';
+		if (wrong) return toWrong(event.currentTarget);
+		return put(event, tableName, (path) => call('PUT', path, { name: tableName.trim() }));
 	}
-
 	/** @param {SubmitEvent} event */
-	async function issueSite(event) {
+	async function bring(event) {
 		event.preventDefault();
-		if (sending) return;
-		sending = 'site';
-		const name = siteName.trim();
-		const answer = await call('POST', '/sites', { name });
-		if (await finish(answer, '')) {
-			issued = { name, key: answer.key };
-			siteName = '';
+		const file = importFile?.files?.[0];
+		wrong = file ? '' : 'Choose the file.';
+		if (!file) return toWrong(event.currentTarget);
+		try {
+			JSON.parse(await file.text());
+		} catch {
+			return void (wrong = 'This is not an exported table.');
 		}
-		sending = '';
-	}
-
-	/** @param {{ site: string, name: string }} site */
-	async function revoke(site) {
-		const yes = await ask.confirm({
-			title: `Revoke ${site.name}`,
-			message: `Revoking ${site.name} stops its key and its seat tickets at once. Its tables stay until you delete them.`,
-			yes: `Revoke ${site.name}`
-		});
-		if (yes) await finish(await call('DELETE', `/sites/${site.site}`), `${site.name} is revoked.`);
+		// Its file is named by the table and the session it was exported from
+		return put(event, file.name.replace(/(-[^-]*)?\.json$/i, ''), (path) => call('PUT', `${path}/export`, file));
 	}
 </script>
 
 <svelte:head>
-	<title>Portal admin · Dimm City Portal</title>
+	<title>All tables · Dimm City Portal</title>
 </svelte:head>
 
-<Ask bind:this={ask} />
-<Shell title="Portal admin" signedIn={signedIn === true} onsignout={signOut}>
-	{#if signedIn === null}
-		<p role="status">Loading…</p>
-	{:else if !signedIn}
-		<SignIn title="Operator sign-in" label="Operator key" hint="The key the Portal made on its first start, kept in its data folder." onsignin={signedInAs} />
+<Shell title="Settings" operator={!!operator} settings narrow={operator === false}>
+	{#if operator === null || (operator && !portal)}
+		<p class="loading" role="status">Loading…</p>
+	{:else if !operator}
+		<OperatorOnly />
 	{:else}
-		{#if error}<p class="refusal" role="alert">{error}</p>{/if}
-		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
-
-		<Card title="Tables" headingLevel={2}>
-			{#if portal}<p><small>Who may create a table here: {portal.whoMayOpen === 'sites' ? 'sites and the operator' : 'anyone'}.</small></p>{/if}
-			<ul class="rows" aria-label="Tables">
-				{#each tables as table (table.room)}
-					<li>
-						<a href="/admin/tables/{encodeURIComponent(table.room)}"><strong>{table.name}</strong></a>
-						<small>{table.room} · {table.state ?? ''}{table.owner ? ` · site ${sites.find((s) => s.site === table.owner)?.name ?? table.owner}` : ''}</small>
-					</li>
-				{:else}
-					<li>No tables yet.</li>
-				{/each}
-			</ul>
-			<form onsubmit={openTable}>
-				<Field label="Table id" hint="Letters, digits, - and _, up to 64." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={tableId} error={tableIdError} oninput={() => (tableIdError = '')} required />
-				<Field label="Table name" maxlength={60} autocomplete="off" bind:value={tableName} required />
-				<Button type="submit" busy={sending === 'table'}>Create a table</Button>
-			</form>
-		</Card>
-
-		<Card title="Import a table" headingLevel={2}>
-			<form onsubmit={importTable}>
-				<Field label="Id for the imported table" hint="The table is created from the export under this id." pattern={'[A-Za-z0-9_\\-]{1,64}'} maxlength={64} autocomplete="off" bind:value={importId} required />
-				<label class="file">
-					Table export (a JSON file)
-					<input type="file" accept="application/json,.json" bind:files={importFiles} required />
-				</label>
-				<Button type="submit">Import the table</Button>
-			</form>
-		</Card>
-
-		<Card title="Sites" headingLevel={2}>
-			<ul class="rows" aria-label="Sites">
-				{#each sites as site (site.site)}
-					<li>
-						<strong>{site.name}</strong>
-						<small>{site.site} · {site.revoked ? 'revoked' : 'active'}</small>
-						{#if !site.revoked}<Button variant="outline" {...click(() => revoke(site))}>Revoke {site.name}</Button>{/if}
-					</li>
-				{:else}
-					<li>No sites yet.</li>
-				{/each}
-			</ul>
-			{#if issued}
-				<div class="issued" data-issued>
-					<p role="status">The key for {issued.name} is shown once. Copy it now.</p>
-					<CopyField label="Key for {issued.name}" value={issued.key} action="Copy key" />
-					<Button variant="outline" {...click(() => (issued = null))}>I have copied it</Button>
+		<Panel title="All tables" flush foot={found.length > shown ? more : undefined}>
+			<div class="top">
+				<p>{WHO_MAY[portal?.whoMayOpen] ?? WHO_MAY.anyone}</p>
+				<div class="do">
+					<Button variant="outline" {...click(() => open('import'))}>Import a table</Button>
+					<Button {...click(() => open('new'))}>New table</Button>
 				</div>
+				{#if tables.length > PAGE}<div class="find"><Field label="Find a table or a player" type="search" autocomplete="off" bind:value={sought} /></div>{/if}
+			</div>
+			{#if found.length}
+				<div class="rows"><Table plain aria-label="Tables" {columns} rows={found.slice(0, shown).map(row)} /></div>
+			{:else}
+				<p class="none">{tables.length ? 'No table or player has that name.' : 'No tables yet.'}</p>
 			{/if}
-			<form onsubmit={issueSite}>
-				<Field label="Site name" maxlength={60} autocomplete="off" bind:value={siteName} required />
-				<Button type="submit" busy={sending === 'site'}>Issue a site key</Button>
-			</form>
-		</Card>
-
-		<p><a href="/settings">Settings</a>: the ways to sign in.</p>
+		</Panel>
 	{/if}
 </Shell>
+{#snippet more()}<Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button>{/snippet}
+
+<Dialog open={adding === 'new'} size="compact" title="New table" onclose={() => (adding = '')}>
+	<form id="new-table" class="fields" novalidate onsubmit={create}>
+		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
+		<Field label="Table name" hint={nameHint(tableName) ?? 'The links for its host are on its page.'} maxlength={NAME_MAX} autocomplete="off" bind:value={tableName} error={wrong} oninput={() => (wrong = '')} required />
+	</form>
+	{#snippet footer()}
+		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>
+		<Button type="submit" form="new-table" busy={sending}>Create table</Button>
+	{/snippet}
+</Dialog>
+<Dialog open={adding === 'import'} size="compact" title="Import a table" onclose={() => (adding = '')}>
+	<form id="import-table" class="fields" novalidate onsubmit={bring}>
+		{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
+		<Field label="Exported table" hint="A table that was exported, here or on another Portal." type="file" accept="application/json,.json" error={wrong} onchange={() => (wrong = '')} required {...attach((el) => (importFile = el))} />
+	</form>
+	{#snippet footer()}
+		<Button variant="outline" {...click(() => (adding = ''))}>Cancel</Button>
+		<Button type="submit" form="import-table" busy={sending}>Import table</Button>
+	{/snippet}
+</Dialog>
 
 <style>
-	.rows {
-		list-style: none;
-		display: grid;
+	/* Over the rows: who puts tables there, how, and what is sought among them */
+	.top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
 		gap: var(--dc-space-md);
+		padding: var(--dcg-panel-padding);
+		border-block-end: var(--dc-hairline-width) solid var(--dcg-line);
 	}
-	.rows li {
-		display: grid;
-		gap: var(--dc-space-xs);
-		overflow-wrap: anywhere;
+	.find {
+		inline-size: min(100%, 32rem);
 	}
-	form,
-	.issued {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-md);
-		margin-top: var(--dc-space-md);
+	@media (max-width: 30rem) {
+		.do {
+			flex: 1;
+		}
 	}
-	.file {
-		display: grid;
-		gap: var(--dc-space-xs);
+	/* Where a table stands and when it was used are one line each; names have the room */
+	.rows :global(:is(th, td):is(:nth-child(3), :nth-child(4))) {
+		white-space: nowrap;
 	}
-	.refusal {
-		color: var(--dc-danger, var(--dc-accent));
-	}
-	.notice {
-		color: var(--dc-accent);
+	.none {
+		padding: var(--dcg-panel-padding);
 	}
 </style>

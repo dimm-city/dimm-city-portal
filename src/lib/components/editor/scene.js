@@ -1,14 +1,14 @@
-import { AbstractComponent, uniteCommands } from 'js-draw';
-import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneLoaded, sessionName } from '../PortalStore.js';
+import { AbstractComponent, BackgroundComponent, uniteCommands } from 'js-draw';
+import { asideTokens, changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
-import { pickFile } from './tokens.js';
+import { pickFile } from '../pickFile.js';
 import { inlinePictures } from '../pictureFit.js';
 import { get } from 'svelte/store';
 
 /**
  * A scene file is JSON: the serialized form of every component on the canvas, in z order, which is
  * the same form that is sent to the hub, and the fog (the hub's list of fog operations). It is lossless
- * (ids aside) and carries no grid or tokens.
+ * (ids aside) and carries no grid or tokens. The board's own colour goes with it when the host chose one.
  */
 const SCENE_FORMAT = 'dimm-city-scene';
 const SCENE_VERSION = 1;
@@ -17,14 +17,32 @@ const DATA_IMAGE = /^data:image\//;
 /** Components are posted together, in one `union` command, up to about this many bytes of JSON. */
 const BATCH_BYTES = 256 * 1024;
 
+/** @typedef {{ name: string, elements: any[], fog?: Record<string, any>[], background?: string }} SceneFile */
+
 /**
- * Everything on the canvas that is shared: not local chrome (the backdrop), not backgrounds. The grid is
- * not a component. A snapshot is the serialized form of exactly these.
+ * Everything on the canvas that is shared, the board's own colour included: not local chrome (the backdrop). The grid is not a
+ * component. A snapshot is the serialized form of exactly these.
+ * @param {import('js-draw').Editor} editor
+ * @param {Set<import('js-draw').AbstractComponent>} chrome
+ */
+export function sharedComponents(editor, chrome) {
+	return [...editor.image.getBackgroundComponents(), ...editor.image.getAllComponents()].filter((comp) => !chrome.has(comp));
+}
+
+/**
+ * What stands on the board: the shared components without its colour.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
 export function canvasComponents(editor, chrome) {
-	return editor.image.getAllElements().filter((comp) => !chrome.has(comp) && !comp.isBackground());
+	return editor.image.getAllComponents().filter((comp) => !chrome.has(comp));
+}
+
+/** The colour the host gave the board, null when none. @param {import('js-draw').Editor} editor @returns {string | null} */
+export function backgroundOf(editor) {
+	const comp = editor.image.getBackgroundComponents().find((one) => one instanceof BackgroundComponent);
+	const colour = comp?.getStyle().color;
+	return colour?.a ? colour.toHexString().slice(0, 7) : null;
 }
 
 /**
@@ -32,8 +50,8 @@ export function canvasComponents(editor, chrome) {
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
-function sceneComponents(editor, chrome) {
-	const tokenIds = new Set(get(players).map((p) => p.tokenComponentId));
+export function sceneComponents(editor, chrome) {
+	const tokenIds = new Set([...get(players).map((p) => p.tokenComponentId), ...get(asideTokens)]);
 	return canvasComponents(editor, chrome).filter((comp) => !tokenIds.has(comp.getId()));
 }
 
@@ -49,26 +67,28 @@ export async function saveScene(editor, chrome) {
 		components.map((comp) => comp.serialize()),
 		async (file) => asDataUrl(await (await fetch(await pictureUrl(file))).blob())
 	);
+	const name = get(scenes).find((s) => s.id === get(sceneId))?.name ?? '';
+	const background = backgroundOf(editor);
 	const scene = {
 		format: SCENE_FORMAT,
 		version: SCENE_VERSION,
-		name: get(sessionName) ?? '',
+		name,
 		elements,
-		fog: get(fog)
+		fog: get(fog),
+		...(background ? { background } : {})
 	};
 	const blob = new Blob([JSON.stringify(scene)], { type: 'application/json' });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement('a');
-	const base = (get(sessionName) ?? 'scene').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+	const base = name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
 	link.href = url;
 	link.download = `${base || 'scene'}.dcscene.json`;
 	document.body.appendChild(link);
 	link.click();
 	link.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 10000);
-	const saved = `Saved the board, ${elements.length} piece${elements.length === 1 ? '' : 's'}.`;
-	if (missing) showWarning(`${saved} ${missing} picture${missing === 1 ? '' : 's'} could not be read from the hub and ${missing === 1 ? 'is' : 'are'} not in the file.`);
-	else showAlert(saved);
+	if (missing) showWarning(`Scene saved, but ${missing} picture${missing === 1 ? ' is' : 's are'} missing from the file.`);
+	else showAlert('Scene saved.');
 }
 
 /** @param {Blob} blob @returns {Promise<string>} */
@@ -99,37 +119,42 @@ function isAcceptable(elemData) {
 	return true;
 }
 
+/** Ask for a scene file and read it. Null when none was picked, or it is not one, which is said. @returns {Promise<SceneFile | null>} */
+export async function pickScene() {
+	const file = await pickFile('.json,application/json');
+	if (!file) return null;
+	try {
+		const scene = JSON.parse(await file.text());
+		if (scene?.format !== SCENE_FORMAT || !Array.isArray(scene.elements)) throw new Error('not a scene');
+		const name = (typeof scene.name === 'string' && scene.name.trim()) || file.name.replace(/(\.dcscene)?\.json$/, '');
+		return {
+			name: name.slice(0, 60),
+			elements: scene.elements,
+			// A file without fog leaves the scene's as it is
+			...(Array.isArray(scene.fog) ? { fog: scene.fog } : {}),
+			...(/^#[0-9a-f]{6}$/i.test(scene.background) ? { background: scene.background } : {})
+		};
+	} catch {
+		showError('That file is not a saved scene.');
+		return null;
+	}
+}
+
 /**
- * Read a scene file and add its contents for everyone. Components are posted in groups of under 256 KB, and one
+ * Add the contents of a scene file to the board, for everyone. Components are posted in groups of under 256 KB, and one
  * that is larger by itself is posted alone, so one that is too large for the hub is skipped without losing the
  * rest. Returns once everything is settled.
  * The file's own z-index values are never used: its stacking order is kept, but re-based to sit under
  * whatever is already on the canvas.
  * @param {import('js-draw').Editor} editor
  * @param {Set<import('js-draw').AbstractComponent>} chrome
- * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void, fit: () => void }} host
+ * @param {SceneFile} scene
+ * @param {{ isDestroyed: () => boolean, applyPosted: (command: import('js-draw').Command) => void, hold: () => () => void, fit: () => void, setBackground: (colour: string) => void }} host
  *   `hold` is called when the first group is about to be posted and returns what to call when the last one has settled:
  *   in between the canvas is not a quiet one (the hub has groups the canvas does not hold yet). `fit` shows the board whole,
  *   once something was loaded.
  */
-export async function loadScene(editor, chrome, host) {
-	const file = await pickFile('.json,application/json');
-	if (!file) return;
-	let elements;
-	/** The file's fog; undefined when it has none, and then the session's fog is left alone. @type {Record<string, any>[] | undefined} */
-	let fogOps;
-	try {
-		const scene = JSON.parse(await file.text());
-		if (scene?.format !== SCENE_FORMAT || !Array.isArray(scene.elements)) {
-			throw new Error('not a scene');
-		}
-		elements = scene.elements;
-		if (Array.isArray(scene.fog)) fogOps = scene.fog;
-	} catch {
-		showError('That file is not a scene saved by Save scene.');
-		return;
-	}
-
+export async function loadScene(editor, chrome, { elements, fog: fogOps, background }, host) {
 	let unreadable = 0;
 	const usable = elements.filter((elemData) => {
 		if (isAcceptable(elemData)) return true;
@@ -161,7 +186,7 @@ export async function loadScene(editor, chrome, host) {
 			if (image && DATA_IMAGE.test(image.base64Url)) {
 				let file = putAs.get(image.base64Url);
 				if (!file) {
-					const put = await putPicture(await (await fetch(image.base64Url)).blob());
+					const put = await putPicture(await (await fetch(image.base64Url)).blob(), true);
 					if (!put.ok) {
 						reasons.add(put.error);
 						skipped++;
@@ -182,16 +207,11 @@ export async function loadScene(editor, chrome, host) {
 
 	// The file's fog goes first, so a connected player has it before the first element of the map arrives.
 	// It replaces the session's fog, whole or not at all, in one write (`fogLoad`).
-	let fogLoaded = 0;
-	/** Operations whose answer was lost to a dropped connection: the hub may or may not have them. */
-	let fogLost = 0;
-	/** Why the rest were not loaded. @type {Set<string>} */
-	const fogReasons = new Set();
+	let fogProblem = '';
 	if (fogOps) {
 		const answer = await changeFog('fogLoad', { ops: fogOps }, true);
-		if (answer.ok) fogLoaded = fogOps.length;
-		else if (answer.lost) fogLost = fogOps.length;
-		else fogReasons.add(answer.error ?? 'refused');
+		if (answer.lost) fogProblem = 'Some of the fog may be missing.';
+		else if (!answer.ok) fogProblem = `The fog could not be loaded.${answer.error ? ` ${answer.error}` : ''}`;
 	}
 
 	let added = 0;
@@ -241,26 +261,22 @@ export async function loadScene(editor, chrome, host) {
 
 	if (host.isDestroyed()) {
 		const sent = added + sentOnly;
-		showWarning(
-			`The scene load was interrupted because the canvas was rebuilt. ${sent} of ${order.length} item${order.length === 1 ? ' was' : 's were'} sent; the rest were not.`
-		);
+		if (sent < order.length) showWarning(`Only ${sent} of ${order.length} pieces were loaded. Open the file again.`);
 		return;
 	}
 
+	if (background) host.setBackground(background);
 	if (added) {
 		host.fit();
 		// A new scene: each player seat with no token is asked to place one on it (M16)
 		sceneLoaded();
 	}
-	const parts = [`Loaded ${added} item${added === 1 ? '' : 's'}.`];
-	if (skipped) {
-		parts.push(`Skipped ${skipped} that could not be shared (${[...reasons].join(' ') || 'refused'}).`);
-	}
-	if (unreadable) parts.push(`Skipped ${unreadable} that could not be read.`);
-	if (fogOps) {
-		parts.push(`Loaded ${fogLoaded} of ${fogOps.length} fog operation${fogOps.length === 1 ? '' : 's'}.`);
-		if (fogReasons.size) parts.push(`Not loaded: ${[...fogReasons].join(' ')}`);
-		if (fogLost) parts.push(`The connection dropped while the fog was sent, so ${fogLost} may not have reached the hub.`);
-	}
-	(skipped || unreadable || fogLoaded < (fogOps?.length ?? 0) ? showWarning : showAlert)(parts.join(' '));
+	const lost = skipped + unreadable;
+	const wrong = [
+		...(lost ? [`${lost} piece${lost === 1 ? '' : 's'} could not be loaded.`] : []),
+		...(fogProblem ? [fogProblem] : []),
+		...reasons
+	];
+	if (wrong.length) showWarning(`${added ? 'Scene opened. ' : ''}${wrong.join(' ')}`);
+	else showAlert('Scene opened.');
 }

@@ -1,6 +1,6 @@
 /* The standalone page. `app.html` marks `<body>` as `.portal-container`, so the portal's theme
-   (colours, fonts, reset) covers the whole page, not only the portal. What follows is the part of
-   the old base stylesheet that belongs to a page and not to a component. */
+   (colours, fonts, reset) covers the whole page, not only the portal. What follows belongs to a
+   page and not to a component. */
 
 html {
 	line-height: 1.5;
@@ -14,17 +14,131 @@ body {
 	margin: 0;
 }
 
-/* The one column of every page but the front page, under a centred title */
-.page-column {
-	inline-size: min(100% - 2 * var(--dc-space-md), 46rem);
-	margin-inline: auto;
+/* What a page says while it waits for the Portal's answer: nothing at first, as most answers come at once */
+.loading {
+	opacity: 0;
+	animation: loading-shown 0s 0.4s forwards;
 }
-.page-column h1 {
-	text-align: center;
+@keyframes loading-shown {
+	to {
+		opacity: 1;
+	}
+}
+
+/* The one column of every page but the board: the bar, the title, the panels and the footer start and end on its edges */
+.page-column {
+	inline-size: min(100% - 2 * var(--dc-space-md), 68rem);
+	margin-inline: auto;
+	/* What stands over a row of buttons keeps the room it keeps from everything else */
+	--dc-gap-actions: 0px;
 }
 /* A narrow window with large text (up to 312 px at the browser's default text size): the side room goes to the text */
 @media (max-width: 19.5em) {
 	.page-column {
-		inline-size: min(100% - 2 * var(--dc-space-xs), 46rem);
+		inline-size: min(100% - 2 * var(--dc-space-xs), 68rem);
 	}
+}
+
+main,
+dialog {
+	/* A button beside a field stays there on a phone too */
+	--dc-field-control-basis: 8rem;
+	/* Rows and forms run a panel's whole width; only running text is held to a line that reads well */
+	--dc-measure: none;
+}
+/* Words keep off the field's edge on the narrowest phone too: the library takes that room for the arrow of a list */
+:is(main, dialog) .dc-field__host[class] {
+	--dc-field-padding-inline: var(--dc-space-sm);
+}
+@media (min-width: 22.5em) {
+	:is(main, dialog) .dc-field__host[class] {
+		--dc-field-padding-inline: 0.75rem;
+	}
+}
+main p {
+	--dc-measure: 70ch;
+	max-inline-size: var(--dc-measure);
+	/* No word stands alone on a last line */
+	text-wrap: pretty;
+}
+/* The brush face starts each letter a little in: the title's ink stands on the column's edge */
+main h1:not(.named) {
+	text-indent: -0.1em;
+}
+
+/* A form's fields, one under another */
+.fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--dc-space-md);
+}
+/* A field that has a wide panel to itself is no longer than what is typed in it */
+form.short {
+	inline-size: min(100%, 32rem);
+}
+
+/* Buttons, in one line where there is room */
+.do {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--dc-space-sm);
+}
+/* With no filled button beside them they need none: the room would only be a gap under the row */
+main .dc-button-row:not(:has(> .dc-button:not(.dc-button--outline))) > .dc-button--outline {
+	margin-block-end: 0;
+}
+/* On a phone the buttons fill the line, as they do in a row of buttons, and leave out their mark to share it */
+@media (max-width: 30rem) {
+	:is(.do, .dcg-panel__foot) > .dc-button {
+		flex: 1 1 auto;
+		--dc-button-mark-display: none;
+		--dc-button-mark-gap: 0px;
+	}
+}
+/* A row's lines stand close together, with more room round them than between them; its own button or menu is in their middle */
+main .dcg-row[class] {
+	align-items: center;
+	padding-block: var(--dc-space-md);
+}
+main .dcg-row__text[class] {
+	gap: 0;
+	> :is(.dcg-row__line, .dcg-row__says) {
+		margin-block-start: 0;
+	}
+}
+main .dcg-row__trail[class] {
+	--dc-button-height: 2.25rem;
+	--dc-button-face-height: 2.25rem;
+	--dc-button-padding-block: 0;
+	--dc-button-padding-inline: var(--dc-space-md);
+	block-size: auto;
+	/* The dots stand on the row's edge, not their button's */
+	> [data-dc='menu'] {
+		margin-block: calc(-1 * var(--dc-space-xs));
+		margin-inline-end: calc((1.25rem - var(--dc-target-min)) / 2);
+	}
+}
+
+/* A finger needs the whole target */
+@media (pointer: coarse), (max-width: 37.5em) {
+	main .dcg-row__trail[class] {
+		--dc-button-height: var(--dc-target-min);
+		--dc-button-face-height: var(--dc-target-min);
+	}
+}
+
+/* On the narrowest phone a row's two buttons stand under its name: beside it they would leave it the width of a letter */
+@media (max-width: 22rem) {
+	main .dcg-row[class]:has(.dcg-row__trail > .dc-button + .dc-button) {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: var(--dc-space-sm);
+	}
+}
+
+/* The browser's own button in a file field is drawn as every other outline button */
+:is(main, dialog) input.dc-field__control--file[type='file']::file-selector-button {
+	border: var(--dc-button-outline-border);
+	background: none;
+	clip-path: none;
+	color: var(--dc-link);
 }

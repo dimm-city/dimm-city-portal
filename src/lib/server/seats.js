@@ -48,12 +48,15 @@ export function remembered(player, person) {
 	return { person: null, personSecret };
 }
 
+/** The seats as an export names them: no secret, no person. @param {Iterable<PlayerRecord>} players */
+export const seatsOf = (players) => [...players].map((q) => ({ id: q.id, incarnation: q.incarnation, name: q.name, host: q.host }));
+
 /**
  * @param {string} name
  * @param {boolean} host
  * @param {string|null} userId
  * @param {string} secret - given to the client once; only its hash is kept
- * @param {{ id?: string, incarnation?: number }} [seat] - an id and incarnation chosen by the API
+ * @param {{ id?: string, incarnation?: number, colour?: number }} [seat] - an id and incarnation chosen by the API, and a player's colour
  * @returns {PlayerRecord}
  */
 export function newPlayer(name, host, userId, secret, seat = {}) {
@@ -64,6 +67,7 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 		host,
 		secretHash: hashSecret(secret),
 		userId,
+		colour: seat.colour ?? 0,
 		person: null,
 		personSecret: null,
 		tokenComponentId: null,
@@ -73,11 +77,19 @@ export function newPlayer(name, host, userId, secret, seat = {}) {
 	};
 }
 
+/** The colour of a new player's seat, by its number: the lowest that no other player at the table has. It is the seat's for good. @param {SessionRecord} session */
+export function freeColour(session) {
+	const taken = new Set([...session.players.values()].filter((p) => !p.host).map((p) => p.colour));
+	let colour = 0;
+	while (taken.has(colour)) colour += 1;
+	return colour;
+}
+
 /**
- * Whether a seat is asked to place its token (M16): a player seat with none on the board and none placed on the scene the host
- * last loaded. Once placed, a token the host removes is not asked for again on that scene. @param {SessionRecord} session @param {PlayerRecord} player
+ * Whether a seat is asked to place its token (M16): a player seat with none on the board and none placed on this showing of the
+ * scene. Once placed, a token the host removes is not asked for again on that scene. @param {SessionRecord} session @param {PlayerRecord} player
  */
-export const wantsToken = (session, player) => !player.host && session.scene > 0 && player.tokenScene !== session.scene && player.tokenComponentId === null;
+export const wantsToken = (session, player) => !player.host && player.tokenScene !== session.scene && player.tokenComponentId === null;
 
 /**
  * How much of the retained log a seat's commands take; counted when first needed, and again after a compaction.

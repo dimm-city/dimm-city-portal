@@ -39,8 +39,8 @@ export const fileIdOf = (value) => (typeof value === 'string' && /^[A-Za-z0-9_-]
 const plain = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 
 /**
- * What an item shows, from its type's view (data the rule set gives) or, with none or a malformed one, as the plain entry always was:
- * the title (or the type) and the text. Every value is read from the item's `data` by path, a picture is a file's id and a link
+ * What an item shows, from its type's view (data the rule set gives) or, with none or a malformed one, as a plain entry: the title
+ * (or the type), the text and the picture. Every value is read from the item's `data` by path, a picture is a file's id and a link
  * passes `sheetHref`.
  * @param {any} view @param {any} item
  * @returns {{ title: string, text: string, fields: { label: string, value: string }[], picture: { file: string, alt: string } | null, link: { label: string, href: string } | null }}
@@ -49,7 +49,10 @@ export function itemParts(view, item) {
 	const data = item?.data;
 	const text = plain(data?.text);
 	const title = plain(data?.title) || String(item?.type ?? '');
-	if (!view || typeof view !== 'object' || Array.isArray(view)) return { title, text, fields: [], picture: null, link: null };
+	if (!view || typeof view !== 'object' || Array.isArray(view)) {
+		const file = fileIdOf(data?.picture);
+		return { title, text, fields: [], picture: file ? { file, alt: title } : null, link: null };
+	}
 	const fields = (Array.isArray(view.fields) ? view.fields : [])
 		.map((/** @type {any} */ f) => ({ label: plain(f?.label), value: plain(valueAt(data, plain(f?.field))) }))
 		.filter((/** @type {{ label: string, value: string }} */ f) => f.label && f.value);
@@ -114,7 +117,7 @@ export const rangeOf = ({ min, max }) => (min !== undefined && max !== undefined
 /**
  * What a form sends for its action `chosen` (an index of `form.actions`), from what was typed or chosen (by input name): the
  * command `{ action, input, ref? }`, or `{ errors }`, the words for each input the Portal can tell is wrong. An empty input is
- * not sent; a whole number is sent as a number; `input` moves an input to another path for this action and `fixed` adds values.
+ * not sent, and is wrong where it is `required`; a whole number is sent as a number; `input` moves an input to another path for this action and `fixed` adds values.
  * @param {any} form @param {number} chosen @param {Record<string, string>} typed
  * @param {Record<string, { value: string, ref?: Record<string, unknown> }[]>} options by input name, from `optionsOf`
  * @returns {{ action: string, input: Record<string, any>, ref?: Record<string, unknown> } | { errors: Record<string, string> }}
@@ -136,11 +139,14 @@ export function commandOf(form, chosen, typed, options = {}) {
 			else put(input, act.input?.[i.name] ?? i.name, found.value);
 			continue;
 		}
-		if (raw === '') continue;
+		if (raw === '') {
+			if (i.required) errors[i.name] = `Enter a ${i.label.toLowerCase()}.`;
+			continue;
+		}
 		if (i.kind === 'whole') {
 			const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
 			if (!Number.isSafeInteger(n) || (i.min !== undefined && n < i.min) || (i.max !== undefined && n > i.max)) {
-				errors[i.name] = `Enter a whole number${rangeOf(i) ? `, ${rangeOf(i)}` : ''}.`;
+				errors[i.name] = `Enter ${[Number.isNaN(n) || !rangeOf(i) ? 'a whole number' : '', rangeOf(i)].filter(Boolean).join(', ')}.`;
 				continue;
 			}
 			put(input, act.input?.[i.name] ?? i.name, n);
@@ -149,6 +155,27 @@ export function commandOf(form, chosen, typed, options = {}) {
 	}
 	if (Object.keys(errors).length) return { errors };
 	return { action: act.action, input, ...(ref ? { ref } : {}) };
+}
+
+/**
+ * What an action changed, in words for who took it, said under the character's name: "Lost 3 HP, gained 1 AP.", or that the sheet
+ * is updated when it left the values as they were.
+ * @param {{ field: string, label: string }[]} values the view's
+ * @param {Record<string, number>} before @param {Record<string, number>} after
+ */
+export function changeInWords(values, before, after) {
+	const by = values.map((v) => ({ label: v.label, n: (after[v.field] ?? 0) - (before[v.field] ?? 0) }));
+	const said = (/** @type {string} */ verb, /** @type {typeof by} */ some) => (some.length ? [`${verb} ${some.map((v) => `${Math.abs(v.n)} ${v.label}`).join(' and ')}`] : []);
+	const parts = [...said('lost', by.filter((v) => v.n < 0)), ...said('gained', by.filter((v) => v.n > 0))].join(', ');
+	return parts ? `${parts[0].toUpperCase()}${parts.slice(1)}.` : 'The sheet is updated.';
+}
+
+/** What a press on a value sends (its `less` or `more`): the action with the amount at its input path. @param {{ action: string, input: string }} step @param {number} amount */
+export function stepOf(step, amount) {
+	/** @type {Record<string, any>} */
+	const input = {};
+	put(input, step.input, amount);
+	return { action: step.action, input };
 }
 
 /**

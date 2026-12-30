@@ -6,7 +6,7 @@
 
 Welcome to the repository of our open-source project, **Dimm City Portal**. This platform is designed for enthusiasts and players of tabletop roleplaying games (TTRPGs), allowing them to create, manage, and play their TTRPG experiences directly in their web browser without the need for complicated setup, or yet another subscription.
 
-![Portal Creation Screenshot](docs/dc-portal-screenshot.png)
+![A table in play, as its host sees it: a map with tokens, and the chat beside it](docs/dc-portal-screenshot.png)
 
 Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 
@@ -15,32 +15,36 @@ Check out the demo: [https://demo.dimm.city](https://demo.dimm.city)
 - **Web-Based:** Play your favorite TTRPGs right in your web browser without the need for additional software or installations.
 - **Multiplayer Support:** Invite friends to join your TTRPG session with a link. The Dream Master (the host) and players share one canvas in real time.
 - **Stays with you:** Reloading the page, or losing your connection for a moment, puts you back in your seat. The host stays the host and the canvas comes back as everyone left it.
-- **Draw and annotate:** The host draws, writes and erases on a shared canvas. Players can pan and zoom, and move their own token.
-- **Tokens:** Every player gets one token. Players can choose their own image for it ("Choose image..." in the toolbar); the choice is remembered in the browser.
-- **3D dice:** Pick a roll from the dice control in the toolbar (on a phone, the Dice tab). Everyone sees who rolled what, and the dice control keeps a list of recent rolls. The dice offered are configurable. A table can play by an installed rule set ([docs/rulesets.md](docs/rulesets.md)) that applies a game's rules to rolls and to characters' tracked values; the standalone servers install the Dimm City rule set: the Triumph to Catastrophe ladder, and Lucid and Surreal carrying over to a player's next check after a natural 20 or 1.
-- **Chat:** Everyone in a session can type to each other from the chat button in the toolbar (on a phone, the Chat tab). The button is marked when a message arrives while the chat is closed, and a player who joins late or reloads sees the recent messages (the last 100).
-- **Fog of war:** The host can cover the map and reveal it room by room with the fog control in the toolbar (on a phone, in its "More" menu). The host sees the fog half transparent and can keep working under it; players see it solid. Fog hides things on screen only: every player's browser still receives the whole canvas, so a player who opens developer tools can see under it.
-- **Save and load scenes:** The host can save the canvas and the fog to a file and load them again later, so your prep survives between sessions.
+- **Maps and drawing:** The host puts a map on the scene, says how many squares it is across, and draws, writes and erases on top of it. The map lies fast until the host takes it up. Players pan and zoom, and move their own token.
+- **Point and measure:** Everyone can press the board to point at a place, or drag to measure in squares. The others see it, with the name of who did, for a few seconds.
+- **Tokens:** Every player gets one token with their name under it, and can choose a picture for it, which the browser remembers. The host adds as many more as the scene needs, named and with a picture or without. On a map with squares a token fills one square, or as many as the host makes it, and moves from square to square.
+- **3D dice:** Pick a roll in the dice tray. Everyone sees who rolled what, and the rolls stay in the chat. A secret roll goes to the host alone. Each person picks how their own dice look, a ready-made look or their own colours, and everyone sees them roll that way. The dice offered are configurable. A table can play by an installed rule set ([docs/rulesets.md](docs/rulesets.md)) that applies a game's rules to rolls and to characters' tracked values; the standalone servers install the Dimm City rule set: the Triumph to Catastrophe ladder, and Lucid and Surreal carrying over to a player's next check after a natural 20 or 1.
+- **Turn order:** The host starts one with the players in it, adds the others, and writes what each rolled. Everyone sees on the board whose turn it is and who is next.
+- **Characters:** At a table with a rule set the players write their own characters, and the host any of them: hit points and the other tracked values, abilities and gear. Using an ability takes its cost, and what happened to a character is told in the chat to those who may see it.
+- **Handouts:** Letters, pictures and clues the host writes, shows to everyone or to some of the players, and takes back.
+- **Chat:** Everyone in a session can type to each other in the Chat panel, or to one person alone. Its button counts what came in while the chat was closed, and a player who joins late or reloads sees the recent messages (the last 100). People can delete what they wrote, and the host anything they can read.
+- **Fog of war:** The host can cover the map and reveal it room by room with the Fog of war tool. The host sees the fog half transparent and can keep working under it; players see it solid. Fog hides things on screen only: every player's browser still receives the whole canvas, so a player who opens developer tools can see under it.
+- **Scenes:** The host prepares a board for each place, with its own map, drawings, fog and background colour, alone, and shows it to everyone with a press when it is ready. Each scene keeps what was drawn on it and where the tokens stood. A scene can be saved to a file and opened at another table.
 - **Simple to Use:** A simple and intuitive interface that makes it easy for users to focus on the fun and not the tech.
 - **Easy Configuration:** See the [Portal Configuration and Styling](docs/configuration.md) for more information on how to customize your portal's settings and appearance.
 
 ## Usage
 
-To create a new session, follow these steps:
+To create a table:
 
-1. Enter your name and a name for the portal.
-1. Click `Create` to create a new session.
-1. Share the invite link with your friends. It is the address in your browser's address bar, and it is also shown in the session details.
+1. Enter your name and a name for the table, and choose a rule set if you play by one.
+1. Press `Create table`.
+1. Press `Invite players`, on the empty board or in the Players panel, and send your friends the link it copies.
 
-To join an existing session, follow these steps:
+To join a table:
 
 1. Open the invite link you were given.
 1. Enter your name.
-1. Click `Connect` to join the session.
+1. Press `Join table`.
 
-There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player. The host can remove a player in the Players dialog. A signed-in player stays out until the host lets them back in; a guest can come back by the link unless the host locks the table, which lets nobody new join while everyone seated can still return.
+There are no passwords. Anyone with the invite link can join, so only share it with the people you want at the table. If you reload the page you return to your seat, as the same player. A player who leaves keeps their seat, and the link takes them back to it. The host can remove a player in the Players panel. A signed-in player stays out until the host lets them back in; a guest can come back by the link unless the host locks the table, which lets nobody new join while everyone seated can still return.
 
-To keep your prep, use `Save scene` (host only) to download the canvas and the fog to a file, and `Load scene` to put them back in a later session (the file's fog replaces the session's; a file without fog leaves it). Sessions themselves are kept only when the server has a `DATA_DIR`, see below.
+A table's scenes are in the button at the upper left of the host's board, which names the one the host sees: press it to open another or make a new one, or to rename or delete one from the menu beside its name. Only the host sees a scene they open, until they press `Show to players`. `Save this scene to a file` downloads the board and the fog, and `Open a scene file` brings them back at any table: on an empty scene it fills it, on one in use it becomes a scene of its own. Tables themselves are kept only when the server has a `DATA_DIR`, see below.
 
 ## Current Status
 
@@ -56,7 +60,7 @@ Once these goals are met we will release a stable v1 release. For now, expect a 
 
 ### Host a game from home
 
-With Docker installed, one line starts a Portal on your own computer, and its **Copy invite link** button walks you through letting your friends in: no router to set up, and nothing for them to install. See [Host a game from home](docs/home.md).
+With Docker installed, one line starts a Portal on your own computer, and the **Invite players** button at its table walks you through letting your friends in: no router to set up, and nothing for them to install. See [Host a game from home](docs/home.md).
 
 ### Development
 
@@ -82,7 +86,7 @@ npm start
 - `ALLOWED_ORIGINS`: comma separated exact origins, for example `https://dimm.city`. When set, the hub refuses a connection whose request carries an `Origin` header that is not listed; a request with no `Origin` header (a same-origin page) is accepted, and JSONP polling is refused. An entry must be exactly what the browser sends (scheme, host, port; no trailing slash; never with a default port, because a browser sends `https://dimm.city`, not `https://dimm.city:443`). Without it no check is made. Embedding sites with user accounts can also pass an `authenticate` hook: see [docs/server-example.md](docs/server-example.md).
 - `ADDRESS_HEADER`: the request header that carries the client's address when a proxy sits in front of the server, for example `X-Forwarded-For`. The hub counts connections, sessions created and joins per address, and behind a proxy every connection has the proxy's address, so without this the whole site shares one limit. The last comma separated value of the header is used (the one your nearest proxy added). Unset, or the header absent: the connection's own address. Set it only when a proxy you control always sets the header; a client can send any header it likes. The limits themselves are in [docs/server-example.md](docs/server-example.md).
 - `WHO_MAY_OPEN`: `anyone` (the default), `sites` (only sites and the operator open tables) or `people` (only signed-in people, see [docs/accounts.md](docs/accounts.md), open tables on the front page).
-- `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Unset, nothing is kept. Sessions nobody has changed for 30 days are deleted. See [docs/server-example.md](docs/server-example.md).
+- `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Unset, nothing is kept. Tables nobody has changed for 180 days are deleted. See [docs/server-example.md](docs/server-example.md).
 - `PORTAL_AUTH_SECRET`: a secret shared with your site's server, for signed-in users. When set, a connection whose handshake carries `auth.token`, a token made with `createPortalToken` from `dimm-city-portal/token` and the same secret, is that user (the hub uses the name in the token and keeps the seat for the user); a connection with no token is a guest who types a name; a connection with a token that fails (expired, damaged, made with another secret) is refused with "Authentication failed", so a signed-in person is not turned into a guest. Unset, empty or only white space, nobody is signed in. `dimm-city-portal/token` also exports `portalTokenAuth(secret)`, the hook `server.js` uses, for a site with its own hub, and `portalName(name)`, the name the hub accepts made from any string. `createPortalServer(io, { guestsCanCreate: false })` keeps guests from creating sessions. See [docs/server-example.md](docs/server-example.md). Keep the secret on servers only.
 - `HOME_SHARING`: `on` for a Portal on your own computer, shared with friends from its Settings page (see [docs/home.md](docs/home.md)). Do not set it on a server.
 - `PUBLIC_PORTAL_HUB_URL`: the address of the hub that the standalone client connects to. Leave it unset when the hub is on the same server as the page (the default). Set it when the page is served from one place and the hub runs somewhere else, and set `CORS_ORIGIN` on the hub to match. It is read from the environment of the running server.
@@ -132,7 +136,7 @@ Once every CI job has passed for the tag, the `publish` job in [ci.yml](.github/
 
 ### Things to know
 
-- Without `DATA_DIR`, sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats. With `DATA_DIR`, sessions survive a restart and are kept for 30 days after their last change.
+- Without `DATA_DIR`, sessions live in the server's memory. They end when the server restarts, and a session that has had nobody connected for two hours is deleted. Players who reconnect within that time return to their seats. With `DATA_DIR`, sessions survive a restart and are kept for 180 days after their last change.
 - There is no database. A scene file saved by the host is how a Dream Master keeps their prep between sessions.
 - The hub stops cleanly on `SIGTERM` and `SIGINT`.
 

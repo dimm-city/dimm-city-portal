@@ -3,7 +3,7 @@
 The portal hub is a Socket.IO event handler. `createPortalServer(io, options)` attaches it to a
 Socket.IO `Server` and returns `{ version, io, flush }`. Sessions are kept in memory, so they end when the
 process stops, unless you pass `storage` (or set `DATA_DIR` for `server.js`): then they survive a restart and are
-kept for 30 days after their last change (see "Keeping sessions across restarts").
+kept for 180 days after their last change (see "Keeping sessions across restarts").
 
 There are three ways to run it. Whichever you use, the client connects to the path `/portal-hub`
 unless you set `hubPath` in the [portal configuration](configuration.md).
@@ -36,7 +36,7 @@ It reads these environment variables:
   Unset, or the header absent: the connection's own address. Behind a proxy every connection has the proxy's address, so
   without it all clients share the per-address limits. Set it only when a proxy you control always sets the header.
 - `DATA_DIR`: a directory where sessions are kept, so a restart or a deploy does not end them. Made if it
-  does not exist. Unset: nothing is kept, as before. Sessions nobody has changed for 30 days are deleted.
+  does not exist. Unset: nothing is kept, as before. Tables nobody has changed for 180 days are deleted.
   The server says at startup whether `DATA_DIR` is set and where; it does not check that the directory can be
   written. One the server cannot write to shows as `Portal storage failed; the session carries on in memory`
   with the error, logged when saving a session starts to fail; saving is tried again with the next change (for a bind mount, see the note on its owner in the
@@ -236,7 +236,7 @@ With `storage`, a session is written as it changes and loaded again the first ti
 rejoins it with a seat after a restart. `createFileStorage(directory)` is exported next to
 `createPortalServer`: one directory per session holding `meta.json`, a file for each part of the metadata, `snapshot.json`
 and `commands.ndjson` (configuration.md, "A table's metadata in parts"). It deletes nothing by itself: the hub's hourly
-sweep deletes a table nobody has used for its `autoDeleteDays` (30 by default), a browser's table as well.
+sweep deletes a table nobody has used for its `autoDeleteDays` (180 by default), a browser's table as well.
 
 ```js
 import { createFileStorage, createPortalServer } from 'dimm-city-portal/server';
@@ -286,7 +286,7 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 
 | Field | Default | What it limits |
 |---|---|---|
-| `connections` | 2000 | every open connection to this `io`, whether or not it has joined anything yet (a page that upgrades from polling to WebSocket is one). One address may hold `connections * addressShare` (500). A connection over either bound is refused at once and holds nothing; the page shows "Cannot reach the portal hub. Retrying..." and gets in by its own retry once there is room. Connections already open are not touched. TCP connections that never send a request are not counted: they are the HTTP server's or the proxy's to bound |
+| `connections` | 2000 | every open connection to this `io`, whether or not it has joined anything yet (a page that upgrades from polling to WebSocket is one). One address may hold `connections * addressShare` (500). A connection over either bound is refused at once and holds nothing; the page shows "Can’t reach the Portal. Trying again…" and gets in by its own retry once there is room. Connections already open are not touched. TCP connections that never send a request are not counted: they are the HTTP server's or the proxy's to bound |
 | `sessions` | 200 | live sessions in the process; `createSession` over it is refused |
 | `createSession` | burst 10, 10 an hour | sessions created per client address |
 | `joinSession` | burst 30, 30 a minute | joins per client address. A table that shares one network shares this: keep it at 30 a minute or more |
@@ -298,8 +298,8 @@ createPortalServer(io, { limits: { sessions: 500, chat: { burst: 20 }, fog: Infi
 | `playerCommands` | burst 60, 20 a second | canvas commands from a player's seat |
 | `reads` | burst 100, 20 a second | `commandsSince` and `snapshotPage`, per seat |
 | `diceRolls` | burst 10, 60 a minute | `requestDiceRoll`, per seat |
-| `chat` | burst 10, 30 a minute | `sendChat`, per seat |
-| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear` and `fogLoad` (a scene load), host's seat |
+| `chat` | burst 10, 30 a minute | `sendChat` and `chatDelete`, per seat; `point`, per seat, counted by itself |
+| `fog` | burst 2,002, 100 a second | `fogAdd`, `fogUndo`, `fogClear` and `fogLoad` (opening a scene file), host's seat |
 | `playerShare` | 0.25 | the part of `maxCommands` and of `maxLogBytes` that one player seat's commands may take of a session's retained log. A compaction frees it |
 | `address` | `handshake => handshake.address` | the client address of a connection, from its Socket.IO handshake (`headers`, `address`, `auth`...); the standalone server's `ADDRESS_HEADER` sets it. For `connections` it is called before the handshake, with only the `headers`, `address` and `query` of the request. A throw falls back to `handshake.address` |
 
@@ -385,7 +385,7 @@ The client passes the site's credential through `config.auth`, an object or a fu
 (or a promise of one), merged into the handshake `auth` on every connect and reconnect. When it is set
 the form does not ask for a name, so leave `config.auth` unset for a guest: the form then asks for one. The
 fields `sessionId`, `playerId` and `secret` belong to the hub and are never sent from `config.auth`. A hub that
-cannot be reached is shown as "Cannot reach the portal hub. Retrying..." and retried. A function that throws or
+cannot be reached is shown as "Can’t reach the Portal. Trying again…" and retried. A function that throws or
 rejects is treated like a hub that cannot be reached (the fourth case below). For a signed-in person
 there are three other outcomes when the connection drops in the middle of a session.
 
@@ -393,7 +393,7 @@ there are three other outcomes when the connection drops in the middle of a sess
 - **A credential that fails, with a hook that refuses it.** The credential that fails is an object, a function that
   returns an old token, or the empty token that the `portalAuth` function above returns for an answer that means
   "not signed in". The hub
-  refuses the connection. The page goes back to the form, which says "The portal hub refused the connection:
+  refuses the connection. The page goes back to the form, which says "The Portal refused the connection:
   <the hub's message>." next to any other notice, and does not try again by itself. The seat's stored details are
   kept; the next Create or Connect tries again and is refused again until the token is valid (with `portalAuth`,
   once its request works again, one Connect returns the person to the seat). With an object, after a reload with
@@ -407,7 +407,7 @@ there are three other outcomes when the connection drops in the middle of a sess
   pressing Connect.
 - **A function that throws or rejects.** No connection is made for that attempt, so the hub's hook is never called and
   the person is not turned into a guest. The console warns "config.auth failed", the page behaves as for a hub it
-  cannot reach (the form says "Cannot reach the portal hub. Retrying..."; a person in a session stays in it, with the
+  cannot reach (the form says "Can’t reach the Portal. Trying again…"; a person in a session stays in it, with the
   connection shown as offline) and the attempt is repeated on socket.io-client's own retry schedule, calling the function
   again each time. When the function works again the connection is made without anyone pressing anything, and a
   person who was in a session is back in the same seat. A Create or Connect pressed meanwhile is sent once connected

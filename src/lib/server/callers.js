@@ -12,7 +12,8 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** Which roles may run each command. A seat is `host` or `player`. `values.correct` is decided by ownership, below. */
 const WHO = /** @type {Record<string, string[]>} */ ({
 	'rooms.list': ['operator', 'site', 'person'],
-	'rooms.put': ['operator', 'site'],
+	// A host changes the name and the rule set of a table opened in the browser (`updateRoom`).
+	'rooms.put': ['operator', 'site', 'host'],
 	'rooms.get': ['operator', 'site', 'host', 'player'],
 	'events.read': ['operator', 'site', 'host', 'player'],
 	'rooms.delete': ['operator', 'site'],
@@ -40,8 +41,9 @@ const WHO = /** @type {Record<string, string[]>} */ ({
 	'items.delete': ['operator', 'site', 'host'],
 	'gifts.put': ['operator', 'site'],
 	'gifts.give': ['operator', 'site', 'host'],
-	'targets.put': ['operator', 'site'],
-	'targets.delete': ['operator', 'site'],
+	// The people of a table opened in the browser write its characters: a player their own, the host anyone's (`decideTargets`).
+	'targets.put': ['operator', 'site', 'host', 'player'],
+	'targets.delete': ['operator', 'site', 'host', 'player'],
 	'targets.audience': ['operator', 'site'],
 	'sites.create': ['operator'],
 	'sites.list': ['operator'],
@@ -66,14 +68,14 @@ export const SITE_STARTS = 'This table\u2019s sittings are started by the site t
 export const SITE_RESUMES = 'This table\u2019s sittings are resumed by the site that runs it.';
 
 /** What a refusal says where the browser's screens show it. */
-const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the session.' });
+const WHY = /** @type {Record<string, string>} */ ({ items: 'Only the host can change items.', sittings: 'Only the host can pause or resume the table.' });
 
 /**
  * @param {Caller} caller
  * @param {string} command
- * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean }|null, who?: string[], state?: unknown }} [about]
+ * @param {{ room?: { id: string, owner: string|null, host?: string|null, bound?: string[] }|null, target?: { owner: boolean, canSee: boolean, mayCorrect?: boolean }|null, who?: string[], state?: unknown }} [about]
  *   `room`: for a command about one room, the room (null: there is none; `host` the person the host seat is bound to and `bound` the people the other seats are bound to, on a table no site runs). `target`: for `values.correct` and `actions.use`, the
- *   participation (null: there is none), whether the caller owns it and whether it may see it. `who`: for `actions.use`, the
+ *   participation (null: there is none), whether the caller owns it and whether it may see it, and `mayCorrect`, whether it may set its values. `who`: for `actions.use`, the
  *   roles the rule set gives the action (`owner`, `host`); undefined when it names none, which the command refuses itself. `state`: for
  *   `sittings.change`, the state asked for.
  * @returns {{ status: number, error: string }|null} null when allowed, else the refusal: 401 no credential,
@@ -93,7 +95,7 @@ export function authorize(caller, command, about = {}) {
 	if (command === 'values.correct') {
 		if (caller.kind !== 'seat') return { status: 403, error: 'Only the participation\u2019s owner at the table may correct its values.' };
 		if (!target || !target.canSee) return { status: 404, error: 'No such participation.' };
-		return target.owner ? null : { status: 403, error: 'Only the participation\u2019s owner may correct its values.' };
+		return target.mayCorrect ? null : { status: 403, error: 'Only the participation\u2019s owner may correct its values.' };
 	}
 	if (command === 'actions.use') {
 		if (caller.kind !== 'seat') return { status: 403, error: 'Only a seat at the table acts for a participation.' };

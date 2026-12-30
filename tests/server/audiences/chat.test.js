@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startHub, hostAndPlayer, createSession, joinSession, received, settle, once, until, emitAck } from '../fixtures.js';
+import { startHub, hostAndPlayer, createSession, joinSession, received, said, settle, once, written, until, emitAck } from '../fixtures.js';
 
 describe('chat', () => {
 	/** @type {Awaited<ReturnType<typeof startHub>>} */
@@ -24,7 +24,7 @@ describe('chat', () => {
 		assert.equal(ra.text, "don't <b>x</b> & more", 'trimmed, not escaped');
 		assert.equal(ra.playerName, 'Pip');
 		assert.equal(ra.playerId, joined.player.id);
-		assert.equal(ra.id, 1);
+		assert.equal(ra.id, 2, 'after the line that tells of the joining');
 		assert.equal(typeof ra.at, 'number');
 		assert.deepEqual(Object.keys(ra).sort(), ['at', 'id', 'playerId', 'playerName', 'text']);
 	});
@@ -32,9 +32,9 @@ describe('chat', () => {
 	test('ids count up per session', async () => {
 		const one = await hostAndPlayer(t);
 		const two = await hostAndPlayer(t);
-		assert.equal((await say(one.host, 'a')).id, 1);
-		assert.equal((await say(one.host, 'b')).id, 2);
-		assert.equal((await say(two.host, 'c')).id, 1);
+		assert.equal((await say(one.host, 'a')).id, 2);
+		assert.equal((await say(one.host, 'b')).id, 3);
+		assert.equal((await say(two.host, 'c')).id, 2);
 	});
 
 	test('type and length are checked: anything else is an error and is not kept', async () => {
@@ -54,7 +54,7 @@ describe('chat', () => {
 		assert.equal(ok.text.length, 500);
 		const edge = await say(player, ` ${'y'.repeat(500)} `, host);
 		assert.equal(edge.text.length, 500);
-		assert.equal(received(host, 'chatMessage').length, 3, 'only the valid messages were broadcast');
+		assert.equal(said(host).length, 3, 'only the valid messages were broadcast');
 	});
 
 	test('a message with an ack is answered: ok once stored, the refusal when it is refused, so the page keeps that text', async () => {
@@ -90,7 +90,7 @@ describe('chat', () => {
 		assert.match((await p).message, /not at a table/i);
 		const { host } = await hostAndPlayer(t);
 		await settle();
-		assert.equal(received(host, 'chatMessage').length, 0);
+		assert.equal(said(host).length, 0);
 	});
 
 	test('the join payload carries the history, capped at 100; a rejoin gets it too', async () => {
@@ -101,16 +101,34 @@ describe('chat', () => {
 		const late = await t.connect();
 		const joined = await joinSession(late, created.sessionId, 'Late');
 		assert.equal(joined.chat.length, 100);
-		assert.equal(joined.chat[0].text, 'm6');
-		assert.equal(joined.chat[0].id, 6);
-		assert.equal(joined.chat.at(-1).text, 'm105');
-		assert.equal(joined.chat.at(-1).id, 105);
+		assert.deepEqual([joined.chat[0].text, joined.chat[0].id], ['m7', 8], 'two joinings are lines too');
+		assert.deepEqual(joined.chat.slice(-2).map((m) => [m.text, m.id]), [['m105', 106], ['joined the table.', 107]]);
 		// a seat taken back through the handshake gets it as well
 		const again = await t.connect({ sessionId: created.sessionId, playerId: joined.player.id, secret: joined.secret });
 		await settle();
 		const [[rejoined]] = received(again, 'sessionJoined');
 		assert.equal(rejoined.rejoined, true);
 		assert.deepEqual(rejoined.chat, joined.chat);
+	});
+
+	test('its writer takes a message away for everyone, the host any they were sent; what the hub noted stays', async () => {
+		const { host, player, created } = await hostAndPlayer(t, 'Pip');
+		const mine = await say(player, 'oops');
+		const theirs = await say(host, 'welcome');
+		const remove = (from, id) => emitAck(from, 'chatDelete', { id });
+		assert.match((await remove(player, theirs.id)).error, /Only the host or its writer/);
+		assert.match((await remove(host, received(host, 'chatMessage')[0][0].id)).error, /Only the host or its writer/, 'the joining');
+		assert.deepEqual([await remove(player, mine.id), await remove(player, mine.id)], [{ ok: true }, { ok: true }], 'gone is gone');
+		player.emit('sendChat', { op: crypto.randomUUID(), text: 'psst', to: [created.player.id] });
+		const secret = await once(player, 'chatMessage');
+		const third = await t.connect();
+		const late = await joinSession(third, created.sessionId, 'Late');
+		assert.deepEqual(written(late.chat).map((m) => m.text), ['welcome']);
+		assert.deepEqual(await remove(third, secret.id), { ok: true }, 'one that was not sent to them is as good as none');
+		assert.deepEqual(await remove(host, secret.id), { ok: true });
+		await until(() => received(player, 'chatDeleted').length === 2, 'the deletions');
+		assert.deepEqual(received(player, 'chatDeleted').map(([m]) => m.id), [mine.id, secret.id]);
+		assert.deepEqual(received(third, 'chatDeleted'), []);
 	});
 
 	test('a new session starts with no history', async () => {
@@ -126,6 +144,6 @@ describe('chat', () => {
 	});
 
 	async function expect105(listener) {
-		await until(() => received(listener, 'chatMessage').length >= 105, '105 chat messages');
+		await until(() => said(listener).length >= 105, '105 chat messages');
 	}
 });

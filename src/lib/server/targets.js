@@ -8,8 +8,9 @@
 
 import { CODES } from './codes.js';
 import { cleanAudience, incarnationsOf, maySee } from './items.js';
+import { MAX_NAME_LENGTH } from './limits.js';
 import { EMBEDDED, embeddedPicture } from './pictures.js';
-import { jsonBytes } from './values.js';
+import { cleanName, jsonBytes } from './values.js';
 
 export const MAX_TARGETS = 200;
 /** What a sheet's JSON may be, as sent: its `data` is the rule set's, so the limit is the Portal's. */
@@ -145,6 +146,25 @@ function sheetOk(sheet, countNodes) {
 
 const bad = (error) => ({ error, status: 400 });
 const conflict = (error, more = {}) => ({ error, status: 409, ...more });
+
+/**
+ * What the people of a table write of a character by hand: a text for each of the rule set's `basics` (the first is its name) and a
+ * number for each of its `values`, 0 where none is given. @param {any} view - the rule set's participation view @param {Record<string, any>} p
+ * @returns {{ basics: Record<string, string>, values: Record<string, number> } | { error: string, status: number, field?: string }}
+ */
+export function writtenOf(view, p) {
+	if (!view?.basics?.length) return conflict('This table\u2019s rule set has no characters.');
+	/** @type {Record<string, string>} */
+	const basics = {};
+	for (const [i, { field, label }] of view.basics.entries()) {
+		const given = p.basics?.[field] ?? '';
+		const text = cleanName(given);
+		if (text) basics[field] = text;
+		else if (i === 0 || given !== '') return { ...bad(String(given).trim() ? `${label}: ${MAX_NAME_LENGTH} characters at most.` : `Enter a ${label.toLowerCase()}.`), field: `basics.${field}` };
+	}
+	const values = Object.fromEntries((view.values ?? []).map((/** @type {{ field: string }} */ v) => [v.field, p.values?.[v.field] ?? 0]));
+	return valuesOk(values, null) ? { basics, values } : bad('A character\u2019s values are numbers.');
+}
 
 /**
  * Decide a participation operation against the table as it stands. Changes nothing.

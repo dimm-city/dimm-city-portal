@@ -33,7 +33,7 @@ export function createAdmin(storage) {
 		receipts: new Map(),
 		/** The tables opened through the API. @type {Map<string, { owner: string|null, name: string }>} */
 		rooms: new Map(),
-		/** The browsers' tables that have ended, the newest `MAX_ENDED_TABLES`: joining one is told it has ended. @type {Set<string>} */
+		/** The browsers' tables that were deleted, the newest `MAX_ENDED_TABLES`: joining one is told so. @type {Set<string>} */
 		ended: new Set()
 	};
 
@@ -85,7 +85,7 @@ export function createAdmin(storage) {
 		await saveAdmin();
 	}
 
-	/** A browser's table has ended: from now on, joining it is told so. The oldest is forgotten past `MAX_ENDED_TABLES`. @param {string} id */
+	/** A browser's table was deleted: from now on, joining it is told so. The oldest is forgotten past `MAX_ENDED_TABLES`. @param {string} id */
 	function tableEnded(id) {
 		admin.ended.add(id);
 		if (admin.ended.size > MAX_ENDED_TABLES) admin.ended.delete(/** @type {string} */ (admin.ended.values().next().value));

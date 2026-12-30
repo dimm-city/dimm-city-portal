@@ -9,6 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { Resolver } from 'node:dns/promises';
 import { once } from 'node:events';
 import http from 'node:http';
 import { existsSync } from 'node:fs';
@@ -20,6 +21,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /** Set by the door on everything that comes through it: the visitor's address. */
 const VISITOR = 'x-portal-visitor';
 const RETRY_MS = 10_000;
+/** How long a new address may take to be known, before it is given out all the same: where the question gets no true answer. */
+const KNOWN_MS = 60_000;
+
+/**
+ * Whether a request is the host's: from a browser on this computer, which is where the Portal's port is published. The name is
+ * checked too, so another site's page cannot reach the Portal under a name of its own that leads to this computer.
+ * @param {http.IncomingHttpHeaders} headers
+ */
+export const isHost = (headers) => headers[VISITOR] === undefined && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '');
 
 /**
  * Run a program until it ends. Rejects when it fails or cannot be started, and once it has ended when `signal` stops it.
@@ -46,24 +56,48 @@ function run(command, args, { signal, heard = () => {} }) {
 const answers = (url) => fetch(url, { signal: AbortSignal.timeout(20_000) }).then((r) => r.ok, () => false);
 
 /**
+ * Whether the internet knows a new name. It is asked of the servers of its own zone: any other resolver would remember a "no", for the
+ * host and for friends on the same network, long after the name is known.
+ * @param {string} hostname
+ */
+async function known(hostname) {
+	const resolver = new Resolver({ timeout: 2000, tries: 1 });
+	try {
+		const servers = await resolver.resolveNs(hostname.split('.').slice(-2).join('.'));
+		resolver.setServers((await Promise.all(servers.map((name) => resolver.resolve4(name)))).flat());
+		return (await resolver.resolve4(hostname)).length > 0;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * @typedef {{ state: 'starting'|'sign-in'|'approve'|'on', url?: string, link?: string }} Progress
- * @typedef {{ port: number, portal: number, dir: string, start: (command: string, args: string[], heard?: (text: string) => void) => Promise<void>, tell: (progress: Progress) => void, signal: AbortSignal }} Run
+ * @typedef {{ port: number, portal: number, dir: string, start: (command: string, args: string[], heard?: (text: string) => void) => Promise<void>, tell: (progress: Progress) => void, signal: AbortSignal, known: (hostname: string) => Promise<boolean> }} Run
  *   `port`: the door's; `portal`: the Portal's own; `dir`: where the service keeps what it must remember; `start`: `run`, stopped with this run
  */
 
 /** A Cloudflare quick tunnel: no account, and another address each time the program starts. @param {Run} deps */
-async function cloudflare({ port, start, tell, signal }) {
+async function cloudflare({ port, start, tell, signal, known }) {
 	let metrics = '';
 	const tunnel = start('cloudflared', ['tunnel', '--no-autoupdate', '--grace-period', '0s', '--metrics', '127.0.0.1:0', '--url', `http://127.0.0.1:${port}`], (text) => {
 		metrics ||= /metrics server on (127\.0\.0\.1:\d+)/.exec(text)?.[1] ?? '';
 	});
 	const watch = async () => {
+		let [since, found] = [0, false];
 		for (;;) {
 			await sleep(1000, undefined, { signal });
 			if (!metrics) continue;
 			// Not ready again: the connection is lost, and the program takes it up again at the same address.
-			if (!(await answers(`http://${metrics}/ready`))) tell({ state: 'starting' });
-			else tell({ state: 'on', url: `https://${(await (await fetch(`http://${metrics}/quicktunnel`)).json()).hostname}` });
+			if (!(await answers(`http://${metrics}/ready`))) {
+				tell({ state: 'starting' });
+				continue;
+			}
+			const { hostname } = await (await fetch(`http://${metrics}/quicktunnel`)).json();
+			since ||= Date.now();
+			// A link opened before its name is known fails, and goes on failing on that network for a while: it is given out after that
+			found ||= (await known(hostname)) || Date.now() - since > KNOWN_MS;
+			tell(found ? { state: 'on', url: `https://${hostname}` } : { state: 'starting' });
 		}
 	};
 	await Promise.race([tunnel, watch()]);
@@ -126,9 +160,10 @@ const SERVICES = {
 /** @typedef {keyof typeof SERVICES} Service */
 
 /**
- * @param {{ server: http.Server, dir: string }} options - the Portal's own server, and the data folder, which remembers the choice
+ * @param {{ server: http.Server, dir: string, isKnown?: typeof known }} options - the Portal's own server, and the data folder, which
+ *   remembers the choice; `isKnown`: in place of `known`, for a test with no network
  */
-export async function createSharing({ server, dir }) {
+export async function createSharing({ server, dir, isKnown = known }) {
 	const file = path.join(dir, 'sharing.json');
 	/** @type {{ service: Service|null, state: 'off'|Progress['state'], url?: string, link?: string, error?: string }} */
 	let status = { service: null, state: 'off' };
@@ -162,7 +197,7 @@ export async function createSharing({ server, dir }) {
 				// The choice kept from before is taken up before the Portal listens.
 				if (!server.listening) await once(server, 'listening', { signal });
 				const portal = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
-				await share({ port, portal, dir, start, signal, tell: (progress) => !signal.aborted && (status = { service, ...progress }) });
+				await share({ port, portal, dir, start, signal, known: isKnown, tell: (progress) => !signal.aborted && (status = { service, ...progress }) });
 				throw new Error(`${name} ended`);
 			} catch (e) {
 				if (!stop.aborted) {
@@ -190,15 +225,7 @@ export async function createSharing({ server, dir }) {
 	const before = await readFile(file, 'utf8').then(JSON.parse, () => null);
 	if (Object.hasOwn(SERVICES, before?.service)) await choose(before.service);
 
-	/**
-	 * Whether a request is the host's: from a browser on this computer, which is where the Portal's port is published. The name is
-	 * checked too, so another site's page cannot reach the Portal under a name of its own that leads to this computer.
-	 * @param {http.IncomingHttpHeaders} headers
-	 */
-	const isHost = (headers) => headers[VISITOR] === undefined && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '');
-
 	return {
-		isHost,
 		/** The visitor's address, or undefined for what did not come through the door. @param {http.IncomingHttpHeaders} headers */
 		visitor: (headers) => /** @type {string|undefined} */ (headers[VISITOR]),
 		/**

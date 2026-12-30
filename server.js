@@ -5,7 +5,7 @@ import { createFileStorage, createPortalServer } from './src/lib/server/PortalSe
 import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
-import { createSharing } from './sharing.js';
+import { createSharing, isHost } from './sharing.js';
 import { shutdownWith } from './src/lib/server/shutdown.js';
 
 const port = Number(process.env.PORT) || 3000;
@@ -27,6 +27,8 @@ const server = http.createServer(async (req, res) => {
 	}
 	if (sharing && req.url?.split('?')[0] === `${API_BASE}/sharing`) return sharing.answer(req, res);
 	if (serveApi && (await serveApi(req, res))) return;
+	// The browser keeps the icons and the dice: one that is first shown while the Portal cannot be reached is there too
+	if (/^\/(assets|dice)\//.test(req.url ?? '')) res.setHeader('cache-control', 'public, max-age=86400');
 	handler(req, res);
 });
 
@@ -87,7 +89,7 @@ const sharing = process.env.HOME_SHARING?.trim() === 'on' && dataDir ? await cre
 if (sharing) {
 	io.use((socket, next) => {
 		// A stranger who finds the address must not fill this computer with tables of their own.
-		if (!sharing.isHost(socket.handshake.headers)) {
+		if (!isHost(socket.handshake.headers)) {
 			socket.use(([event], pass) => (event === 'createSession' ? socket.emit('error', { message: 'Only the host can create a table here. Ask them for an invite link.' }) : pass()));
 		}
 		next();
@@ -95,7 +97,8 @@ if (sharing) {
 }
 
 const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
-serveApi = mountApi(portalServer.handler, API_BASE);
+// On their own computer the host is the operator: the settings and the admin pages open there, and nowhere else.
+serveApi = mountApi(portalServer.handler, API_BASE, (headers) => !!sharing && isHost(headers));
 portalServer.ready.catch(() => (healthy = false));
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 

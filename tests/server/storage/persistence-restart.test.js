@@ -18,7 +18,8 @@ import {
 	placeToken,
 	costOf,
 	countNodes,
-	fenceOf
+	fenceOf,
+	removeSeat
 } from '../fixtures.js';
 import { compact, counting, readLog, rejoin, removeTmpDirs, sender, stroke, tmpDir, until } from '../storeFixtures.js';
 
@@ -299,12 +300,10 @@ describe('stand-ins for seats that left', () => {
 });
 
 describe('what a restart does not bring back', () => {
-	test('a seat that left before the restart is not in the roster after it', async () => {
+	test('a seat the host removed before the restart is not in the roster after it', async () => {
 		const t = await table(await tmpDir(), {}, ['Pat']);
 		ok(await t.players[0].send(placeToken('tP')), 'Pat places tP');
-		const told = received(t.hostSocket, 'playersUpdated').length;
-		t.players[0].socket.emit('leaveSession');
-		await until(() => received(t.hostSocket, 'playersUpdated').length > told, 'the leave');
+		await removeSeat(t.hostSocket, t.players[0].payload.player.id);
 		const second = await t.restart();
 		const back = await rejoin(second, t.created);
 		assert.deepEqual(back.joined.players, [], 'the roster');
@@ -391,12 +390,10 @@ describe('every kind of metadata change reaches storage by itself', () => {
 		await second.close();
 	});
 
-	test('a leave, as the last change', async () => {
+	test('a removed player, as the last change', async () => {
 		const t = await table(await tmpDir(), {}, ['Pat']);
 		await t.hub.hub.flush();
-		const told = received(t.hostSocket, 'playersUpdated').length;
-		t.players[0].socket.emit('leaveSession');
-		await until(() => received(t.hostSocket, 'playersUpdated').length > told, 'the leave');
+		await removeSeat(t.hostSocket, t.players[0].payload.player.id);
 		const second = await t.restart();
 		assert.deepEqual((await rejoin(second, t.created)).joined.players, []);
 		assert.equal((await rejoin(second, t.players[0].payload)).failed, true, 'the seat is gone for good');

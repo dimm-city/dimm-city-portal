@@ -1,7 +1,11 @@
-import { EditorEventType } from 'js-draw';
+import { CanvasRenderer, EditorEventType } from 'js-draw';
 import { fog } from '../PortalStore.js';
+import { anyHidden } from './fogAt.js';
 
+/** What it is drawn with; a player's is given the colours of the void round the scene after that. */
 const COLOR = '#000';
+/** The void's two lights reach so far from their corners, in rem (Editor.svelte). */
+const LIGHT = [60, 36];
 /** What the host sees: the fog over the map, with the map showing through. */
 const HOST_OPACITY = '0.5';
 
@@ -14,7 +18,7 @@ const MAX_SCALE = 1.4;
 const SETTLE_MS = 150;
 
 /**
- * The fog is drawn on a canvas that sits over js-draw's own, above the grid, and takes no pointer
+ * The fog is drawn on a canvas that sits over js-draw's own, and takes no pointer
  * events. It is not a component of the image: it is never selected, erased, saved with the canvas or
  * placed in the command log. The list is drawn in canvas coordinates through the viewport's own matrix,
  * so it follows pan, zoom and rotation. Everyone sees the same pixels; the host's layer is translucent by
@@ -26,23 +30,28 @@ const SETTLE_MS = 150;
  * it (so no edge of the view is ever left without fog) or scaled too far, and, exactly, when the view has
  * been still for a moment. A new operation is drawn onto the cache alone; an undo, a clear or a new list
  * draws it again. Strokes still being drawn or sent are drawn straight onto the layer, on top.
+ *
+ * A player's own token is drawn once more, with its name, over the fog that hides any of it: they always see where they stand.
  * @param {import('js-draw').Editor} editor
- * @param {{ translucent: boolean }} options
- * @returns {{ remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
+ * @param {{ translucent: boolean, own: () => import('js-draw').AbstractComponent | null | undefined, scene: () => import('js-draw').Rect2 | null }} options
+ *   `own`: this player's token; `scene`: what the board's contents take up
+ * @returns {{ update: () => void, remove: () => void, setHidden: (hidden: boolean) => void, setPending: (ops: Record<string, any>[]) => void }}
+ *   `update`: the player's token may have moved
  */
-export function addFogOverlay(editor, { translucent }) {
+export function addFogOverlay(editor, { translucent, own, scene }) {
 	const canvas = /** @type {HTMLElement | null} */ (
 		editor.getRootElement().querySelector('canvas.dryInkCanvas')
 	);
 	const area = canvas?.parentElement;
-	if (!canvas || !area) return { remove() {}, setHidden() {}, setPending() {} };
+	if (!canvas || !area) return { update() {}, remove() {}, setHidden() {}, setPending() {} };
 
 	const layer = document.createElement('canvas');
 	layer.className = 'dc-fog-overlay';
 	Object.assign(layer.style, { position: 'absolute', pointerEvents: 'none' });
 	if (translucent) layer.style.opacity = HOST_OPACITY;
 	area.style.position = 'relative';
-	area.appendChild(layer);
+	// Under what is in this seat's hand: js-draw draws that on the canvas over its first (Editor.css)
+	canvas.after(layer);
 	const ctx = /** @type {CanvasRenderingContext2D} */ (layer.getContext('2d'));
 	const cache = document.createElement('canvas');
 	const cacheCtx = /** @type {CanvasRenderingContext2D} */ (cache.getContext('2d'));
@@ -101,8 +110,8 @@ export function addFogOverlay(editor, { translucent }) {
 		new DOMMatrix().translate(marginX, marginY).scale(cacheRatio).multiply(cacheView);
 
 	/**
-	 * Cache pixels to layer pixels for `view`, or null when the cache cannot stand in for it: it is of another size, does
-	 * not reach every corner of the layer, or is at too different a scale.
+	 * Cache pixels to layer pixels for `view`, or null when the cache cannot stand in for it, and is to be drawn again: it is of another
+	 * size, does not reach every corner of the layer, or is at too different a scale.
 	 * @param {DOMMatrix} view @param {number} w @param {number} h @param {number} ratio
 	 */
 	function blitMatrix(view, w, h, ratio) {
@@ -137,6 +146,32 @@ export function addFogOverlay(editor, { translucent }) {
 		cached = ops;
 	}
 
+	/** What a player does not see is the void that is round the scene, in its colours (Editor.css). @param {number} w @param {number} h @param {number} dpr */
+	function paintVoid(w, h, dpr) {
+		const { color, borderBottomColor, borderTopColor } = getComputedStyle(layer);
+		const rem = dpr * parseFloat(getComputedStyle(document.documentElement).fontSize);
+		ctx.globalCompositeOperation = 'source-atop';
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, w, h);
+		for (const [x, y, light] of /** @type {[number, number, string][]} */ ([[0, h, borderBottomColor], [w, 0, borderTopColor]])) {
+			const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+			glow.addColorStop(0, light);
+			glow.addColorStop(0.7, 'transparent');
+			ctx.setTransform(LIGHT[0] * rem, 0, 0, LIGHT[1] * rem, x, y);
+			ctx.fillStyle = glow;
+			ctx.fillRect(-1, -1, 2, 2);
+		}
+	}
+
+	/** What was last asked, and the answer: it stands while the view alone moves. @type {{ ops: Record<string, any>[], room: import('js-draw').Rect2, answer: boolean } | null} */
+	let asked = null;
+	/** Whether fog hides any of a token and its name. @param {import('js-draw').Rect2} room */
+	function inFog(room) {
+		if (asked?.ops !== ops || !asked.room.eq(room, 0.01)) asked = { ops, room, answer: anyHidden(ops, room) };
+		return asked.answer;
+	}
+
 	/** The viewport's canvas-to-screen matrix, in CSS pixels. */
 	function currentView() {
 		const m = editor.viewport.transform.toArray(); // row-major 3x3: screen = M * canvas
@@ -163,17 +198,38 @@ export function addFogOverlay(editor, { translucent }) {
 		let blit = blitMatrix(view, w, h, dpr);
 		if (!blit) {
 			bake(view, w, h, dpr);
-			blit = blitMatrix(view, w, h, dpr);
+			// Drawn for this very view: nothing is asked of it again, so that no rounding can leave the board without its fog
+			blit = new DOMMatrix().translate(-marginX, -marginY);
 		}
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, w, h);
 		ctx.globalCompositeOperation = 'source-over';
-		if (blit) {
-			ctx.setTransform(blit);
-			ctx.drawImage(cache, 0, 0);
+		const board = new DOMMatrix().scale(dpr).multiply(view);
+		ctx.save();
+		// What the host sees through is on the scene alone: round it there is nothing to hide
+		const box = translucent && scene();
+		if (box) {
+			ctx.setTransform(board);
+			ctx.beginPath();
+			ctx.rect(box.x, box.y, box.w, box.h);
+			ctx.clip();
 		}
-		prepare(ctx, new DOMMatrix().scale(dpr).multiply(view));
+		ctx.setTransform(blit);
+		ctx.drawImage(cache, 0, 0);
+		prepare(ctx, board);
 		for (const op of pending) paintOp(ctx, op);
+		ctx.restore();
+		if (!translucent) paintVoid(w, h, dpr);
+		const token = /** @type {import('./SafeImageComponent.js').SafeImageComponent | null | undefined} */ (own());
+		// In the hand it is off the board, and drawn over this
+		if (!token || !editor.image.findParent(token) || !inFog(token.getRoom())) return;
+		// As js-draw draws on its own canvas: in the screen's units
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.globalCompositeOperation = 'source-over';
+		const renderer = new CanvasRenderer(ctx, editor.viewport);
+		token.render(renderer);
+		// In full: a name cut short would tell of whoever stands beside it in the fog
+		token.drawName(renderer);
 	}
 
 	function schedule() {
@@ -215,12 +271,21 @@ export function addFogOverlay(editor, { translucent }) {
 		draw();
 	});
 	observer?.observe(canvas);
+	const theme = matchMedia('(prefers-color-scheme: dark)');
+	theme.addEventListener('change', schedule);
+	// The token may have been taken in the hand, or put down where it was
+	const HAND = /** @type {const} */ (['pointermove', 'pointerup', 'pointercancel']);
+	const inHand = (/** @type {PointerEvent} */ event) => void ((event.buttons || event.type !== 'pointermove') && schedule());
+	for (const type of HAND) editor.getRootElement().addEventListener(type, inHand, true);
 	return {
+		update: schedule,
 		remove() {
 			removed = true;
 			clearTimeout(settleTimer);
 			unsubscribe();
 			observer?.disconnect();
+			theme.removeEventListener('change', schedule);
+			for (const type of HAND) editor.getRootElement().removeEventListener(type, inHand, true);
 			listeners.forEach((listener) => listener.remove());
 			layer.remove();
 		},

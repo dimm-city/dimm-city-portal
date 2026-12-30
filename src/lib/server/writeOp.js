@@ -9,7 +9,7 @@ import { MAX_ITEM_JSON, MAX_ITEM_OPS } from './items.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_JSON_DEPTH, RECORD_FULL } from './limits.js';
 import { refusal } from './limitsOption.js';
 import { actorOf, answerOf, append, asks, newRecord, opsOf, takes } from './records.js';
-import { seatWait } from './seats.js';
+import { seatsOf, seatWait } from './seats.js';
 import { MAX_SHEET_JSON } from './targets.js';
 import { countJsonNodes, digestOf, fail, jsonBytes } from './values.js';
 
@@ -92,12 +92,12 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					return done(fail(status ?? 400, error, more));
 				}
 				// A write inside a sitting takes the room's next number; one the record holds also takes the sitting's next `n`.
-				let seq = fence === 'active' ? session.seq + 1 : session.seq;
+				let seq = fence === 'active' || (fence === 'any' && decided.record) ? session.seq + 1 : session.seq;
 				let records = decided.change?.records ?? session.records;
 				/** @type {string|null} */
 				let line = null;
 				let answer = decided.answer;
-				if (decided.record && session.api) {
+				if (decided.record && session.api && !session.sittingEnded) {
 					const added = recordLine(session, records, { seq, op, actor: actorOf(caller), ...decided.record }, decided.change, decided.reduction);
 					if (!added) {
 						// A record that refuses anything as full takes reductions only for the rest of the sitting: that is stored before any answer.
@@ -117,6 +117,11 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 				if (line) {
 					const rec = /** @type {SittingRecord} */ (records.get(session.sittingId));
 					answer = answerOf(/** @type {string[]} */ (rec.lines), rec.count);
+				}
+				// Seats that change after a freeze (dispatch.js) are in its export as they are now, whose digest is made when it is asked for (`headerOf`, sittings.js)
+				const frozen = records.get(session.sittingId);
+				if (frozen?.header && frozen.state !== 'acknowledged' && !session.owner && decided.change?.players) {
+					records = new Map(records).set(session.sittingId, { ...frozen, seats: seatsOf(decided.change.players), header: { ...frozen.header, export: null } });
 				}
 				// The operations' digests; the answer only of one the record does not hold, whose line answers it. Every operation of
 				// the sitting is kept (the contract: an answer is remembered); past MAX_ITEM_OPS, those of earlier sittings go first.

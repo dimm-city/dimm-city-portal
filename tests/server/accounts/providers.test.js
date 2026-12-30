@@ -89,13 +89,12 @@ describe('the operator turns providers on and off', () => {
 		assert.equal((await t.asOperator('GET', '/accounts/providers')).status, 200);
 	});
 
-	test('the operator\u2019s cookie works for the page, with the Origin check', async () => {
+	test('a page on the Portal\u2019s own computer sets them, with the Origin check', async () => {
 		const t = await accounts();
-		const { cookies } = await t.http('POST', '/session', { body: { credential: t.operator } });
-		const cookie = cookies.portal_session;
-		assert.equal((await t.http('PUT', '/accounts/providers/itch', { cookie, origin: 'http://evil.test', body: { clientId: 'x' } })).status, 403);
-		assert.equal((await t.http('PUT', '/accounts/providers/itch', { cookie, body: { clientId: 'x' } })).status, 200);
-		assert.equal((await t.http('GET', '/accounts/providers', { cookie })).status, 200);
+		const operator = true;
+		assert.equal((await t.http('PUT', '/accounts/providers/itch', { operator, origin: 'http://evil.test', body: { clientId: 'x' } })).status, 403);
+		assert.equal((await t.http('PUT', '/accounts/providers/itch', { operator, body: { clientId: 'x' } })).status, 200);
+		assert.equal((await t.http('GET', '/accounts/providers', { operator })).status, 200);
 	});
 
 	test('never from an environment variable', async () => {

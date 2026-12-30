@@ -1,15 +1,12 @@
 <script>
-	// The sitting's prepared gifts, for the host alone: Give puts one on a present character's sheet. The hub checks the caller and
+	// The sitting's prepared gifts, for the host alone: a press puts one on a present character's sheet. The hub checks the caller and
 	// the character; the rule set decides how the gift goes on the sheet.
-	import { Button, Field } from '@dimm-city/ui';
-	import { Fold } from '@dimm-city/ui/game';
 	import { giveGift, gifts, isHost, players, ruleSet, targets } from './PortalStore.js';
+	import NamedMenu from './NamedMenu.svelte';
 	import { nameOf as visibleName } from './participationView.js';
 	import { toast } from './toast.js';
 
-	/** The character each gift's Give picks, by gift id. @type {Record<string, string>} */
-	let picked = $state({});
-	let busy = $state('');
+	let busy = $state(false);
 	const present = $derived($targets.filter((t) => t.state === 'present'));
 	const view = $derived($ruleSet?.views?.participation);
 	/** A character's name, else the name of the seat that plays it; '' when it has neither. @param {any} t */
@@ -22,53 +19,58 @@
 			return name ? [name] : [];
 		});
 
-	/** @param {SubmitEvent} event @param {{ id: string, name: string }} gift */
-	async function give(event, gift) {
-		event.preventDefault();
-		const recipient = present.find((t) => t.id === picked[gift.id]);
-		if (busy || !recipient) return;
-		busy = gift.id;
-		const answer = await giveGift(gift.id, recipient.id);
-		busy = '';
-		if (!answer.ok) return toast.push(answer.error ?? '', { classes: ['warning'] });
-		picked[gift.id] = '';
+	/** @param {string} gift @param {string} target */
+	async function give(gift, target) {
+		if (busy) return;
+		busy = true;
+		const answer = await giveGift(gift, target);
+		busy = false;
+		if (!answer.ok) toast.push(answer.error ?? '', { classes: ['warning'] });
 	}
 </script>
 
 {#if $isHost && $gifts.length}
-	<Fold title="Gifts ({$gifts.length})" data-panel="">
+	<section>
+		<h3>Gifts</h3>
+		{#if !present.length}<p>No character is here to take a gift.</p>{/if}
 		<ul>
 			{#each $gifts as gift (gift.id)}
 				<li data-gift={gift.id}>
-					<form onsubmit={(event) => give(event, gift)}>
-						<strong>{gift.name}</strong>
-						<small role="status">{givenTo(gift).length ? `Given to ${givenTo(gift).join(', ')}.` : ''}</small>
-						<Field label="Give {gift.name} to" control="select" disabled={busy === gift.id} value={picked[gift.id] ?? ''} onchange={(v) => (picked[gift.id] = v)}>
-							<option value="">Choose a character</option>
-							{#each present as t (t.id)}
-								<option value={t.id}>{nameOf(t) || t.id}</option>
-							{/each}
-						</Field>
-						<Button type="submit" variant="secondary" busy={busy === gift.id} disabled={!picked[gift.id]}>Give</Button>
-					</form>
+					<strong>{gift.name}</strong>
+					{#if present.length}
+						<NamedMenu text="Give to" label="Give to: {gift.name}" items={present.map((t) => ({ label: nameOf(t) || t.id, onselect: () => give(gift.id, t.id) }))} />
+					{/if}
+					<small role="status">{givenTo(gift).length ? `Given to ${givenTo(gift).join(', ')}.` : ''}</small>
 				</li>
 			{/each}
 		</ul>
-	</Fold>
+	</section>
 {/if}
 
 <style>
+	section {
+		margin-block-start: var(--dc-space-lg);
+	}
 	ul {
 		list-style: none;
 		padding: 0;
 	}
+	/* The gift's name, and what gives it at the line's end; who has it already under them */
 	li {
-		margin-bottom: var(--dc-space-sm);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		column-gap: var(--dc-space-sm);
 		overflow-wrap: anywhere;
 	}
-	form {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
+	li + li {
+		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	small {
+		grid-column: 1 / -1;
+		color: var(--dc-text-muted);
+	}
+	small:not(:empty) {
+		padding-block-end: var(--dc-space-sm);
 	}
 </style>

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { table, SAMPLES, opId } from './rulesetFixtures.js';
-import { commandOf, optionsOf, removalOf } from '../../../src/lib/components/participationView.js';
+import { commandOf, optionsOf, removalOf, stepOf } from '../../../src/lib/components/participationView.js';
 
 const dc = SAMPLES['dimm-city'];
 const GIFTS = [
@@ -55,7 +55,7 @@ test('the forms the Dimm City rule set declares send exactly those commands', ()
 	const send = (label, typed, chosen = 0) => commandOf(form(label), chosen, typed, options(form(label)));
 	const removeFrom = (path, entry) => removalOf(view.lists.find((l) => l.path === path).remove, entry);
 	const sent = [
-		send('Damage', { amount: '2' }),
+		stepOf(view.values.find((v) => v.field === 'hp').less, 2),
 		send('Change values', { dreamCredits: '2', note: 'a clever plan' }, 0),
 		send('Change values', { ap: '1', note: 'house rule' }, 1),
 		send('Add a card', { kind: 'ability', ref: 'ab-9' }),
@@ -80,7 +80,7 @@ test('the forms the Dimm City rule set declares send exactly those commands', ()
 
 test('the owner’s forms send the commands the owner always sent', () => {
 	const view = dc.set.views.participation;
-	const form = view.forms.find((f) => f.label === 'Pay another amount');
+	const form = view.forms.find((f) => f.label === 'Use at another cost');
 	const options = { action: optionsOf(form.inputs[0], { sheet: dc.sheet, lists: view.lists }) };
 	assert.deepEqual(options.action.map((o) => o.label), ['Ghost Step: Step through', 'Ghost Step: Carry another', 'Ghost Step: Push']);
 	assert.deepEqual(commandOf(form, 0, { action: '0.1', ap: '1', reason: 'carried Ben too' }, options), {
@@ -94,7 +94,7 @@ test('the owner’s forms send the commands the owner always sent', () => {
 
 test('what the Portal can check is said at the field, before anything is sent', () => {
 	const form = { label: 'F', inputs: [{ name: 'n', label: 'N', kind: 'whole', min: 1, max: 4 }, { name: 't', label: 'T', kind: 'text', max: 3 }, { name: 'c', label: 'C', kind: 'choice', from: 'gifts' }], actions: [{ action: 'g/x', label: 'X' }] };
-	assert.deepEqual(commandOf(form, 0, { n: '5', t: 'long', c: '' }, { c: [] }), { errors: { n: 'Enter a whole number, 1 to 4.', t: 'Up to 3 characters.', c: 'There is none to choose.' } });
+	assert.deepEqual(commandOf(form, 0, { n: '5', t: 'long', c: '' }, { c: [] }), { errors: { n: 'Enter 1 to 4.', t: 'Up to 3 characters.', c: 'There is none to choose.' } });
 	assert.deepEqual(commandOf(form, 0, { n: '1.5', c: 'nope' }, { c: [{ value: 'a', label: 'A' }] }).errors, { n: 'Enter a whole number, 1 to 4.', c: 'Choose one.' });
 	assert.deepEqual(commandOf(form, 0, { n: ' 2 ', t: '', c: 'a' }, { c: [{ value: 'a', label: 'A' }] }), { action: 'g/x', input: { n: 2, c: 'a' } });
 	assert.deepEqual(commandOf({ label: 'B', actions: [{ action: 'g/y', label: 'Y' }] }, 0, {}), { action: 'g/y', input: {} }, 'no inputs: the button alone');

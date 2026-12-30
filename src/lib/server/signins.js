@@ -1,6 +1,6 @@
 /**
  * Sign-ins: the sessions a browser holds with an HttpOnly cookie. A session is a random token (the cookie), of a `kind` (what
- * it signs in as: 'operator' or 'person') and an opaque `subject` (who, for that kind). The hub keeps a SHA-256
+ * it signs in as: 'person') and an opaque `subject` (who, for that kind). The hub keeps a SHA-256
  * hash of the token and the session's expiry, never the token: a copy of the file cannot sign anyone in. A token is found by
  * looking its hash up, so no comparison depends on the token's bytes.
  *

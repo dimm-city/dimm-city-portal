@@ -1,7 +1,7 @@
 /**
  * A socket coming back to its seat: on connecting, its handshake names a seat (a guest's id and secret, a site's user, a signed-in
- * person, or a seat ticket) and it is bound to that seat once the table is loaded; and its Leave, also while that is still loading
- * (kept, and applied with the load). `whenLoaded` is the one way a socket waits for a stored table.
+ * person, or a seat ticket) and it is bound to that seat once the table is loaded, unless its person pressed Leave meanwhile.
+ * `whenLoaded` is the one way a socket waits for a stored table.
  */
 
 import { reply } from './connection.js';
@@ -13,6 +13,7 @@ import { isPlainObject, secretMatches } from './values.js';
 
 /**
  * @param {{
+ *   ready: Promise<void>,
  *   sessions: Map<string, SessionRecord>,
  *   users: import('./middlewares.js').Users,
  *   isBound: (player: PlayerRecord) => boolean,
@@ -24,15 +25,17 @@ import { isPlainObject, secretMatches } from './values.js';
  *   joinPayload: ReturnType<typeof import('./seatPayload.js').createJoinPayload>,
  *   identity: ReturnType<typeof import('./identity.js').createIdentity>,
  *   persistMeta: (session: SessionRecord) => void,
- *   leaving: ReturnType<typeof import('./leaving.js').createLeaving>,
  *   rememberPerson: ReturnType<typeof import('./tablePeople.js').createTablePeople>['rememberPerson']
- * }} deps - `gone`: the ids that are gone for good (the admin state's); `loader`: loader.js
+ * }} deps - `ready`: the admin state is read; `gone`: the ids that are gone for good (the admin state's); `loader`: loader.js
  */
-export function createRejoin({ sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson }) {
+export function createRejoin({ ready, sessions, users, isBound, storage, ended, gone, loader, sockets, joinPayload, identity, persistMeta, rememberPerson }) {
 	const { loadingOf, loadable } = loader;
-	const { bind, context, broadcastPlayers } = sockets;
+	const { bind, getUp, broadcastPlayers } = sockets;
 	const { ticketSeat, ticketHolds } = identity;
-	const { leave, leaveLater } = leaving;
+	/** The admin state is read, or could not be (which has been said): the tables opened in a browser go on without it. */
+	const settled = ready.catch(() => {});
+	let read = false;
+	settled.then(() => (read = true));
 
 	/** Sockets whose handshake rejoin is waiting for a load; the ones among them whose user pressed Leave meanwhile. @type {WeakSet<object>} */
 	const rejoining = new WeakSet();
@@ -47,7 +50,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 		rejoining.add(socket);
 		whenLoaded(socket, auth.sessionId, (session) => {
 			rejoining.delete(socket);
-			// A Leave pressed meanwhile was kept (`leaveLater`) and is applied with the load: nothing is sent.
+			// A Leave was pressed meanwhile: nothing is sent.
 			if (leftWhileLoading.delete(socket)) return;
 			if (socket.data.sessionId) return;
 			const user = users.get(socket);
@@ -84,7 +87,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 				if (!found || !ticketHolds(found.session, found.player, found.claims)) return void (waited(), refuse());
 				const { session, player, claims } = found;
 				// What the seat's invite secret stands for is stored before the holder is let in (`rememberPerson`); then checked again.
-				// Still rejoining meanwhile, so a Leave pressed now is kept and the holder is not let in.
+				// Still rejoining meanwhile, so on a Leave pressed now the holder is not let in.
 				rememberPerson(session, player, claims.person, (ok) => {
 					waited();
 					if (leftWhileLoading.delete(socket) || !socket.connected || socket.data.sessionId) return;
@@ -111,7 +114,8 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 
 	/**
 	 * Call `then` with the session an id names, or with undefined when there is none. A session that is
-	 * only in storage is loaded first (one load however many ask); a socket that has gone away by then,
+	 * only in storage is loaded first (one load however many ask), once the admin state is read: which tables there are, and which
+	 * were deleted, is in it, and the pages of a Portal that was started again come back at once. A socket that has gone away by then,
 	 * or whose load failed, is not called back: it is told, as a rejoin (`rejoinUnavailable`, which the
 	 * page answers by trying again) or as a request (`error`).
 	 * @param {import('socket.io').Socket} socket
@@ -121,7 +125,14 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 	 */
 	function whenLoaded(socket, sessionId, then, rejoin = false) {
 		const live = sessions.get(sessionId);
-		if (live || !storage || !loadable(sessionId) || ended.has(sessionId) || gone.has(sessionId)) return then(live);
+		if (live) return then(live);
+		if (!read) {
+			settled.then(() => {
+				if (socket.connected) whenLoaded(socket, sessionId, then, rejoin);
+			});
+			return;
+		}
+		if (!storage || !loadable(sessionId) || ended.has(sessionId) || gone.has(sessionId)) return then(undefined);
 		loadingOf(sessionId)
 			.then(
 				(session) => {
@@ -131,7 +142,7 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 					console.error('Portal could not load a session', e);
 					const message = 'This table could not be loaded right now. Try again in a moment.';
 					if (rejoin) rejoining.delete(socket);
-					// A Leave pressed meanwhile is kept for the next load, and the page that pressed it is gone.
+					// The page that pressed Leave meanwhile waits for nothing.
 					if (rejoin && leftWhileLoading.delete(socket)) return;
 					if (socket.connected) {
 						if (rejoin) socket.emit('rejoinUnavailable', { sessionId, message });
@@ -151,11 +162,8 @@ export function createRejoin({ sessions, users, isBound, storage, ended, gone, l
 		}
 
 		on('leaveSession', (ack) => {
-			const ctx = context(socket);
-			if (!ctx) {
-				if (rejoining.has(socket)) leftWhileLoading.add(socket);
-				leaveLater(socket);
-			} else return leave(socket, ctx.session, ctx.player, undefined, () => reply(ack, undefined));
+			if (rejoining.has(socket)) leftWhileLoading.add(socket);
+			getUp(socket);
 			reply(ack, undefined); // handled: what the hub sends after this answers what the page did after the Leave
 		});
 	}

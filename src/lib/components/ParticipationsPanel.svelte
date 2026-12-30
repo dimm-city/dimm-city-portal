@@ -2,321 +2,199 @@
 	// The characters at the table, drawn from the table's rule set: DATA it gives (labels, lists, the forms of its actions), never
 	// markup. The hub decides what each seat is sent and what it may do; this only offers what the seat may try. Each form is a
 	// SheetForm, which sends exactly what the declaration says (docs/rulesets.md, "Forms").
-	import { Button, ButtonRow, Field } from '@dimm-city/ui';
-	import { Fold, Notice } from '@dimm-city/ui/game';
-	import { correctValues, gifts, hideSheet, isHost, ruleSet, showSheet, takeAction, targets } from './PortalStore.js';
+	// At a table opened in the browser its people write the characters too: a player their own, the host anyone's.
+	import { tick } from 'svelte';
+	import { Button } from '@dimm-city/ui';
+	import { Menu } from '@dimm-city/ui/game';
+	import { randomId } from '../id.js';
+	import { apiTable, copySessionUrl, hideSheet, isHost, players, putCharacter, removeCharacter, ruleSet, showSheet, targets } from './PortalStore.js';
 	import { toast } from './toast.js';
 	import { ask } from './confirm.js';
-	import { entriesAt, fileIdOf, optionsOf, refOf, removalOf, sheetHref, valueAt } from './participationView.js';
-	import Picture from './Picture.svelte';
+	import { optionsOf, valueAt } from './participationView.js';
+	import CharacterSheet from './CharacterSheet.svelte';
 	import SheetForm from './SheetForm.svelte';
 	import { click } from './attach.js';
-
-	/** The panel's fold. @type {{ open?: boolean }} */
-	let { open = $bindable(false) } = $props();
+	import { danger } from './DangerMark.svelte';
+	import WhilePlaying from './WhilePlaying.svelte';
 
 	const view = $derived($ruleSet?.views?.participation);
-	const valueLabels = $derived(Object.fromEntries((view?.values ?? []).map((/** @type {any} */ v) => [v.field, v.label])));
 
-	let busy = $state('');
-	let notice = $state('');
-	/** Which form each character shows, by its label. @type {Record<string, string>} */
-	let picked = $state({});
-	/** An entry's removal that was refused, said in its list: `<target>|<path>` and the words. */
-	let removal = $state({ at: '', error: '' });
-	/** Where the keyboard goes once a removed entry has left its list. @type {{ target: string, path: string, index: number, count: number } | null} */
-	let focusAfter = $state(null);
-	// The status line is about the last command: when the hub's `targetChanged` arrives (it replaces the target in `targets`), it is no longer current.
-	$effect(() => {
-		void $targets;
-		notice = '';
-	});
-	// A removed entry's button is gone: the keyboard goes to the entry that took its place, else the one before, else the character.
-	$effect(() => {
-		const after = focusAfter;
-		const target = $targets.find((t) => t.id === after?.target);
-		if (!after || !target) return;
-		if (entriesAt(target.sheet?.data, after.path).length >= after.count) return;
-		focusAfter = null;
-		const li = document.querySelector(`[data-target="${CSS.escape(after.target)}"]`);
-		const buttons = [...(li?.querySelectorAll(`[data-list="${CSS.escape(after.path)}"] [data-remove]`) ?? [])];
-		/** @type {HTMLElement | null | undefined} */ (buttons[Math.min(after.index, buttons.length - 1)] ?? li?.querySelector('[data-name]'))?.focus();
-	});
+	/** What is being written: `new`, the id of the character being renamed, or nothing. */
+	let writing = $state('');
+	/** @type {HTMLElement | undefined} */
+	let root = $state();
 
 	/** Show or hide this seat's own sheet to the table. @param {string} id @param {boolean} on */
 	async function show(id, on = true) {
-		busy = `${id}|show`;
 		const result = await (on ? showSheet(id) : hideSheet(id));
-		busy = '';
 		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
 	}
 
-	/** @param {unknown} v */
-	const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 	/** @param {any} item @param {string} field */
-	const textAt = (item, field) => text(valueAt(item, field));
+	const textAt = (item, field) => {
+		const v = valueAt(item, field);
+		return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+	};
 	/** A character's name, as every seat sees it. @param {any} target */
 	const nameOf = (target) => textAt(target.basics, view?.basics?.[0]?.field ?? '') || target.id;
-	/** Whether the seat may try an action: the rule set says who (`owner`, `host`). @param {string} action @param {any} target */
-	const may = (action, target) => {
-		const who = $ruleSet?.who?.[action] ?? [];
-		return (who.includes('owner') && target.mine === true) || (who.includes('host') && $isHost);
-	};
-	/** The link to the site's own page for the character: only a web address or a path of the site (`sheetHref`). @param {any} target */
-	const sheetLink = (target) => (view?.link && target.sheet ? sheetHref(valueAt(target.sheet.data, view.link.field)) : '');
-	/**
-	 * A cost the sheet carries, in words: a number or a range for each value, or "no set cost" for none. A range the seat is asked
-	 * for is said once, by its field, and left out here.
-	 * @param {any} cost @param {boolean} asked
-	 */
-	const costText = (cost, asked) => {
-		if (cost === null) return 'no set cost';
-		if (typeof cost !== 'object' || Array.isArray(cost)) return '';
-		return Object.entries(cost)
-			.filter(([, c]) => !(asked && c && typeof c === 'object'))
-			.map(([name, c]) => `${valueLabels[name] ?? name} ${typeof c === 'number' ? c : c && typeof c === 'object' ? `${/** @type {any} */ (c).min} to ${/** @type {any} */ (c).max}` : ''}`)
-			.join(', ');
-	};
-	/**
-	 * A card's action as a form: Use, with a whole number for each value its cost leaves to the seat (a `{ min, max }` range).
-	 * @param {any} list @param {any} a
-	 */
-	const useForm = (list, a) => {
-		const cost = a[list.actions.cost];
-		const ranged = cost && typeof cost === 'object' && !Array.isArray(cost) ? Object.entries(cost).filter(([, c]) => c && typeof c === 'object') : [];
-		return {
-			label: textAt(a, list.actions.label),
-			inputs: ranged.map(([name, c]) => ({ name, label: valueLabels[name] ?? name, kind: 'whole', min: /** @type {any} */ (c).min, max: /** @type {any} */ (c).max })),
-			actions: [{ action: list.actions.use, label: `Use ${textAt(a, list.actions.label)}` }]
-		};
-	};
-	/** The rule set's forms a seat may use on a character, each with the actions the seat may take. @param {any} target */
-	const formsOf = (target) =>
-		(view?.forms ?? [])
-			.map((/** @type {any} */ f) => ({ ...f, actions: f.actions.filter((/** @type {any} */ a) => may(a.action, target)) }))
-			.filter((/** @type {any} */ f) => f.actions.length);
-	/** The owner's Correct a value (the Portal's own `values.correct`). @param {any} target */
-	const correction = (target) => ({
-		label: 'Correct a value',
-		about: 'Sets a value to the number you type, to put a mistake right.',
-		inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole' })),
-		actions: [{ action: 'correct', label: 'Correct' }],
-		correct: true
+
+	/** At a table opened in the browser a character is its player's and the host's to change; elsewhere the site's. */
+	const mayWrite = (/** @type {any} */ target) => !$apiTable && ($isHost || target.mine === true);
+	const texts = $derived((view?.basics ?? []).map((/** @type {any} */ b, /** @type {number} */ i) => ({ name: `basics.${b.field}`, label: b.label, kind: 'text', max: 60, required: i === 0 })));
+	/** A new character: who plays it, asked of the host, its name and what its values start at. */
+	const blank = $derived({
+		label: 'New character',
+		inputs: [
+			...($isHost ? [{ name: 'seat', label: 'Played by', kind: 'choice', options: $players.map((p) => ({ value: p.id, label: p.name })) }] : []),
+			...texts,
+			...(view?.values ?? []).map((/** @type {any} */ v) => ({ name: `values.${v.field}`, label: v.label, kind: 'whole' }))
+		],
+		actions: [{ action: 'put', label: 'Add character' }]
 	});
-	/** The options of a form's choices and entries, from the character's sheet and the sitting's prepared gifts. @param {any} form @param {any} target */
-	const optionsFor = (form, target) => Object.fromEntries((form.inputs ?? []).map((/** @type {any} */ i) => [i.name, optionsOf(i, { sheet: target.sheet, gifts: $gifts, lists: view.lists })]));
-
-	/**
-	 * Send a form's command for a character: the rule set's action, or a correction of the owner's values.
-	 * @param {any} target @param {any} form
-	 * @returns {(command: { action: string, input: Record<string, any>, ref?: Record<string, unknown> }) => Promise<{ ok: boolean, error?: string }>}
-	 */
-	const sender = (target, form) => async (command) => {
-		notice = '';
-		if (!form.correct) return takeAction(target.id, command.action, { ...(command.ref ? { ref: command.ref } : {}), input: command.input });
-		if (!Object.keys(command.input).length) return { ok: false, error: 'Enter the value to set.' };
-		return correctValues(target.id, /** @type {number} */ (target.rev), command.input);
-	};
 	/** @param {string} what */
-	const done = (what) => (notice = `${what}: done.`);
-
-	/**
-	 * Remove an entry from a character's sheet, after the confirm: the list's `remove` says what is sent.
-	 * @param {any} target @param {any} list @param {any} entry @param {number} index
-	 */
-	async function remove(target, list, entry, index) {
-		const sent = removalOf(list.remove, entry);
-		if (!sent) return;
-		const name = textAt(entry, list.label);
-		if (!(await ask(`Remove ${name} from ${nameOf(target)}\u2019s sheet?`, 'Remove', 'Cancel'))) return;
-		// The question's dialog fades out and then gives the focus back to the Remove pressed: the keyboard is moved after that
+	const focus = (what) => tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(what))?.focus());
+	/** Open the form, on a new character or a name. @param {string} id */
+	function write(id) {
+		writing = id;
+		focus('[data-writing] :is(input, select)');
+	}
+	/** @param {string} back - where the keyboard goes */
+	function close(back) {
+		writing = '';
+		focus(back);
+	}
+	/** Send what was written of a character, a new one or one that is there. @param {{ input: Record<string, any> }} command */
+	async function save({ input }) {
+		const id = writing === 'new' ? randomId() : writing;
+		const result = await putCharacter(id, { basics: {}, .../** @type {any} */ (input) });
+		if (result.ok) {
+			close(`[data-target="${CSS.escape(id)}"] [data-name]`);
+			// All of its sheet, not where the form was
+			tick().then(() => root?.querySelector(`[data-target="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }));
+		}
+		return result;
+	}
+	/** What the menu beside a character's name offers this seat. @param {any} target */
+	const menuOf = (target) => [
+		...(target.mine
+			? target.shownToTable
+				? [{ label: 'Show the sheet again', onselect: () => show(target.id) }, { label: 'Hide the sheet', onselect: () => show(target.id, false) }]
+				: [{ label: 'Show the sheet to the table', onselect: () => show(target.id) }]
+			: []),
+		...(mayWrite(target) ? [{ label: 'Rename', onselect: () => write(target.id) }, { label: 'Remove character', icon: danger, onselect: () => takeAway(target) }] : [])
+	];
+	/** @param {any} target */
+	async function takeAway(target) {
+		if (!(await ask({ title: `Remove ${nameOf(target)}?`, message: 'The character and its sheet are deleted. This can’t be undone.', yes: 'Remove' }))) return;
 		const question = document.querySelector('dialog[open]');
-		const closed = question ? new Promise((done) => question.addEventListener('close', done, { once: true })) : null;
-		const at = `${target.id}|${list.path}`;
-		busy = `${at}|${index}`;
-		removal = { at: '', error: '' };
-		const count = entriesAt(target.sheet?.data, list.path).length;
-		const result = await takeAction(target.id, sent.action, { input: sent.input });
-		busy = '';
-		if (!result.ok) return void (removal = { at, error: result.error ?? '' });
-		await closed;
-		focusAfter = { target: target.id, path: list.path, index, count };
+		if (question) await new Promise((done) => question.addEventListener('close', done, { once: true }));
+		const result = await removeCharacter(target.id);
+		if (!result.ok) return void toast.push(result.error ?? '', { classes: ['warning'] });
+		root?.closest('section')?.focus();
 	}
 </script>
 
-{#if view && $targets.length}
-	<Fold title="Characters" bind:open data-panel="">
-		{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
+{#snippet head(/** @type {any} */ target)}
+	<div class="name">
+		<div>
+			{#if $isHost}<small>Played by {$players.find((p) => p.id === target.seat)?.name ?? 'a player who left'}</small>{/if}
+			<strong data-name tabindex="-1" data-dc-focus>{nameOf(target)}</strong>
+		</div>
+		{#if menuOf(target).length}<WhilePlaying><Menu label={nameOf(target)} items={menuOf(target)} /></WhilePlaying>{/if}
+	</div>
+	{#each (view.basics ?? []).slice(1) as field (field.field)}
+		{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
+	{/each}
+	{#if writing === target.id}
+		<div data-writing>
+			<SheetForm
+				form={{ label: 'Rename', inputs: texts, actions: [{ action: 'put', label: 'Save' }] }}
+				start={Object.fromEntries((view.basics ?? []).map((/** @type {any} */ b) => [`basics.${b.field}`, textAt(target.basics, b.field)]))}
+				send={save}
+				cancel={() => close(`[data-target="${CSS.escape(target.id)}"] [data-name]`)}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+<div class="characters" bind:this={root}>
+	{#if view && $targets.length}
 		<ul>
 			{#each $targets as target (target.id)}
-				{@const reads = !!target.values}
 				<li data-target={target.id}>
-					<!-- The character's name and values stay in view while its sheet scrolls under them -->
-					<div class="sheet-head">
-						<strong data-name tabindex="-1">{nameOf(target)}</strong>
-						{#each (view.basics ?? []).slice(1) as field (field.field)}
-							{#if textAt(target.basics, field.field)}<small>{field.label}: {textAt(target.basics, field.field)}</small>{/if}
-						{/each}
+					{#if target.values}
+						<CharacterSheet {target} name={nameOf(target)} writes={mayWrite(target)}>{#snippet children()}{@render head(target)}{/snippet}</CharacterSheet>
+					{:else}
 						<!-- Another seat's character whose sheet this seat is not sent: said, not left as a bare name -->
-						{#if !reads}<small>Its sheet is not shown to you.</small>{/if}
-						{#if reads}
-							<dl class="values" aria-label="Values of {nameOf(target)}">
-								{#each view.values as v (v.field)}
-									<div><dt>{v.label}</dt><dd data-value={v.field}>{target.values[v.field] ?? 0}</dd></div>
-								{/each}
-							</dl>
-						{/if}
-					</div>
-					{#if reads}
-						{#if sheetLink(target)}<a href={sheetLink(target)} target="_blank" rel="noopener noreferrer">{view.link.label}</a>{/if}
-
-						{#each view.lists ?? [] as list (list.path)}
-							{@const entries = entriesAt(target.sheet?.data, list.path)}
-							{#if entries.length}
-								<div data-list={list.path}>
-									<Fold title="{list.title} ({entries.length})">
-										{#if removal.at === `${target.id}|${list.path}` && removal.error}<Notice tone="warning" role="alert">{removal.error}</Notice>{/if}
-										<ul class="entries">
-											{#each entries as entry, i (i)}
-												<li>
-													{#if list.picture && fileIdOf(valueAt(entry, list.picture.field))}<Picture id={fileIdOf(valueAt(entry, list.picture.field))} alt={list.picture.alt ? textAt(entry, list.picture.alt) : ''} />{/if}
-													<span>{textAt(entry, list.label)}</span>
-													{#each list.actions ? entriesAt(entry, list.actions.path) : [] as a, j (j)}
-														{@const cost = costText(a[list.actions.cost], may(list.actions.use, target))}
-														<div class="action" data-action={textAt(a, list.actions.key)}>
-															<span>{textAt(a, list.actions.label)}</span>
-															{#if cost}<small>{cost}</small>{/if}
-															{#if may(list.actions.use, target)}
-																{@const ref = refOf(list, entry, a)}
-																<SheetForm form={useForm(list, a)} send={(command) => takeAction(target.id, command.action, { ref, input: command.input })} ondone={() => done(textAt(a, list.actions.label))} />
-															{/if}
-														</div>
-													{/each}
-													{#if list.remove && may(list.remove.action, target) && removalOf(list.remove, entry)}
-														<Button
-															type="button"
-															variant="outline"
-															data-remove=""
-															aria-label="Remove {textAt(entry, list.label)}"
-															busy={busy === `${target.id}|${list.path}|${i}`}
-															{...click(() => remove(target, list, entry, i))}>Remove</Button
-														>
-													{/if}
-												</li>
-											{/each}
-										</ul>
-									</Fold>
-								</div>
-							{/if}
-						{/each}
-
-						{@const forms = formsOf(target)}
-						{#if forms.length}
-							{@const form = forms.find((/** @type {any} */ f) => f.label === picked[target.id]) ?? forms[0]}
-							<Fold title="Actions ({forms.length})">
-								<div class="forms">
-									{#if forms.length > 1}
-										<Field label="Action" control="select" value={form.label} onchange={(v) => (picked[target.id] = v)}>
-											{#each forms as f (f.label)}<option value={f.label}>{f.label}</option>{/each}
-										</Field>
-									{/if}
-									{#key `${target.id}|${form.label}`}
-										<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
-									{/key}
-								</div>
-							</Fold>
-						{/if}
-						{#if target.mine}
-							{@const form = correction(target)}
-							<Fold title={form.label}>
-								<SheetForm {form} options={optionsFor(form, target)} gifts={$gifts} send={sender(target, form)} ondone={done} />
-							</Fold>
-						{/if}
-
-						{#if target.shown}<small>Shown to you by its player, as it was then. It stays here until you reload or leave.</small>{/if}
-						{#if target.mine}
-							<Fold title="Share my sheet" meta={target.shownToTable ? 'Shown to the table' : undefined}>
-								{#if target.shownToTable}
-									<small role="status">Shown to the table: the seats here then see it as it was. A seat that joins later does not; show it again for them or after a change.</small>
-									<ButtonRow>
-										<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show again</Button>
-										<Button type="button" variant="outline" {...click(() => show(target.id, false))}>Hide my sheet</Button>
-									</ButtonRow>
-								{:else}
-									<Button type="button" variant="secondary" busy={busy === `${target.id}|show`} {...click(() => show(target.id))}>Show my sheet to the table</Button>
-								{/if}
-							</Fold>
-						{/if}
+						{@render head(target)}
+						<small>This sheet is not shown to you.</small>
 					{/if}
 				</li>
 			{/each}
 		</ul>
-	</Fold>
-{/if}
+	{/if}
+	{#if view && !$apiTable}
+		{#if writing === 'new'}
+			<div class="new" data-writing>
+				<h3>New character</h3>
+				<SheetForm form={blank} options={Object.fromEntries(blank.inputs.map((i) => [i.name, optionsOf(i, {})]))} send={save} main cancel={() => close('[data-add]')} />
+			</div>
+		{:else if $isHost && !$players.length}
+			<p class="empty">Each character is played by one of your players, and nobody has joined yet.</p>
+			<div><Button variant="outline" {...click(copySessionUrl)}>Invite players</Button></div>
+		{:else if !writing}
+			{#if !$targets.some((t) => $isHost || t.mine)}<p class="empty">{$isHost ? 'No characters yet. Your players can add their own, or you add one for them.' : 'You have no character here yet.'}</p>{/if}
+			<WhilePlaying><div><Button variant="outline" data-add="" {...click(() => write('new'))}>Add a character</Button></div></WhilePlaying>
+		{/if}
+	{/if}
+</div>
 
 <style>
-	ul {
-		list-style: none;
-		padding: 0;
+	.characters,
+	.new,
+	ul,
+	li {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-md);
 	}
+	ul {
+		list-style: none;
+		padding: 0;
+		gap: var(--dc-space-lg);
+	}
 	li {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-xs);
 		overflow-wrap: anywhere;
 	}
-	.sheet-head {
+	.name {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
-		padding-block: var(--dc-space-xs);
-		/* The panel's own surface, so what scrolls under it does not show through */
-		background: var(--dcg-surface-panel);
-	}
-	/* In view as the sheet scrolls, where the panel is high enough to show more than this. In em: large text needs more. */
-	@media (min-height: 34em) {
-		.sheet-head {
-			position: sticky;
-			top: 0;
-			z-index: 1;
-		}
-	}
-	@media (forced-colors: active) {
-		.sheet-head {
-			background: Canvas;
-		}
-	}
-	.values {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--dc-space-xs) var(--dc-space-md);
-	}
-	/* Each label beside its number, "HP 9": over a row of numbers they were read apart */
-	.values div {
-		display: flex;
-		align-items: baseline;
-		gap: var(--dc-space-xs);
-	}
-	.values dd {
-		font-weight: bold;
-		margin: 0;
-	}
-	.action {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
-	}
-	.forms {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--dc-space-xs);
-	}
-	a {
-		display: inline-flex;
+		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: center;
-		min-height: 44px;
+		gap: var(--dc-space-md);
+	}
+	.name small {
+		display: block;
+		color: var(--dc-text-muted);
+		font: var(--dcg-type-mono-small);
+		letter-spacing: var(--dcg-tracking-mono);
+		text-transform: uppercase;
+	}
+	/* The name as the library sets one that somebody typed */
+	.name strong {
+		position: relative;
+		justify-self: start;
+		color: var(--dc-text-strong);
+		font: 700 var(--dc-size-4) / 1.2 var(--dc-font-label);
+		letter-spacing: var(--dcg-tracking-caps);
+		text-transform: uppercase;
+	}
+	/* The first name stands as high in the panel as any other first line: the menu beside it is taller */
+	li:first-child .name {
+		margin-block-start: calc(-1 * var(--dc-space-sm));
+	}
+	.empty {
+		margin: 0;
+		color: var(--dc-text-muted);
 	}
 </style>

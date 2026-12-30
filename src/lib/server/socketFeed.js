@@ -189,9 +189,9 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 
 		on('sendChat', (data, ack) => {
 			// A message with an ack is answered too, `{ ok: true }` once it is stored or `{ ok: false, error }`, so the sender's page
-			// keeps the text of one that was refused.
+			// keeps the text of one that was refused. The error names the action, so a page that reads the answer does not say it twice.
 			const refuse = (/** @type {string} */ message, /** @type {Record<string, any>} */ more = {}) => {
-				sendError(message, more);
+				sendError(message, { action: 'sendChat', ...more });
 				reply(ack, { ok: false, error: message, ...more });
 			};
 			const ctx = context(socket);
@@ -205,7 +205,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 			inOrder(session, () => {
 				// A message sent again (its answer was lost) is answered as it was, while the feed holds it.
 				const op = data?.op;
-				if (session.chat.some((m) => m.op === op && m.playerId === player.id)) return reply(ack, { ok: true });
+				if (op && session.chat.some((m) => m.op === op && m.playerId === player.id)) return reply(ack, { ok: true });
 				if (session.closed) return refuse('That table is closed.', { code: CODES.roomClosed });
 				if (session.paused) return refuse('The session is paused.', { code: CODES.sittingPaused });
 				const to = recipientsOf(session, player, data?.to);
@@ -238,6 +238,32 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 						reply(ack, { ok: true });
 					},
 					() => refuse('That message could not be saved. Try again.')
+				);
+			});
+		});
+
+		// A message goes for everyone who was sent it: its writer's own, or any the host was sent. What the hub noted itself stays.
+		on('chatDelete', (data, ack) => {
+			const refuse = (/** @type {string} */ error) => reply(ack, { ok: false, error });
+			const ctx = context(socket);
+			if (!ctx) return refuse('Not at a table.');
+			const { session, player } = ctx;
+			const wait = seatWait(player, 'chat', chatRule);
+			if (wait) return reply(ack, refusal(wait));
+			inOrder(session, () => {
+				const message = session.chat.find((m) => m.id === data?.id && isForSeat(player, m));
+				if (!message) return reply(ack, { ok: true });
+				if (message.note || (message.playerId !== player.id && !player.host)) return refuse('Only the host or its writer may delete a message.');
+				const chat = session.chat.filter((m) => m !== message);
+				return store(
+					session,
+					() => storage?.saveMeta(session.sessionId, metaOf(session, { chat }), true),
+					() => {
+						session.chat = chat;
+						sendWhere(session, 'chatDeleted', { id: message.id }, (seat) => isForSeat(seat, message));
+						reply(ack, { ok: true });
+					},
+					() => refuse('That message could not be deleted. Try again.')
 				);
 			});
 		});

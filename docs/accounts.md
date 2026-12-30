@@ -9,9 +9,9 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 ## What you need
 
 - **A data folder.** Start the server with `DATA_DIR` set. Without it the Portal keeps nothing between runs, so it cannot keep providers or people,
-  and the operator page says so.
+  and the Settings page says so.
 - **The address people reach the Portal at.** The Portal builds the redirect address from the address the browser used (its `Host`, and https
-  where the request came so or a proxy in front says so with `X-Forwarded-Proto`), as it does for the operator's sign-in. Behind a proxy, let it
+  where the request came so or a proxy in front says so with `X-Forwarded-Proto`). Behind a proxy, let it
   pass the browser's `Host` and set `X-Forwarded-Proto`; otherwise the provider refuses the sign-in (the address is not one you registered) and
   signed-in people's connections are treated as guests. The provider sends people back only to an address you registered, so a request that
   names another host gets nowhere.
@@ -21,25 +21,39 @@ player's seat is theirs wherever they sign in, and nobody else can take it with 
 1. In the [Google Cloud console](https://console.cloud.google.com/), choose or make a project, then **APIs & Services → OAuth consent screen**
    and fill it in (an external app, with your Portal's name). The scopes the Portal asks for are `openid` and `profile`.
 2. **APIs & Services → Credentials → Create credentials → OAuth client ID**, application type **Web application**.
-3. Under **Authorized redirect URIs** add the redirect address the operator page shows for Google, which is
+3. Under **Authorized redirect URIs** add the redirect address
    `https://<your portal>/portal-api/accounts/google/callback`.
 4. Copy the **client ID** and **client secret** Google shows.
 
 ## 2. Get an itch.io client id
 
 1. At itch.io open **Settings → OAuth applications** (`https://itch.io/user/settings/oauth-apps`) and make a new application.
-2. Add the redirect address the operator page shows for itch.io as an allowed redirect URI:
+2. Add the redirect address as an allowed redirect URI:
    `https://<your portal>/portal-api/accounts/itch/callback`.
 3. Copy the **client ID**. itch.io's sign-in used here has no client secret.
 
 ## 3. Turn a provider on
 
-Open `/settings`, press **Set up sign-in** and sign in with the operator key. Under **Sign-in providers** enter the client id (and for Google the client secret) and press **Turn on**.
-The page shows the redirect address to register with each provider. From then on the front page has **Sign in**, which leads to `/account` and its "Sign in with Google" or "Sign in with
-itch.io". To change what you entered press **Replace**: for Google, leave the secret empty to keep the one saved. **Turn off** forgets what the provider
-issued; sign-ins already under way at that provider are refused, and people already signed in stay signed in until they sign out or 12 hours pass.
+**On your own computer** (`HOME_SHARING`, [home.md](home.md)), open **Settings** on the front page. Under **Sign-in** press **Set up** at the provider,
+enter the client id (and for Google the client secret) and press **Turn on**. The page shows the redirect addresses to register: the one your friends
+come by, and your own computer's. A quick link's address changes with every restart, so sign-in needs the permanent address. To change what you entered
+press **Change**: for Google, leave the secret empty to keep the one saved.
 
-A saved secret is never shown again: the page says only that one is set. Settings are never read from environment variables.
+**On a server**, nobody is the operator in a browser, so say it to the API with the operator key ([configuration.md](configuration.md#running-tables-from-a-site-the-api)):
+
+```sh
+curl -X PUT https://<your portal>/portal-api/accounts/providers/google \
+  -H "Authorization: Bearer $OPERATOR_KEY" -H 'content-type: application/json' \
+  -d '{"clientId":"…","clientSecret":"…"}'
+```
+
+For itch.io the path ends in `/itch` and there is no `clientSecret`. Send only a `clientId` to keep the secret saved.
+
+From then on the front page has **Sign in**, which leads to `/account` and its "Sign in with Google" or "Sign in with itch.io". **Turn off**, or a
+`DELETE` to the same path, forgets what the provider issued; sign-ins already under way at that provider are refused, and people already signed in stay
+signed in until they sign out or 12 hours pass.
+
+A saved secret is never shown again: the page and the API say only that one is set. Settings are never read from environment variables.
 
 ## What is stored
 
@@ -70,12 +84,12 @@ the operator open tables through the API as before. Guests can still join a tabl
   is theirs alone: a guest or another person holding the same link is refused.
 - A seat bound to a person acts as that person wherever it is reached from: the signed-in cookie, a socket, or the Portal's own checks on a request made as the person. Nothing else gives anyone that seat: its link is refused to everyone else.
 - One person's list holds at most 200 tables. A person whose list is full is told so when they open or join one more; you, the operator, can delete the
-  tables they no longer need at `/admin`.
+  tables they no longer need.
 - A site's tables are never listed for, opened by or hosted by a person: there a signed-in person is a guest. The operator's key and a site's key
   work as before.
 - A table exported and imported again (to move it, or to another Portal) has no seat bound to anyone: the export holds no person and no secret, so
   nobody comes back to it without a new invite link, and it leaves its people's lists.
 - If `people.json` cannot be read, sign-in is off until it is fixed, and the seats bound to people stay bound: an old link opens none of them.
 
-If you are signed in at `/admin` as the operator and also as a person in the same browser, the tables pages act as the operator (who may do
-everything); a host link signed in for one table acts at that table only, and the person at their own.
+On your own computer you are the operator, signed in as a person or not, so the tables pages there may do everything. A host link opened for one table acts
+at that table only, and a signed-in person at their own.

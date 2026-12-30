@@ -16,39 +16,6 @@ export function getExpiryTime() {
 }
 
 /**
- * Get the value from the session storage.
- * @param {string} key - The key to retrieve the value.
- * @returns {*} The value from the session storage.
- */
-export function getSessionValue(key) {
-	try {
-		if (browser && sessionStorage) {
-			const value = JSON.parse(sessionStorage.getItem(key) ?? '{}');
-			return value;
-		}
-	} catch {
-		// storage blocked or corrupt
-	}
-	return null;
-}
-
-/**
- * Set the value in the session storage.
- * @param {string} key - The key to store the value.
- * @param {*} data - The data to be stored.
- */
-export function setSessionValue(key, data) {
-	try {
-		if ( browser && data !== undefined && sessionStorage) {
-			console.debug('updating session', key, data);
-			sessionStorage.setItem(key, JSON.stringify(data));
-		}
-	} catch {
-		// storage blocked or full
-	}
-}
-
-/**
  * Get the value from the local storage.
  * @param {string} key - The key to retrieve the value.
  * @returns {*} The value from the local storage.

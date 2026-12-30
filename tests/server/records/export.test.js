@@ -277,6 +277,23 @@ describe('one room export or import at a time', () => {
 		}
 	});
 
+	test('through a Node server: every cookie a response sets reaches the browser', async () => {
+		const serve = mountApi(async () => {
+			const response = new Response('{}');
+			for (const cookie of ['a=1; Path=/', 'b=2; Path=/']) response.headers.append('set-cookie', cookie);
+			return response;
+		}, '/api');
+		const server = http.createServer((req, res) => void serve(req, res));
+		await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
+		try {
+			const answer = await fetch(`http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/api/session`);
+			assert.deepEqual(answer.headers.getSetCookie(), ['a=1; Path=/', 'b=2; Path=/']);
+		} finally {
+			server.closeAllConnections();
+			await new Promise((r) => server.close(r));
+		}
+	});
+
 	test('through a Node server: an import whose body is still coming holds the slot, and a client gone mid-body frees it', async () => {
 		const t = await pausedWorld();
 		const serve = mountApi(t.hub.handler, '/api');

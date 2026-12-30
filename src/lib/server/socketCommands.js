@@ -66,6 +66,7 @@ export function createCommandHandlers({ api, context, show, hide, rules }) {
 			generation: session.generationId,
 			file: payload.file,
 			type: payload.type,
+			...(payload.board === true ? { board: true } : {}),
 			bytes: payload.bytes instanceof ArrayBuffer ? Buffer.from(payload.bytes) : payload.bytes
 		}));
 		through('fileGet', 'files.get', (payload) => ({ file: payload.file }));
@@ -75,8 +76,9 @@ export function createCommandHandlers({ api, context, show, hide, rules }) {
 		through('itemDelete', 'items.delete');
 		// The host gives one of the sitting's prepared gifts to a present participation.
 		through('giftGive', 'gifts.give');
-		// The host takes a player's seat away (the Players dialog's Remove).
+		// The host takes a player's seat away, or makes a new link to it (the Players panel).
 		through('seatDelete', 'seats.delete');
+		through('seatInvite', 'seats.invite');
 		// A browser's table: the host lets a person they removed back in, and locks or unlocks the table.
 		through('seatReadmit', 'seats.readmit');
 		through('tableLock', 'rooms.lock');
@@ -96,7 +98,10 @@ export function createCommandHandlers({ api, context, show, hide, rules }) {
 			if (wait) return reply(ack, refusal(wait));
 			reply(ack, hide(ctx.session, callerOf(ctx), isPlainObject(payload) ? payload.target : undefined));
 		});
-		// A seat's owner corrects a tracked value of a participation of its own.
+		// A table opened in the browser: its people write their characters and take them away.
+		through('targetPut', 'targets.put');
+		through('targetDelete', 'targets.delete');
+		// A seat's owner corrects a tracked value of a participation of its own; the host of a browser's table, anyone's.
 		through('valuesCorrect', 'values.correct');
 		// A seat takes an action of the table's rule set on a participation; the rule set says who may and computes the result.
 		through('actionUse', 'actions.use');

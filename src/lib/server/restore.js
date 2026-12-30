@@ -1,12 +1,13 @@
 /**
  * A table from what storage holds (or what an import carries): its derived numbers are worked out again here, and the commands after
- * the stored ownership go through `interpret` and `applyAccepted`, as during play.
+ * the stored ownership are replayed (`replay`, boardCommands.js), as during play.
  */
 
 import { randomBytes } from 'crypto';
-import { applyAccepted, interpret } from './boardCommands.js';
+import { addToLog, disown, replay } from './boardCommands.js';
 import { MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH } from './limits.js';
 import { storedLines } from './records.js';
+import { boardCost, FIRST_SCENE, firstScenes, takeBoard, withBoard } from './scenes.js';
 import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').Command} Command */
@@ -17,7 +18,7 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
 
 /**
  * Build a session from what storage holds. Its derived numbers are worked out again here, and the
- * commands after the stored ownership go through `interpret` and `applyAccepted`, as during play.
+ * commands after the stored ownership are replayed, as during play.
  * @param {string} sessionId
  * @param {{ meta: Record<string, any>, snapshot?: Record<string, any>|null, commands?: Command[], record?: string|string[]|null }} stored
  *   `record`: the current sitting's operations, as storage holds them (or as lines, from an import)
@@ -25,9 +26,10 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
  * @returns {SessionRecord}
  */
 export function restoreSession(sessionId, { meta, snapshot: snap = null, commands = [], record = null }, { maxLogBytes }) {
-	const tokens = snap?.tokens ?? {};
 	/** @type {Map<string, PlayerRecord>} */
 	const players = new Map();
+	// A table kept before a seat had a colour of its own shows its players in the colours of their places, as it did
+	let place = 0;
 	for (const p of meta.players) {
 		players.set(p.id, {
 			id: p.id,
@@ -36,9 +38,10 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 			host: p.host === true,
 			secretHash: p.secretHash,
 			userId: p.userId,
+			colour: p.host ? 0 : (p.colour ?? place++),
 			person: typeof p.person === 'string' ? p.person : null,
 			personSecret: typeof p.personSecret === 'string' ? p.personSecret : null,
-			tokenComponentId: tokens[p.id] ?? null,
+			tokenComponentId: null,
 			tokenScene: p.tokenScene,
 			diceState: p.diceState,
 			connections: 0,
@@ -47,10 +50,9 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	}
 	const host = players.get(meta.hostId);
 	if (!host) throw new Error('The stored session has no host');
-	const fog = meta.fog.map((/** @type {Record<string, any>} */ op) => {
-		const size = jsonBytes(op);
-		return { op, size };
-	});
+	const sceneId = meta.sceneId ?? FIRST_SCENE;
+	/** @type {import('./types.js').Scene[]} */
+	const scenes = (meta.scenes ?? firstScenes()).map((/** @type {import('./types.js').Scene} */ s) => ({ ...s, cost: s.id === sceneId ? 0 : boardCost(s.board) }));
 	/** @type {SessionRecord} */
 	const session = {
 		sessionId,
@@ -73,6 +75,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		epoch: randomBytes(12).toString('base64url'),
 		name: meta.name,
 		scene: meta.scene,
+		scenes,
+		sceneId,
 		host,
 		players,
 		diceRolls: meta.diceRolls,
@@ -85,6 +89,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		records: new Map(meta.records),
 		ruleset: meta.ruleset,
 		ruleSetName: meta.ruleSetName,
+		turns: meta.turns ?? null,
 		files: new Map(meta.files),
 		closed: meta.closed,
 		commands: [],
@@ -95,8 +100,8 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		snapshot: null,
 		upload: null,
 		elements: new Map(),
-		fog,
-		fogBytes: fog.reduce((/** @type {number} */ n, /** @type {{ size: number }} */ e) => n + fogCost(e.size), 0),
+		fog: [],
+		fogBytes: 0,
 		emptyTimer: null,
 		wanted: false
 	};
@@ -105,6 +110,33 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 	if (current && current.state !== 'acknowledged') {
 		session.records.set(session.sittingId, { ...current, lines: Array.isArray(record) ? record : storedLines(record, current.count) });
 	}
+	// A scene is shown in two writes, the scenes and then its board (`storeScene`, writers.js): stopped between them, the stored board is
+	// still the one before, and the scene's own document is the board.
+	const shown = /** @type {import('./types.js').Scene} */ (scenes.find((s) => s.id === sceneId));
+	const laid = shown.board;
+	shown.board = null;
+	if (!laid || snap?.sceneId === sceneId) layBoard(session, snap, commands, meta.fog, maxLogBytes);
+	else {
+		session.lastId = Math.max(snap?.uptoId ?? 0, snap?.ownersUptoId ?? 0, ...commands.map((c) => c.id));
+		takeBoard(session, withBoard(session, sceneId, laid, maxLogBytes), scenes);
+		session.scene = meta.scene;
+		session.unstored = true;
+	}
+	return session;
+}
+
+/**
+ * Lay a board out as the session's: its snapshot and the commands after it, who owns what, the seats' tokens, the fog, and what it costs.
+ * @param {SessionRecord} session @param {Record<string, any>|null} snap @param {Command[]} commands @param {Record<string, any>[]} fog
+ * @param {number} maxLogBytes
+ */
+export function layBoard(session, snap, commands, fog, maxLogBytes) {
+	const { players } = session;
+	const tokens = snap?.tokens ?? {};
+	Object.assign(session, { commands: [], commandSizes: [], commandCosts: [], logBytes: 0, snapshot: null, elements: new Map(), wanted: false, bound: undefined });
+	for (const p of players.values()) p.tokenComponentId = tokens[p.id] ?? null;
+	session.fog = fog.map((op) => ({ op, size: jsonBytes(op) }));
+	session.fogBytes = session.fog.reduce((n, e) => n + fogCost(e.size), 0);
 	const base = snap?.uptoId ?? 0;
 	const ownersUptoId = snap?.ownersUptoId ?? 0;
 	if (snap) {
@@ -148,14 +180,9 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		if (command.id > next) throw new Error('The stored log has a gap');
 		next += 1;
 		const author = seatFor(command.playerId);
-		const size = jsonBytes(command);
-		const cost = costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
-		session.commands.push(command);
-		session.commandSizes.push(size);
-		session.commandCosts.push(cost);
-		session.logBytes += cost;
-		// The command is its operation's answer: asking again gets this one.
-		if (typeof command.clientId === 'string' && Number.isSafeInteger(command.seq)) {
+		addToLog(session, /** @type {Command} */ (command));
+		// The command is its operation's answer: asking again gets this one. The hub's own answer nobody.
+		if (command.clientId && Number.isSafeInteger(command.seq)) {
 			const seen = author.sequences?.get(command.clientId);
 			if (!seen || command.seq >= seen.lastSeq) {
 				author.sequences?.delete(command.clientId);
@@ -167,12 +194,11 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 				});
 			}
 		}
-		if (command.id > ownersUptoId) {
-			const judged = interpret(session, author, command.data);
-			if (judged.ok) applyAccepted(session, author, judged);
-		}
+		if (command.id > ownersUptoId) replay(session, author, /** @type {Command} */ (command));
 	}
 	for (const id of departed) players.delete(id);
+	// A board saved before a removal took what the seat had off every scene
+	disown(session, (owner) => !players.has(owner));
 	for (const p of players.values()) {
 		// Bounded as during play.
 		while (p.sequences.size > MAX_CLIENT_IDS_PER_SEAT) p.sequences.delete(p.sequences.keys().next().value);
@@ -185,5 +211,4 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		session.bound = session.logBytes + maxLogBytes;
 		session.wanted = true;
 	}
-	return session;
 }

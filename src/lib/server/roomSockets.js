@@ -6,9 +6,9 @@
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { owns } from './callers.js';
-import { socketPerson } from './seats.js';
-import { Z_SLOTS } from './limits.js';
-import { viewer, playersView, removedView, seatsTarget, shownSheets } from './views.js';
+import { newOpaqueId, socketPerson } from './seats.js';
+import { MAX_CHAT_MESSAGES, Z_SLOTS } from './limits.js';
+import { feedTime, isForSeat, playersView, removedView, seatsTarget, shownSheets, trimFeed, viewer } from './views.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
@@ -28,7 +28,7 @@ import { viewer, playersView, removedView, seatsTarget, shownSheets } from './vi
  *   persistMeta: (session: SessionRecord) => void,
  *   persistRemoval: (session: SessionRecord, afterRemoval?: () => void) => void,
  *   tableEnded: (id: string) => void
- * }} deps - `tableEnded`: a browser's table has ended (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
+ * }} deps - `tableEnded`: a browser's table was deleted (admin.js) - `users`: what the site's hook said about each socket (read, never written, here)
  */
 export function createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded }) {
 	/**
@@ -37,7 +37,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 */
 	function tellHostSnapshotWanted(session, except) {
 		for (const s of socketsInRoom(session.sessionId)) {
-			if (s !== except && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
+			if (s !== except && !s.data.aside && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
 		}
 	}
 
@@ -69,6 +69,23 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 			const seat = session.players.get(s.data.playerId);
 			if (seat && wanted(seat)) s.emit(event, payload);
 		}
+	}
+
+	/**
+	 * A line the hub puts in the chat itself, of what a seat did (joined, showed a handout, changed a character): `change` is stored with
+	 * the change it tells of, and `tell` sends it once that is done. @param {SessionRecord} session @param {{ id: string, name: string }} by @param {string} text - what they did, to read after their name
+	 * @param {{ to?: string[], sheet?: boolean, chat?: import('./types.js').ChatMessage[] }} [options] - `to`: the seats that may know of it, as a private message's; `sheet`: it is about a character's sheet; `chat`: the feed it is put after
+	 */
+	function note(session, by, text, { to, sheet = false, chat = session.chat } = {}) {
+		const message = { id: to ? newOpaqueId() : session.chatId + 1, playerId: by.id, playerName: by.name, text, at: feedTime(session), ...(to ? { to } : {}), note: sheet ? 'sheet' : 'table' };
+		const change = { chat: trimFeed([...chat, message], MAX_CHAT_MESSAGES, session.players), chatId: to ? session.chatId : session.chatId + 1 };
+		return {
+			change,
+			tell() {
+				Object.assign(session, change);
+				sendWhere(session, 'chatMessage', message, (seat) => isForSeat(seat, message));
+			}
+		};
 	}
 
 	/**
@@ -114,13 +131,14 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	function showTarget(session, caller, id) {
 		const target = typeof id === 'string' ? session.targets.get(id) : undefined;
 		if (!target || target.state !== 'present' || !owns(caller, target)) return { ok: false, error: 'You can show only a character you play here.' };
-		const shown = { id: target.id, basics: target.basics, values: target.values, rev: target.rev, sheet: target.sheet };
+		const at = Date.now();
+		const shown = { id: target.id, basics: target.basics, values: target.values, rev: target.rev, sheet: target.sheet, by: session.players.get(target.seat)?.name, at };
 		for (const s of socketsInRoom(session.sessionId)) {
 			const seat = session.players.get(s.data.playerId);
 			if (seat && seat.id !== target.seat) s.emit('targetShown', shown);
 		}
-		shownSheets(session).add(target.id);
-		return { ok: true };
+		shownSheets(session).set(target.id, at);
+		return { ok: true, at };
 	}
 
 	/**
@@ -209,10 +227,39 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		return [...ids].map((id) => io.sockets.sockets.get(id)).filter((s) => s !== undefined);
 	}
 
+	// A page of the host's that looks at a scene set aside (`data.aside`) is in two rooms more: that scene's, and the one of all such pages.
+	/** @param {import('socket.io').Socket} socket @param {string} [id] - the scene set aside it looks at now; none: the table's */
+	function lookAt(socket, id) {
+		const { sessionId, aside } = socket.data;
+		if (aside) {
+			socket.leave(`${sessionId}/${aside}`);
+			socket.leave(`${sessionId}/aside`);
+			delete socket.data.aside;
+		}
+		if (!id) return;
+		socket.data.aside = id;
+		socket.join([`${sessionId}/${id}`, `${sessionId}/aside`]);
+	}
+
+	/**
+	 * The pages that show a scene: everybody at the table but those that look at another, or the host's that look at this one.
+	 * @param {SessionRecord} session @param {string} id @param {import('socket.io').Socket} [from] - not told: the change is its own
+	 */
+	function pagesAt(session, id, from) {
+		const to = from ?? io;
+		return id === session.sceneId ? to.to(session.sessionId).except(`${session.sessionId}/aside`) : to.to(`${session.sessionId}/${id}`);
+	}
+
+	/** Leave the table's rooms. @param {import('socket.io').Socket} socket */
+	function leaveRooms(socket) {
+		if (typeof socket.data.sessionId !== 'string') return;
+		lookAt(socket);
+		socket.leave(socket.data.sessionId);
+	}
+
 	/** @param {import('socket.io').Socket} socket */
 	function unbind(socket) {
-		const sessionId = socket.data.sessionId;
-		if (sessionId) socket.leave(sessionId);
+		leaveRooms(socket);
 		delete socket.data.sessionId;
 		delete socket.data.playerId;
 		delete socket.data.incarnation;
@@ -347,8 +394,26 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	}
 
 	/**
-	 * What happens when a socket goes: it leaves its table's room before Socket.IO keeps the rooms of a lost connection, and its seat
-	 * counts one connection less (the last seat of an API table leaving is stored as activity).
+	 * A socket gets up from its seat: its page closed, or its person pressed Leave. The seat stays, for whoever holds it to come back
+	 * to, and counts one connection less.
+	 * @param {import('socket.io').Socket} socket
+	 */
+	function getUp(socket) {
+		const ctx = context(socket);
+		unbind(socket);
+		if (!ctx) return;
+		const { session, player } = ctx;
+		if (session.upload?.socket === socket) session.upload = null;
+		player.connections = Math.max(0, player.connections - 1);
+		if (player.connections === 0) broadcastPlayers(session);
+		// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
+		if (!hasBoundSockets(session)) persistMeta(session);
+		startEmptyTimerIfNeeded(session);
+	}
+
+	/**
+	 * What happens when a socket goes: it leaves its table's room before Socket.IO keeps the rooms of a lost connection, and gets up
+	 * from its seat.
 	 * @param {import('socket.io').Socket} socket
 	 */
 	function watchDisconnect(socket) {
@@ -357,8 +422,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		// handshake binds the connection to its seat again (and sends what it missed) or does not.
 		socket.on('disconnecting', () => {
 			try {
-				const sessionId = socket.data.sessionId;
-				if (typeof sessionId === 'string') socket.leave(sessionId);
+				leaveRooms(socket);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
 			}
@@ -366,23 +430,12 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 
 		socket.on('disconnect', () => {
 			try {
-				const sessionId = socket.data.sessionId;
-				const session = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
-				const player = session?.players.get(socket.data.playerId);
-				delete socket.data.sessionId;
-				delete socket.data.playerId;
-				if (!session || !player) return;
-				if (session.upload?.socket === socket) session.upload = null;
-				player.connections = Math.max(0, player.connections - 1);
-				if (player.connections === 0) broadcastPlayers(session);
-				// The last seat leaving is activity, stored so that a restart does not lose a sitting played without writes.
-				if (!hasBoundSockets(session)) persistMeta(session);
-				startEmptyTimerIfNeeded(session);
+				getUp(socket);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
 			}
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
+	return { note, getUp, watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

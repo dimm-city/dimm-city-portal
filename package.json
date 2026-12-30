@@ -13,10 +13,6 @@
 		"test": "node scripts/test-server.js",
 		"test:server": "node scripts/test-server.js",
 		"test:quick": "npm run lint && npm run check && node scripts/test-server.js",
-		"test:e2e": "playwright test",
-		"test:e2e:smoke": "playwright test --project=dev --grep @smoke",
-		"test:e2e:production": "playwright test --project=production --no-deps",
-		"test:all": "npm run lint && npm run check && npm test && npm run test:e2e",
 		"lint": "eslint .",
 		"format": "prettier --write ."
 	},
@@ -46,8 +42,7 @@
 		"packages/ruleset-dimm-city/index.d.ts",
 		"!packages/**/*.test.js",
 		"static/dice",
-		"static/assets/bootstrap-icons.svg",
-		"static/assets/token.svg"
+		"static/assets/bootstrap-icons.svg"
 	],
 	"peerDependencies": {
 		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
@@ -55,7 +50,6 @@
 	},
 	"devDependencies": {
 		"@dimm-city/ui": "github:dimm-city/ui#af0e5b70cbde9e6ba83b7de0bd4773334a2e9aaf",
-		"@playwright/test": "1.63.0",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
 		"@sveltejs/package": "^2.3.7",

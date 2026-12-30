@@ -24,7 +24,7 @@ export const MAX_PERSON_SIGNINS = 5000;
 /**
  * @param {{ directory?: string, clients?: Record<string, Client>, signIns?: ReturnType<typeof createSignIns>, maxSignIns?: number }} [options]
  *   `directory`: the data folder; `clients`: a provider's module, by name (a test's stand-in); `signIns`: where sessions are kept
- *   (`signins.js`, shared with the operator's; in memory when none is given); `maxSignIns`: how many people's sessions it keeps
+ *   (`signins.js`; in memory when none is given); `maxSignIns`: how many people's sessions it keeps
  */
 export async function createAccounts({ directory, clients: given, signIns = createSignIns(), maxSignIns = MAX_PERSON_SIGNINS } = {}) {
 	const clients = { google, itch, ...given };

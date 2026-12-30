@@ -1,10 +1,10 @@
 <script>
-	// A named yes-or-no before a destructive change: the dialog says what is acted on, and its confirming button says what it does.
+	// A yes-or-no before a change that touches other people: the confirming button says what it does, in red where it cannot be undone.
 	import { ConfirmDialog } from '@dimm-city/ui/game';
 	import '@dimm-city/ui/game/theme.css';
 
 	let open = $state(false);
-	let question = $state({ title: '', message: '', yes: '' });
+	let question = $state({ title: '', message: '', yes: '', undoable: false });
 	/** @type {((yes: boolean) => void) | null} */
 	let resolve = null;
 	/** The answer given, until the dialog has closed. @type {boolean | null} */
@@ -12,11 +12,11 @@
 	let shut = true;
 
 	/**
-	 * @param {{ title: string, message: string, yes: string }} asked
+	 * @param {{ title: string, message: string, yes: string, undoable?: boolean }} asked
 	 * @returns {Promise<boolean>}
 	 */
 	export function confirm(asked) {
-		question = asked;
+		question = { undoable: false, ...asked };
 		answer = null;
 		shut = false;
 		open = true;
@@ -50,7 +50,7 @@
 		title={question.title}
 		message={question.message}
 		confirmLabel={question.yes}
-		cancelLabel="Keep it"
+		destructive={!question.undoable}
 		onconfirm={() => finish(true)}
 		oncancel={() => finish(false)}
 	/>

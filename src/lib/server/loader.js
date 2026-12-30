@@ -6,7 +6,7 @@
 import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
-/** @typedef {Pick<SessionRecord, 'activeAt'|'autoEndDays'|'autoDeleteDays'|'closed'|'sittingId'|'sittingEnded'|'paused'|'records'>} TableState - what the sweep and the room list decide from */
+/** @typedef {Pick<SessionRecord, 'activeAt'|'autoEndDays'|'autoDeleteDays'|'closed'|'sittingId'|'sittingEnded'|'paused'|'records'> & { players: { values(): Iterable<{ name: string, host: boolean, connections?: number }> } }} TableState - what the sweep and the room list decide from */
 
 /**
  * @param {{
@@ -17,8 +17,8 @@ import { LOAD_TIMEOUT_MS, SESSION_ID_PATTERN } from './limits.js';
  *   ended: ReturnType<typeof import('./writers.js').createWriters>['ended'],
  *   restore: (sessionId: string, stored: any) => SessionRecord,
  *   trackWriter: (session: SessionRecord) => void,
- *   afterLoad: (session: SessionRecord) => SessionRecord|null
- * }} deps - `afterLoad`: what the hub does with a table just loaded (leaves pressed meanwhile, the empty timer); null when the table is gone by then
+ *   afterLoad: (session: SessionRecord) => void
+ * }} deps - `afterLoad`: what the hub does with a table just loaded
  */
 export function createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad }) {
 	/** @type {Map<string, Promise<SessionRecord|null>>} */
@@ -40,7 +40,8 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		for (const sitting of gone) storage?.removeRecord?.(sessionId, sitting).catch((e) => console.error('Portal could not remove a record', e));
 		sessions.set(sessionId, session);
 		trackWriter(session);
-		return afterLoad(session);
+		afterLoad(session);
+		return session;
 	}
 
 	/**
@@ -107,8 +108,8 @@ export function createLoader({ storage, sessions, admin, opening, ended, restore
 		if (!storage || !loadable(sessionId) || ended.has(sessionId) || admin.gone.has(sessionId)) return null;
 		const meta = await storage.loadMeta(sessionId);
 		if (!meta || (meta.api === true) !== admin.rooms.has(sessionId)) return null;
-		const { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused } = meta;
-		return { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, records: new Map(meta.records) };
+		const { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, players } = meta;
+		return { activeAt, autoEndDays, autoDeleteDays, closed, sittingId, sittingEnded, paused, players, records: new Map(meta.records) };
 	}
 
 	return { fetchSession, peekSession, loadingOf, loadable };

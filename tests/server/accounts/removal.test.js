@@ -92,7 +92,8 @@ test('a removed person is refused a new seat, through a restart, a Pause and a R
 
 test('a locked table takes nobody new, guest or signed in, while a seat held comes back; unlocking opens it', async () => {
 	const t = await accounts();
-	const host = await t.connect(await as(t, 'Hana'));
+	const cookie = await as(t, 'Hana');
+	const host = await t.connect(cookie);
 	const created = await createSession(host, 'Night');
 	const room = created.sessionId;
 	const pip = await t.connect();
@@ -100,7 +101,10 @@ test('a locked table takes nobody new, guest or signed in, while a seat held com
 	const ana = await t.connect(await as(t, 'Ana'));
 	await join(ana, room);
 
+	const read = async () => (await t.http('GET', `/rooms/${room}`, { cookie })).body.locked;
+	assert.equal(await read(), undefined);
 	assert.deepEqual(await lock(host, true), { ok: true, locked: true });
+	assert.equal(await read(), true, 'the table\u2019s own page says so');
 	await until(() => pip.log.some((e) => e.event === 'playersUpdated' && e.args[0].locked === true), 'everyone to see the table is locked');
 	assert.deepEqual(await join(await t.connect(), room, 'Quinn'), { error: LOCKED }, 'a new guest');
 	assert.deepEqual(await join(await t.connect(await as(t, 'Cy')), room), { error: LOCKED }, 'a new person');

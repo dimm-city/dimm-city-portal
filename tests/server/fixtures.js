@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { after } from 'node:test';
 import { Server } from 'socket.io';
 import { io as connectClient } from 'socket.io-client';
 import { createPortalServer } from '../../src/lib/server/PortalServer.js';
 
+/** What stops each hub still running. A test that fails before its `close()` leaves one, which would keep the file's process, and so the whole run, from ending. */
+const running = new Set();
+after(() => Promise.allSettled([...running].map((stop) => stop())));
+
 /**
- * Start a hub on a random port. Returns helpers; call `close()` in an `after` hook.
+ * Start a hub on a random port. Returns helpers; call `close()` when done.
  * @param {{ emptySessionTtlMs?: number, maxCommands?: number }} [options]
  * @param {Record<string, any>} [ioOptions]
  */
@@ -51,6 +56,7 @@ export async function startHub(options = {}, ioOptions = {}) {
 
 	/** @param {{ crashed?: boolean }} [how] - `crashed`: the process stops with writes held, as a crash does; nothing is waited for */
 	async function close({ crashed = false } = {}) {
+		if (!running.delete(stop)) return;
 		for (const c of clients) c.disconnect();
 		await io.close();
 		await new Promise((resolve) => httpServer.close(() => resolve(undefined)));
@@ -58,6 +64,17 @@ export async function startHub(options = {}, ioOptions = {}) {
 		if (!crashed) await hub.flush();
 	}
 
+	/** Every connection of this hub: one that a test left open without reading would keep `close()` waiting. @type {Set<import('node:net').Socket>} */
+	const sockets = new Set();
+	httpServer.on('connection', (socket) => {
+		sockets.add(socket);
+		socket.on('close', () => sockets.delete(socket));
+	});
+	const stop = () => {
+		for (const socket of sockets) socket.destroy();
+		return close();
+	};
+	running.add(stop);
 	return { io, hub, url, connect, close, httpServer };
 }
 
@@ -70,10 +87,11 @@ function recorder(socket) {
 	const log = [];
 	socket.onAny((event, ...args) => {
 		log.push({ event, args });
-		// The sitting and generation the socket is in, as the client keeps them: every command names them.
+		// The sitting, the generation and the scene the socket is in, as the client keeps them: every command names them.
 		if (['sessionCreated', 'sessionJoined', 'sittingChanged'].includes(event)) {
-			/** @type {any} */ (socket).fence = { sitting: args[0]?.sitting, generation: args[0]?.generation };
+			/** @type {any} */ (socket).fence = { ...(/** @type {any} */ (socket).fence), sitting: args[0]?.sitting, generation: args[0]?.generation, ...(args[0]?.sceneId && { sceneId: args[0].sceneId }) };
 		}
+		if (event === 'sceneChanged') /** @type {any} */ (socket).fence = { .../** @type {any} */ (socket).fence, sceneId: args[0]?.sceneId };
 	});
 	/** @type {any} */ (socket).log = log;
 	// Every packet the socket receives, as the bytes the transport delivered: acks and events alike.
@@ -90,6 +108,12 @@ function recorder(socket) {
  */
 export const fenceOf = (socket) => /** @type {any} */ (socket).fence ?? {};
 
+/** The host takes a player's seat away. @param {import('socket.io-client').Socket} host @param {string} seat - its id */
+export async function removeSeat(host, seat) {
+	const done = await emitAck(host, 'seatDelete', { op: crypto.randomUUID(), ...fenceOf(host), seat });
+	if (!done.ok) throw new Error(done.error);
+}
+
 /**
  * @param {import('socket.io-client').Socket} socket
  * @param {string} event
@@ -98,6 +122,11 @@ export const fenceOf = (socket) => /** @type {any} */ (socket).fence ?? {};
 export function received(socket, event) {
 	return /** @type {any} */ (socket).log.filter((e) => e.event === event).map((e) => e.args);
 }
+
+/** What people wrote, of a chat: without the lines the hub puts there itself (who joined, …). @param {any[]} chat @returns {any[]} */
+export const written = (chat) => chat.filter((m) => !m.note);
+/** The messages people wrote that a socket was sent. @param {import('socket.io-client').Socket} socket */
+export const said = (socket) => written(received(socket, 'chatMessage').map(([m]) => m));
 
 /**
  * Wait until `check()` (which may be async) gives a truthy value, and return it; never a fixed time.

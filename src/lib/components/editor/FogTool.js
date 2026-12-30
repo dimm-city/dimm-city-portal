@@ -1,8 +1,5 @@
 import { BaseTool } from 'js-draw';
 import { changeFog } from '../PortalStore.js';
-import { FogIcon } from '../icons/DCIconProvider.js';
-import { SvelteWidget } from './SvelteWidget.js';
-import FogMenu from './FogMenu.svelte';
 
 /** The hub takes at most this many points in one operation. */
 const MAX_POINTS = 2000;
@@ -87,30 +84,5 @@ export class FogTool extends BaseTool {
 	onGestureCancel() {
 		this.current = null;
 		this.showPending();
-	}
-}
-
-/** The toolbar button for the fog tool: selects it and opens its menu. */
-export class FogWidget extends SvelteWidget {
-	/**
-	 * @param {import('js-draw').Editor} editor
-	 * @param {FogTool} tool
-	 * @param {{ setHidden: (hidden: boolean) => void }} overlay
-	 */
-	constructor(editor, tool, overlay) {
-		super(editor, 'Fog of war', FogIcon, 'FogMenu', FogMenu, { tool, overlay });
-		this.tool = tool;
-		tool.enabledValue().onUpdateAndNow((enabled) => {
-			this.setSelected(enabled);
-			if (!enabled) this.setDropdownVisible(false);
-		});
-	}
-
-	handleClick() {
-		if (this.tool.isEnabled()) super.handleClick();
-		else {
-			this.tool.setEnabled(true);
-			this.setDropdownVisible(true);
-		}
 	}
 }

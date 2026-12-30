@@ -3,6 +3,13 @@
    page that hosts the portal. */
 @import url('./theme.css');
 
+/* A length of the portal's own width (Portal.svelte): the same wherever it is read, in a container of its own too */
+@property --portal-tools-start {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
 /* The library's duration tokens are not zeroed for reduced motion (its components honour it themselves).
    The portal's own transitions and the dialog's slide read them, so under reduced motion they are 0 here. */
 @media (prefers-reduced-motion: reduce) {
@@ -65,6 +72,11 @@
     background-color: var(--dc-surface-page);
     color: var(--dc-text-body);
     font: var(--dc-type-body);
+    /* The finish of the library's game screens (night.css), which a page that also has a light look sets itself:
+       one tracking for capitals, labels in the neutral text, and the mono face for codes */
+    --dc-type-label-tracking: var(--dcg-tracking-caps);
+    --dc-text-label: var(--dc-text-body);
+    --dc-font-code: var(--dcg-night-code-font);
 }
 
 /* A container inside another (a site's wrapper carrying the class) leaves the painting to the outer one. */
@@ -80,9 +92,9 @@
     word-spacing: var(--dc-type-heading-word-spacing);
     text-transform: var(--dc-type-heading-case);
 }
-/* At large text in a narrow window a word may be wider than its box: it breaks rather than runs out.
-   Not in a dialog: the library's own dialog title keeps its word whole and moves the close button instead */
-:where(.portal-container) :is(h1, h2, h3, h4, h5, h6):not(dialog *) {
+/* A word may be wider than its box, at large text in a narrow window or where a name is one long word: it breaks rather than runs out */
+:where(.portal-container) :is(h1, h2, h3, h4, h5, h6),
+.portal-container .dcg-confirm__message {
     overflow-wrap: anywhere;
 }
 :where(.portal-container) h1 {
@@ -91,14 +103,25 @@
 :where(.portal-container) h2 {
     font: var(--dc-type-heading);
 }
-
-:where(.portal-container) h1 > small {
-    /* The line above a title ("Welcome to the"): the library's lead role, larger than the body text */
-    display: block;
-    font: var(--dc-type-lead);
+/* The title of a panel, as the library sets those of its own; the brush face is a page's */
+.portal-container h2.panel-title {
+    font: var(--dcg-type-panel-title);
+    color: var(--dc-text-strong);
+    letter-spacing: var(--dcg-tracking-caps);
+    word-spacing: normal;
+    text-transform: uppercase;
+}
+/* A part of a panel is named plainly, under the panel's title */
+:where(.portal-container) h3 {
+    font: 700 var(--dc-size-3) / 1.4 var(--dc-font-body);
+    color: var(--dc-text-strong);
     letter-spacing: normal;
     word-spacing: normal;
     text-transform: none;
+}
+
+:where(.portal-container) small {
+    font: var(--dc-type-small);
 }
 
 :where(.portal-container) a {
@@ -110,6 +133,194 @@
     color: var(--dc-link-hover);
 }
 
+
+/* A link that stands alone: a whole target high, underlined under the pointer. One in a sentence is always underlined */
+.portal-container .link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-xs);
+    min-inline-size: var(--dc-target-min);
+    min-block-size: var(--dc-target-min);
+    /* Its focus mark stands round the words, which stay on the edge of what is above and below */
+    padding-inline: var(--dc-space-xs);
+    margin-inline: calc(-1 * var(--dc-space-xs));
+}
+.portal-container :is(.link, .dcg-quiet-link):not(:hover) {
+    text-decoration: none;
+}
+
+
+/* An outline button beside a filled one has the room of that one's plate under it: their faces start and end on one line */
+.portal-container :is(.do, .actions, .dcg-panel__foot, .dcg-dialog__footer):has(.dc-button:not(.dc-button--outline)) > :is(.dc-button--outline, .named-menu) {
+    margin-block-end: var(--dc-button-plate-offset);
+}
+
+/* A line of a panel: what it is at the start, its control at the end */
+.portal-container .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-sm);
+    min-block-size: var(--dc-target-min);
+    color: var(--dc-text-label);
+    font: var(--dc-type-label);
+    letter-spacing: var(--dc-type-label-tracking);
+    text-transform: uppercase;
+}
+.portal-container :is(.line :is(input, select), input.short) {
+    block-size: var(--dc-button-height);
+    padding: 0 var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    border-radius: 0;
+    background: var(--dc-surface-page);
+    color: var(--dc-text-strong);
+}
+/* The marks of the field in hand stand round it */
+.portal-container :is(.line, label) > [data-dc-focus='within'] {
+    position: relative;
+    display: block;
+}
+.portal-container :is(.line input[type='number'], input.short) {
+    inline-size: 4rem;
+    text-align: end;
+    appearance: textfield;
+}
+.portal-container .line input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+}
+.portal-container .line select {
+    inline-size: 8rem;
+}
+.portal-container .line input[type='color'] {
+    inline-size: 4rem;
+    padding: 0;
+}
+.portal-container .line input::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+.portal-container .line input::-webkit-color-swatch {
+    border: 0;
+}
+.portal-container :is(.line input, input.short)[aria-invalid] {
+    border-color: var(--dc-danger);
+}
+.portal-container .error {
+    color: var(--dc-danger);
+}
+/* What a button of the bar is called, under it and over the board while the pointer or the focus is there */
+.portal-container .tip {
+    position: absolute;
+    inset-block-start: calc(100% + var(--dc-space-sm));
+    z-index: 3;
+    padding: 2px var(--dc-space-sm);
+    border: var(--dc-hairline-width) solid var(--dc-border-strong);
+    background: var(--portal-panel);
+    color: var(--dc-text-strong);
+    font: var(--dc-type-small);
+    white-space: nowrap;
+    pointer-events: none;
+    visibility: hidden;
+}
+.portal-container :is(:focus-visible, :has(:focus-visible)) > .tip {
+    visibility: visible;
+}
+@media (hover: hover) {
+    .portal-container :hover > .tip {
+        visibility: visible;
+    }
+}
+/* What it opened, or its options, stand where its name would */
+.portal-container :is([aria-expanded='true'], [aria-pressed='true'], :has([aria-expanded='true'])) > .tip {
+    visibility: hidden;
+}
+
+/* What lies over the board: a plate with two corners cut, as the library cuts its lit panel's (the edge and the fill are two layers
+   behind what it holds, so nothing in it is clipped). `lit`: with that panel's bright frame; `float`: a plate where the map has the whole
+   window (Portal.svelte), and plain in the bar. It needs a `position` of its own */
+:is(.portal-container .plate, .portal-container.free .float) {
+    --plate-edge: var(--dc-border-strong);
+    --plate-line: 1px;
+    --plate-cut: 10px;
+    isolation: isolate;
+    padding: var(--plate-line);
+    color: var(--dc-text-body);
+}
+.portal-container .plate.lit {
+    --plate-edge: var(--dcg-frame-border);
+    --plate-line: 2px;
+}
+:is(.portal-container .plate, .portal-container.free .float)::before,
+:is(.portal-container .plate, .portal-container.free .float)::after {
+    --cut: var(--plate-cut);
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--plate-edge);
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+:is(.portal-container .plate, .portal-container.free .float)::after {
+    --cut: calc(var(--plate-cut) - 0.5858 * var(--plate-line));
+    inset: var(--plate-line);
+    background: var(--portal-panel);
+}
+@media (forced-colors: active) {
+    :is(.portal-container .plate, .portal-container.free .float) {
+        border: 1px solid CanvasText;
+    }
+    :is(.portal-container .plate, .portal-container.free .float)::before,
+    :is(.portal-container .plate, .portal-container.free .float)::after {
+        content: none;
+    }
+}
+
+/* Read out, never seen */
+.portal-container .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* What destroys (DangerMark.svelte): in the danger colour, its mark at the item's end, so that every item's words start on one line */
+.portal-container .dcg-menu__item:has([data-danger]) {
+    color: var(--dc-danger);
+}
+.portal-container .dcg-menu__icon:has([data-danger]) {
+    order: 1;
+    margin-inline-start: auto;
+}
+/* A menu opens under its button, over it only where it does not fit there: the library takes the side with more room, and covers what the
+   menu is about. Half the window is always on one side: what is higher than that scrolls */
+.portal-container .dcg-menu__list[class] {
+    position-try-order: normal;
+    max-block-size: max(100% - 2 * var(--dc-space-xs), 50dvh - var(--dc-target-min));
+}
+/* The row whose menu is open */
+.portal-container li:has(> [data-dc='menu'] > [aria-expanded='true']) {
+    --row: color-mix(in srgb, var(--dc-link) 14%, transparent);
+    background: var(--row);
+    box-shadow: calc(-1 * var(--dc-space-sm)) 0 var(--row), var(--dc-space-sm) 0 var(--row);
+}
+/* A menu whose button has words stands at the start of its line, and its list starts with it */
+.portal-container .named-menu [popover] {
+    position-area: block-end span-inline-end;
+    margin-inline: 0;
+}
+
+/* What play standing still switches off (WhilePlaying.svelte) and the library draws as if it could be pressed is dimmed */
+.portal-container fieldset:disabled :is(.dc-button, .dcg-quiet-link, .named-menu) {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+/* An address is read letter by letter: the face pulls the two slashes in it into one */
+.portal-container :is(.dc-field__control, .address)[class] {
+    font-kerning: none;
+}
 
 /* js-draw's own inputs (its text tool); the Portal's form fields are the library's Field */
 :where(.portal-container) input,
@@ -133,14 +344,24 @@
     opacity: 1;
 }
 
-/* A panel over the board (Portal.svelte's .table-panels: Items, Gifts, Characters) is the game kit's Fold on the
-   kit's panel surface. The kit has no Fold with a surface of its own, and its Panel has no way to open and shut. */
-.portal-container .table-panels [data-panel] {
-    background: var(--dcg-surface-panel);
-    border: var(--dc-hairline-width) solid var(--dcg-line);
+/* The mark is the filled button's: a page's one main action. An outline button is its words alone */
+.portal-container .dc-button--outline:not(.dc-button--external) {
+    --dc-button-mark-display: none;
+    --dc-button-mark-gap: 0px;
+    /* Under the pointer it is tinted, as the bar's buttons are: the library fills it with white, more than the page's main button */
+    --dc-button-fill-hover: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
+    --dc-button-text-hover: var(--dc-button-text, var(--dc-link));
 }
-@media (forced-colors: active) {
-    .portal-container .table-panels [data-panel] {
-        background: Canvas;
-    }
+
+/* A Fold in an open Fold keeps its own arrow: the library hides the shut mark of every Fold inside an open one */
+.portal-container [data-dc='fold'] [data-dc='fold']:not([open]) > summary [data-dc-mark='chevron']:first-child {
+    display: block;
+}
+
+/* One of several is a round mark, as a radio button's: the library draws the square tick box of a switch there */
+.portal-container [data-dc='pick'] {
+    --dc-pick-check-shape: circle(30%);
+}
+.portal-container [data-dc='pick'] .dc-pick__mark {
+    border-radius: 50%;
 }

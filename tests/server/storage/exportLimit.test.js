@@ -11,6 +11,7 @@ import { MAX_TABLE_COPY_BYTES, MAX_TARGETS } from '../../../src/lib/server/targe
 import { MAX_ITEMS, MAX_ITEM_IDS, MAX_ITEM_JSON } from '../../../src/lib/server/items.js';
 import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES } from '../../../src/lib/server/files.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS } from '../../../src/lib/server/records.js';
+import { MAX_SCENES } from '../../../src/lib/server/scenes.js';
 
 const bytes = (/** @type {unknown} */ v) => Buffer.byteLength(JSON.stringify(v)) + 1; // and the comma after it
 /** A string of `n` characters that JSON writes as six bytes each: the most a character can be. */
@@ -60,9 +61,10 @@ describe('each part of an export is at most its bound', () => {
 			MAX_TABLE_COPY_BYTES + MAX_TARGETS * b.targetRest +
 			MAX_ITEMS * b.item + MAX_ITEM_IDS * b.goneItem +
 			2 * MAX_RECORD_BYTES + 3 * MAX_RECORD_OPS + MAX_GENERATIONS * b.generation +
-			2.25 * board + 65 * b.token + MAX_FOG_JSON + 65 * b.seat + MAX_SEAT_IDS * b.seatId + b.fixed;
+			2 * 2.25 * board + 65 * b.token + MAX_SCENES * 65 * (b.token + b.seatId) + // the board on the table, and the scenes set aside: one board together
+			MAX_FOG_JSON + 65 * b.seat + MAX_SEAT_IDS * b.seatId + b.fixed;
 		assert.ok(importLimit(board) >= sum);
-		assert.equal(importLimit(2 * board) - importLimit(board), 2.25 * board);
+		assert.equal(importLimit(2 * board) - importLimit(board), 2 * 2.25 * board);
 	});
 });
 

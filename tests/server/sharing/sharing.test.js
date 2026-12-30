@@ -4,7 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { createSharing } from '../../../sharing.js';
+import { createSharing, isHost } from '../../../sharing.js';
 import { pathWithFakes } from './fakes.js';
 
 const PAGE = { host: 'localhost:3000', origin: 'http://localhost:3000' };
@@ -18,14 +18,16 @@ let fakes;
 let realPath;
 /** @type {Array<() => Promise<unknown>>} */
 let cleanup;
+/** Whether the internet knows the address of the quick link. */
+let known = true;
 
 /** A server with sharing, as server.js wires it; everything else answers what the request says of who sent it. */
 async function start() {
 	const server = http.createServer((req, res) => {
 		if (req.url?.startsWith('/sharing')) return void sharing.answer(req, res);
-		res.end(JSON.stringify({ host: sharing.isHost(req.headers), visitor: sharing.visitor(req.headers) }));
+		res.end(JSON.stringify({ host: isHost(req.headers), visitor: sharing.visitor(req.headers) }));
 	});
-	const sharing = await createSharing({ server, dir: path.join(folder, 'data') });
+	const sharing = await createSharing({ server, dir: path.join(folder, 'data'), isKnown: async () => known });
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
 	const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
 	const stop = async () => {
@@ -62,6 +64,7 @@ beforeEach(async () => {
 	realPath = process.env.PATH;
 	process.env.PATH = fakes.PATH;
 	cleanup = [];
+	known = true;
 });
 afterEach(async () => {
 	for (const stop of cleanup) await stop();
@@ -79,6 +82,17 @@ describe('sharing from home', () => {
 		assert.equal((await until((s) => s.state === 'on')).url, 'https://quiet-lamp-river-1.trycloudflare.com');
 		assert.equal((await send('DELETE', '/sharing')).state, 'off');
 		assert.equal(await exists(path.join(folder, 'data/sharing.json')), false);
+	});
+
+	test('a quick link is on, and in the invite links, once the internet knows its address', async () => {
+		known = false;
+		const { send, until } = await start();
+		await send('PUT', '/sharing?service=cloudflare');
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+		const { state, url } = await send('GET', '/sharing');
+		assert.deepEqual([state, url], ['starting', undefined], 'nobody is given an address that does not lead here yet');
+		known = true;
+		assert.equal((await until((s) => s.state === 'on')).url, 'https://quiet-lamp-river-1.trycloudflare.com');
 	});
 
 	test('Tailscale: the sign-in link, then the link to allow the address, then the address', async () => {

@@ -44,6 +44,13 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 	const { decideStart, decideSitting, decideClose, decideAck, readRecord, exportRoom } = sittings;
 	const { readFile, decideFile, fileBytes } = files;
 
+	/**
+	 * What a change of who sits at a table names (`writeOp`'s `fence`): while play stands still, paused or between sittings, the seats of a
+	 * table no site runs can be changed all the same. A site that runs one has its record as it was frozen.
+	 * @param {SessionRecord} session
+	 */
+	const seatFence = (session) => (session.owner ? 'active' : session.sittingEnded ? 'none' : session.paused ? 'any' : 'active');
+
 	/** @param {string} command @param {Caller} caller @param {Record<string, any>} p */
 	async function dispatch(command, caller, p) {
 		if (command === 'rooms.list') return roomsList(caller);
@@ -99,7 +106,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 				return roomView(session, caller, p.view === 'access');
 			}
 			case 'rooms.put':
-				return updateRoom(session, p);
+				return updateRoom(session, caller, p);
 			case 'events.read': {
 				const seat = caller.kind === 'seat' ? session.players.get(caller.seat) : undefined;
 				const wait = seat ? seatWait(seat, 'read', readRule) : 0;
@@ -141,22 +148,22 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 				}
 				return writeOp(session, caller, command, 'sitting', p, 'any', () => decideSitting(session, p));
 			case 'seats.put':
-				return writeOp(session, caller, command, 'seat.put', p, 'active', () => decideSeat(session, 'put', p));
+				return writeOp(session, caller, command, 'seat.put', p, seatFence(session), () => decideSeat(session, 'put', p));
 			case 'seats.delete':
-				return writeOp(session, caller, command, 'seat.delete', p, 'active', () => decideSeat(session, 'delete', p, caller.kind));
+				return writeOp(session, caller, command, 'seat.delete', p, seatFence(session), () => decideSeat(session, 'delete', p, caller));
 			case 'seats.readmit':
 				return writeOp(session, caller, command, 'readmit', p, 'none', () => decideDoor(session, 'readmit', p));
 			case 'rooms.lock':
 				return writeOp(session, caller, command, 'lock', p, 'none', () => decideDoor(session, 'lock', p));
 			case 'seats.invite':
 				// Between sittings (before the first Start, after an End) a link names no sitting: the host is handed one before play.
-				return writeOp(session, caller, command, 'seat.invite', p, session.sittingEnded ? 'none' : 'active', () => decideSeat(session, 'invite', p));
+				return writeOp(session, caller, command, 'seat.invite', p, session.sittingEnded ? 'none' : seatFence(session), () => decideSeat(session, 'invite', p));
 			case 'items.put':
 			case 'items.audience':
 			case 'items.update':
 			case 'items.delete': {
 				const kind = /** @type {'put'|'audience'|'update'|'delete'} */ (command.slice(6));
-				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p));
+				return writeOp(session, caller, command, kind, p, 'active', () => decideItems(session, kind, p, caller));
 			}
 			case 'gifts.put':
 				return writeOp(session, caller, command, 'gifts.put', p, 'active', () => decideGifts(session, p));

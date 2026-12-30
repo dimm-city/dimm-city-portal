@@ -224,6 +224,30 @@ describe('shape rules for players', () => {
 		await s.accept(s.player, { commandType: 'transform-element', data: { id: 'tok', transfm: m9, targetZIndex: 5 } }, 'origZIndex may be absent');
 	});
 
+	test('a player moves their token and does not turn, size or stretch it, but as it is placed or changed for another', async () => {
+		const s = await playerSetup(t);
+		const by = (/** @type {number[]} */ transform) => ({ commandType: 'selection-tool-transform', data: { elems: ['tok'], transform, deltaZIndex: 0 } });
+		const once = (/** @type {number[]} */ transfm) => ({ commandType: 'transform-element', data: { id: 'tok', transfm, targetZIndex: 5 } });
+		const placed = (/** @type {string} */ id, /** @type {any[]} */ ...first) => ({
+			commandType: 'union',
+			data: { data: [...first, addElement(imageElem(id)), { commandType: 'transform-element', data: { id, transfm: [3, 0, 10, 0, 3, 10, 0, 0, 1], targetZIndex: 5 } }] }
+		});
+		await s.accept(s.player, placed('first'), 'placed at any size');
+		await s.accept(s.player, placed('tok', erase(imageElem('first'))), 'changed for another at any size');
+		await s.accept(s.player, by([1, 0, 40, 0, 1, -25, 0, 0, 1]), 'moved');
+		await s.accept(s.player, once([1, 0, 40, 0, 1, -25, 0, 0, 1]), 'moved by the other command');
+		for (const [why, matrix] of Object.entries({
+			larger: [2, 0, 0, 0, 2, 0, 0, 0, 1],
+			stretched: [1, 0, 0, 0, 40, 0, 0, 0, 1],
+			turned: [0, -1, 0, 1, 0, 0, 0, 0, 1],
+			'larger by the last number': [1, 0, 0, 0, 1, 0, 0, 0, 0.1]
+		})) {
+			await s.refuse(s.player, by(matrix), why);
+			await s.refuse(s.player, once(matrix), `${why}, by the other command`);
+		}
+		await s.accept(s.host, by([2, 0, 0, 0, 2, 0, 0, 0, 1]), 'the host sizes any token');
+	});
+
 	test('add-element shape: image data, size, transform and z-index are checked', async () => {
 		const s = await playerSetup(t);
 		const cases = {

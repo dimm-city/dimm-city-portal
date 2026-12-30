@@ -20,6 +20,6 @@ export default [
 		rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }] }
 	},
 	{
-		ignores: ['build/', '.svelte-kit/', 'dist/', 'test-results/', 'playwright-report/']
+		ignores: ['build/', '.svelte-kit/', 'dist/']
 	}
 ];

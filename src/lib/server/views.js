@@ -6,6 +6,7 @@
 import { itemFor } from './items.js';
 import { targetFor } from './targets.js';
 import { ruleSetFor } from './rulesets.js';
+import { scenesView } from './scenes.js';
 import { MAX_CHAT_MESSAGES, MAX_DICE_ROLLS, MAX_PLAYERS } from './limits.js';
 import { fail } from './values.js';
 
@@ -20,7 +21,8 @@ export function publicPlayer(p) {
 		id: p.id,
 		name: p.name,
 		connected: p.connections > 0,
-		tokenComponentId: p.host ? null : p.tokenComponentId
+		tokenComponentId: p.host ? null : p.tokenComponentId,
+		...(p.host ? {} : { colour: p.colour })
 	};
 }
 
@@ -63,7 +65,7 @@ export function eventsFor(session, seat, after = 0) {
 	const shown = (/** @type {{ to?: string[], at: number }} */ e) => (seat ? isForSeat(seat, e) : !e.to) && e.at > /** @type {number} */ (from);
 	const head = (/** @type {ChatMessage|DiceRoll} */ e, /** @type {string} */ type) => ({ id: e.at, at: new Date(e.at).toISOString(), type, seat: e.playerId, name: e.playerName });
 	const events = [
-		...session.chat.filter(shown).map((m) => ({ ...head(m, 'chat'), data: { text: m.text, ...(m.to ? { to: m.to } : {}) } })),
+		...session.chat.filter(shown).map((m) => ({ ...head(m, m.note ? 'note' : 'chat'), data: { text: m.text, ...(m.note === 'sheet' ? { sheet: true } : {}), ...(m.to ? { to: m.to } : {}) } })),
 		...session.diceRolls.filter(shown).map((r) => {
 			const { sessionId: _s, playerId: _p, playerName: _n, at: _a, diceTheme: _d, ...data } = r;
 			return { ...head(r, 'roll'), data };
@@ -126,6 +128,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		ended: session.sittingEnded,
 		name: session.name,
 		apiTable: !!session.api,
+		managed: session.owner !== null,
 		...playersView(session, seat),
 		diceRolls: session.diceRolls.filter((r) => isForSeat(seat, r)).slice(-MAX_DICE_ROLLS),
 		chat: session.chat.filter((m) => isForSeat(seat, m)).slice(-MAX_CHAT_MESSAGES).map(({ op, ...shown }) => shown),
@@ -133,7 +136,11 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		targets: [...session.targets.values()].map((target) => seatsTarget(session, viewer(seat, person), target)).filter((target) => target !== null),
 		// The sitting's prepared gifts are the host's alone.
 		...(seat.host ? { gifts: giftsView(session), removed: removedView(session) } : {}),
-		ruleset: ruleSetFor(pinned),
+		ruleset: ruleSetFor(pinned, !!session.api),
+		turns: session.turns,
+		sceneId: session.sceneId,
+		// The names of the scenes to come are the host's alone.
+		...(seat.host ? { scenes: scenesView(session) } : {}),
 		fog: session.fog.map((entry) => entry.op)
 	};
 }
@@ -154,22 +161,23 @@ export function giftsView(session) {
 }
 
 /**
- * The sheets shown to the table and not hidden since, by participation id: held in memory with the table, as the copies the other
- * seats were sent are, and never stored. A new sitting starts with none (its participations are new). @param {SessionRecord} session
+ * When each sheet shown to the table and not hidden since was shown, by participation id: held in memory with the table, as the
+ * copies the other seats were sent are, and never stored. A new sitting starts with none (its participations are new). @param {SessionRecord} session
  */
 export function shownSheets(session) {
 	const held = /** @type {any} */ (session);
-	if (held.shownFor !== session.sittingId) Object.assign(held, { shownFor: session.sittingId, shown: new Set() });
-	return /** @type {Set<string>} */ (held.shown);
+	if (held.shownFor !== session.sittingId) Object.assign(held, { shownFor: session.sittingId, shown: new Map() });
+	return /** @type {Map<string, number>} */ (held.shown);
 }
 
 /**
- * A participation as a seat is sent it (`targetFor`), its owner told whether it stands shown to the table (`shownToTable`).
+ * A participation as a seat is sent it (`targetFor`), its owner told since when it stands shown to the table (`shownToTable`).
  * @param {SessionRecord} session @param {Parameters<typeof targetFor>[0]} who @param {Parameters<typeof targetFor>[1]} target
  */
 export function seatsTarget(session, who, target) {
 	const t = targetFor(who, target);
-	return t?.mine && shownSheets(session).has(t.id) ? { ...t, shownToTable: true } : t;
+	const at = t?.mine && shownSheets(session).get(t.id);
+	return at ? { ...t, shownToTable: at } : t;
 }
 
 /** Where a table stands: `none` (no sitting yet), `active`, `paused`, `ended` or `closed`. @param {SessionRecord} session */

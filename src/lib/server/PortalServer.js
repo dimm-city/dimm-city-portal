@@ -12,7 +12,7 @@ export { CONTRACT } from './limits.js';
 import { addressBlocked, addressReader, addressWait, limitConnections } from './connections.js';
 import { checkOriginAndHook, signInPeople } from './middlewares.js';
 import { importLimit } from './roomExport.js';
-import { installRuleSets, pinKey, titleOf } from './rulesets.js';
+import { installRuleSets, newestPin, pinKey, titleOf } from './rulesets.js';
 import { authorize, ID_PATTERN } from './callers.js';
 import { createApiHandler } from './http.js';
 import { createSignIns } from './signins.js';
@@ -29,13 +29,14 @@ import { createTablePeople } from './tablePeople.js';
 import { createRooms } from './rooms.js';
 import { createTables } from './tables.js';
 import { createJoinPayload } from './seatPayload.js';
-import { createLeaving } from './leaving.js';
 import { createRejoin } from './socketRejoin.js';
 import { createJoinHandlers } from './socketJoin.js';
 import { openConnection } from './connection.js';
 import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
+import { createSceneHandlers } from './socketScenes.js';
+import { createTurnHandlers } from './turns.js';
 import { createIdentity } from './identity.js';
 import { createDispatch } from './dispatch.js';
 import { createFeedHandlers } from './socketFeed.js';
@@ -68,8 +69,14 @@ export function createPortalServer(io, options = {}) {
 	const maxLogBytes = options.maxLogBytes ?? DEFAULT_MAX_LOG_BYTES;
 	/** The rule sets this Portal has, by `name@version`: a table chooses one by name, a sitting pins it at Start and keeps it. */
 	const ruleSets = installRuleSets(options.ruleSets);
-	/** The rule set a table's sitting is pinned to, when this Portal has it. @param {SessionRecord} session */
-	const ruleSetOf = (session) => (session.ruleset ? ruleSets.get(pinKey(session.ruleset)) : undefined);
+	/**
+	 * The rule set a table's sitting is pinned to, when this Portal has it. A table opened in the browser keeps no record to check and its
+	 * one sitting never ends: it goes on with the version this Portal has now. @param {SessionRecord} session
+	 */
+	const ruleSetOf = ({ ruleset, api }) => {
+		const pin = ruleset && !api ? newestPin(ruleSets, ruleset.name) : ruleset;
+		return pin ? ruleSets.get(pinKey(pin)) : undefined;
+	};
 	/** The dice rules of the table's rule set: none, for a table with no rule set (it rolls what it is asked). @param {SessionRecord} session @returns {DiceRules|null} */
 	const diceOf = (session) => /** @type {any} */ (ruleSetOf(session)?.dice ?? null);
 	/** What belongs to no table (admin.js): made first, since which ids are API tables decides where a table is stored. */
@@ -77,7 +84,7 @@ export function createPortalServer(io, options = {}) {
 	const { admin, opening, readAdmin, adminSettled } = adminState;
 	const roomStorage = createRoomStorage(options.storage, { isApiRoom: adminState.isApiRoom });
 	const { storage, fileBytes, keepsRecords } = roomStorage;
-	/** Everyone's sign-ins, the operator's and the people's, in one file of the data folder (in memory without storage). */
+	/** People's sign-ins, in one file of the data folder (in memory without storage). */
 	const signIns = createSignIns({ store: storage?.loadSignIns && storage.saveSignIns ? { load: storage.loadSignIns, save: storage.saveSignIns } : null });
 	const allowedOrigins = options.allowedOrigins;
 	if (
@@ -90,9 +97,9 @@ export function createPortalServer(io, options = {}) {
 		throw new TypeError("createPortalServer: whoMayOpen must be 'anyone', 'sites' or 'people'");
 	}
 	// Section 8's defaults for a table opened without them: a sitting with no activity ends after 30 days, and a table the Portal
-	// opened (not a site) is deleted after 30 days with no change. `null` turns each off.
+	// opened (not a site) is deleted after 180 days with no change. `null` turns each off.
 	const autoEndDays = options.autoEndDays === undefined ? 30 : options.autoEndDays;
-	const autoDeleteDays = options.autoDeleteDays === undefined ? 30 : options.autoDeleteDays;
+	const autoDeleteDays = options.autoDeleteDays === undefined ? 180 : options.autoDeleteDays;
 	for (const days of [autoEndDays, autoDeleteDays]) {
 		if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= MAX_AUTO_DAYS)) throw new TypeError('createPortalServer: autoEndDays and autoDeleteDays are whole days or null');
 	}
@@ -152,20 +159,26 @@ export function createPortalServer(io, options = {}) {
 	const { writers, ended, trackWriter, metaOf, inOrder, queueFull, QUEUE_FULL, store, persist, persistMeta, persistRemoval, persistSnapshot, flush } = writing;
 	const sockets = createRoomSockets({ io, sessions, users, storage, emptySessionTtlMs, compactAfterCommands, writers, persist, persistMeta, persistRemoval, tableEnded: adminState.tableEnded });
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
-	const { boardFiles, readFile, takenFiles, decideFile } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
+	const { boardFiles, boardsFiles, readFile, takenFiles, decideFile, named, dropBytes } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
-	const decisions = createDecisions({ ruleSetOf, sockets, boardFiles });
+	const decisions = createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxLogBytes });
 	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	const { isoNow, exportDoc } = sittings;
 	/** A table from what storage holds. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
 	const restore = (sessionId, stored) => restoreSession(sessionId, stored, { maxLogBytes });
 
 	const joinPayload = createJoinPayload({ io, ruleSetOf, diceOf, wantsSnapshot });
-	const leaving = createLeaving({ sessions, users, isBound, hook: !!authenticate, storage, ended, sockets, writers, persistMeta });
-	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad: leaving.afterLoad });
+	/** @param {SessionRecord} session */
+	function afterLoad(session) {
+		// Its board is stored before anything is added to it
+		if (session.unstored) persistSnapshot(session);
+		delete session.unstored;
+		sockets.startEmptyTimerIfNeeded(session);
+	}
+	const { fetchSession, peekSession, loadingOf, loadable } = createLoader({ storage, sessions, admin, opening, ended, restore, trackWriter, afterLoad });
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
-	const rooms = createRooms({ writing, adminState, roomStorage, sockets, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
+	const rooms = createRooms({ writing, adminState, roomStorage, sockets, io, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
 	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
@@ -235,11 +248,13 @@ export function createPortalServer(io, options = {}) {
 
 	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
 
-	const { whenLoaded, registerRejoin } = createRejoin({ sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, leaving, rememberPerson });
+	const { whenLoaded, registerRejoin } = createRejoin({ ready, sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
-	const registerBoard = createBoardHandlers({ io, tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog }, maxCommands, compactAfterCommands });
+	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
+	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
+	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {
 		const connection = openConnection(socket, { addressOf, seatCaller });
@@ -249,6 +264,8 @@ export function createPortalServer(io, options = {}) {
 		registerCommands(connection);
 		registerBoard(connection);
 		registerSnapshots(connection);
+		registerScenes(connection);
+		registerTurns(connection);
 		registerFeed(connection);
 
 		watchDisconnect(socket);
@@ -348,7 +365,7 @@ export function createPortalServer(io, options = {}) {
 		return accountRoutesOf(request, parts, where);
 	};
 	const { identify } = identity;
-	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, signIns, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
+	const handler = createApiHandler({ api, identify, mayUpload, signInWait, failedWait, operatorHeader: () => `Bearer ${admin.operatorKey}`, accountRoutes, importBytes: importLimit(maxLogBytes), portal: () => ({ portal: admin.portalId, version: VERSION, contract: CONTRACT, whoMayOpen: options.whoMayOpen ?? 'anyone', accounts: accounts?.on() ?? [], ruleSets: [...ruleSets.values()].map((set) => ({ name: set.name, title: titleOf(set), version: set.version })) }) });
 
 	return {
 		version: VERSION,

@@ -2,38 +2,29 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { Button } from '@dimm-city/ui';
-	import { call } from '../../../manage/api.js';
+	import { reach } from '../../../manage/api.js';
+	import OperatorOnly from '../../../manage/OperatorOnly.svelte';
 	import Shell from '../../../manage/Shell.svelte';
-	import SignIn from '../../../manage/SignIn.svelte';
 	import TableManager from '../../../manage/TableManager.svelte';
 
 	const room = $derived(page.params.room ?? '');
-	/** @type {boolean|null} */
-	let signedIn = $state(null);
+	/** `null` while it is not known. @type {boolean|null} */
+	let operator = $state(null);
+	let name = $state('');
 
-	onMount(async () => {
-		const answer = await call('GET', '/session');
-		signedIn = answer.ok && answer.role === 'operator';
-	});
-
-	async function signOut() {
-		await call('DELETE', '/session');
-		signedIn = false;
-	}
+	onMount(async () => (operator = (await reach('/session')).role === 'operator'));
 </script>
 
 <svelte:head>
-	<title>Table · Portal admin</title>
+	<title>{name || 'Table'} · Dimm City Portal</title>
 </svelte:head>
 
-<Shell title="Table" signedIn={signedIn === true} onsignout={signOut}>
-	{#if signedIn === null}
-		<p role="status">Loading…</p>
-	{:else if signedIn}
-		<p><Button variant="secondary" href="/admin" back>All tables</Button></p>
-		<TableManager {room} role="operator" onleft={() => goto('/admin')} onexpired={() => (signedIn = false)} />
+<Shell title={operator === false ? 'Settings' : ''} narrow={operator === false} operator={!!operator} back={operator ? { href: '/admin', text: 'All tables' } : undefined}>
+	{#if operator === null}
+		<p class="loading" role="status">Loading…</p>
+	{:else if operator}
+		<TableManager {room} role="operator" bind:name onleft={() => goto('/admin')} />
 	{:else}
-		<SignIn title="Operator sign-in" label="Operator key" hint="The key the Portal made on its first start, kept in its data folder." onsignin={(who) => (signedIn = who.role === 'operator')} />
+		<OperatorOnly />
 	{/if}
 </Shell>

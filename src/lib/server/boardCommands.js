@@ -4,12 +4,15 @@
  */
 
 import { FILE_SRC } from './pictures.js';
-import { MAX_COMMAND_DEPTH, MAX_DESCRIPTION_LENGTH, MAX_ELEMENT_ID_LENGTH, MAX_FOG_POINTS, MAX_LOAD_SAVE_DATA_JSON, MAX_UNION_COMMANDS, MAX_Z_INDEX, TOKEN_KIND } from './limits.js';
-import { isPlainObject, jsonBytes } from './values.js';
+import { MAX_COMMAND_DEPTH, MAX_DESCRIPTION_LENGTH, MAX_ELEMENT_ID_LENGTH, MAX_FOG_POINTS, MAX_JSON_DEPTH, MAX_LOAD_SAVE_DATA_JSON, MAX_UNION_COMMANDS, MAX_Z_INDEX, TOKEN_KIND } from './limits.js';
+import { costOf, countJsonNodes, isPlainObject, jsonBytes } from './values.js';
 
 /** @typedef {import('./types.js').Effect} Effect */
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
 /** @typedef {import('./types.js').PlayerRecord} PlayerRecord */
+
+/** The owner of what was a seat's that has since been removed. No seat has this id: a seat added again under the old one owns nothing of it. */
+const NOBODY = '';
 
 /** @param {unknown} v */
 export const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -17,6 +20,8 @@ export const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v)
 const isZIndex = (v) => isFiniteNumber(v) && Math.abs(/** @type {number} */ (v)) <= MAX_Z_INDEX;
 /** @param {unknown} v */
 const isMatrix = (v) => Array.isArray(v) && v.length === 9 && v.every(isFiniteNumber);
+/** Whether a transform (3 rows of 3) only moves: it neither turns nor sizes. @param {number[]} m */
+const onlyMoves = (m) => [m[0] - 1, m[1], m[3], m[4] - 1, m[6], m[7], m[8] - 1].every((off) => Math.abs(off) < 1e-6);
 /** @param {unknown} v */
 export const isElementId = (v) => typeof v === 'string' && v.length >= 1 && v.length <= MAX_ELEMENT_ID_LENGTH;
 
@@ -117,7 +122,7 @@ function collectEffects(cmd, depth, out, strict) {
 				}
 				if (data.origZIndex != null && !isZIndex(data.origZIndex)) return false;
 			}
-			out.push({ op: 'transform', ids: [data.id], kinds: [] });
+			out.push({ op: 'transform', ids: [data.id], kinds: [], moves: strict && onlyMoves(data.transfm) });
 			return true;
 		}
 		case 'selection-tool-transform': {
@@ -133,7 +138,7 @@ function collectEffects(cmd, depth, out, strict) {
 					return false;
 				}
 			}
-			out.push({ op: 'transform', ids: [...data.elems], kinds: [] });
+			out.push({ op: 'transform', ids: [...data.elems], kinds: [], moves: strict && onlyMoves(data.transform) });
 			return true;
 		}
 		case 'union': {
@@ -191,6 +196,8 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 	const changes = new Map();
 	const known = (/** @type {string} */ id) => changes.get(id) ?? elements.get(id);
 	let token = tokenComponentId;
+	// A token has its size as it is placed or takes the place of another; from then on it is the host's to change
+	const places = effects.some((effect) => effect.op !== 'transform');
 	for (const effect of effects) {
 		if (effect.op === 'add') {
 			if (effect.ids.length !== 1 || effect.kinds[0] !== TOKEN_KIND) {
@@ -213,7 +220,7 @@ function checkPlayerCommand(command, effects, playerId, tokenComponentId, elemen
 			changes.set(token, { owner: playerId, live: false });
 			token = null;
 		} else {
-			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token)) {
+			if (token === null || effect.ids.length === 0 || !effect.ids.every((id) => id === token) || !(places || effect.moves)) {
 				return { ok: false, error: 'Players can only move their own token.' };
 			}
 		}
@@ -269,6 +276,30 @@ export function interpret(session, player, data) {
 }
 
 /**
+ * A command of the hub's own, in the host's name: `clientId` is '', which no page has. It takes elements off a board.
+ * @param {SessionRecord} board @param {string[]} ids @param {string} [seat] - the one that is removed with them
+ * @returns {import('./types.js').Command}
+ */
+export const takingOff = (board, ids, seat) => ({ id: board.lastId + 1, playerId: board.host.id, clientId: '', seq: 1, ...(seat === undefined ? {} : { seat }), data: { commandType: 'erase', data: ids } });
+
+/**
+ * What a removed seat's tokens leave a board by, and what makes them nobody's; null where the seat never had one.
+ * @param {SessionRecord} board @param {string} seat
+ */
+export function departure(board, seat) {
+	const own = [...board.elements].filter(([, e]) => e.owner === seat);
+	return own.length ? takingOff(board, own.filter(([, e]) => e.live).map(([id]) => id), seat) : null;
+}
+
+/** What seats that are gone had on a board is nobody's. @param {SessionRecord} board @param {(owner: string) => boolean} gone */
+export function disown(board, gone) {
+	for (const [id, { owner, live }] of board.elements) if (gone(owner)) board.elements.set(id, { owner: NOBODY, live });
+}
+
+/** The tokens of removed seats that a command puts on the board again: an undo of the host's. @param {SessionRecord} board @param {Effect[]} effects */
+export const returned = (board, effects) => effects.filter((effect) => effect.op === 'add').flatMap((effect) => effect.ids).filter((id) => board.elements.get(id)?.owner === NOBODY);
+
+/**
  * Apply what `interpret` said about an accepted command. Playing and loading from storage both call this.
  * @param {SessionRecord} session
  * @param {PlayerRecord} player
@@ -281,6 +312,30 @@ export function applyAccepted(session, player, { effects, verdict }) {
 		session.elements.set(id, { owner: prior?.owner ?? state.owner, live: state.live });
 	}
 	player.tokenComponentId = verdict.tokenComponentId;
+}
+
+/**
+ * What an accepted command does, once more: one read from storage, and the hub's own (`takingOff`).
+ * @param {SessionRecord} session @param {PlayerRecord} author @param {import('./types.js').Command} command
+ */
+export function replay(session, author, { data, seat }) {
+	const judged = interpret(session, author, data);
+	if (judged.ok) applyAccepted(session, author, judged);
+	if (seat !== undefined) disown(session, (owner) => owner === seat);
+}
+
+/**
+ * Put a command at the end of a board's log.
+ * @param {SessionRecord} session @param {import('./types.js').Command} command @param {{ size: number, cost: number }} [counted] - when it was counted already
+ */
+export function addToLog(session, command, counted) {
+	const size = counted?.size ?? jsonBytes(command);
+	const cost = counted?.cost ?? costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
+	session.commands.push(command);
+	session.commandSizes.push(size);
+	session.commandCosts.push(cost);
+	session.logBytes += cost;
+	session.lastId = command.id;
 }
 
 /**

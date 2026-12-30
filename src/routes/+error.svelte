@@ -1,31 +1,21 @@
 <script>
-	// A page that is not here, or that failed: said in words, with the way back to the front page.
+	// A page that is not here, or that failed: said in words, with the way on.
+	import { Button } from '@dimm-city/ui';
+	import { Panel } from '@dimm-city/ui/game';
 	import { page } from '$app/state';
+	import Shell from './manage/Shell.svelte';
 
 	const missing = $derived(page.status === 404);
+	const title = $derived(missing ? 'Page not found' : 'Something went wrong');
 </script>
 
 <svelte:head>
-	<title>{missing ? 'Page not found' : 'Something went wrong'} · Dimm City Portal</title>
+	<title>{title} · Dimm City Portal</title>
 </svelte:head>
 
-<main>
-	<h1>{missing ? 'Page not found' : 'Something went wrong'}</h1>
-	<p>{missing ? 'There is no page at this address.' : 'This page could not be shown. Try again in a moment.'}</p>
-	<p><a href="/">Go to the front page</a></p>
-</main>
-
-<style>
-	main {
-		display: grid;
-		justify-items: center;
-		gap: var(--dc-space-md);
-		padding: var(--dc-space-lg) var(--dc-space-md);
-		text-align: center;
-	}
-	a {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-	}
-</style>
+<Shell {title} narrow>
+	<Panel lit region={false}>
+		<p>{missing ? 'There is no page at this address.' : 'This page could not be shown. Try again in a moment.'}</p>
+		<div class="do"><Button href="/">Your tables</Button></div>
+	</Panel>
+</Shell>

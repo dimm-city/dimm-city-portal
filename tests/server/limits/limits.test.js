@@ -18,7 +18,10 @@ import {
 	erase,
 	countNodes,
 	costOf,
-	fenceOf
+	fenceOf,
+	removeSeat,
+	said,
+	written
 } from '../fixtures.js';
 import { io as connectClient } from 'socket.io-client';
 import { Socket as EngineClient } from 'engine.io-client';
@@ -81,7 +84,7 @@ describe('the limits option', () => {
 		const a = await hostAndPlayer(off);
 		for (let i = 0; i < 40; i++) a.host.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 		await settle(100);
-		assert.equal(received(a.host, 'chatMessage').length, 40);
+		assert.equal(said(a.host).length, 40);
 		assert.equal(received(a.host, 'error').length, 0);
 
 		const one = await hubWith({ chat: Infinity, diceRolls: never(1) });
@@ -90,7 +93,7 @@ describe('the limits option', () => {
 		b.host.emit('requestDiceRoll', { expression: '1d6' });
 		b.host.emit('requestDiceRoll', { expression: '1d6' });
 		await nextError(b.host);
-		assert.equal(received(b.host, 'chatMessage').length, 40);
+		assert.equal(said(b.host).length, 40);
 		assert.equal(received(b.host, 'error').length, 1, 'only the dice are limited');
 	});
 });
@@ -312,17 +315,16 @@ describe('a player seat\'s share of the retained log', () => {
 		assert.equal((await post(host, addElement(stroke('h1')))).ok, true);
 	});
 
-	test('a seat that leaves takes its count with it, and a new seat starts at zero', async () => {
+	test('a removed seat takes its count with it, and a new seat starts at zero', async () => {
 		const t = await hubWith({}, { maxCommands: 8 });
 		const host = await t.connect();
 		const created = await createSession(host);
 		const first = await t.connect();
-		await joinSession(first, created.sessionId);
+		const seated = await joinSession(first, created.sessionId);
 		await post(first, placeToken('t1'));
 		await post(first, transformElement('t1'));
 		assert.equal((await post(first, transformElement('t1'))).ok, false);
-		first.emit('leaveSession');
-		await settle(30);
+		await removeSeat(host, seated.player.id);
 		const second = await t.connect();
 		await joinSession(second, created.sessionId);
 		assert.equal((await post(second, placeToken('t2'))).ok, true);
@@ -428,9 +430,9 @@ describe('dice, chat and fog', () => {
 		assert.equal(error.action, 'sendChat');
 		assert.equal(error.retryAfterMs, 1000);
 		await settle(30);
-		assert.deepEqual(received(host, 'chatMessage').map((a) => a[0].text), ['a', 'b']);
+		assert.deepEqual(said(host).map((m) => m.text), ['a', 'b']);
 		const late = await t.connect();
-		assert.deepEqual((await joinSession(late, created.sessionId)).chat.map((m) => m.text), ['a', 'b']);
+		assert.deepEqual(written((await joinSession(late, created.sessionId)).chat).map((m) => m.text), ['a', 'b']);
 		// With an ack, the refusal is the answer too: the page keeps that text.
 		const answer = await player.timeout(2000).emitWithAck('sendChat', { op: crypto.randomUUID(), text: 'd' });
 		assert.deepEqual([answer.ok, typeof answer.retryAfterMs], [false, 'number']);
@@ -612,7 +614,7 @@ describe('compacting when full', () => {
 		const asked = received(host, 'snapshotWanted').length;
 		let k = 0;
 		for (let seat = 1; seat <= 8 && received(host, 'snapshotWanted').length === asked; seat++) {
-			await joinSession(griefer, sessionId, 'Griefer');
+			await joinSession(griefer, sessionId, `Griefer ${seat}`);
 			for (let i = 0; i < 12 && received(host, 'snapshotWanted').length === asked; i++) {
 				const id = `tok${k++}`;
 				const placed = await post(griefer, addElement(token(id, 1500)), `seat${seat}`);
@@ -868,7 +870,7 @@ describe('what each rule of the order of checks says', () => {
 			const { host } = await hostAndPlayer(t);
 			for (let i = 0; i < 40; i++) host.emit('sendChat', { op: crypto.randomUUID(), text: `m${i}` });
 			await settle(100);
-			assert.equal(received(host, 'chatMessage').length, 40, JSON.stringify(chat));
+			assert.equal(said(host).length, 40, JSON.stringify(chat));
 		}
 	});
 
