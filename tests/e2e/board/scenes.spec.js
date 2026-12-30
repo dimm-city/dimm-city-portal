@@ -93,8 +93,9 @@ test('the host makes a scene and puts either on the table: each keeps its own dr
 	expect(await tokenOf(ari)).toBe(first);
 	await show(host, 'The market');
 	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(2);
-	// The player is told why the board changed, and nothing else
+	// The player is told why the board changed, once however often it did, and nothing else
 	expect([...new Set(await toasts(ari))]).toEqual(['The host moved the table to another scene.']);
+	expect(await ari.getByText('The host moved the table to another scene.').count()).toBeLessThanOrEqual(1);
 
 	// A player has the table's name in the scenes' place, and is not sent what the host has prepared
 	await expect(opener(ari)).toHaveCount(0);
@@ -108,6 +109,9 @@ test('a scene is renamed and deleted in the list; deleting asks first, and the o
 	await newScene(host, 'The market');
 	await openScenes(host);
 	await expect(names(host)).toHaveText(['Scene 1', 'The market']);
+	// The buttons stand in columns, though the scene on the table has no Delete
+	const left = async (name) => (await host.getByRole('button', { name, exact: true }).boundingBox()).x;
+	expect(await left('Rename The market')).toBe(await left('Rename Scene 1'));
 	await expect(list(host).locator('li', { hasText: 'The market' })).toContainText('On the table');
 	await expect(list(host).getByRole('button', { name: 'Delete The market' })).toHaveCount(0);
 

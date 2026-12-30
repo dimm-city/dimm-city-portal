@@ -137,9 +137,17 @@ test('an End shows on every seat’s table until a new sitting starts', async ({
 	const endedLine = (page) => page.getByRole('status').filter({ hasText: 'The session has ended.' });
 	for (const page of [host, ana]) await expect(endedLine(page)).toHaveCount(0);
 
-	const ended = await api.sittings.end(as, { ...fence, op: 'e1-end' });
+	// A Resume just before the End: what was said of it goes with it
+	const paused = await api.sittings.pause(as, { ...fence, op: 'e1-pause' });
+	const resumed = await api.sittings.resume(as, { ...fence, generation: paused.generation, op: 'e1-resume' });
+	for (const page of [host, ana]) await expect(page.getByText('The session has resumed.')).toBeVisible();
+	const ended = await api.sittings.end(as, { ...fence, generation: resumed.generation, op: 'e1-end' });
 	expect(ended.state, JSON.stringify(ended)).toBe('ended');
-	for (const page of [host, ana]) await expect(endedLine(page)).toBeVisible();
+	for (const page of [host, ana]) {
+		await expect(endedLine(page)).toBeVisible();
+		// Long before a toast goes by itself
+		await expect(page.getByText('The session has resumed.')).toHaveCount(0, { timeout: 1_000 });
+	}
 
 	// The site starts the next sitting at the same table: the line goes.
 	const next = await api.sittings.start(as, { room: fence.room, op: 'e1-start-2' });

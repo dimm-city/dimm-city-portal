@@ -21,6 +21,13 @@ export const toast = {
 	}
 };
 
+let news = 0;
+/** Say what the host has done with the table, in the place of the last such toast; '' only takes that one off. @param {string} message */
+export function tellNews(message) {
+	toasts.dismiss(news);
+	if (message) news = toast.push(message);
+}
+
 /** An error belongs to the screen it was shown on: leaving that screen takes its error toasts with it. */
 export function clearErrors() {
 	for (const item of toasts.items) if (item.tone === 'error') toasts.dismiss(item.id);

@@ -250,6 +250,10 @@
 		font-weight: bold;
 		cursor: default;
 	}
+	/* The one on the table cannot be deleted: its other button stays in line with theirs */
+	.on:not(:only-child) > .go + :global(*) {
+		margin-inline-end: var(--dc-target-min);
+	}
 	small {
 		flex: none;
 		color: var(--dc-text-muted);

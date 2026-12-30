@@ -1,5 +1,5 @@
 import { processDiceResult, selectedDiceTheme, showDiceResultToast, rolling } from './DiceStore';
-import { toast } from './toast.js';
+import { tellNews, toast } from './toast.js';
 import { randomId } from '../id.js';
 import { setAssetsBase } from './assets.js';
 import { io } from 'socket.io-client';
@@ -1397,7 +1397,8 @@ function diceOptionsFor(ruleset) {
  * @param {{ sitting?: string|null, generation?: string|null, paused?: boolean, ended?: boolean }} data
  */
 function tellSitting(data) {
-	if (get(sittingPaused) && !data?.paused && !data?.ended) toast.push('The session has resumed.', {});
+	if (data?.paused || data?.ended) tellNews(''); // the board's own notice says it
+	else if (get(sittingPaused)) tellNews('The session has resumed.');
 	sittingPaused.set(!!data?.paused);
 	// Only a sitting that was started can have ended: a site's table before its first Start has no sitting.
 	sittingEnded.set(!!data?.ended && !!data?.sitting);
@@ -1878,7 +1879,7 @@ function onSceneChanged(data) {
 	snapshotWanted.set(data.snapshotWanted === true);
 	departures.set([]);
 	sceneId.set(data.sceneId);
-	if (!get(isHost)) toast.push('The host moved the table to another scene.', {});
+	if (!get(isHost)) tellNews('The host moved the table to another scene.');
 }
 
 /** Host only: make an empty scene and put it on the table. @param {string} name */
