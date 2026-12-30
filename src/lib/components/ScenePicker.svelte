@@ -1,21 +1,22 @@
 <script>
-	// The host's scenes, from the bar's first button, which names the one on the table: a press on another puts it there, for everyone.
+	// The host's scenes, from the bar's first button, which names the one this page shows: a press on another opens it, for the host alone
+	// until they show it to the players (Portal.svelte).
 	import { tick } from 'svelte';
 	import { on } from 'svelte/events';
 	import { Button, Field } from '@dimm-city/ui';
 	import { ChevronDown, X } from '@dimm-city/ui/icons';
 	import { IconButton } from '@dimm-city/ui/game';
-	import { addScene, deleteScene, playStopped, renameScene, sceneId, scenes, showScene } from './PortalStore.js';
+	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, tableScene } from './PortalStore.js';
 	import { attach, click } from './attach.js';
 	import { ask } from './confirm.js';
 	import SpriteIcon from './SpriteIcon.svelte';
 	import { toast } from './toast.js';
 
 	/**
-	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openScene: () => void, onmap: () => void }}
-	 *   `board`: the scene on the table; `openScene`: open a scene file; `onmap`: open the map's options
+	 * @type {{ board: ReturnType<typeof import('./editor/Editor.js').createPortalEditor>, openSceneFile: () => void, onmap: () => void }}
+	 *   `board`: the scene this page shows; `openSceneFile`: open a scene file; `onmap`: open the map's options
 	 */
-	let { board, openScene, onmap } = $props();
+	let { board, openSceneFile, onmap } = $props();
 
 	let open = $state(false);
 	let busy = $state(false);
@@ -28,13 +29,14 @@
 	let root = $state();
 	const current = $derived($scenes.find((s) => s.id === $sceneId));
 
-	/** @param {Promise<{ ok: boolean, error?: string }>} change */
+	/** The answer to a change that was made; a refusal is said, and null. @param {Promise<{ ok: boolean, error?: string, sceneId?: string }>} change */
 	async function done(change) {
 		busy = true;
 		const answer = await change;
 		busy = false;
-		if (!answer.ok) toast.push(answer.error ?? '', { classes: ['warning'] });
-		return answer.ok;
+		if (answer.ok) return answer;
+		toast.push(answer.error ?? '', { classes: ['warning'] });
+		return null;
 	}
 	/** @param {string} what */
 	const focus = (what) => tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(what))?.focus());
@@ -49,7 +51,7 @@
 	}
 	/** @param {string} id */
 	async function go(id) {
-		if (id === $sceneId || (await done(showScene(id)))) close();
+		if (id === $sceneId || (await done(openScene(id)))) close();
 	}
 	/** @param {{ id: string, name: string }} scene @param {boolean} [isNew] */
 	function rename(scene, isNew = false) {
@@ -62,10 +64,11 @@
 		const taken = new Set($scenes.map((s) => s.name));
 		let n = $scenes.length + 1;
 		while (taken.has(`Scene ${n}`)) n++;
-		if (!(await done(addScene(`Scene ${n}`)))) return;
+		const { sceneId: id } = (await done(addScene(`Scene ${n}`))) ?? {};
+		if (!id || !(await done(openScene(id)))) return;
 		// An empty scene says how to start while nothing to draw with is in hand
 		board.controls.choose('select');
-		const scene = $scenes.find((s) => s.id === $sceneId);
+		const scene = $scenes.find((s) => s.id === id);
 		if (scene) rename(scene, true);
 	}
 	/** @param {SubmitEvent} event */
@@ -122,7 +125,7 @@
 			</header>
 			<ul>
 				{#each $scenes as scene (scene.id)}
-					<li data-scene={scene.id} class:on={scene.id === $sceneId}>
+					<li data-scene={scene.id} class:on={scene.id === $sceneId} class:kept={scene.id === $tableScene}>
 						{#if renaming === scene.id}
 							<form onsubmit={named}>
 								<Field
@@ -138,12 +141,12 @@
 								<IconButton label="Save the name" type="submit"><SpriteIcon name="check-lg" /></IconButton>
 							</form>
 						{:else}
-							<button type="button" class="go" aria-current={scene.id === $sceneId ? 'true' : undefined} disabled={busy || $playStopped} data-dc-focus onclick={() => go(scene.id)}>
+							<button type="button" class="go" aria-current={scene.id === $sceneId ? 'true' : undefined} disabled={busy} data-dc-focus onclick={() => go(scene.id)}>
 								<span>{scene.name}</span>
-								{#if scene.id === $sceneId}<small>On the table</small>{/if}
+								{#if scene.id === $tableScene}<small>On the table</small>{/if}
 							</button>
 							<IconButton label="Rename {scene.name}" {...click(() => rename(scene))}><SpriteIcon name="pencil" /></IconButton>
-							{#if scene.id !== $sceneId}<IconButton label="Delete {scene.name}" {...click(() => remove(scene))}><SpriteIcon name="trash3" /></IconButton>{/if}
+							{#if scene.id !== $tableScene}<IconButton label="Delete {scene.name}" {...click(() => remove(scene))}><SpriteIcon name="trash3" /></IconButton>{/if}
 						{/if}
 					</li>
 				{/each}
@@ -156,7 +159,7 @@
 						<input type="color" value={board.background() ?? pageColour()} onchange={(event) => board.setBackground(event.currentTarget.value)} />
 						Background colour
 					</label>
-					<button type="button" data-dc-focus onclick={() => (close(), openScene())}><SpriteIcon name="folder2-open" />Open a scene file</button>
+					<button type="button" data-dc-focus onclick={() => (close(), openSceneFile())}><SpriteIcon name="folder2-open" />Open a scene file</button>
 				{/if}
 				<button type="button" data-dc-focus onclick={() => (close(), board.saveScene())}><SpriteIcon name="download" />Save this scene to a file</button>
 			</div>
@@ -226,7 +229,7 @@
 		align-items: center;
 		padding-inline-end: var(--dc-space-xs);
 		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
-		/* The one on the table has the accent at its edge; the others keep the room */
+		/* The one shown here has the accent at its edge; the others keep the room */
 		border-inline-start: 3px solid transparent;
 	}
 	li.on {
@@ -252,7 +255,7 @@
 		cursor: default;
 	}
 	/* The one on the table cannot be deleted: its other button stays in line with theirs */
-	.on:not(:only-child) > .go + :global(*) {
+	.kept:not(:only-child) > .go + :global(*) {
 		margin-inline-end: var(--dc-target-min);
 	}
 	small {

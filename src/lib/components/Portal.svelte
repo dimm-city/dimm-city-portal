@@ -10,6 +10,7 @@
 	import ParticipationsPanel from './ParticipationsPanel.svelte';
 	import PanelTabs from './PanelTabs.svelte';
 	import PlayersPanel from './PlayersPanel.svelte';
+	import PreparedScene from './PreparedScene.svelte';
 	import ChatPanel from './ChatPanel.svelte';
 	import DiceTray from './DiceTray.svelte';
 	import SidePanel from './SidePanel.svelte';
@@ -25,6 +26,7 @@
 		managed,
 		panel,
 		player as playerStore,
+		preparing,
 		rejoining,
 		resumeSession,
 		sessionId,
@@ -137,6 +139,8 @@
 						{/if}
 					</Notice>
 				{/if}
+				<!-- The host prepares a scene that is not on the table -->
+				{#if $preparing}<PreparedScene />{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
 				{#if !$isHost && hidden}<Notice role="status">The host has hidden the map.</Notice>{/if}
 			{/snippet}

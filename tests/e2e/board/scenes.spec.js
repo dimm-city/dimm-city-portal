@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
 import {
 	barButton,
+	chooseEntry,
 	chooseTool,
 	createSession,
 	drawStroke,
@@ -15,7 +16,7 @@ import {
 } from '../helpers/portal.js';
 import { fogSelector } from '../helpers/selectors.js';
 
-// A table's scenes: the host makes them, names them and puts one on the table, for everyone.
+// A table's scenes: the host makes them, names them, prepares them alone and puts one on the table, for everyone.
 
 const opener = (page) => page.locator('.bar').getByRole('button', { name: /^Scenes: / });
 const list = (page) => page.getByRole('region', { name: 'Scenes' });
@@ -44,12 +45,23 @@ async function newScene(host, name) {
 	await expect(opener(host)).toHaveAccessibleName(`Scenes: ${name}`);
 	await expect(list(host)).toHaveCount(0);
 }
-/** Put a scene on the table. */
-async function show(host, name) {
+const prepared = (page) => page.getByRole('group', { name: 'This scene' });
+/** Open a scene from the list: this page of the host's shows it. */
+async function openScene(host, name) {
 	await openScenes(host);
 	await list(host).locator('li', { hasText: name }).locator('.go').click();
 	await expect(opener(host)).toHaveAccessibleName(`Scenes: ${name}`);
 }
+/** Put the scene the host has open on the table. */
+async function show(host) {
+	await prepared(host).getByRole('button', { name: 'Show to players' }).click();
+	await expect(prepared(host)).toHaveCount(0);
+}
+const goOffline = async (page) => {
+	await page.context().setOffline(true);
+	await inApp(page, ({ m }) => m.socket.io.engine.close());
+	await expect(page.getByText('You are offline. Reconnecting…')).toBeVisible();
+};
 async function table(participant, app, options = {}) {
 	const host = await participant('host', options);
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
@@ -58,7 +70,7 @@ async function table(participant, app, options = {}) {
 	return { host, ari, id };
 }
 
-test('the host makes a scene and puts either on the table: each keeps its own drawings, fog and tokens, and the player follows', { tag: '@smoke' }, async ({ participant, app }) => {
+test('the host prepares a scene alone, then shows it: each scene keeps its own drawings, fog and tokens, and the player follows', { tag: '@smoke' }, async ({ participant, app }) => {
 	const { host, ari } = await table(participant, app);
 	await expect(opener(host)).toHaveAccessibleName('Scenes: Scene 1');
 	await drawStroke(host, [[450, 350], [550, 400]]);
@@ -69,29 +81,46 @@ test('the host makes a scene and puts either on the table: each keeps its own dr
 	await expect.poll(() => tokenOf(ari)).toBeTruthy();
 	const first = await tokenOf(ari);
 
-	// A new scene is an empty board, for both
+	// A new scene is an empty board, for the host alone
 	await newScene(host, 'The market');
-	for (const page of [host, ari]) {
-		await expect.poll(() => elements(page)).toEqual([]);
-		await expect.poll(() => fogOf(page)).toBe(0);
-	}
+	await expect.poll(() => elements(host)).toEqual([]);
+	await expect.poll(() => fogOf(host)).toBe(0);
 	await expect(host.getByText('Nothing is on this scene yet.')).toBeVisible();
+	await expect(prepared(host)).toContainText('Only you see this scene.');
 	await drawStroke(host, [[300, 300], [350, 380]]);
 	await drawStroke(host, [[600, 300], [650, 380]]);
+	await chooseTool(host, 'Fog of war');
+	await host.getByRole('button', { name: 'Cover all' }).click();
+	await expect.poll(() => fogOf(host)).toBe(1);
+	await host.getByRole('group', { name: 'Fog of war' }).getByRole('button', { name: 'Undo' }).click();
+	await expect.poll(() => fogOf(host)).toBe(0);
+	expect(await strokes(ari)).toBe(1);
+	expect(await tokenOf(ari)).toBe(first);
+	expect(await toasts(ari)).toEqual([]);
+	// Not even after a reload: the page opens on the table
+	await host.reload();
+	await expect.poll(() => strokes(host)).toBe(1);
+	await expect(prepared(host)).toHaveCount(0);
+	await openScene(host, 'The market');
+	await expect.poll(() => strokes(host)).toBe(2);
+	await show(host);
 	await expect.poll(() => strokes(ari)).toBe(2);
+	expect(await strokes(host)).toBe(2);
 	// The player has a token on it, another than on the first
 	await expect.poll(() => tokenOf(ari)).toBeTruthy();
 	expect(await tokenOf(ari)).not.toBe(first);
 
 	// Back on the first: as it was left
-	await show(host, 'Scene 1');
+	await openScene(host, 'Scene 1');
+	await show(host);
 	for (const page of [host, ari]) {
 		await expect.poll(() => strokes(page)).toBe(1);
 		await expect.poll(() => fogOf(page)).toBe(1);
 		await expect.poll(async () => (await elements(page)).some((e) => e.id === first)).toBe(true);
 	}
 	expect(await tokenOf(ari)).toBe(first);
-	await show(host, 'The market');
+	await openScene(host, 'The market');
+	await show(host);
 	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(2);
 	// The player is told why the board changed, once however often it did, and nothing else
 	expect([...new Set(await toasts(ari))]).toEqual(['The host moved the table to another scene.']);
@@ -108,6 +137,7 @@ test('the host makes a scene and puts either on the table: each keeps its own dr
 test('a scene is renamed and deleted in the list; deleting asks first, and the one on the table cannot go', async ({ participant, app }) => {
 	const { host } = await table(participant, app, { manualConfirm: true });
 	await newScene(host, 'The market');
+	await show(host);
 	await openScenes(host);
 	await expect(names(host)).toHaveText(['Scene 1', 'The market']);
 	// The buttons stand in columns, though the scene on the table has no Delete
@@ -168,15 +198,19 @@ test('a scene’s background colour is its own, everybody sees it, and a player 
 	await host.keyboard.press('Escape');
 	for (const page of [host, ari]) await expect.poll(() => paper(page)).toBe('#204060');
 	await newScene(host, 'The market');
-	for (const page of [host, ari]) await expect.poll(() => paper(page)).toBe(none);
-	await show(host, 'Scene 1');
+	await expect.poll(() => paper(host)).toBe(none);
+	expect(await paper(ari)).toBe('#204060');
+	await show(host);
+	await expect.poll(() => paper(ari)).toBe(none);
+	await openScene(host, 'Scene 1');
+	await show(host);
 	for (const page of [host, ari]) await expect.poll(() => paper(page)).toBe('#204060');
 	const cy = await participant('cy');
 	await joinSession(cy, app.url, id, 'Cy');
 	await expect.poll(() => paper(cy)).toBe('#204060');
 });
 
-test('a scene file opened on an empty scene fills it and names it; on one in use it is a scene of its own', async ({ participant, app }, testInfo) => {
+test('a scene file opened on an empty scene fills it and names it; on one in use it is a scene of its own, for the host to see first', async ({ participant, app }, testInfo) => {
 	const { host, ari } = await table(participant, app);
 	const file = testInfo.outputPath('docks.dcscene.json');
 	const stroke = { name: 'stroke', zIndex: 1, id: 's', loadSaveData: {}, data: [{ style: { fill: '#00000000', stroke: { color: '#ff0000', width: 4 } }, path: 'M100,100l80,60' }] };
@@ -195,10 +229,14 @@ test('a scene file opened on an empty scene fills it and names it; on one in use
 	await drawStroke(host, [[600, 300], [650, 380]]);
 	await open();
 	await expect.poll(async () => (await inApp(host, ({ m, g }) => g(m.scenes))).length).toBe(2);
-	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(1);
+	// With a name of its own
+	await expect(opener(host)).toHaveAccessibleName('Scenes: The docks 2');
+	await expect.poll(() => strokes(host)).toBe(1);
+	await expect(prepared(host)).toBeVisible();
+	expect(await strokes(ari)).toBe(2);
 	// The first is untouched
-	await openScenes(host);
-	await names(host).first().click();
+	await prepared(host).getByRole('button', { name: 'Back to the table' }).click();
+	await expect(opener(host)).toHaveAccessibleName('Scenes: The docks');
 	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(2);
 
 	// A file that is no scene is refused in words, and nothing is made of it
@@ -239,17 +277,73 @@ test('a token given to a player on a covered scene stands where the host has rev
 	expect(seen).toBe(0);
 });
 
-test('the host’s second tab follows a switch made in the first, and both can go on', async ({ participant, app }) => {
+test('the host’s second tab follows a switch made in the first, stays with a scene it prepares, and both can go on', async ({ participant, app }) => {
 	const { host, id } = await table(participant, app);
 	const tab = await host.context().newPage();
 	await tab.goto(`${app.url}/?session=${id}`);
 	await expect.poll(async () => (await state(tab)).isHost).toBe(true);
 	await newScene(host, 'The market');
+	expect(await opener(tab).getAttribute('aria-label')).toBe('Scenes: Scene 1');
+	await show(host);
 	await expect(opener(tab)).toHaveAccessibleName('Scenes: The market');
 	await expect(barButton(tab, 'Pen')).toBeEnabled();
 	await drawStroke(tab, [[300, 300], [350, 380]]);
 	await expect.poll(() => strokes(host)).toBe(1);
-	await show(tab, 'Scene 1');
-	await expect(opener(host)).toHaveAccessibleName('Scenes: Scene 1');
-	await expect.poll(() => strokes(host)).toBe(0);
+	// Both prepare the same scene: each has what the other draws
+	await openScene(host, 'Scene 1');
+	await openScene(tab, 'Scene 1');
+	await drawStroke(tab, [[300, 300], [350, 380]]);
+	await expect.poll(() => strokes(host)).toBe(1);
+	await newScene(tab, 'The docks');
+	await show(host);
+	expect(await opener(tab).getAttribute('aria-label')).toBe('Scenes: The docks');
+	await expect(prepared(tab)).toBeVisible();
+	// Its scene is deleted under it: back to what is on the table
+	await openScenes(host);
+	await list(host).getByRole('button', { name: 'Delete The docks' }).click();
+	await expect(opener(tab)).toHaveAccessibleName('Scenes: Scene 1');
+	await expect(prepared(tab)).toHaveCount(0);
+	await expect.poll(() => strokes(tab)).toBe(1);
+});
+
+test('a lost connection leaves the host at the scene they prepare, and what they drew meanwhile is kept there', async ({ participant, app }) => {
+	const { host, ari } = await table(participant, app);
+	await drawStroke(host, [[450, 350], [550, 400]]);
+	await expect.poll(() => tokenOf(ari)).toBeTruthy();
+	await newScene(host, 'The market');
+	await drawStroke(host, [[300, 300], [350, 380]]);
+	await goOffline(host);
+	await drawStroke(host, [[600, 300], [650, 380]]);
+	// The table goes on without the host
+	const token = await tokenOf(ari);
+	await ari.getByRole('button', { name: 'Player token' }).click();
+	await ari.getByRole('button', { name: 'Select my token' }).click();
+	await ari.keyboard.press('ArrowRight');
+	await host.context().setOffline(false);
+	await expect(host.getByText('You are offline. Reconnecting…')).toHaveCount(0);
+	await expect(opener(host)).toHaveAccessibleName('Scenes: The market');
+	await expect(prepared(host)).toBeVisible();
+	await drawStroke(host, [[700, 300], [750, 380]]);
+	expect(await strokes(host)).toBe(3);
+	expect(await strokes(ari)).toBe(1);
+	await show(host);
+	for (const page of [host, ari]) await expect.poll(() => strokes(page)).toBe(3);
+	await openScene(host, 'Scene 1');
+	await expect.poll(() => strokes(host)).toBe(1);
+	expect((await elements(host)).some((e) => e.id === token)).toBe(true);
+	expect((await toasts(host)).filter((text) => /could not|lost|undone/.test(text))).toEqual([]);
+});
+
+test('who leaves while the host prepares a scene is offered to them once they are back at the table', async ({ participant, app }) => {
+	const { host, ari } = await table(participant, app);
+	await drawStroke(host, [[450, 350], [550, 400]]);
+	await expect.poll(() => tokenOf(ari)).toBeTruthy();
+	const token = await tokenOf(ari);
+	await newScene(host, 'The market');
+	await chooseEntry(ari, 'Leave table');
+	await expect(ari.getByLabel('Table name')).toBeVisible();
+	await expect(host.getByRole('button', { name: 'Remove token' })).toHaveCount(0);
+	await prepared(host).getByRole('button', { name: 'Back to the table' }).click();
+	await host.getByRole('button', { name: 'Remove token' }).click();
+	await expect.poll(async () => (await elements(host)).some((e) => e.id === token)).toBe(false);
 });

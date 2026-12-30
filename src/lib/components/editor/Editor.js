@@ -33,7 +33,8 @@ import {
 	sendSnapshot,
 	setRebuildHandler,
 	ownZ,
-	playStopped
+	playStopped,
+	preparing
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { inWords } from '../refusals.js';
@@ -385,7 +386,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 
 	if (isHost) {
 		// Players left for good: one toast names every leaver not yet dealt with and offers to take their tokens off the
-		// board, once the canvas has caught up with the hub (a fresh editor is empty until then). A further leaver
+		// board, once the canvas is the table's and has caught up with the hub (a fresh editor is empty until then). A further leaver
 		// replaces that toast with one that names them too; a toast with an action stays until it is answered, so one
 		// toast for all of them leaves room for the table's other toasts. Offered once: the store is emptied as it is
 		// read, and answering or dismissing the toast deals with everyone it named. The toast goes with the editor.
@@ -395,7 +396,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		/** @type {number | null} */
 		let offerId = null;
 		listeners.push({ remove: () => offerId !== null && toasts.dismiss(offerId) });
-		const unsubscribe = derived([departures, canvasCurrent], ([left, current]) => (current ? left : [])).subscribe(
+		const unsubscribe = derived([departures, canvasCurrent, preparing], ([left, current, aside]) => (current && !aside ? left : [])).subscribe(
 			(left) => {
 				if (left.length === 0) return;
 				departures.set([]);

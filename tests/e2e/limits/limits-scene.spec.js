@@ -40,7 +40,10 @@ test('a scene of 500 elements and 1,000 fog operations loads in full, for the ho
 	expect(await scenes()).toEqual(['Big map']);
 	// The host picked the wrong scene, or opens it again at once: two in a row are normal use. The second is a scene of its own.
 	await load();
-	await expect.poll(scenes).toEqual(['Big map', 'Big map']);
+	await expect.poll(scenes).toEqual(['Big map', 'Big map 2']);
+	await expect.poll(async () => await strokesOf(host), { timeout: 60_000 }).toBe(500);
+	await host.getByRole('button', { name: 'Show to players' }).click();
+	await expect(ari.getByText('The host moved the table to another scene.')).toBeVisible();
 	await expect.poll(() => inApp(ari, ({ m, g }) => g(m.canvasCurrent))).toBe(true);
 	await expect.poll(async () => await strokesOf(ari), { timeout: 60_000 }).toBe(500);
 	await expect.poll(() => fogList(ari)).toEqual(fog);

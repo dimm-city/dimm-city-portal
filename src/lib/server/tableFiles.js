@@ -58,12 +58,13 @@ export function createTableFiles({ fileBytes, wantCompaction, readRule }) {
 			const wait = seatWait(seat, 'read', readRule);
 			if (wait) return { ...refusal(wait), status: 429 };
 		}
-		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values(), board: boardFiles(session) }))) return fail(404, 'No such file.');
+		const board = !seat?.host || boardFiles(session).has(p.file) ? boardFiles(session) : sceneFiles(session);
+		if (!meta || (seat && !mayReadFile(viewer(seat, /** @type {any} */ (caller).person), p.file, { items: session.items.values(), targets: session.targets.values(), board }))) return fail(404, 'No such file.');
 		const body = await fileBytes?.get(session.sessionId, p.file);
 		return body ? { ok: true, raw: { type: meta.type, body } } : fail(404, 'No such file.');
 	}
 
-	/** The files the scenes set aside name: no seat reads one through them, and they are kept for when the scene is shown. @param {SessionRecord} session */
+	/** The files the scenes set aside name: no seat but the host's reads one through them, and they are kept for when the scene is shown. @param {SessionRecord} session */
 	const sceneFiles = (session) => namedFiles(session.scenes.flatMap((s) => (s.board ? [s.board.elements, s.board.commands] : [])), new Set());
 
 	/** Every file a board of the table names, the scenes set aside included. @param {SessionRecord} session */

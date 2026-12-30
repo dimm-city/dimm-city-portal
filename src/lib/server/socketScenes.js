@@ -1,17 +1,17 @@
 /**
- * The host's scenes over their socket: add one, show one (it becomes the table's board for everyone), rename one, delete one that is
- * not on the table. Each is stored before anyone is told.
+ * The host's scenes over their socket: add one, look at one alone (the host's page shows it, and what the host draws there no player is
+ * sent), show one (it becomes the table's board for everyone), rename one, delete one that is not on the table. Each change is stored
+ * before anyone is told.
  */
 
 import { frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { namedFiles } from './pictures.js';
-import { boardOf, emptyBoard, MAX_SCENES, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
+import { boardAt, boardOf, emptyBoard, freeName, MAX_SCENES, NO_SCENE, SCENES_FULL, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
 import { newOpaqueId, seatWait, wantsToken } from './seats.js';
 import { cleanName, isPlainObject } from './values.js';
 
-const NO_SCENE = 'That scene is not at this table any more.';
 const NOT_SAVED = 'That change could not be saved. Try again.';
 
 /** @typedef {import('./types.js').SessionRecord} SessionRecord */
@@ -28,7 +28,7 @@ const NOT_SAVED = 'That change could not be saved. Try again.';
  * }} deps - `files`: whether anything names a file (tableFiles.js); `rule`: the host's command limit
  */
 export function createSceneHandlers({ tables, sockets, writing, storage, files, rule }) {
-	const { context, broadcastPlayers, sendWhere, socketsInRoom, wantsSnapshot, wantCompaction } = sockets;
+	const { context, broadcastPlayers, sendWhere, socketsInRoom, lookAt, wantsSnapshot, wantCompaction } = sockets;
 	const { inOrder, store, metaOf, storeScene, queueFull, QUEUE_FULL } = writing;
 
 	/** @param {import('./connection.js').Connection} connection */
@@ -36,8 +36,9 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 		/**
 		 * @param {string} event
 		 * @param {(session: SessionRecord, payload: Record<string, any>, answer: (result: Record<string, any>) => void) => unknown} run
+		 * @param {boolean} [reads] - it changes nothing, so a frozen sitting allows it
 		 */
-		const host = (event, run) =>
+		const host = (event, run, reads = false) =>
 			on(event, (payload, ack) => {
 				const ctx = context(socket);
 				if (!ctx) return reply(ack, { ok: false, error: 'Not at a table.' });
@@ -48,19 +49,40 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				if (queueFull(player)) return reply(ack, { ok: false, error: QUEUE_FULL, retryAfterMs: 1000 });
 				inOrder(session, () => {
 					// A frozen sitting's export must stay the bytes its record names, scenes included.
-					if (session.paused || session.sittingEnded) return reply(ack, { ok: false, ...frozenRefusal(session) });
+					if (!reads && (session.paused || session.sittingEnded)) return reply(ack, { ok: false, ...frozenRefusal(session) });
 					return run(session, isPlainObject(payload) ? payload : {}, (result) => reply(ack, result));
 				}, player);
 			});
 
 		/** @param {SessionRecord} session */
-		const tellScenes = (session) => sendWhere(session, 'scenesUpdated', { sessionId: session.sessionId, scenes: scenesView(session) }, (seat) => seat.host);
+		const tellScenes = (session) => sendWhere(session, 'scenesUpdated', { sessionId: session.sessionId, scenes: scenesView(session), onTable: session.sceneId }, (seat) => seat.host);
+
+		/**
+		 * Have a page show a scene: the one on the table, or for the host one set aside. @param {SessionRecord} session
+		 * @param {import('socket.io').Socket} s @param {string} [id]
+		 */
+		function send(session, s, id = session.sceneId) {
+			const seat = session.players.get(s.data.playerId);
+			const board = boardAt(session, id, tables.maxLogBytes);
+			if (!seat || !board) return;
+			const aside = board !== session;
+			lookAt(s, aside ? id : undefined);
+			s.emit('sceneChanged', {
+				sessionId: session.sessionId,
+				sceneId: id,
+				fog: board.fog.map((entry) => entry.op),
+				tokenComponentId: aside ? null : seat.tokenComponentId,
+				tokenWanted: !aside && wantsToken(session, seat),
+				...(seat.host ? { onTable: session.sceneId, snapshotWanted: !aside && wantsSnapshot(session) } : {})
+			});
+		}
 
 		/**
 		 * Store a changed list and tell the host's pages. @param {SessionRecord} session @param {Scene[]} scenes
-		 * @param {(result: Record<string, any>) => void} answer @param {SessionRecord['files']} [kept] - the table's files, when some went with a scene
+		 * @param {(result: Record<string, any>) => void} answer @param {{ kept?: SessionRecord['files'], more?: Record<string, any> }} [also] - `kept`: the
+		 *   table's files, when some went with a scene; `more`: what the answer says besides
 		 */
-		const change = (session, scenes, answer, kept) =>
+		const change = (session, scenes, answer, { kept, more } = {}) =>
 			store(
 				session,
 				() => storage?.saveMeta(session.sessionId, metaOf(session, { scenes, files: kept }), false),
@@ -68,25 +90,29 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 					session.scenes = scenes;
 					if (kept) session.files = kept;
 					tellScenes(session);
-					answer({ ok: true });
+					answer({ ok: true, ...more });
 				},
 				() => answer({ ok: false, error: NOT_SAVED })
 			);
 
 		/**
-		 * Put a scene of `scenes` on the table: the board there now is set aside in its own.
-		 * @param {SessionRecord} session @param {Scene[]} scenes @param {string} id @param {(result: Record<string, any>) => void} answer
+		 * Put a scene on the table: the board there now is set aside in its own.
+		 * @param {SessionRecord} session @param {string} id @param {(result: Record<string, any>) => void} answer
 		 */
-		function show(session, scenes, id, answer) {
+		function show(session, id, answer) {
+			const { scenes } = session;
 			const wanted = scenes.find((s) => s.id === id);
 			if (!wanted) return answer({ ok: false, error: NO_SCENE });
-			if (id === session.sceneId) return answer({ ok: true, sceneId: id });
+			if (id === session.sceneId) {
+				if (socket.data.aside) send(session, socket);
+				return answer({ ok: true, sceneId: id });
+			}
 			const kept = { board: boardOf(session), cost: session.logBytes + session.fogBytes };
 			const asides = scenes.map((s) => (s.id === session.sceneId ? { ...s, ...kept } : s.id === id ? { ...s, board: null, cost: 0 } : s));
 			// The scenes set aside may cost together what one board may.
 			if (scenesCost(asides) > Math.max(tables.maxLogBytes, tables.boundOf(session))) {
 				wantCompaction([session], 0);
-				return answer({ ok: false, error: 'This table\u2019s scenes have reached their size limit. Delete one you no longer need.' });
+				return answer({ ok: false, error: SCENES_FULL });
 			}
 			const next = withBoard(session, id, wanted.board ?? emptyBoard(), tables.maxLogBytes);
 			return store(
@@ -95,41 +121,43 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				() => storeScene(session, next, asides.map((s) => (s.id === id ? wanted : s))),
 				() => {
 					takeBoard(session, next, asides);
-					tellScenes(session);
 					broadcastPlayers(session);
-					for (const s of socketsInRoom(session.sessionId)) {
-						const seat = session.players.get(s.data.playerId);
-						if (!seat) continue;
-						s.emit('sceneChanged', {
-							sessionId: session.sessionId,
-							sceneId: id,
-							fog: session.fog.map((entry) => entry.op),
-							tokenComponentId: seat.tokenComponentId,
-							tokenWanted: wantsToken(session, seat),
-							...(seat.host ? { snapshotWanted: wantsSnapshot(session) } : {})
-						});
-					}
+					// Another page of the host's that looks at a scene set aside stays there
+					for (const s of socketsInRoom(session.sessionId)) if (!s.data.aside || s.data.aside === id || s === socket) send(session, s);
+					tellScenes(session);
 					answer({ ok: true, sceneId: id });
 				},
 				() => answer({ ok: false, error: NOT_SAVED })
 			);
 		}
 
-		// A new scene is empty, and the table goes to it: that is where the host makes it.
+		// A new scene is empty, and set aside until the host shows it.
 		host('sceneAdd', (session, payload, answer) => {
 			const name = cleanName(payload.name);
 			if (!name) return answer({ ok: false, error: 'A scene needs a name of 1 to 60 characters.' });
 			if (session.scenes.length >= MAX_SCENES) return answer({ ok: false, error: `A table keeps at most ${MAX_SCENES} scenes. Delete one you no longer need.` });
 			const id = newOpaqueId();
-			return show(session, [...session.scenes, { id, name, board: null, cost: 0 }], id, answer);
+			return change(session, [...session.scenes, { id, name: freeName(session.scenes, name), board: null, cost: 0 }], answer, { more: { sceneId: id } });
 		});
 
-		host('sceneShow', (session, payload, answer) => show(session, session.scenes, payload.id, answer));
+		// This page of the host's shows a scene, the one on the table or not, and nobody else's does.
+		host(
+			'sceneOpen',
+			(session, payload, answer) => {
+				if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
+				send(session, socket, payload.id);
+				answer({ ok: true, sceneId: payload.id });
+			},
+			true
+		);
+
+		host('sceneShow', (session, payload, answer) => show(session, payload.id, answer));
 
 		host('sceneRename', (session, payload, answer) => {
 			const name = cleanName(payload.name);
 			if (!name) return answer({ ok: false, error: 'A scene needs a name of 1 to 60 characters.' });
 			if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
+			if (session.scenes.some((s) => s.id !== payload.id && s.name === name)) return answer({ ok: false, error: 'Another scene has that name.' });
 			return change(session, session.scenes.map((s) => (s.id === payload.id ? { ...s, name } : s)), answer);
 		});
 
@@ -147,10 +175,14 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				session,
 				scenes,
 				(result) => {
-					if (result.ok) for (const f of freed) files.dropBytes(session, f);
+					if (result.ok) {
+						for (const f of freed) files.dropBytes(session, f);
+						// The host's pages that looked at it are back at the table
+						for (const s of socketsInRoom(session.sessionId)) if (s.data.aside === gone.id) send(session, s);
+					}
 					answer(result);
 				},
-				kept
+				{ kept }
 			);
 		});
 	};

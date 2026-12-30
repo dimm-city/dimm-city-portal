@@ -37,7 +37,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 	 */
 	function tellHostSnapshotWanted(session, except) {
 		for (const s of socketsInRoom(session.sessionId)) {
-			if (s !== except && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
+			if (s !== except && !s.data.aside && s.data.playerId === session.host.id) s.emit('snapshotWanted', { sessionId: session.sessionId });
 		}
 	}
 
@@ -210,10 +210,39 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		return [...ids].map((id) => io.sockets.sockets.get(id)).filter((s) => s !== undefined);
 	}
 
+	// A page of the host's that looks at a scene set aside (`data.aside`) is in two rooms more: that scene's, and the one of all such pages.
+	/** @param {import('socket.io').Socket} socket @param {string} [id] - the scene set aside it looks at now; none: the table's */
+	function lookAt(socket, id) {
+		const { sessionId, aside } = socket.data;
+		if (aside) {
+			socket.leave(`${sessionId}/${aside}`);
+			socket.leave(`${sessionId}/aside`);
+			delete socket.data.aside;
+		}
+		if (!id) return;
+		socket.data.aside = id;
+		socket.join([`${sessionId}/${id}`, `${sessionId}/aside`]);
+	}
+
+	/**
+	 * The pages that show a scene: everybody at the table but those that look at another, or the host's that look at this one.
+	 * @param {SessionRecord} session @param {string} id @param {import('socket.io').Socket} [from] - not told: the change is its own
+	 */
+	function pagesAt(session, id, from) {
+		const to = from ?? io;
+		return id === session.sceneId ? to.to(session.sessionId).except(`${session.sessionId}/aside`) : to.to(`${session.sessionId}/${id}`);
+	}
+
+	/** Leave the table's rooms. @param {import('socket.io').Socket} socket */
+	function leaveRooms(socket) {
+		if (typeof socket.data.sessionId !== 'string') return;
+		lookAt(socket);
+		socket.leave(socket.data.sessionId);
+	}
+
 	/** @param {import('socket.io').Socket} socket */
 	function unbind(socket) {
-		const sessionId = socket.data.sessionId;
-		if (sessionId) socket.leave(sessionId);
+		leaveRooms(socket);
 		delete socket.data.sessionId;
 		delete socket.data.playerId;
 		delete socket.data.incarnation;
@@ -358,8 +387,7 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		// handshake binds the connection to its seat again (and sends what it missed) or does not.
 		socket.on('disconnecting', () => {
 			try {
-				const sessionId = socket.data.sessionId;
-				if (typeof sessionId === 'string') socket.leave(sessionId);
+				leaveRooms(socket);
 			} catch (e) {
 				console.error('Portal disconnect failed', e);
 			}
@@ -385,5 +413,5 @@ export function createRoomSockets({ io, sessions, users, storage, emptySessionTt
 		});
 	}
 
-	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
+	return { watchDisconnect, wantsSnapshot, wantCompaction, hasBoundSockets, letGo, startEmptyTimerIfNeeded, socketsInRoom, lookAt, pagesAt, unbind, bind, destroySession, dropSocket, dropTicketSockets, context, broadcastPlayers, tellRemoved, sendWhere, tellItem, tellTarget, tellOwner, showTarget, hideTarget, tellHostSnapshotWanted };
 }

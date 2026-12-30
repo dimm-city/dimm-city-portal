@@ -4,7 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, players, playStopped, renameScene, sceneId, scenes } from '../PortalStore.js';
+	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, players, playStopped, preparing, renameScene, sceneId, scenes } from '../PortalStore.js';
 	import { click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BarButton from './BarButton.svelte';
@@ -77,12 +77,13 @@
 		if ($tool) strip = '';
 	});
 
-	/** Open a scene file: on the board when nothing is on it, else in a new scene of its own. */
-	async function openScene() {
+	/** Open a scene file: on this board when nothing is on it, else in a new scene, which the host sees first. */
+	async function openSceneFile() {
 		const scene = await pickScene();
 		if (!scene) return;
 		if (!empty) {
-			const answer = await addScene(scene.name);
+			const added = await addScene(scene.name);
+			const answer = added.sceneId ? await openScene(added.sceneId) : added;
 			if (!answer.ok) return void toast.push(answer.error ?? '', { classes: ['warning'] });
 			await tick();
 		} else if (/^Scene \d+$/.test($scenes.find((s) => s.id === $sceneId)?.name ?? '')) renameScene($sceneId, scene.name);
@@ -173,7 +174,7 @@
 </script>
 
 {#if board}
-	<BoardBar {settings} {board} {openScene} {addPicture} bind:strip />
+	<BoardBar {settings} {board} {openSceneFile} {addPicture} bind:strip />
 {/if}
 <div class="editor-container">
 	<div class="canvas" bind:this={editorElement}></div>
@@ -186,8 +187,8 @@
 		<div class="empty">
 			<p>Nothing is on this scene yet.</p>
 			<Button {...click(addMap)}>Add a map</Button>
-			<Button variant="outline" {...click(openScene)}>Open a scene file</Button>
-			{#if !$players.length}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
+			<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>
+			{#if !$players.length && !$preparing}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
 		</div>
 	{/if}
 	{#if board}
@@ -245,7 +246,7 @@
 		pointer-events: auto;
 	}
 	/* A button in the words is a whole target high, and its line no higher than the others */
-	.notices :global(button) {
+	.notices :global(.dcg-notice button) {
 		margin-block: calc((1lh - var(--dc-target-min)) / 2);
 	}
 	.empty {

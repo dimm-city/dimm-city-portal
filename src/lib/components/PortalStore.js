@@ -142,8 +142,12 @@ export const panel = writable('');
 /** The dice are out: a small tray on the board, whatever panel is open beside it. */
 export const diceOpen = writable(false);
 
-/** The scene on the table: every seat knows its id, and the board a page draws is that scene's. */
+/** The scene this page shows: the one on the table, or for the host one they prepare. */
 export const sceneId = writable('');
+/** The scene on the table. */
+export const tableScene = writable('');
+/** Host only: this page shows a scene that is not on the table, and that no player sees. */
+export const preparing = derived([sceneId, tableScene], ([shown, table]) => shown !== table);
 /**
  * The table's scenes in the order they were made, for the host alone.
  * @type {import('svelte/store').Writable<{ id: string, name: string }[]>}
@@ -436,8 +440,10 @@ export function connectPortal(config = {}) {
 	s.on('snapshotWanted', onSnapshotWanted);
 	s.on('tokenWanted', () => tokenWanted.set(true));
 	s.on('fogChanged', onFogChanged);
-	s.on('scenesUpdated', (/** @type {{ sessionId?: string, scenes?: any[] }} */ data) => {
-		if (data?.sessionId === get(sessionId) && Array.isArray(data.scenes)) scenes.set([...data.scenes]);
+	s.on('scenesUpdated', (/** @type {{ sessionId?: string, scenes?: any[], onTable?: string }} */ data) => {
+		if (data?.sessionId !== get(sessionId) || !Array.isArray(data.scenes)) return;
+		scenes.set([...data.scenes]);
+		tableScene.set(data.onTable ?? '');
 	});
 	s.on('sceneChanged', onSceneChanged);
 	s.on('sessionEnded', onSessionEnded);
@@ -675,6 +681,8 @@ function resetSession() {
 	panel.set('');
 	scenes.set([]);
 	sceneId.set('');
+	tableScene.set('');
+	reopening = null;
 	chatUnread.set(0);
 	chatAnnouncement.set('');
 	sittingPaused.set(false);
@@ -758,10 +766,12 @@ function onSessionStarted(data) {
 	epoch = typeof data.epoch === 'string' ? data.epoch : '';
 	// Back in the same session after a fresh Start there (the page was away for it): its files are read again.
 	if (data.sessionId === get(sessionId) && fence.sitting && data.sitting !== fence.sitting) newSittingPictures();
+	// The scene the host was preparing here is still the one this page shows
+	const prepared = data.rejoined && data.sessionId === get(sessionId) && get(preparing) && data.scenes?.some((/** @type {{ id: string }} */ s) => s.id === get(sceneId)) ? get(sceneId) : '';
 	fence = {
 		sitting: typeof data.sitting === 'string' ? data.sitting : '',
 		generation: typeof data.generation === 'string' ? data.generation : '',
-		sceneId: typeof data.sceneId === 'string' ? data.sceneId : ''
+		sceneId: prepared || (typeof data.sceneId === 'string' ? data.sceneId : '')
 	};
 	// The host went to another scene while this page was away: its board is built again (Editor.svelte), and nothing more is for this one
 	if (data.sessionId === get(sessionId) && fence.sceneId !== get(sceneId)) stopSync();
@@ -795,8 +805,9 @@ function onSessionStarted(data) {
 	sessionName.set(data.name);
 	host.set({ ...data.host });
 	players.set([...(data.players ?? [])]);
-	fog.set(Array.isArray(data.fog) ? [...data.fog] : []);
+	if (!prepared) fog.set(Array.isArray(data.fog) ? [...data.fog] : []);
 	scenes.set(Array.isArray(data.scenes) ? [...data.scenes] : []);
+	tableScene.set(data.sceneId ?? '');
 	sceneId.set(fence.sceneId);
 	// Server fields are merged in; the page's own (its token) survive.
 	player.update((p) => ({ ...p, ...data.player }));
@@ -836,7 +847,7 @@ function onSessionStarted(data) {
 		diceNext.set(data.player?.diceNext ?? '');
 		diceNextSeq = rollSeq;
 	}
-	snapshotWanted.set(data.snapshotWanted === true);
+	snapshotWanted.set(data.snapshotWanted === true && !prepared);
 	tokenWanted.set(data.tokenWanted === true);
 	connectionStatus.set('connected');
 
@@ -845,11 +856,19 @@ function onSessionStarted(data) {
 		dropped = false;
 		// A fresh editor fetches everything itself (beginCommandSync); a live one catches up and then
 		// sends again what was not answered.
-		if (clientId && get(editor)) {
-			if (restarted && rebuildEditor) rebuildEditor(RESTARTED);
-			else catchUp(lastCommandId);
-		}
-		outbox.resume();
+		const goOn = () => {
+			if (clientId && get(editor)) {
+				if (restarted && rebuildEditor) rebuildEditor(RESTARTED);
+				else catchUp(lastCommandId);
+			}
+			outbox.resume();
+		};
+		reopening = null;
+		if (prepared) {
+			// The hub has this page at the table until it is told, and what it says of the table is not for this canvas
+			reopening = goOn;
+			changeItem('sceneOpen', { id: prepared }).then(({ ok }) => !ok && reopening === goOn && openScene(get(tableScene)));
+		} else goOn();
 		if (endWhenBack) {
 			endWhenBack = false;
 			sendEnd();
@@ -984,7 +1003,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'sceneAdd'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
+ * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'seatDelete'|'seatReadmit'|'tableLock'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string, values?: Record<string, number> }>}
  */
@@ -1564,7 +1583,7 @@ function applyCommand(command) {
 
 /** A command pushed by the hub (never one of this socket's own). @param {DC.PortalEditorCommand} command */
 function onNewCommand(command) {
-	if (!clientId || !Number.isInteger(command?.id)) return;
+	if (!clientId || reopening || !Number.isInteger(command?.id)) return;
 	if (fetching) {
 		queued.push(command);
 		return;
@@ -1650,6 +1669,8 @@ function splitIntoParts(elements) {
  */
 export function sendSnapshot(serialize) {
 	const s = socket;
+	// The hub wants the board on the table
+	if (get(preparing)) return false;
 	if (uploadingSnapshot || Date.now() < snapshotNotBefore) return false;
 	if (!s || !s.connected || dropped || !clientId) return false;
 	if (fetching || queued.length > 0 || !outbox.idle()) return false;
@@ -1863,7 +1884,7 @@ export const fog = writable([]);
 
 /** @param {{ type?: string, op?: Record<string, any>, ops?: Record<string, any>[] }} change */
 function onFogChanged(change) {
-	if (!get(sessionId)) return;
+	if (!get(sessionId) || reopening) return;
 	if (change?.type === 'add' && change.op) fog.update((ops) => [...ops, /** @type {Record<string, any>} */ (change.op)]);
 	else if (change?.type === 'undo') fog.update((ops) => ops.slice(0, -1));
 	else if (change?.type === 'clear') fog.set([]);
@@ -1871,30 +1892,48 @@ function onFogChanged(change) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenes. The hub keeps them; one is on the table, and the host says which.
+// Scenes. The hub keeps them; one is on the table, and the host says which. The host's page can show another, to prepare it: the
+// hub then sends it that scene's board and nothing of the table's.
+
+/** What goes on once the hub has this page, back after a lost connection, at the scene it was preparing. @type {(() => void) | null} */
+let reopening = null;
 
 /**
- * Another scene is on the table: its fog, and this seat's token on it if it has one. The editor builds its board from the hub
+ * This page shows another scene: its fog, and this seat's token on it if it has one. The editor builds its board from the hub
  * (Editor.svelte), and nothing the hub says until then is for the board that went.
- * @param {{ sessionId?: string, sceneId?: string, fog?: Record<string, any>[], tokenComponentId?: string | null, tokenWanted?: boolean, snapshotWanted?: boolean }} data
+ * @param {{ sessionId?: string, sceneId?: string, onTable?: string, fog?: Record<string, any>[], tokenComponentId?: string | null, tokenWanted?: boolean, snapshotWanted?: boolean }} data
  */
 function onSceneChanged(data) {
 	if (data?.sessionId !== get(sessionId) || typeof data.sceneId !== 'string') return;
+	const goOn = data.sceneId === get(sceneId) ? reopening : null;
+	reopening = null;
+	fog.set(Array.isArray(data.fog) ? data.fog : []);
+	if (goOn) return goOn();
 	stopSync();
 	fence = { ...fence, sceneId: data.sceneId };
-	fog.set(Array.isArray(data.fog) ? data.fog : []);
 	player.update((p) => ({ ...p, tokenComponentId: data.tokenComponentId ?? null }));
 	tokenWanted.set(data.tokenWanted === true);
 	snapshotWanted.set(data.snapshotWanted === true);
-	departures.set([]);
+	const table = data.onTable ?? data.sceneId;
+	if (table !== get(tableScene)) departures.set([]);
+	tableScene.set(table);
+	// The scene the host was preparing is on the table now: the same board under other ids
+	if (data.sceneId === get(sceneId)) rebuildEditor?.();
 	sceneId.set(data.sceneId);
 	if (!get(isHost)) tellNews('The host moved the table to another scene.');
 }
 
-/** Host only: make an empty scene and put it on the table. @param {string} name */
+/** Go to a scene once the hub has what was drawn on this one. @param {'sceneOpen'|'sceneShow'} event @param {string} id */
+async function goTo(event, id) {
+	if (socket?.connected && !dropped) await outbox.settled();
+	return changeItem(event, { id });
+}
+/** Host only: make an empty scene; the answer names it. @param {string} name @returns {Promise<{ ok: boolean, error?: string, sceneId?: string }>} */
 export const addScene = (name) => changeItem('sceneAdd', { name });
+/** Host only: have this page show a scene, the one on the table or another. Nobody else's does. @param {string} id */
+export const openScene = (id) => goTo('sceneOpen', id);
 /** Host only: put a scene on the table, for everyone. @param {string} id */
-export const showScene = (id) => changeItem('sceneShow', { id });
+export const showScene = (id) => goTo('sceneShow', id);
 /** Host only. @param {string} id @param {string} name */
 export const renameScene = (id, name) => changeItem('sceneRename', { id, name });
 /** Host only: a scene that is not on the table goes for good. @param {string} id */

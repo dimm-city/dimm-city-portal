@@ -2,8 +2,10 @@
  * Scenes: the boards a table keeps. One is on the table (`session.sceneId`), and its elements, commands, tokens and fog are the
  * session's own; each of the others stands aside in `session.scenes` as a document of the same facts (`boardOf`), until the host
  * shows it. Showing one lays its document out as the session's board under new command ids, so every page reads it afresh.
+ * The host works on one that is aside as on the table's: `boardAt` lays it out, and `asideWith` is its document after a change.
  */
 
+import { applyAccepted } from './boardCommands.js';
 import { MAX_JSON_DEPTH } from './limits.js';
 import { layBoard } from './restore.js';
 import { costOf, countJsonNodes, entryCost, fogCost, jsonBytes } from './values.js';
@@ -12,6 +14,8 @@ import { costOf, countJsonNodes, entryCost, fogCost, jsonBytes } from './values.
 /** @typedef {import('./types.js').Scene} Scene */
 /** @typedef {import('./types.js').SceneBoard} SceneBoard */
 
+export const NO_SCENE = 'That scene is not at this table any more.';
+export const SCENES_FULL = 'This table\u2019s scenes have reached their size limit. Delete one you no longer need.';
 /** How many scenes a table keeps, the one on the table included. */
 export const MAX_SCENES = 30;
 /** The one scene of a new table, and of a table stored or exported before tables kept scenes. */
@@ -55,17 +59,24 @@ export function boardCost(board) {
 /** What a table's scenes set aside cost together. @param {Scene[]} scenes */
 export const scenesCost = (scenes) => scenes.reduce((n, s) => n + s.cost, 0);
 
+/** A name no scene has: the one asked for, or with the next number after it. @param {Scene[]} scenes @param {string} name */
+export function freeName(scenes, name) {
+	const taken = new Set(scenes.map((s) => s.name));
+	const [, words, number] = /** @type {RegExpExecArray} */ (/^(.*?)(?: (\d{1,4}))?$/s.exec(name));
+	for (let n = Number(number ?? 1) + 1; taken.has(name); n++) name = `${words.slice(0, 55)} ${n}`;
+	return name;
+}
+
 /** The scenes as the host sees them. @param {SessionRecord} session */
 export const scenesView = (session) => session.scenes.map(({ id, name }) => ({ id, name }));
 
 /**
  * The session as it is once a scene is on its table: a copy, so nothing changes until it is stored (`takeBoard`). The ids go on after
  * every id the table has given, one of them for the snapshot, so a page on the board before is behind this one and reads it whole.
- * @param {SessionRecord} session @param {string} id @param {SceneBoard} board @param {number} maxLogBytes
+ * @param {SessionRecord} session @param {string} id @param {SceneBoard} board @param {number} maxLogBytes @param {number} [base] - the snapshot's id
  * @returns {SessionRecord}
  */
-export function withBoard(session, id, board, maxLogBytes) {
-	const base = session.lastId + 1;
+export function withBoard(session, id, board, maxLogBytes, base = session.lastId + 1) {
 	const next = {
 		...session,
 		sceneId: id,
@@ -81,6 +92,54 @@ export function withBoard(session, id, board, maxLogBytes) {
 		board.fog,
 		maxLogBytes
 	);
+	return next;
+}
+
+/** The scenes set aside that were laid out, each for as long as its document stands. @type {WeakMap<SceneBoard, SessionRecord>} */
+const laidOut = new WeakMap();
+
+/**
+ * A scene's board, to read and to change: the session itself for the one on the table, a copy of it with that board for one set aside
+ * (its ids are its own, from 1), and null for a scene the table has not.
+ * @param {SessionRecord} session @param {string} id @param {number} maxLogBytes @returns {SessionRecord|null}
+ */
+export function boardAt(session, id, maxLogBytes) {
+	if (id === session.sceneId) return session;
+	const scene = session.scenes.find((s) => s.id === id);
+	if (!scene) return null;
+	const document = scene.board ?? emptyBoard();
+	let board = laidOut.get(document);
+	if (!board) laidOut.set(document, (board = withBoard(session, id, document, maxLogBytes, 1)));
+	return board;
+}
+
+/**
+ * The table's scenes once a board set aside (`boardAt`) has changed: `board` is the board as it was with the change in it, a copy.
+ * @param {SessionRecord} session @param {SessionRecord} board @returns {Scene[]}
+ */
+export function asideWith(session, board) {
+	const document = boardOf(board);
+	laidOut.set(document, board);
+	return session.scenes.map((s) => (s.id === board.sceneId ? { ...s, board: document, cost: board.logBytes + board.fogBytes } : s));
+}
+
+/**
+ * A board set aside with one more command of the host's on it, as a copy.
+ * @param {SessionRecord} board @param {import('./types.js').Command} command @param {{ size: number, cost: number }} counted
+ * @param {Extract<ReturnType<typeof import('./boardCommands.js').interpret>, { ok: true }>} judged @returns {SessionRecord}
+ */
+export function withCommand(board, command, { size, cost }, judged) {
+	const next = {
+		...board,
+		commands: [...board.commands, command],
+		commandSizes: [...board.commandSizes, size],
+		commandCosts: [...board.commandCosts, cost],
+		lastId: command.id,
+		logBytes: board.logBytes + cost,
+		elements: new Map(board.elements),
+		players: new Map([...board.players].map(([id, p]) => [id, { ...p }]))
+	};
+	applyAccepted(next, next.host, judged);
 	return next;
 }
 

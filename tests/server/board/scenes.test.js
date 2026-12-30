@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
 import { MAX_SCENES } from '../../../src/lib/server/scenes.js';
-import { addElement, caughtUp, emitAck, fenceOf, hostAndPlayer, imageElem, joinSession, PICTURE, placeToken, received, startHub, strokeElem } from '../fixtures.js';
+import { addElement, caughtUp, emitAck, erase, fenceOf, hostAndPlayer, imageElem, joinSession, PICTURE, placeToken, received, startHub, strokeElem } from '../fixtures.js';
 import { readLog, rejoin, removeTmpDirs, sender, tmpDir } from '../storeFixtures.js';
 import { getFile, getRaw, newSite, openTable, opId, png, putFile, sitWith, startApi, ticketFor } from '../apiFixtures.js';
 
@@ -16,7 +16,13 @@ async function board(socket) {
 	return [...elements.map((e) => e.id), ...added.map((id) => id.slice(6, -1))].filter((id, i, all) => all.indexOf(id) === i).sort();
 }
 const add = (host, name) => emitAck(host, 'sceneAdd', { name });
+const open = (host, id) => emitAck(host, 'sceneOpen', { id });
 const show = (host, id) => emitAck(host, 'sceneShow', { id });
+/** A new scene, put on the table. */
+async function addAndShow(host, name) {
+	const added = await add(host, name);
+	return added.ok ? show(host, added.sceneId) : added;
+}
 
 describe('scenes', () => {
 	/** @type {Awaited<ReturnType<typeof startHub>>} */
@@ -27,7 +33,7 @@ describe('scenes', () => {
 		await removeTmpDirs();
 	});
 
-	test('a table starts with one scene; a new one is empty and on the table for everyone, and going back finds the first as it was left', async () => {
+	test('a table starts with one scene; a new one is empty, once shown it is there for everyone, and going back finds the first as it was left', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
 		assert.deepEqual(created.scenes, [{ id: created.sceneId, name: 'Scene 1' }]);
 		const hostSends = sender(host, 'h');
@@ -37,6 +43,9 @@ describe('scenes', () => {
 
 		const added = await add(host, '  The sewers ');
 		assert.equal(added.ok, true);
+		assert.equal(last(host, 'scenesUpdated').onTable, created.sceneId);
+		assert.equal((await show(host, added.sceneId)).ok, true);
+		assert.equal(last(host, 'scenesUpdated').onTable, added.sceneId);
 		await caughtUp(player);
 		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: created.sceneId, name: 'Scene 1' }, { id: added.sceneId, name: 'The sewers' }]);
 		for (const page of [host, player]) {
@@ -62,8 +71,8 @@ describe('scenes', () => {
 
 	test('a player changes no scene and is told no name', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
-		const { sceneId } = await add(host, 'The traitor');
-		for (const [event, payload] of [['sceneAdd', { name: 'x' }], ['sceneShow', { id: created.sceneId }], ['sceneRename', { id: sceneId, name: 'x' }], ['sceneDelete', { id: created.sceneId }]]) {
+		const { sceneId } = await addAndShow(host, 'The traitor');
+		for (const [event, payload] of [['sceneAdd', { name: 'x' }], ['sceneOpen', { id: created.sceneId }], ['sceneShow', { id: created.sceneId }], ['sceneRename', { id: sceneId, name: 'x' }], ['sceneDelete', { id: created.sceneId }]]) {
 			assert.deepEqual(await emitAck(player, event, payload), { ok: false, error: 'Only the host can change the scenes.' }, event);
 		}
 		const late = await t.connect();
@@ -76,7 +85,7 @@ describe('scenes', () => {
 	test('a change made on the scene before is refused, not put on the one that is there now', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
 		const before = fenceOf(player);
-		await add(host, 'Next');
+		await addAndShow(host, 'Next');
 		await caughtUp(player);
 		const command = { data: placeToken('late'), clientId: 'p', seq: 1 };
 		const stale = await emitAck(player, 'postCommand', { ...command, ...before });
@@ -90,13 +99,15 @@ describe('scenes', () => {
 
 	test('a scene is renamed, and deleted when it is not on the table; a name and a scene that are none are refused', async () => {
 		const { host, created } = await hostAndPlayer(t);
-		const { sceneId } = await add(host, 'Two');
+		const { sceneId } = await addAndShow(host, 'Two');
 		assert.deepEqual(await emitAck(host, 'sceneRename', { id: created.sceneId, name: 'Night market' }), { ok: true });
 		assert.deepEqual(last(host, 'scenesUpdated').scenes.map((s) => s.name), ['Night market', 'Two']);
 		assert.match((await emitAck(host, 'sceneRename', { id: sceneId, name: ' ' })).error, /needs a name/);
+		assert.match((await emitAck(host, 'sceneRename', { id: sceneId, name: 'Night market' })).error, /Another scene has that name/);
+		assert.deepEqual(await emitAck(host, 'sceneRename', { id: sceneId, name: 'Two' }), { ok: true });
 		assert.match((await add(host, '')).error, /needs a name/);
 		assert.match((await emitAck(host, 'sceneDelete', { id: sceneId })).error, /on the table/);
-		for (const event of ['sceneShow', 'sceneDelete']) assert.match((await emitAck(host, event, { id: 'none' })).error, /not at this table any more/, event);
+		for (const event of ['sceneOpen', 'sceneShow', 'sceneDelete']) assert.match((await emitAck(host, event, { id: 'none' })).error, /not at this table any more/, event);
 		assert.deepEqual(await emitAck(host, 'sceneDelete', { id: created.sceneId }), { ok: true });
 		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: sceneId, name: 'Two' }]);
 	});
@@ -104,13 +115,16 @@ describe('scenes', () => {
 	test('a table keeps so many scenes and no more, and changes none while it is paused', async () => {
 		const unlimited = await startHub({ limits: false });
 		try {
-			const { host, created } = await hostAndPlayer(unlimited);
+			const { host } = await hostAndPlayer(unlimited);
 			for (let i = 2; i <= MAX_SCENES; i++) assert.equal((await add(host, `Scene ${i}`)).ok, true, `${i}`);
 			assert.match((await add(host, 'One more')).error, /at most 30 scenes/);
 			await emitAck(host, 'pauseSitting');
-			const refused = await show(host, created.sceneId);
-			assert.equal(refused.ok, false);
-			assert.match(refused.error, /paused/);
+			const { id } = last(host, 'scenesUpdated').scenes.at(-1);
+			assert.equal((await open(host, id)).ok, true, 'to look at one changes nothing');
+			for (const refused of [await show(host, id), await sender(host, 'h').send(addElement(strokeElem('late'))), await emitAck(host, 'fogAdd', { op: 'cover' })]) {
+				assert.equal(refused.ok, false);
+				assert.match(refused.error, /paused/);
+			}
 		} finally {
 			await unlimited.close();
 		}
@@ -123,17 +137,129 @@ describe('scenes', () => {
 			const send = sender(host, 'h').send;
 			const big = (id) => addElement({ ...strokeElem(id), loadSaveData: { pad: 'x'.repeat(25_000) } });
 			assert.equal((await send(big('a'))).ok, true);
-			const two = await add(host, 'Two');
+			const two = await addAndShow(host, 'Two');
 			assert.equal(two.ok, true);
 			assert.equal((await send(big('b'))).ok, true);
-			const refused = await add(host, 'Three');
+			const three = await add(host, 'Three');
+			const refused = await show(host, three.sceneId);
 			assert.equal(refused.ok, false);
 			assert.match(refused.error, /size limit/);
 			assert.deepEqual(await board(host), ['b']);
-			assert.equal(last(host, 'scenesUpdated').scenes.length, 2);
+			assert.equal(last(host, 'scenesUpdated').onTable, two.sceneId);
+			// Nor does what the host draws on one that is aside take them past it
+			assert.equal((await open(host, three.sceneId)).ok, true);
+			const more = await sender(host, 'h3').send(big('c'));
+			assert.equal(more.ok, false);
+			assert.match(more.error, /size limit/);
+			assert.deepEqual(await board(host), []);
 		} finally {
 			await small.close();
 		}
+	});
+});
+
+describe('a scene the host prepares', () => {
+	/** @type {Awaited<ReturnType<typeof startHub>>} */
+	let t;
+	before(async () => (t = await startHub()));
+	after(() => t.close());
+
+	test('is drawn on, fogged and read by the host alone; shown, it is there for everyone as the host left it', async () => {
+		const { host, player, created } = await hostAndPlayer(t);
+		const live = sender(host, 'h');
+		await live.send(addElement(strokeElem('market')));
+		const { sceneId } = await add(host, 'The sewers');
+		assert.equal((await open(host, sceneId)).ok, true);
+		const mine = last(host, 'sceneChanged');
+		assert.deepEqual([mine.sceneId, mine.fog, mine.tokenWanted, mine.snapshotWanted], [sceneId, [], false, false]);
+		assert.deepEqual(await board(host), []);
+		const send = sender(host, 'h2').send;
+		assert.equal((await send(addElement(strokeElem('ambush')))).ok, true);
+		assert.equal((await send(addElement(strokeElem('trap')))).ok, true);
+		assert.equal((await send(erase(strokeElem('trap')))).ok, true);
+		assert.equal((await emitAck(host, 'fogAdd', { op: 'cover' })).ok, true);
+		assert.deepEqual(last(host, 'fogChanged'), { type: 'add', op: { op: 'cover' } });
+		assert.equal((await emitAck(host, 'fogAdd', { op: 'cover' })).ok, true);
+		assert.equal((await emitAck(host, 'fogUndo')).ok, true);
+
+		// Another page of the host's reads it as it stands, and hears what this one does
+		const other = await rejoin(t, created);
+		assert.equal(other.joined.sceneId, created.sceneId, 'what is on the table');
+		assert.equal((await open(other.socket, sceneId)).ok, true);
+		assert.deepEqual(last(other.socket, 'sceneChanged').fog, [{ op: 'cover' }]);
+		assert.equal((await readLog(other.socket)).commands.length, 3);
+		await send(addElement(strokeElem('rats')));
+		await caughtUp(other.socket);
+		assert.equal(last(other.socket, 'newCommand').data.data.elemData.id, 'rats');
+
+		await caughtUp(player);
+		assert.equal(received(player, 'sceneChanged').length, 0);
+		assert.equal(received(player, 'fogChanged').length, 0);
+		assert.deepEqual(await board(player), ['market']);
+		for (const secret of [/ambush/, /rats/, /sewers/, /cover/]) assert.doesNotMatch(player.raw.join('\n'), secret);
+
+		assert.equal((await show(host, sceneId)).ok, true);
+		await caughtUp(player);
+		await caughtUp(other.socket);
+		for (const page of [host, other.socket, player]) {
+			assert.equal(last(page, 'sceneChanged').sceneId, sceneId);
+			assert.deepEqual(last(page, 'sceneChanged').fog, [{ op: 'cover' }]);
+			assert.deepEqual(await board(page), ['ambush', 'rats', 'trap'], 'and the erase of the trap');
+		}
+		assert.equal(last(player, 'sceneChanged').tokenWanted, true);
+		assert.equal((await sender(player, 'p').send(placeToken('pip'))).ok, true);
+		await caughtUp(host);
+		assert.equal(last(host, 'newCommand').playerId, received(player, 'sessionJoined')[0][0].player.id);
+	});
+
+	test('while the host prepares one, the table goes on without that page, and what it draws late still goes where it was drawn', async () => {
+		const { host, player, created } = await hostAndPlayer(t);
+		const live = sender(host, 'h');
+		await live.send(addElement(strokeElem('market')));
+		const here = fenceOf(host);
+		const { sceneId } = await add(host, 'Two');
+		await open(host, sceneId);
+		const heard = received(host, 'newCommand').length;
+		assert.equal((await sender(player, 'p').send(placeToken('pip'))).ok, true);
+		await caughtUp(host);
+		assert.equal(received(host, 'newCommand').length, heard);
+		// A stroke made at the table before the page went over
+		assert.equal((await emitAck(host, 'postCommand', { data: addElement(strokeElem('late')), clientId: 'h', seq: 2, ...here })).ok, true);
+		assert.deepEqual(await board(player), ['late', 'market', 'pip']);
+		assert.deepEqual(await board(host), []);
+		// Its canvas is not the table's
+		assert.match((await emitAck(host, 'snapshotBegin', { uptoId: 3, clientId: 'h', seq: 2, count: 0 })).error, /No snapshot is wanted/);
+		assert.equal((await emitAck(host, 'sceneLoaded')).ok, true);
+		await caughtUp(player);
+		assert.equal(received(player, 'tokenWanted').length, 0);
+
+		assert.equal((await open(host, created.sceneId)).ok, true);
+		assert.deepEqual(await board(host), ['late', 'market', 'pip']);
+		assert.deepEqual(await sender(player, 'p2').send(erase(imageElem('pip'))).then(({ ok, error }) => ({ ok, error })), { ok: true, error: undefined });
+		await caughtUp(host);
+		assert.equal(last(host, 'newCommand').data.commandType, 'erase');
+	});
+
+	test('a page stays with the scene it prepares while another shows a third, and is back at the table when its scene is deleted', async () => {
+		const { host, created } = await hostAndPlayer(t);
+		const [two, three] = [await add(host, 'Two'), await add(host, 'Three')];
+		const other = (await rejoin(t, created)).socket;
+		await open(other, two.sceneId);
+		await show(host, three.sceneId);
+		await caughtUp(other);
+		assert.equal(last(other, 'sceneChanged').sceneId, two.sceneId);
+		assert.equal(last(other, 'scenesUpdated').onTable, three.sceneId);
+		assert.equal((await emitAck(host, 'sceneDelete', { id: two.sceneId })).ok, true);
+		await caughtUp(other);
+		assert.equal(last(other, 'sceneChanged').sceneId, three.sceneId);
+		const gone = await emitAck(host, 'postCommand', { data: addElement(strokeElem('x')), clientId: 'z', seq: 1, ...fenceOf(host), sceneId: two.sceneId });
+		assert.match(gone.error, /not at this table any more/);
+	});
+
+	test('gets a name no other scene has', async () => {
+		const { host } = await hostAndPlayer(t);
+		for (const name of ['Scene 1', 'Market', 'Market', 'Market', 'Scene 1']) assert.equal((await add(host, name)).ok, true);
+		assert.deepEqual(last(host, 'scenesUpdated').scenes.map((s) => s.name), ['Scene 1', 'Scene 2', 'Market', 'Market 2', 'Market 3', 'Scene 3']);
 	});
 });
 
@@ -155,7 +281,7 @@ describe('stored scenes', () => {
 		await send(addElement(strokeElem('market')));
 		await sender(player, 'p').send(placeToken('pip'));
 		await emitAck(host, 'fogAdd', { op: 'cover' });
-		const { sceneId } = await add(host, 'The sewers');
+		const { sceneId } = await addAndShow(host, 'The sewers');
 		await send(addElement(strokeElem('sewer')));
 		return { host, player, created, joined, sceneId };
 	}
@@ -176,6 +302,31 @@ describe('stored scenes', () => {
 		assert.equal(player.joined.player.tokenComponentId, 'pip');
 		assert.deepEqual(player.joined.fog, [{ op: 'cover' }]);
 		assert.deepEqual(await board(player.socket), ['market', 'pip']);
+	});
+
+	test('a restart keeps what the host prepared, and one that could not be stored is refused', async () => {
+		const dir = await tmpDir();
+		const storage = createFileStorage(dir);
+		let failing = false;
+		const first = await start({ ...storage, saveMeta: (...args) => (failing ? Promise.reject(new Error('disk full')) : storage.saveMeta(...args)) });
+		const { host, created } = await hostAndPlayer(first);
+		const { sceneId } = await add(host, 'Two');
+		await open(host, sceneId);
+		assert.equal((await sender(host, 'h').send(addElement(strokeElem('ambush')))).ok, true);
+		assert.equal((await emitAck(host, 'fogAdd', { op: 'cover' })).ok, true);
+		failing = true;
+		assert.match((await sender(host, 'h2').send(addElement(strokeElem('lost')))).error, /could not be saved/);
+		assert.match((await emitAck(host, 'fogClear')).error, /could not be saved/);
+		failing = false;
+		assert.deepEqual(await board(host), ['ambush']);
+		assert.equal((await sender(host, 'h3').send(addElement(strokeElem('trap')))).ok, true);
+		await first.hub.flush();
+		await first.close();
+		const again = await rejoin(await start(createFileStorage(dir)), created);
+		assert.equal(again.joined.sceneId, created.sceneId);
+		assert.equal((await open(again.socket, sceneId)).ok, true);
+		assert.deepEqual(last(again.socket, 'sceneChanged').fog, [{ op: 'cover' }]);
+		assert.deepEqual(await board(again.socket), ['ambush', 'trap']);
 	});
 
 	test('a Portal that stops between the two writes of a switch opens on the scene that was shown, whole', async () => {
@@ -245,8 +396,10 @@ describe('a scene set aside', () => {
 		const asPlayer = () => getFile(api, ticketFor(table, 'ana', 1, 'p-ana'), 'c12', PICTURE).then((r) => r.status);
 		assert.equal(await asPlayer(), 200, 'on the board');
 		const first = received(host, 'sessionJoined')[0][0].sceneId;
-		const { sceneId } = await add(host, 'Two');
+		const { sceneId } = await addAndShow(host, 'Two');
 		assert.equal(await asPlayer(), 404, 'set aside');
+		const asHost = () => getFile(api, ticketFor(table, 'host', 1, 'p-host'), 'c12', PICTURE).then((r) => r.status);
+		assert.equal(await asHost(), 200, 'the host looks at it there');
 		assert.equal((await table.send('DELETE', `/files/${PICTURE}`)).status, 409, 'the scene names it');
 
 		assert.equal((await table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })).status, 200);

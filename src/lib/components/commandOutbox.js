@@ -22,7 +22,7 @@ export function createOutbox(emit) {
 	let lastSeq = 0;
 	/** The highest command id the hub has given one of this instance's commands. */
 	let lastAcceptedId = 0;
-	/** Commands not yet answered, the one in flight (if any) first. @type {{ data: Record<string | symbol, any>, seq: number, extra: Record<string, string>, resolve: (answer: Answer) => void }[]} */
+	/** Commands not yet answered, the one in flight (if any) first. @type {{ data: Record<string | symbol, any>, seq: number, extra: Record<string, string>, resolve: (answer: Answer) => void, answered: Promise<Answer> }[]} */
 	let queue = [];
 	let sending = false;
 	/** True after a send failed because the connection dropped, until `resume()`. */
@@ -67,15 +67,22 @@ export function createOutbox(emit) {
 		 */
 		post(data, extra = {}) {
 			if (!clientId) return Promise.resolve({ ok: false, dropped: true, error: 'Not connected to a table.' });
-			return new Promise((resolve) => {
-				queue.push({ data, seq: ++lastSeq, extra, resolve });
-				pump();
-			});
+			/** @type {(answer: Answer) => void} */
+			let resolve = () => {};
+			const answered = /** @type {Promise<Answer>} */ (new Promise((done) => (resolve = done)));
+			queue.push({ data, seq: ++lastSeq, extra, resolve, answered });
+			pump();
+			return answered;
 		},
 
 		/** True when every command posted has been answered (and its answer recorded). */
 		idle() {
 			return queue.length === 0;
+		},
+
+		/** Resolves once every command posted until now has been answered, or dropped. */
+		settled() {
+			return Promise.all(queue.map((item) => item.answered));
 		},
 
 		/** How many commands this instance has numbered: the last sequence number used. */

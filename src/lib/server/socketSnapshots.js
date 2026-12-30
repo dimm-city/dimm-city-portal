@@ -9,6 +9,7 @@ import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_JSON_DEPTH, PAGE_BYTES, TOKEN_KIND } from './limits.js';
 import { refusal } from './limitsOption.js';
 import { EMBEDDED, PROTECTED, fileOfSrc, namedFiles } from './pictures.js';
+import { boardAt } from './scenes.js';
 import { seatWait } from './seats.js';
 import { costOf, countJsonNodes, entryCost, isPlainObject, jsonBytes } from './values.js';
 
@@ -29,6 +30,8 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 	const { boundOf, overTotal, maxLogBytes } = tables;
 	const { context, wantsSnapshot, tellHostSnapshotWanted } = sockets;
 	const { boardFiles, takenFiles } = files;
+	/** The board a page reads: the table's, or the scene set aside the host's page looks at. @param {SessionRecord} session @param {import('socket.io').Socket} socket */
+	const boardOfPage = (session, socket) => boardAt(session, socket.data.aside ?? session.sceneId, maxLogBytes) ?? session;
 
 	/** @param {import('./connection.js').Connection} connection */
 	return function registerSnapshots({ socket, on }) {
@@ -39,7 +42,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			if (!ctx || !Number.isInteger(sinceId) || sinceId < 0) {
 				return reply(ack, { commands: [], hasMore: false });
 			}
-			const { commands, commandSizes, snapshot } = ctx.session;
+			const { commands, commandSizes, snapshot } = boardOfPage(ctx.session, socket);
 			const base = snapshot?.uptoId ?? 0;
 			// What came before the snapshot is gone: the caller has to load the snapshot instead.
 			if (sinceId < base) return reply(ack, { commands: [], hasMore: false, snapshot: { uptoId: base } });
@@ -58,7 +61,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			const ctx = context(socket);
 			const wait = ctx ? seatWait(ctx.player, 'read', readRule) : 0;
 			if (wait) return reply(ack, refusal(wait));
-			const snapshot = ctx?.session.snapshot;
+			const snapshot = ctx && boardOfPage(ctx.session, socket).snapshot;
 			const offset = payload?.offset;
 			if (!snapshot || !Number.isSafeInteger(offset) || offset < 0 || offset >= snapshot.elements.length) {
 				return reply(ack, { uptoId: snapshot?.uptoId ?? 0, elements: [], nextOffset: null });
@@ -100,6 +103,8 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			const { session, refuse } = up;
 			// A frozen sitting of an API table keeps its board as its export holds it.
 			if (session.api && (session.paused || session.sittingEnded)) return refuse(frozenRefusal(session).error, { code: frozenRefusal(session).code });
+			// What this page shows is another scene: its canvas is not the table's
+			if (socket.data.aside) return refuse('No snapshot is wanted.');
 			const mine = session.upload?.socket === socket;
 			if (session.upload && !mine) return refuse('Another snapshot is being uploaded.');
 			session.upload = null;

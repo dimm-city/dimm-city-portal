@@ -10,10 +10,10 @@
 	/**
 	 * @type {{
 	 *   settings: import('./tools.js').ToolSettings, board: ReturnType<typeof import('./Editor.js').createPortalEditor>,
-	 *   openScene: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
+	 *   openSceneFile: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
 	 * }} `strip`: the options that are open in place of the tool's
 	 */
-	let { settings, board, openScene, addPicture, strip = $bindable() } = $props();
+	let { settings, board, openSceneFile, addPicture, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
 	const { canUndo, canRedo } = $derived(controls);
@@ -40,7 +40,7 @@
 
 <div class="bar" data-dc-focus-bar>
 	<div class="start">
-		{#if $isHost}<ScenePicker {board} {openScene} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
+		{#if $isHost}<ScenePicker {board} {openSceneFile} onmap={() => (strip = 'map')} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
 		<div class="tools" role="toolbar" aria-label="Tools">
