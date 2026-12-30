@@ -1744,8 +1744,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   session's fog alone. Fog does not go in the `union` groups and not through the outbox.
   Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat (on a scene that is not on the table, those in `playerTokens`), and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
-  Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with
-  js-draw 1.23.1 (a stroke, a text element and an image), which a test loads.
+  Scene files written by older js-draw versions (1.23.1 on) keep loading.
 
 ## 6. Deploy, packaging, tooling
 
@@ -1835,33 +1834,12 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `docs/configuration.md`). The tarball is attached to each GitHub Release (README, "Releasing"); the package is not on npm.
 - `tests/server/package/ssr.test.js` loads the entry through Vite's server-side module loader and renders
   `Portal` with `svelte/server`: it must not throw and must contain the placeholder.
-- Both suites are split into areas, a folder each (`tests/server/<area>/`, `tests/e2e/<area>/`); `docs/testing.md`
-  lists them and the scripts that run a part (`npm run test:quick`, `npm run test:server -- <area>`,
-  `npm run test:e2e -- <area>/`, `npm run test:e2e:smoke`).
+- The tests are the hub's, split into areas, a folder each (`tests/server/<area>/`); `docs/testing.md`
+  lists them and the scripts that run a part (`npm run test:quick`, `npm run test:server -- <area>`).
 - `npm test` runs the hub tests (`scripts/test-server.js`: `node --test` over `tests/server/**/*.test.js`, several
   files at once). `.github/workflows/ci.yml`
   runs `npm ci`, `npm run lint` (ESLint only), `npm run check` and `npm test` on Node 22, on pull requests and
   on pushes to `main`. Prettier is not part of CI; the repository is not Prettier-clean.
-- End-to-end tests (`npm run test:e2e`, Playwright, `tests/e2e/<area>/*.spec.js`). Project `dev` starts
-  the app itself, once per worker and per set of hub options: `helpers/server.js` runs an HTTP
-  server on a free port with a Vite dev server in middleware mode and Socket.IO at `/portal-hub`
-  with `createPortalServer(io, hubOptions)`. Instances share no port and no file: Vite's
-  hot-reload WebSocket lives on the instance's own server, its file watcher is switched off
-  (another instance rewriting `.svelte-kit/generated` would otherwise reload pages mid-test),
-  and it has its own copy of the dependency cache. A spec file sets the hub options with
-  `test.use({ hubOptions })` (default `{ ruleSets: [dimmCity] }`; an `allowedOrigins` entry `APP_ORIGIN` stands for the app's own origin, and `test.use({ publicHubUrl: true })` gives the page `hubUrl` = that origin so a page opened as `localhost` is cross-origin to its hub). Each participant is a
-  browser context from the `participant` fixture, which fails the test on any page error. Tests
-  read the canvas through the app's live modules (`helpers/portal.js`) and drive the app with
-  clicks and keys; js-draw selectors live only in `helpers/selectors.js`. A test never races a
-  timed event of the app (a roll is "in progress" only while the dice animate): it records what
-  it needs inside the page and reads the record afterwards. A global setup creates a session and
-  rolls once to warm Vite's dependency cache, so a cold cache cannot reload a page mid-test.
-  Project `production` (after `dev`) runs `vite build`, starts `node server.js` and checks
-  create, join and roll with DOM assertions only; it removes `build/` and `.svelte-kit/output`
-  when it is done. `retries` is 0. The `dev` project spreads the tests of a file over the workers
-  (`fullyParallel`), one worker per core. CI runs the end-to-end tests in four jobs at once, each installing
-  Chromium: the `dev` project in three shards and the `production` project alone (`--no-deps`), each
-  uploading the Playwright report when it fails.
 - `docs/configuration.md`, `docs/server-example.md` and `README.md` describe what the code does.
 
 **Pictures.** Every picture the Portal shows is a file of the table's files, named by its id: a map or board image, a token or

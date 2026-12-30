@@ -315,7 +315,7 @@
 		{#if sitting !== 'closed'}
 			<Card title="Session" headingLevel={2}>
 				{#if view.managed && sitting !== 'active'}
-					<p data-testid={sitting === 'paused' ? 'site-resumes' : 'site-starts'}>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</p>
+					<p>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</p>
 				{/if}
 				<div class="do">
 					{#if (sitting === 'none' || sitting === 'ended') && !view.managed}
