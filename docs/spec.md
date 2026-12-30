@@ -1608,7 +1608,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   button puts the tool down again; meanwhile a drag does not move their view, but two fingers and the wheel do.
 - **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Move or resize. The host says how many
   squares it is across and whether they are drawn (`GridOverlay.js`); a token then fills whole squares and stands on them, also when it is moved with the pointer or an arrow key. What the map is
-  goes with its element (its label), so everyone's page and a scene file have it.
+  goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Has a border and drags a box round the
+  squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there. While the host sets them the squares are drawn on their own page, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
   opens it for the host alone, and each can be renamed or, but for the one on the table, deleted (asked first). While the host's page shows one that is not on the table, a notice on the board says so, with Show to
   players and Back, to the one on the table. Under the list are New scene, which makes an empty one, opens it and asks for its name at once, and what is done with the one the page shows: its map, its background colour, Open a
@@ -1626,7 +1627,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
   them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
-  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
+  for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. The options of the pen, the eraser, the text and the fog are put away there while a panel is open. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet) are asked
   in the library's `ConfirmDialog` (rendered once by `Portal.svelte`, driven by `confirm.js`), never with
@@ -1656,11 +1657,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   the board, turns it, sizes it or copies it.
 - **The host's tokens.** Add a token puts one on the scene, named, with a picture or a plain disc, in the middle of the view, as large as a square of the map or as the other tokens. The host selects, renames,
   duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. Tokens stay above everything else on the board.
+- Two people who drag the same token: the first to put it down moves it, and the other's drag is let go (`giveWay`, `layers.js`), as it is when somebody deletes what is being dragged.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
   picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
   keeps a band under its picture, two and a half times its width, in its box), so it moves, scales and is selected with it. It is drawn with
   js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
-  ellipsis to the band's width. A name that changes is drawn again; nothing about it is sent or saved.
+  ellipsis to the band's width, but for the number of one of several (Go… 2). The names are drawn over every token: tokens side by side share the room between
+  them, and one right under another has the name between the two. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or

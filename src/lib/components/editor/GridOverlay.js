@@ -1,5 +1,5 @@
-import { EditorEventType, Rect2, Vec2 } from 'js-draw';
-import { GRID } from './squares.js';
+import { EditorEventType, Vec2 } from 'js-draw';
+import { GRID, partOf } from './squares.js';
 
 /** The line of the grid on a board with no map. */
 const LINE = 'rgba(135, 135, 135, 0.14)';
@@ -19,14 +19,15 @@ const MIN_CELL_PX = 5;
  * transform, so it follows translation, zoom and rotation exactly like the drawing does.
  * @param {import('js-draw').Editor} editor
  * @param {() => import('./SafeImageComponent.js').SafeImageComponent | null} getMap - the scene's map
- * @returns {{ update: () => void, remove: () => void }} `update`: the map may have changed
+ * @returns {{ update: () => void, remove: () => void, preview: (on: boolean) => void }} `update`: the map may have changed; `preview`: show its
+ *   squares here, while the host sets them, whether they are drawn for the table or not
  */
 export function addGridOverlay(editor, getMap) {
 	const canvas = /** @type {HTMLElement | null} */ (
 		editor.getRootElement().querySelector('canvas.dryInkCanvas')
 	);
 	const area = canvas?.parentElement;
-	if (!canvas || !area) return { update() {}, remove() {} };
+	if (!canvas || !area) return { update() {}, remove() {}, preview() {} };
 
 	// The clip box sits exactly over the canvas; the grid layer inside it is in canvas coordinates.
 	const clip = document.createElement('div');
@@ -38,12 +39,13 @@ export function addGridOverlay(editor, getMap) {
 	area.style.position = 'relative';
 	area.appendChild(clip);
 
+	let previewed = false;
 	const update = () => {
 		const { viewport } = editor;
 		const map = getMap();
-		const across = map?.map?.lines ? map.map.across : null;
+		const across = map?.map && (map.map.lines || previewed) ? map.map.across : null;
 		// What the grid covers, in the units it is drawn in, and how they come to the screen
-		const box = map ? new Rect2(0, 0, map.image.image.width, map.image.image.height) : viewport.visibleRect;
+		const box = map ? partOf(map) : viewport.visibleRect;
 		const matrix = map ? viewport.transform.rightMul(map.image.transform) : viewport.transform;
 		const cell = map ? (across ? box.w / across : 0) : GRID;
 		const scale = matrix.transformVec3(Vec2.unitX).magnitude();
@@ -65,12 +67,13 @@ export function addGridOverlay(editor, getMap) {
 		Object.assign(layer.style, {
 			left: '0px',
 			top: '0px',
-			width: box.w + 'px',
-			height: box.h + 'px',
+			// The last line of a map's squares is one more
+			width: box.w + line + 'px',
+			height: box.h + line + 'px',
 			transform: `matrix(${m[0]}, ${m[3]}, ${m[1]}, ${m[4]}, ${tx}, ${ty})`,
 			backgroundImage: `linear-gradient(to right, ${colour} ${line}px, transparent ${line}px), linear-gradient(to bottom, ${colour} ${line}px, transparent ${line}px)`,
 			backgroundSize: `${cell}px ${cell}px`,
-			backgroundPosition: `${-box.x}px ${-box.y}px`
+			backgroundPosition: map ? '0 0' : `${-box.x}px ${-box.y}px`
 		});
 	};
 	update();
@@ -83,6 +86,10 @@ export function addGridOverlay(editor, getMap) {
 	observer?.observe(canvas);
 	return {
 		update,
+		preview(on) {
+			previewed = on;
+			update();
+		},
 		remove() {
 			observer?.disconnect();
 			listeners.forEach((listener) => listener.remove());

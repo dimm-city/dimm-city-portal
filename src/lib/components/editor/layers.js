@@ -51,12 +51,28 @@ export function keepTokensOnTop(editor) {
 	};
 }
 
+/** Whether what is selected is in the hand: moved, turned or sized, and not put down yet. @param {any} selection */
+const inHand = (selection) => !!selection && (selection.backgroundDragging || !!selection.activeHandle);
+
+/**
+ * Somebody else moves or deletes what is in the hand here: it is let go, back where it was, and their change stands. The two moves
+ * would add up, and leave it where neither put it. @param {import('js-draw').Editor} editor @param {Record<string, any>} data - their command
+ */
+export function giveWay(editor, data) {
+	for (const tool of /** @type {any[]} */ (editor.toolController.getMatchingTools(SelectionTool))) {
+		const selection = tool.getSelection();
+		if (!inHand(selection)) continue;
+		const said = JSON.stringify(data);
+		if (selection.getSelectedObjects().some((/** @type {Component} */ thing) => said.includes(thing.getId()))) tool.onGestureCancel();
+	}
+}
+
 /** What is selected here goes where somebody else moves it, and is let go when they take it off the board. @param {import('js-draw').Editor} editor */
 export function followOthers(editor) {
 	for (const tool of /** @type {any[]} */ (editor.toolController.getMatchingTools(SelectionTool))) {
 		const selection = tool.getSelection();
 		// In a drag the things are off the board until they are put down
-		if (!selection || selection.backgroundDragging || selection.activeHandle) continue;
+		if (!selection || inHand(selection)) continue;
 		const things = selection.getSelectedObjects();
 		const left = things.filter((/** @type {Component} */ thing) => editor.image.findParent(thing));
 		if (left.length < things.length) tool.setSelection(left);

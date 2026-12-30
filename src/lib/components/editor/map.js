@@ -1,5 +1,5 @@
 // The scene's map: a picture under everything, that lies fast until the host takes it up, with the number of squares across it.
-import { Erase, Mat33, uniteCommands } from 'js-draw';
+import { Erase, Mat33, Rect2, uniteCommands } from 'js-draw';
 import { writable } from 'svelte/store';
 import { bottomOf, mapOf, tokensOf } from './layers.js';
 import { SafeImageComponent } from './SafeImageComponent.js';
@@ -54,7 +54,7 @@ export function createMapControls(editor, { contents, read, centred }) {
 			if (!old?.map) return;
 			const { map, commands } = laid(old.image, { ...old.map, ...change });
 			const side = squareSide(map);
-			const tokens = !side || side === squareSide(old) ? [] : tokensOf(contents());
+			const tokens = !side || (side === squareSide(old) && !('part' in change)) ? [] : tokensOf(contents());
 			const fitted = tokens.map((token) => {
 				const box = token.getPictureBBox();
 				const count = old.map?.across ? squaresOf(old, box) : 1;
@@ -62,6 +62,15 @@ export function createMapControls(editor, { contents, read, centred }) {
 				return token.setZIndexAndTransformBy(Mat33.translation(toSquare(map, box.transformedBoundingBox(size))).rightMul(size), token.getZIndex());
 			});
 			editor.dispatch(uniteCommands([...commands, ...fitted], { description: 'Squares' }));
+		},
+		/** The part of the map the squares are in; the whole map again for none. @param {import('js-draw').Rect2 | null} box - on the board */
+		mark(box) {
+			const map = current();
+			if (!map) return;
+			const { width, height } = map.image.image;
+			const part = box?.transformedBoundingBox(map.image.transform.inverse()).intersection(new Rect2(0, 0, width, height));
+			// Null: the box is beside the map
+			if (part !== null) this.set({ part: part && [part.x, part.y, part.w, part.h].map((n) => n / width) });
 		},
 		/** Take the map up, to be moved and sized until something else is selected. */
 		take() {

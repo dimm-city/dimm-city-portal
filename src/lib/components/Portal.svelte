@@ -266,5 +266,9 @@
 			max-height: 100%;
 			overflow: clip;
 		}
+		/* What is left of the screen beside a panel is the board's: the options of the tool in hand come back when it closes */
+		.in-session:has(> .side.open) :global(.options.in-hand) {
+			display: none;
+		}
 	}
 </style>

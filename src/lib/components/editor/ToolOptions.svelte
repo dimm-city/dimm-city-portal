@@ -1,5 +1,6 @@
 <script>
 	// The options of the tool in hand, one row under the bar: each is one press. Nothing stands here for a tool that has none.
+	import { tick } from 'svelte';
 	import { changeFog, editor, player, playStopped } from '../PortalStore.js';
 	import { attach } from '../attach.js';
 	import { ask } from '../confirm.js';
@@ -58,6 +59,15 @@
 		if (typed === null || (typed >= 1 && typed <= MAX_ACROSS)) map.set({ across: typed });
 		else currentTarget.value = String($squares?.across ?? '');
 	}
+	/** A map with a border: the squares are where the host drags a box round them, or all over the map again. */
+	async function setBorder() {
+		if ($squares?.part) return map.mark(null);
+		if (!(await controls.markSquares())) return;
+		// The tool that is taken up after it has closed the row
+		await tick();
+		strip = 'map';
+	}
+	$effect(() => controls.previewSquares(strip === 'map' || $tool === 'box'));
 	/** Enter is done with a field: what was typed is taken as it is left. @param {KeyboardEvent & { currentTarget: HTMLInputElement }} event */
 	const leaveOnEnter = (event) => event.key === 'Enter' && event.currentTarget.blur();
 </script>
@@ -115,6 +125,7 @@
 				<input type="number" min="1" max={MAX_ACROSS} step="any" value={$squares.across ?? ''} onchange={setAcross} onkeydown={leaveOnEnter} />
 			</label>
 			<div class="group">
+				{@render words('Has a border', setBorder, !!$squares.part)}
 				{#if $squares.across}{@render words('Draw the squares', () => map.set({ lines: !$squares.lines }), $squares.lines)}{/if}
 				{@render words('Move or resize', () => (map.take(), (strip = '')))}
 				{@render words('Replace', addMap)}
@@ -125,8 +136,13 @@
 		{/if}
 		<span class="close"><BarButton name="Close" icon="x-lg" onclick={() => (strip = '')} /></span>
 	</div>
+{:else if $tool === 'box'}
+	<div class="options" role="group" aria-label="Map">
+		<p>Drag a box round the squares, and leave the border out.</p>
+		{@render words('Cancel', () => controls.choose('select'))}
+	</div>
 {:else if $tool === 'pen'}
-	<div class="options" role="group" aria-label="Pen">
+	<div class="options in-hand" role="group" aria-label="Pen">
 		<div class="group" role="group" aria-label="Shape">
 			{#each SHAPES as { id, name, icon } (id)}
 				<BarButton {name} {icon} pressed={$pen.shape === id} onclick={() => ($pen.shape = id)} />
@@ -136,14 +152,14 @@
 		{@render colours($pen.colour, (colour) => ($pen.colour = colour))}
 	</div>
 {:else if $tool === 'eraser'}
-	<div class="options" role="group" aria-label="Eraser">{@render sizes('Width', ERASER_WIDTHS, $eraser, (width) => ($eraser = width))}</div>
+	<div class="options in-hand" role="group" aria-label="Eraser">{@render sizes('Width', ERASER_WIDTHS, $eraser, (width) => ($eraser = width))}</div>
 {:else if $tool === 'text'}
-	<div class="options" role="group" aria-label="Text">
+	<div class="options in-hand" role="group" aria-label="Text">
 		{@render sizes('Size', TEXT_SIZES, $text.size, (size) => ($text.size = size))}
 		{@render colours($text.colour, (colour) => ($text.colour = colour))}
 	</div>
 {:else if $tool === 'fog'}
-	<div class="options" role="group" aria-label="Fog of war">
+	<div class="options in-hand" role="group" aria-label="Fog of war">
 		<div class="group" role="group" aria-label="Brush">
 			{@render words('Hide', () => ($fog.mode = 'paint'), $fog.mode === 'paint')}
 			{@render words('Reveal', () => ($fog.mode = 'erase'), $fog.mode === 'erase')}

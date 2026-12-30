@@ -31,6 +31,7 @@ import {
 	snapshotWanted,
 	tokenWanted,
 	sendSnapshot,
+	setBeforeOthers,
 	setRebuildHandler,
 	ownZ,
 	playStopped,
@@ -47,11 +48,12 @@ import { addFogOverlay } from './FogOverlay.js';
 import { allHidden } from './fogAt.js';
 import { FogTool } from './FogTool.js';
 import { PickTool } from './PickTool.js';
+import { BoxTool } from './BoxTool.js';
 import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
 import { createBoardControls } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
-import { followOthers, keepTokensOnTop, mapOf, tableSelections } from './layers.js';
+import { followOthers, giveWay, keepTokensOnTop, mapOf, tableSelections } from './layers.js';
 import { KeptStep } from './keptHistory.js';
 import { cancelQuestions } from '../confirm.js';
 import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
@@ -151,7 +153,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	labelLook.className = 'portal-token-label';
 	labelLook.hidden = true;
 	editorElement.appendChild(labelLook);
-	const stopLabels = drawTokenLabelsAs(labelLook, (box) => _editor.image.getComponentsIntersecting(box));
+	const stopLabels = drawTokenLabelsAs(labelLook, _editor);
 	if (viewport) _editor.dispatchNoAnnounce(Viewport.transformBy(viewport));
 
 	if (backgroundImageUrl) addBackdrop(backgroundImageUrl);
@@ -420,6 +422,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	// --- Snapshots. Every editor can be told it is behind one (the hub compacted while it was away) and is then
 	// rebuilt like after a refusal; only the host takes them.
 
+	listeners.push({ remove: setBeforeOthers((data) => giveWay(_editor, data)) });
 	listeners.push({
 		remove: setRebuildHandler((message) => {
 			if (destroyed) return;
@@ -529,7 +532,12 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 	const pointTool = new PointTool(_editor, { overlay: points, map });
 	pointTool.setEnabled(false);
 	_editor.toolController.addPrimaryTool(pointTool);
-	const controls = createBoardControls(_editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens, fitted });
+	const boxTool = isHost ? new BoxTool(_editor) : null;
+	if (boxTool) {
+		boxTool.setEnabled(false);
+		_editor.toolController.addPrimaryTool(boxTool);
+	}
+	const controls = createBoardControls(_editor, { settings, fogTool, pointTool, boxTool, grid, fogLayer, contents, hostTokens, fitted });
 	// What the host pastes: a picture is one of the table's own, as it is everywhere else
 	if (isHost) _editor.addAndCenterComponents = (components) => controls.put(components.map((comp) => (comp instanceof ImageComponent ? new SafeImageComponent(comp.image) : comp)));
 	// A player has no tool for it: their token moves where they drag it, and a drag anywhere else moves their view. No key

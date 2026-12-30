@@ -204,6 +204,16 @@ export const host = writable(null);
  */
 export const departures = writable([]);
 
+/** What the editor does before somebody else's command changes its canvas. @type {((data: Record<string, any>) => void) | null} */
+let beforeOthers = null;
+/** @param {(data: Record<string, any>) => void} handler @returns {() => void} Takes it back. */
+export function setBeforeOthers(handler) {
+	beforeOthers = handler;
+	return () => {
+		if (beforeOthers === handler) beforeOthers = null;
+	};
+}
+
 /**
  * True while the editor's canvas is up to date with the hub's log; false during a catch-up, and
  * while a snapshot is loading and the catch-up after it.
@@ -1598,6 +1608,7 @@ function onNewCommand(command) {
 	if (command.id <= lastCommandId) return;
 	lastCommandId = command.id;
 	if (command.clientId === clientId) return;
+	beforeOthers?.(command.data);
 	applyCommand(command);
 	othersChanges.update((n) => n + 1);
 }

@@ -76,6 +76,14 @@
     background-color: var(--dcg-surface-panel);
 }
 
+/* The box the host drags round a map's squares (BoxTool.js) */
+.portal-container .portal-box {
+    position: absolute;
+    outline: 2px solid var(--dc-accent);
+    background: color-mix(in srgb, var(--dc-accent) 15%, transparent);
+    pointer-events: none;
+}
+
 /* What people point at and measure (PointOverlay.js): in the accent, edged so that it is seen on any map */
 .portal-container .portal-points {
     position: absolute;

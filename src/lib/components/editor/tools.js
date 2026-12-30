@@ -81,7 +81,7 @@ const BESIDE = 24;
 const FILLED = 0.9;
 const LARGEST = 2;
 
-/** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'} ToolName */
+/** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'|'box'} ToolName */
 
 /**
  * The tool in hand and how each one is set. Made once for the time at the table: a board that is built again (another scene, a
@@ -101,11 +101,12 @@ export const createToolSettings = (isHost) => ({
 /**
  * @param {import('js-draw').Editor} editor
  * @param {{
- *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, pointTool: import('./PointTool.js').PointTool, fogLayer: { setHidden: (hidden: boolean) => void },
+ *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, pointTool: import('./PointTool.js').PointTool, boxTool: import('./BoxTool.js').BoxTool | null,
+ *   grid: ReturnType<typeof import('./GridOverlay.js').addGridOverlay>, fogLayer: { setHidden: (hidden: boolean) => void },
  *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null, fitted?: boolean
  * }} deps `contents`: what is on the board; `fitted`: the view it starts with is the one that shows all of it
  */
-export function createBoardControls(editor, { settings, fogTool, pointTool, fogLayer, contents, hostTokens, fitted = false }) {
+export function createBoardControls(editor, { settings, fogTool, pointTool, boxTool, grid, fogLayer, contents, hostTokens, fitted = false }) {
 	const controller = editor.toolController;
 	/** The first tool of a kind among those that take turns. @template T @param {new (...args: any[]) => T} kind */
 	const primary = (kind) => /** @type {T | undefined} */ (/** @type {unknown} */ (controller.getPrimaryTools().find((tool) => tool instanceof kind)));
@@ -116,7 +117,7 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 	text?.setFontFamily(getComputedStyle(document.querySelector('.portal-container') ?? document.body).fontFamily.split(',')[0].trim());
 	const select = primary(SelectionTool);
 	/** @type {Record<ToolName, import('js-draw').BaseTool | null | undefined>} */
-	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool, point: pointTool };
+	const tools = { select, pan: primary(PanZoomTool), pen, eraser, text, fog: fogTool, point: pointTool, box: boxTool };
 
 	/**
 	 * What is selected: how many things, their colour when it can be changed, the name of one token of the host's, whether it is one
@@ -297,6 +298,16 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, fogL
 		},
 		/** @param {string} name */
 		renameToken: (name) => hostTokens?.rename(/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (selected()[0]), name),
+		/** The map's squares are shown to the host while they are set. @param {boolean} on */
+		previewSquares: (on) => grid.preview(on),
+		/** The host drags a box round the squares of a map with a border. @returns {Promise<boolean>} whether they did */
+		async markSquares() {
+			const box = await boxTool?.ask();
+			if (!box) return false;
+			map.mark(box);
+			select?.setEnabled(true);
+			return true;
+		},
 		clearSelection: () => select?.clearSelection(),
 		deleteSelection() {
 			const all = selected();
