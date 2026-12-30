@@ -24,7 +24,7 @@
 <BoardNote label="Turn order" {actions} {busy} yours={mine(now) && !$playStopped} steady={actions.length > 0}>
 	{#if now}
 		<span class="turn">{#if mine(now)}<strong class="mine">Your turn</strong>{:else}<strong>{now.name}’s turn</strong>{/if}
-		<small>Round {$turns?.round}{#if next}. Next: {mine(next) ? 'you' : next.name}{/if}</small></span>
+		<small class={{ more: next }}>Round {$turns?.round}{#if next}. Next: {mine(next) ? 'you' : next.name}{/if}</small></span>
 	{:else}
 		{$isHost ? 'Set the turn order in Players.' : 'The host is setting the turn order.'}
 	{/if}
@@ -43,10 +43,13 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	/* Whose turn it is keeps the room it needs, and what comes next has the rest */
-	strong {
+	/* Whose turn it is keeps the room it needs, and what comes next has the rest, but some at the least */
+	small {
 		flex-shrink: 0;
-		max-inline-size: 65%;
+	}
+	.more {
+		flex-shrink: 1000;
+		min-inline-size: 7.5rem;
 	}
 	@container board (max-width: 37.5em) {
 		.turn {
@@ -55,7 +58,6 @@
 		strong,
 		small {
 			display: block;
-			max-inline-size: none;
 			line-height: 1.3;
 		}
 	}

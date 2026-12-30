@@ -581,11 +581,12 @@
 		:global(.free) .on-board[class] {
 			inset: 0 15rem auto 17rem;
 		}
-		/* A panel is wider than the buttons over it */
+		/* A panel is wider than the buttons over it: what is on the line under those keeps clear of it */
 		:global(.free) .row > :global(.options[class]) {
 			margin-inline: 0;
 		}
-		:global(.free) .row > .notices[class] {
+		:global(.free) .row > .notices[class],
+		:global(.free) .row:has(> .notices > :global(*)) > :global(.options[class]) {
 			margin-inline-end: max(var(--dc-space-sm), var(--panel) - 15rem + var(--dc-space-sm));
 		}
 	}

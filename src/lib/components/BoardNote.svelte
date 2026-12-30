@@ -62,7 +62,7 @@
 		overflow-wrap: anywhere;
 	}
 	.steady {
-		inline-size: 30rem;
+		inline-size: 36rem;
 		max-inline-size: 100%;
 		justify-content: space-between;
 	}
