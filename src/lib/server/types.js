@@ -104,6 +104,7 @@
  * @property {Map<string, SittingRecord>} records - the record of each sitting still kept: an acknowledged one keeps its header alone, a closed one's is gone
  * @property {{ name: string, version: string }|null} ruleset - the rule set pinned for the sitting (fixed at Start)
  * @property {string|null} ruleSetName - the rule set the table has chosen (a setting): the next Start pins its newest installed version
+ * @property {import('./turns.js').Turns|null} turns - the turn order the host keeps (`turns.js`); null for none
  * @property {Map<string, { type: string, size: number, sha256: string, by?: string }>} files - the files at the table; the bytes are in storage
  * @property {Record<string, any>|null} closed - the receipt, when the table was closed from outside: it accepts nothing more
  * @property {boolean} api - opened through the API: it stays when a sitting ends and is the site's to delete

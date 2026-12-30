@@ -86,6 +86,7 @@ export function restoreSession(sessionId, { meta, snapshot: snap = null, command
 		records: new Map(meta.records),
 		ruleset: meta.ruleset,
 		ruleSetName: meta.ruleSetName,
+		turns: meta.turns ?? null,
 		files: new Map(meta.files),
 		closed: meta.closed,
 		commands: [],

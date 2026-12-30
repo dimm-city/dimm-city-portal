@@ -14,6 +14,8 @@
 	import ChatPanel from './ChatPanel.svelte';
 	import DiceTray from './DiceTray.svelte';
 	import SidePanel from './SidePanel.svelte';
+	import TurnNote from './TurnNote.svelte';
+	import TurnOrder from './TurnOrder.svelte';
 
 	import {
 		connectionStatus,
@@ -31,7 +33,8 @@
 		resumeSession,
 		sessionId,
 		playStopped,
-		sittingEnded
+		sittingEnded,
+		turns
 	} from './PortalStore.js';
 	import { click } from './attach.js';
 	import { roller } from './DiceStore.js';
@@ -146,6 +149,7 @@
 				{/if}
 				<!-- The host prepares a scene that is not on the table -->
 				{#if $preparing}<PreparedScene />{/if}
+				{#if $turns && !$sittingEnded}<TurnNote />{/if}
 				<!-- A player whose whole board the host has covered is told why it is blank -->
 				{#if !$isHost && hidden}<Notice role="status">The host has hidden the map.</Notice>{/if}
 			{/snippet}
@@ -163,7 +167,10 @@
 				<SidePanel name="characters" title="Characters"><ParticipationsPanel /></SidePanel>
 			</fieldset>
 			<ChatPanel />
-			<SidePanel name="players" title="Players"><PlayersPanel /></SidePanel>
+			<SidePanel name="players" title="Players">
+				<PlayersPanel />
+				<TurnOrder />
+			</SidePanel>
 		</div>
 	{/if}
 	<!-- One dice box for the portal's life; away from a table its layer is hidden and cleared -->

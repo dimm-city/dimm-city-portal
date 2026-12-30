@@ -120,6 +120,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 			records: new Map(),
 			ruleset: null,
 			ruleSetName: settings.ruleSetName ?? null,
+			turns: null,
 			files: new Map(),
 			closed: null,
 			commands: [],

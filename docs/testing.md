@@ -26,8 +26,8 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 
 | Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
 | --- | --- | --- | --- |
-| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 81 tests, 9 s | 40 tests, 50 s |
-| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 109 tests, 12 s | 104 tests, 3 min |
+| `session` | seats, joining and leaving, the roster, the turn order, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 86 tests, 9 s | 41 tests, 55 s |
+| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 109 tests, 12 s | 106 tests, 3 min |
 | `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 68 tests, 63 s | 17 tests, 45 s |
 | `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 28 tests, 4 s | 30 tests, 35 s |
 | `dice` | rolls, dice rules of a rule set, how each person's dice look | 57 tests, 7 s | 23 tests, 75 s |

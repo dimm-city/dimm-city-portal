@@ -36,6 +36,7 @@ import { createCommandHandlers } from './socketCommands.js';
 import { createBoardHandlers } from './socketBoard.js';
 import { createSnapshotHandlers } from './socketSnapshots.js';
 import { createSceneHandlers } from './socketScenes.js';
+import { createTurnHandlers } from './turns.js';
 import { createIdentity } from './identity.js';
 import { createDispatch } from './dispatch.js';
 import { createFeedHandlers } from './socketFeed.js';
@@ -253,6 +254,7 @@ export function createPortalServer(io, options = {}) {
 	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands, compactAfterCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
+	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {
 		const connection = openConnection(socket, { addressOf, seatCaller });
@@ -263,6 +265,7 @@ export function createPortalServer(io, options = {}) {
 		registerBoard(connection);
 		registerSnapshots(connection);
 		registerScenes(connection);
+		registerTurns(connection);
 		registerFeed(connection);
 
 		watchDisconnect(socket);

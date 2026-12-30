@@ -64,10 +64,10 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 		if (last && storage) records.set(session.sittingId, kept(last));
 		records.set(sitting, newRecord(generation));
 		return {
-			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, files, ruleset, records },
+			change: { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, turns: null, files, ruleset, records },
 			answer: { ok: true, op: p.op, room: session.sessionId, sitting, generation, state: 'active', paused: false, at: isoNow(), ...(ruleset ? { ruleset } : {}) },
 			apply() {
-				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, files, ruleset });
+				Object.assign(session, { sittingId: sitting, sittingEnded: false, generationId: generation, paused: false, targets, gifts: null, turns: null, files, ruleset });
 				// The new table is stored by now: the bytes go last, and a failure here leaves harmless orphans (no metadata names them).
 				for (const f of retired) fileBytes?.drop(session.sessionId, f).catch((e) => console.error('Portal could not remove a file', e));
 				for (const s of socketsInRoom(session.sessionId)) {

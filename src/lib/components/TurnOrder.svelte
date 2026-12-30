@@ -1,0 +1,193 @@
+<script>
+	// The turn order in the Players panel. The host starts one with who is at the table, writes what each rolled, adds whoever else
+	// takes turns, and ends it; everybody reads it, the highest roll first.
+	import { tick } from 'svelte';
+	import { Button, Field } from '@dimm-city/ui';
+	import { Menu } from '@dimm-city/ui/game';
+	import { randomId } from '../id.js';
+	import { isHost, players, playStopped, ruleSet, setTurns, targets, turns } from './PortalStore.js';
+	import { click } from './attach.js';
+	import { NAME_MAX, nameHint } from './names.js';
+	import { nameOf } from './participationView.js';
+	import { toast } from './toast.js';
+	import { withoutTurn, withTurn } from './turns.js';
+
+	/** @typedef {import('./turns.js').Turn} Turn */
+
+	const uid = $props.id();
+	/** @type {HTMLElement | undefined} */
+	let root = $state();
+	/** Whose roll is no whole number, by the id of their turn. */
+	let wrong = $state('');
+	let name = $state('');
+	let nameError = $state('');
+
+	/** @param {import('./turns.js').Turns | null} next */
+	async function set(next) {
+		const { ok, error } = await setTurns(next);
+		if (!ok) toast.push(error ?? '', { classes: ['warning'] });
+		return ok;
+	}
+	/** @param {string} what */
+	const focus = (what) => tick().then(() => /** @type {HTMLElement | null | undefined} */ (root?.querySelector(what))?.focus());
+
+	/** Everybody at the table: a player's characters by name, or the player who has none. */
+	async function start() {
+		const view = $ruleSet?.views?.participation;
+		const order = $players.flatMap((p) => {
+			const names = $targets.filter((t) => t.seat === p.id && t.state === 'present').map((t) => nameOf(view, t.basics));
+			return (names.filter(Boolean).length ? names.filter(Boolean) : [p.name]).map((name) => ({ id: randomId(), name, roll: null, seat: p.id }));
+		});
+		if (await set({ round: 0, now: '', order })) goOn();
+	}
+	async function end() {
+		if (await set(null)) focus('[data-start]');
+	}
+
+	/** To who has no roll yet, else to adding another. */
+	const goOn = () => {
+		const waiting = $turns?.order.find((t) => t.roll === null);
+		focus(waiting ? `[data-turn="${CSS.escape(waiting.id)}"] input` : 'form input');
+	};
+	/** Take a roll as it was typed. @param {Turn} turn @param {HTMLInputElement} input @param {boolean} [entered] - with Enter: the keyboard goes on */
+	async function writeRoll(turn, input, entered = false) {
+		const said = input.value.trim();
+		wrong = /^([-+]?\d{1,4})?$/.test(said) ? '' : turn.id;
+		if (wrong || !$turns) return;
+		const roll = said === '' ? null : Number(said);
+		if (roll !== turn.roll && !(await set(withTurn($turns, { ...turn, roll })))) return void (input.value = String(turn.roll ?? ''));
+		if (entered) goOn();
+	}
+
+	/** @param {SubmitEvent} event */
+	async function add(event) {
+		event.preventDefault();
+		nameError = name.trim() ? '' : 'Enter a name.';
+		if (nameError) return focus('form input');
+		const id = randomId();
+		if (!$turns || !(await set(withTurn($turns, { id, name: name.trim(), roll: null })))) return;
+		name = '';
+		focus(`[data-turn="${id}"] input`);
+	}
+
+	/** @param {Turn} turn */
+	const actions = (turn) => [
+		...($turns?.round && $turns.now !== turn.id ? [{ label: 'Make it their turn', onselect: () => set({ .../** @type {any} */ ($turns), now: turn.id }) }] : []),
+		{
+			label: 'Take out of the order',
+			onselect: async () => {
+				if ($turns && (await set(withoutTurn($turns, turn.id)))) focus('form input');
+			}
+		}
+	];
+</script>
+
+{#if $turns || $isHost}
+	<section bind:this={root}>
+		<h3 id="turns-heading">Turn order</h3>
+		{#if !$turns}
+			<div><Button variant="outline" disabled={$playStopped} data-start="" {...click(start)}>Start a turn order</Button></div>
+		{:else}
+			{#if $turns.order.length}
+				<ol aria-labelledby="turns-heading">
+					{#each $turns.order as turn (turn.id)}
+						{@const now = turn.id === $turns.now}
+						<li class:now aria-current={now ? 'step' : undefined} data-turn={turn.id}>
+							{#if $isHost}
+								<label for="{uid}-{turn.id}">{turn.name}</label>
+								<!-- Enter or leaving the field writes the roll, and the order follows it -->
+								<input
+									id="{uid}-{turn.id}"
+									type="text"
+									inputmode="numeric"
+									autocomplete="off"
+									placeholder="Roll"
+									aria-label="What {turn.name} rolled"
+									aria-invalid={wrong === turn.id || undefined}
+									aria-describedby={wrong === turn.id ? `${uid}-wrong` : undefined}
+									disabled={$playStopped}
+									value={turn.roll ?? ''}
+									onchange={(event) => writeRoll(turn, event.currentTarget)}
+									onkeydown={(event) => {
+										if (event.key !== 'Enter') return;
+										event.preventDefault();
+										writeRoll(turn, event.currentTarget, true);
+									}}
+								/>
+								{#if !$playStopped}<Menu label={turn.name} items={actions(turn)} />{/if}
+								{#if wrong === turn.id}<small id="{uid}-wrong" role="alert">Enter a whole number, up to 9999.</small>{/if}
+							{:else}
+								<span>{turn.name}</span><span>{turn.roll ?? ''}</span>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			{/if}
+			{#if $isHost && !$playStopped}
+				<form novalidate onsubmit={add}>
+					<Field label="Add to the order" hint={nameHint(name)} maxlength={NAME_MAX} autocomplete="off" bind:value={name} error={nameError} oninput={() => (nameError = '')}>
+						{#snippet beside()}<Button type="submit" variant="outline">Add</Button>{/snippet}
+					</Field>
+				</form>
+				<div><Button variant="outline" {...click(end)}>End the turn order</Button></div>
+			{/if}
+		{/if}
+	</section>
+{/if}
+
+<style>
+	section {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-md);
+		margin-block-start: var(--dc-space-lg);
+	}
+	ol {
+		list-style: none;
+		padding: 0;
+	}
+	li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) repeat(2, auto);
+		align-items: center;
+		column-gap: var(--dc-space-md);
+		position: relative;
+		min-height: 3rem;
+		padding-block: 0.25rem;
+		overflow-wrap: anywhere;
+	}
+	li + li {
+		border-block-start: var(--dc-hairline-width) solid var(--dcg-line);
+	}
+	li > span:last-child {
+		grid-column: 2 / -1;
+	}
+	/* Whose turn it is: a bar at the panel's edge */
+	li.now {
+		font-weight: bold;
+	}
+	li.now::before {
+		content: '';
+		position: absolute;
+		inset-block: var(--dc-space-xs);
+		inset-inline-start: calc(-1 * var(--dc-space-md));
+		border-inline-start: 0.25rem solid var(--dc-accent);
+	}
+	input {
+		inline-size: 4rem;
+		block-size: var(--dc-button-height);
+		padding-inline: var(--dc-space-sm);
+		border: var(--dc-hairline-width) solid var(--dc-border-strong);
+		background: var(--dc-surface-page);
+		color: var(--dc-text-strong);
+		text-align: end;
+	}
+	input[aria-invalid] {
+		border-color: var(--dc-danger);
+	}
+	small {
+		grid-column: 1 / -1;
+		padding-block-end: var(--dc-space-xs);
+		color: var(--dc-danger);
+	}
+</style>

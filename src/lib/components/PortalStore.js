@@ -128,6 +128,9 @@ export const targets = writable([]);
  */
 export const gifts = writable([]);
 
+/** The turn order the host keeps; null for none. @type {import('svelte/store').Writable<import('./turns.js').Turns | null>} */
+export const turns = writable(null);
+
 /**
  * The table's rule set as the hub sends it (null: the table has none): its name and version, the `views` the panels draw
  * and `who` may take each action.
@@ -423,6 +426,9 @@ export function connectPortal(config = {}) {
 		targets.update((all) => all.map((t) => (t.id !== data?.id || !t.shown ? t : { id: t.id, basics: t.basics }))));
 	s.on('targetNotice', onTargetNotice);
 	s.on('giftsChanged', (/** @type {{ gifts?: any[] }} */ data) => gifts.set(Array.isArray(data?.gifts) ? [...data.gifts] : []));
+	s.on('turnsChanged', (/** @type {{ sessionId?: string, turns?: any }} */ data) => {
+		if (data?.sessionId === get(sessionId)) turns.set(data.turns ?? null);
+	});
 	s.on('newCommand', onNewCommand);
 	s.on('sessionCreated', onSessionStarted);
 	s.on('sessionJoined', onSessionStarted);
@@ -628,6 +634,7 @@ function onSittingStarted(data) {
 	items.set(Array.isArray(data.items) ? [...data.items] : []);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
+	turns.set(data.turns ?? null);
 	ruleSet.set(data.ruleset ?? null);
 	diceOptions.set(diceOptionsFor(data.ruleset));
 }
@@ -671,6 +678,7 @@ function resetSession() {
 	items.set([]);
 	targets.set([]);
 	gifts.set([]);
+	turns.set(null);
 	ruleSet.set(null);
 	diceOptions.set(diceOptionsFor(null));
 	panel.set('');
@@ -784,6 +792,7 @@ function onSessionStarted(data) {
 	items.set(shown);
 	targets.set(Array.isArray(data.targets) ? [...data.targets] : []);
 	gifts.set(Array.isArray(data.gifts) ? [...data.gifts] : []);
+	turns.set(data.turns ?? null);
 	tableLocked.set(data.locked === true);
 	removedPeople.set(Array.isArray(data.removed) ? [...data.removed] : []);
 	ruleSet.set(data.ruleset ?? null);
@@ -967,6 +976,9 @@ export async function copySeatLink(id, name) {
 /** The host lets a person they removed back in: they may join again. @param {string} seat - the seat they held */
 export const letBackIn = (seat) => changeItem('seatReadmit', { seat });
 
+/** The host keeps the turn order: as it is from now on, or null when it is over. Never rejects. @param {import('./turns.js').Turns | null} next */
+export const setTurns = (next) => changeItem('turnsSet', { turns: next });
+
 /** The host locks or unlocks the table. @param {boolean} locked */
 export async function lockTable(locked) {
 	const done = await changeItem('tableLock', { locked });
@@ -1013,7 +1025,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'} event
+ * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'|'turnsSet'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string, field?: string, rev?: number, values?: Record<string, number> }>}
  */

@@ -58,7 +58,7 @@ export function createWriters({ storage }) {
 	 * What is stored apart from the canvas: all of it with no `change`; with one, the small fields and only the parts
 	 * (`META_PARTS`) the change names.
 	 * @param {SessionRecord} session
-	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, locked?: boolean, removed?: SessionRecord['removed'], generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], scenes?: SessionRecord['scenes'], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
+	 * @param {{ sittingId?: string, sittingEnded?: boolean, name?: string, invites?: boolean, autoEndDays?: number|null, autoDeleteDays?: number|null, privateForGuests?: boolean, targets?: Map<string, Target>, gifts?: SessionRecord['gifts'], epochs?: Map<string, number>, locked?: boolean, removed?: SessionRecord['removed'], generationId?: string, paused?: boolean, players?: PlayerRecord[], diceRolls?: DiceRoll[], chat?: ChatMessage[], chatId?: number, fog?: { op: Record<string, any> }[], scenes?: SessionRecord['scenes'], items?: Map<string, Item>, itemsGone?: Set<string>, itemOps?: SessionRecord['itemOps'], seq?: number, records?: SessionRecord['records'], ruleset?: SessionRecord['ruleset'], ruleSetName?: string|null, turns?: SessionRecord['turns'], files?: SessionRecord['files'], closed?: SessionRecord['closed'] }} [change] - a change not made yet: what is written is the session as it will be
 	 */
 	function metaOf(session, change) {
 		const whole = change === undefined;
@@ -107,6 +107,7 @@ export function createWriters({ storage }) {
 			records: [...(change.records ?? session.records)].map(([sitting, rec]) => [sitting, kept(rec)]),
 			ruleset: change.ruleset === undefined ? session.ruleset : change.ruleset,
 			ruleSetName: change.ruleSetName === undefined ? session.ruleSetName : change.ruleSetName,
+			turns: change.turns === undefined ? session.turns : change.turns,
 			files: [...(change.files ?? session.files)],
 			closed: change.closed ?? session.closed,
 			fog: (change.fog ?? session.fog).map((entry) => entry.op),

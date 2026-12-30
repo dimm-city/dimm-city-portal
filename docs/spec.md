@@ -259,7 +259,7 @@ PublicPlayer = { id, name, connected, tokenComponentId, guest? }
                                                   // tokenComponentId = the player's token element, null when none (always null for the host);
                                                   // guest = the seat has no user (not signed in, no site's user), in the host's roster only
                                                   // (join payload and playersUpdated): the host's Remove question needs it; nobody else is told
-SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], sceneId, scenes?, fog: FogOp[] }
+SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], turns: Turns|null, sceneId, scenes?, fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
                                                   // sceneId = the scene on the table; scenes = [{ id, name }], all of them (host only, 4.8.1);
@@ -282,6 +282,7 @@ Command      = { id, playerId, clientId, seq, data }   // id: per-session intege
                                                        // seq: the sender's own number, see 4.3
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ChatMessage  = { id, playerId, playerName, text, at, to?, note? }   // see 4.9
+Turns        = { round, now, order: { id, name, roll: number|null, seat? }[] }                  // see 4.9.1
 FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
 ```
 
@@ -318,6 +319,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `seatDelete` | `{ op, sitting, generation, seat }`, ack | Host only: Remove, see 4.4. |
 | `seatReadmit` | `{ op, seat }`, ack | Host only, a browser's table only: Let back in, the person who held `seat` when the host removed them. ack `{ ok: true, seat }`; nobody removed by that seat: `{ ok: false, error }`; an API table: `{ ok: false, error: 'This table’s seats are given by the site that runs it.' }`. Counted as the host's other commands (`hostCommands`). |
 | `tableLock` | `{ op, locked }`, ack | Host only, a browser's table only: lock (`true`) or unlock (`false`) the table. ack `{ ok: true, locked }`; an API table as `seatReadmit`. Counted as the host's other commands. |
+| `turnsSet` | `{ turns }`, ack | Host only: the turn order as it is from now on, or `null` when it is over (4.9.1). ack `{ ok: true }` or `{ ok: false, error }`. Counted as the host's other commands. |
 | `seatInvite` | `{ op, seat }`, ack | Host only, `seats.invite` (4.11): a new link that takes its holder to that seat, for a player who lost theirs; the old one stops working. |
 | `targetPut`, `targetDelete` | `{ op, sitting, generation, target, ... }`, ack | A table opened in the browser only: `targets.put` and `targets.delete` (4.11) for the seat a participation is played from, and for the host any. At an API table: 403, `The characters at this table come from the site that runs it.` |
 | `sceneAdd`, `sceneOpen`, `sceneShow`, `sceneRename`, `sceneDelete` | `{ name }`; `{ id }`; `{ id }`; `{ id, name }`; `{ id }`; each with an ack | Host only, see 4.8.1. ack `{ ok: true }` (`sceneId` too for the first three) or `{ ok: false, error }`. All but `sceneOpen`, which changes nothing, are refused while the sitting is paused or has ended. Counted as the host's other commands. |
@@ -436,7 +438,7 @@ There is no other trigger.
 
 `sessionCreated`, `sessionJoined`, `rejoinFailed({ sessionId, gone? })` (`gone: true` when there is no such session, and only then),
 `playersUpdated({ sessionId, host, players, locked })` (`locked`: the host has locked the table, see 4.4's Remove), `removedUpdated({ sessionId, removed })` (host only), `sessionEnded({ sessionId })`,
-`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `chatDeleted({ id })` (4.9), `pointed({ playerId, playerName, from, to })` (4.3), `tableChanged({ sessionId, name, ruleset })` (its host or operator changed the table's name or rule set), `itemChanged(item)`, `itemRemoved({ id })` (4.10), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
+`newCommand(Command)`, `diceRollResult(DiceRoll)`, `chatMessage(ChatMessage)`, `chatDeleted({ id })` (4.9), `pointed({ playerId, playerName, from, to })` (4.3), `tableChanged({ sessionId, name, ruleset })` (its host or operator changed the table's name or rule set), `itemChanged(item)`, `itemRemoved({ id })` (4.10), `turnsChanged({ sessionId, turns })` (4.9.1), `fogChanged(change)` (4.8), `snapshotWanted({ sessionId })` (host only, see 4.3), `error({ message, action?, retryAfterMs? })` (the last two only when a rate limit refused an event, see 4).
 
 A player's Show (`targetShow { target }`) marks the sheet shown to the table until its owner hides it (`targetHide { target }`):
 the hub keeps when that was in memory with the table, never stored, and sends it to the owner alone as `shownToTable` (a time in
@@ -797,6 +799,16 @@ everyone (`sceneId`); a new table has the one, "Scene 1". The other names are th
   and takes no part in sequence numbers. It goes when the session does. Rate: one bucket per seat (`limits.chat`, 4):
   a burst of 10, then one every 2 seconds. Counted before the text is checked; over it `error({ message, action: 'sendChat', retryAfterMs })` and nothing is stored.
 
+### 4.9.1 Turn order
+
+The host keeps one at any table: who takes turns, what each rolled for it, and whose turn it is. Their page sends it whole
+(`turnsSet({ turns })`), and `turnsChanged({ sessionId, turns })` goes to everybody at the table once it is stored; a seat that joins or comes
+back reads it in `JoinPayload.turns`. `order` holds at most 100 names, each with an id of its own, a `roll` (a whole number from -9999 to 9999,
+or `null` for none yet) and, for a player or their character, their `seat`. `round` is 0, with `now` the empty string, until the first turn; from
+then on `now` is the id of whose turn it is. Anything else is refused, as is a change while the session is paused or over. The hub keeps the order
+it is sent: sorting, going round and counting the rounds are the page's (`turns.js`). It is stored with the table, is in no record and no export,
+and is gone when another session starts.
+
 ### 4.10 Items and who sees what
 
 An item is `{ id, type, audience, audiences?, version, data }`: something the host puts on the table (a handout, in the built-in view). `audience` is
@@ -1009,12 +1021,12 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
 - `/admin` (operator): the tables (name, id, state, owner site), open a table (`GET /rooms/{id}` first: an id in use is refused at its field, as that `PUT` would change the table that has it; then `PUT /rooms/{id}`), import one (`PUT /rooms/{id}/export` of a
   chosen file), the sites (`POST|GET /sites`, `DELETE /sites/{site}`; a key is shown once, in the sites' card, with a button that copies it). `/admin/tables/<table>` and `/tables/<table>`
   (the host's, `#<seat>:<secret>` in the address, taken out of it at once) share `TableManager`: Start (not on a table a site runs: it says the site starts the next sitting), Pause, Resume (not on a table a site runs: it says the site resumes the sitting) and End
-  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
+  (`sittings.*`; none on a table opened in the browser, which has Delete table); the log (`GET …/events`, the newest first, read again every ten seconds; "Show more" goes back in it, and "Save the log" writes all of it to a text file, the oldest first); seats (`PUT`, rename, `DELETE`, a new link by `POST …/invite`,
   which also works before the first Start and between sittings, naming no sitting, so the operator hands a host its link before play,
   and not while paused: the play link is
   `/?mode=join&session=<table>#seat=<seat>&secret=<secret>`, which the Portal page keeps as the seat's credentials and takes out of the address;
-  the host seat's also gives the host link; both are shown once, at their seat, each with a button that copies it); and, for the operator only, the settings, the session's record (its state in words, `Download the
-  session` and `Mark as read`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
+  the host seat's also gives the host link; both are shown once, at their seat, each with a button that copies it); and, for the operator only, the settings, the session's record (its state in words, `Export the
+  table` and `Mark as read`), Close and Delete. What a caller may not do is refused by the API (a host's page does not draw those buttons, and a
   host's cookie gets 403 for them). Close, Delete, Remove a seat, End, Revoke and Turn off (a sign-in provider) open a dialog that names what is acted on and
   has a confirming button with the same name ("Delete Friday Game"); Escape and Cancel change nothing.
 - `/settings`: every setting of the Portal itself (a table's are on its own page, a person's name on `/account`), for its operator: "Playing online", on a
@@ -1602,13 +1614,17 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   scene file and Save this scene to a file.
 - **An empty scene** says so to the host in the middle of the board, with the ways to start: Add a map, Open a scene file and, while nobody has joined, Invite players. With something to draw with in hand the board is clear. A player
   is told that the host has put nothing on it yet.
+- **Undo** (`keptHistory.js`). The host's last 50 steps on a scene can be undone after they opened another scene and came back, or reloaded the page: they are written to the
+  browser's session storage when the board is left and handed to the next editor of that scene, which reads each one as it is undone. A canvas that had to be rebuilt (5.3) starts with none.
+- **Turn order** (`TurnOrder.svelte`, `TurnNote.svelte`; 4.9.1). The host starts one in the Players panel, with every player's characters, or the player who has none, in it; writes what each rolled, which puts the highest
+  first; adds anyone else by name; and can take one out or make it their turn. The board says to everybody which round it is, whose turn and who is next ("your turn" to the player whose it is), and has the host's First turn and Next turn.
 - **The Table menu** (`TableMenu.svelte`). The host's has Manage table, Pause session, Leave table and, at a table opened in the browser, Delete table (asks, then `endSession()`), at an API table End session (asks); a
   player's has Leave table. Leaving asks nothing: the seat is kept. Manage table is
   there where the page's site serves the Portal's host page (`hostPage` in the config, a function from a table's
   id to its address; the standalone app passes `/tables/<table>`'s): it opens that address in the same tab
   with `#<seat>:<secret>` (`hostPageLink`), so the host's own seat signs that page in, and "Go to the table" there leads back.
 - **Panels** (`SidePanel.svelte`, `PanelTabs.svelte`). Handouts (with the Gifts under them; a player's only while something is shown to them), Characters (where the rule set has a view of
-  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
+  them and the table was opened in the browser or has any), Chat and Players (the seats, Invite players, the lock and the turn order; for the host each seat's menu). One is open at a time, in a column at the right of the board, which makes room
   for it; its button closes it again, as do Escape and its close button, and the keyboard goes back to that button. On a phone the dice and a panel are not open together either. A panel that is not open keeps what was typed in it. A handout the host shows a player opens Handouts when no
   other panel is open; else it is counted on the button and its toast has Open. It is marked New until the player leaves the panel.
 - **Questions.** The yes-or-no questions (clear the fog, delete the table, a scene, a handout or a message, remove a player or an entry of a sheet) are asked

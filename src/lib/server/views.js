@@ -136,6 +136,7 @@ export function sessionState(session, seat, person = null, pinned = undefined) {
 		// The sitting's prepared gifts are the host's alone.
 		...(seat.host ? { gifts: giftsView(session), removed: removedView(session) } : {}),
 		ruleset: ruleSetFor(pinned, !!session.api),
+		turns: session.turns,
 		sceneId: session.sceneId,
 		// The names of the scenes to come are the host's alone.
 		...(seat.host ? { scenes: scenesView(session) } : {}),

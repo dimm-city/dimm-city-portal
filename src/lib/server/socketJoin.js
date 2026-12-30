@@ -128,6 +128,7 @@ export function createJoinHandlers({ tables, ended, users, policy, rules, ruleSe
 				records: new Map(),
 				ruleset,
 				ruleSetName: null,
+				turns: null,
 				files: new Map(),
 				closed: null,
 				commands: [],
