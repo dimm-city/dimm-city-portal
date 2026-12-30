@@ -3,7 +3,7 @@
 	// the Portal does not, and what a caller may not do the Portal refuses (a host's page does not offer the operator's commands).
 	import { onMount, tick } from 'svelte';
 	import { Button, Field, Switch } from '@dimm-city/ui';
-	import { Dialog, List, ListRow, Menu, Notice, Panel } from '@dimm-city/ui/game';
+	import { Dialog, List, ListRow, Menu, Notice, Panel, ToastRegion } from '@dimm-city/ui/game';
 	import { click } from '../../lib/components/attach.js';
 	import Ask from './Ask.svelte';
 	import CopyField from './CopyField.svelte';
@@ -14,6 +14,7 @@
 	import { day, endMessage, keptWords, stateWords, time, when } from './words.js';
 	import { NAME_MAX, nameHint } from '../../lib/components/names.js';
 	import { rollParts, rollText } from '../../lib/components/rolls.js';
+	import { tellNews, toasts } from '../../lib/components/toast.js';
 
 	/** `name` and `kept`: the table's name, and whether it was opened over the API, once it is read, for the page round it. @type {{ room: string, role: 'operator'|'host', name?: string, kept?: boolean, onleft?: () => void, onexpired?: () => void }} */
 	let { room, role, name = $bindable(''), kept = $bindable(false), onleft, onexpired } = $props();
@@ -23,7 +24,6 @@
 	let view = $state(null);
 	let missing = $state(false);
 	let error = $state('');
-	let notice = $state('');
 	/** @type {Ask} */
 	let ask;
 
@@ -130,12 +130,11 @@
 		if (busy) return;
 		busy = what;
 		error = '';
-		notice = '';
 		const answer = await send();
 		if (answer.ok) await then();
 		busy = '';
-		if (answer.ok) notice = done;
-		else error = answer.error;
+		tellNews(answer.ok ? done : '');
+		if (!answer.ok) error = answer.error;
 		if (answer.status === 401) onexpired?.();
 		return answer;
 	}
@@ -196,7 +195,7 @@
 		if (!answer?.ok) return;
 		seatName = '';
 		// A new seat is sent its link: it is shown at once
-		await makeLink(seat, `Copy ${seat.name}’s link now. You can’t see it again.`);
+		await makeLink(seat, `Send this to ${seat.name} now. You can’t see it again.`);
 	}
 
 	/** @param {{ id: string, name: string }} seat */
@@ -226,9 +225,14 @@
 
 	/** @param {{ id: string, name: string }} seat */
 	async function dropSeat(seat) {
+		// A site says who returns to its tables. A browser's table may be locked, and its host's Remove keeps that person's account out
+		const rejoin = view.kept ? '' : operator ? ', unless the table is locked' : ' as a guest, unless the table is locked';
+		const back = view.managed
+			? ' The site that runs this table decides whether they can come back.'
+			: view.settings.invites ? ` They can rejoin with the invite link${rejoin}.` : '';
 		const yes = await ask.confirm({
 			title: `Remove ${seat.name}?`,
-			message: `${seat.name} leaves now and loses their items and characters.${view.settings.invites ? ' They can rejoin with the table’s invite link.' : ''}`,
+			message: `${seat.name} leaves now and loses their items and characters.${back}`,
 			yes: 'Remove'
 		});
 		if (!yes) return;
@@ -239,11 +243,13 @@
 	async function invite(seat) {
 		const yes = await ask.confirm({
 			title: `New ${seat.host ? 'links' : 'link'} for ${seat.name}?`,
-			message: `${seat.name}’s old ${seat.host ? 'links stop' : 'link stops'} working at once.`,
+			message: seat.host
+				? `${seat.name}’s old links stop working, and the browser they play in now can’t return to the table.`
+				: `It takes ${seat.name} back to their seat on any device. Their old link and their current browser can no longer open it.`,
 			yes: seat.host ? 'Make new links' : 'Make a new link',
 			undoable: true
 		});
-		if (yes) await makeLink(seat, `Copy ${seat.name}’s new link${seat.host ? 's' : ''} now. The old one${seat.host ? 's' : ''} no longer work${seat.host ? '' : 's'}.`);
+		if (yes) await makeLink(seat, `Send ${seat.host ? 'these' : 'this'} to ${seat.name} now. You can’t see ${seat.host ? 'them' : 'it'} again.`);
 	}
 
 	/** @param {{ id: string, name: string, host: boolean }} seat @param {string} said */
@@ -305,9 +311,6 @@
 	// On the host's own computer, before their friends can reach it, no link leads here
 	const unreached = $derived(!!$sharing?.state && $sharing.state !== 'on');
 
-	/** Who a player is at the table, and whether they are there. @param {{ name: string, host: boolean, connected: boolean }} seat */
-	const place = ({ name, host, connected }) => (host && connected ? 'Host, at the table' : connected ? 'At the table' : host && name !== 'Host' ? 'Host' : '');
-
 	/** What can be done with a seat now. @param {{ id: string, name: string, host: boolean }} seat */
 	const actions = (seat) => [
 		...(canLink && (operator || !seat.host) ? [{ label: seat.host ? 'New links' : 'New link', onselect: () => invite(seat) }] : []),
@@ -317,6 +320,8 @@
 </script>
 
 <Ask bind:this={ask} />
+<!-- What was done is said as it is at the table, over the page: nothing on it moves -->
+<ToastRegion {toasts} placement="top" max={2} />
 
 {#if missing}
 	<Notice tone="danger" role="alert">There is no such table here.</Notice>
@@ -329,7 +334,7 @@
 				<Button variant="outline" tone="danger" busy={busy === 'ended'} {...click(end)}>End session</Button>
 			{/if}
 			{#if sitting === 'active'}
-				<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause</Button>
+				<Button variant="outline" busy={busy === 'paused'} {...click(() => change('paused', 'The session is paused.'))}>Pause session</Button>
 			{/if}
 			<!-- The host's way back to the table, as Your tables opens it -->
 			{#if !operator && sitting !== 'closed'}<Button variant={sitting === 'active' || view.managed ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open table</Button>{/if}
@@ -341,7 +346,6 @@
 		{/snippet}
 	</PageTitle>
 	{#if error}<div class="told"><Notice tone="danger" role="alert">{error}</Notice></div>{/if}
-	{#if notice}<div class="told"><Notice tone="success" role="status">{notice}</Notice></div>{/if}
 	{#if view.managed && (between || sitting === 'paused')}
 		<Notice>The site that runs this table {sitting === 'paused' ? 'resumes the session' : 'starts its next session'}.</Notice>
 	{/if}
@@ -352,7 +356,7 @@
 			{#if operator}<div class="do"><Button variant="outline" tone="danger" aria-label="Delete table {view.name}" {...click(remove)}>Delete table</Button></div>{/if}
 		</Panel>
 	{:else}
-		<div class="manager" data-table={room}>
+		<div class="manager" class:sided={operator || !view.kept} data-table={room}>
 			<div class="column">
 				{#if view.settings.invites && !view.managed}
 					<Panel title="Invite players">
@@ -367,12 +371,15 @@
 				<Panel title="Players" flush foot={canSeat || !view.managed ? addPlayer : undefined}>
 					<List>
 						{#each view.seats as seat (seat.id)}
-							<ListRow title={seat.name} line={place(seat)}>
+							<ListRow title={seat.host && seat.name !== 'Host' ? `${seat.name} (host)` : seat.name}>
 								{#snippet trail()}
 									{#if operator && seat.host && sitting === 'none'}
 										<!-- A table made here waits for its host: their links are what comes next -->
 										<Button variant="outline" busy={busy === 'invite'} {...click(() => makeLink(seat, 'Send these to the host now. You can’t see them again.'))}>Get the host’s links</Button>
-									{:else if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
+									{:else}
+										<small>{seat.connected ? 'At the table' : 'Not connected'}</small>
+										{#if actions(seat).length}<Menu label={seat.name} items={actions(seat)} />{/if}
+									{/if}
 								{/snippet}
 							</ListRow>
 						{/each}
@@ -507,7 +514,7 @@
 		gap: var(--dc-space-lg);
 	}
 	@media (min-width: 56rem) {
-		.manager {
+		.manager.sided {
 			grid-template-columns: minmax(0, 1fr) 21rem;
 		}
 	}
@@ -516,7 +523,7 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--dc-space-lg);
 	}
-	/* What the last press did, in view wherever on the page it was */
+	/* Why the last press did nothing, in view wherever on the page it was */
 	.told {
 		position: sticky;
 		inset-block-start: var(--dc-space-sm);

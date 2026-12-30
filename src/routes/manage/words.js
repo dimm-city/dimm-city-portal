@@ -49,5 +49,7 @@ export const endMessage = ({ name }) => `Play at “${name}” stops for everyon
 export function keptWords({ stored, deletes }, within = Infinity) {
 	if (!stored) return 'This Portal keeps tables only while it runs: this one goes when the Portal stops, or some time after everybody has left.';
 	if (!deletes || Date.parse(deletes) - Date.now() > within * 86_400_000) return '';
-	return `Deleted on ${new Date(deletes).toLocaleDateString(undefined, { dateStyle: 'long' })} if nobody plays before then.`;
+	// The date stays on one line
+	const date = new Date(deletes).toLocaleDateString(undefined, { dateStyle: 'long' }).replaceAll(' ', '\u00a0');
+	return `If nobody plays, it is deleted on ${date}.`;
 }
