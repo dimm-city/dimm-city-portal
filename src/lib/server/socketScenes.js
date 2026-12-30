@@ -73,7 +73,9 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				fog: board.fog.map((entry) => entry.op),
 				tokenComponentId: aside ? null : seat.tokenComponentId,
 				tokenWanted: !aside && wantsToken(session, seat),
-				...(seat.host ? { onTable: session.sceneId, snapshotWanted: !aside && wantsSnapshot(session) } : {})
+				...(seat.host ? { onTable: session.sceneId, snapshotWanted: !aside && wantsSnapshot(session) } : {}),
+				// The roster names the players' tokens on the table; on a scene set aside they are others
+				...(aside ? { playerTokens: [...board.players.values()].flatMap((p) => p.tokenComponentId ?? []) } : {})
 			});
 		}
 

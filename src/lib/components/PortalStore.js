@@ -144,6 +144,8 @@ export const diceOpen = writable(false);
 export const sceneId = writable('');
 /** The scene on the table. */
 export const tableScene = writable('');
+/** Host only: the players' tokens on a scene that is not on the table, by element id. @type {import('svelte/store').Writable<string[]>} */
+export const asideTokens = writable([]);
 /** Host only: this page shows a scene that is not on the table, and that no player sees. */
 export const preparing = derived([sceneId, tableScene], ([shown, table]) => shown !== table);
 /**
@@ -675,6 +677,7 @@ function resetSession() {
 	scenes.set([]);
 	sceneId.set('');
 	tableScene.set('');
+	asideTokens.set([]);
 	reopening = null;
 	chatUnread.set(0);
 	itemsNew.set([]);
@@ -1899,13 +1902,14 @@ let reopening = null;
 /**
  * This page shows another scene: its fog, and this seat's token on it if it has one. The editor builds its board from the hub
  * (Editor.svelte), and nothing the hub says until then is for the board that went.
- * @param {{ sessionId?: string, sceneId?: string, onTable?: string, fog?: Record<string, any>[], tokenComponentId?: string | null, tokenWanted?: boolean, snapshotWanted?: boolean }} data
+ * @param {{ sessionId?: string, sceneId?: string, onTable?: string, fog?: Record<string, any>[], tokenComponentId?: string | null, tokenWanted?: boolean, snapshotWanted?: boolean, playerTokens?: string[] }} data
  */
 function onSceneChanged(data) {
 	if (data?.sessionId !== get(sessionId) || typeof data.sceneId !== 'string') return;
 	const goOn = data.sceneId === get(sceneId) ? reopening : null;
 	reopening = null;
 	fog.set(Array.isArray(data.fog) ? data.fog : []);
+	asideTokens.set(data.playerTokens ?? []);
 	if (goOn) return goOn();
 	stopSync();
 	fence = { ...fence, sceneId: data.sceneId };

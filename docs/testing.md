@@ -26,22 +26,22 @@ any argument that starts with `-` to `node --test` (`npm run test:server -- sess
 
 | Area | What it covers | Hub tests (`tests/server/<area>`) | End-to-end (`tests/e2e/<area>`), run alone |
 | --- | --- | --- | --- |
-| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 81 tests, 9 s | 36 tests, 50 s |
-| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 101 tests, 12 s | 92 tests, 3 min |
-| `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 75 tests, 63 s | 17 tests, 45 s |
-| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 27 tests, 4 s | 25 tests, 35 s |
+| `session` | seats, joining and leaving, the roster, ordered and exactly-once commands, the outbox, store before confirm, operation ids, sittings and generations | 81 tests, 9 s | 40 tests, 50 s |
+| `board` | the command log, permissions, compaction and snapshots, scenes, the host's tools, fog, the canvas kept in step | 109 tests, 12 s | 104 tests, 3 min |
+| `storage` | persistence, restarts, loading and unloading, ending a session, what an export can be | 68 tests, 63 s | 17 tests, 45 s |
+| `audiences` | items shown to some players, private messages and rolls (the marker test), chat | 28 tests, 4 s | 30 tests, 35 s |
 | `dice` | rolls, dice rules of a rule set | 55 tests, 7 s | 21 tests, 70 s |
-| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 46 tests, 1 s | 12 tests, 15 s |
-| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 64 tests, 12 s | 22 tests, 45 s |
-| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 131 tests, 25 s | 5 tests, 15 s |
-| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 95 tests, 4 s | |
+| `rulesets` | rule sets: chosen per table and pinned at Start, the contract every installed rule set must keep (stale revision, overdraft, purity), what the Portal holds a rule set to at the table (result shape, refusals, throws, views), the sheet link's safety, the package export, replay of a recorded action, delivery to the seats; the Dimm City package's own tests are `packages/ruleset-dimm-city/*.test.js` (run with `npm test` or `npm run test:server -- packages`) | 51 tests, 1 s | 14 tests, 15 s |
+| `auth` | sign-in hooks, origins, seats of signed-in users, portal tokens | 63 tests, 12 s | 22 tests, 45 s |
+| `limits` | the limits, what the hub holds for a client that does not read, malformed and hostile input | 132 tests, 25 s | 5 tests, 15 s |
+| `api` | hub tests only: the site API (operator and site keys, HTTP routes beside the functions), seat tickets, participations and their targets, corrections of tracked values | 99 tests, 4 s | |
 | `records` | the lasting record of a sitting, acknowledgement and forced close, export and import, files, sheets, gifts, values and rule-set actions: the step 4 fixtures of `docs/fixtures.md` | 193 tests, 61 s | |
 | `admin` | the built-in screens: the operator in their own browser and nowhere else, the sign-in cookie for a host link (origin behind a proxy, rate limit, a sign-in ending the last), a host link before the first Start, the settings of a table, the contract version and the sweeps, the events feed (hub); the operator's, table, host and "Your tables" pages (end-to-end) | 32 tests, 1 s | 25 tests, 30 s |
 | `accounts` | signing in with Google or itch.io: the providers and their settings, the sign-in and its cookie, a person's name and tables | 76 tests, 4 s | 9 tests, 15 s |
-| `pictures` | pictures as files: the board names a file by id, a data URL or an address is refused (board, items, targets), reads by seat and the protection of a file the board names, a player's token pictures (replaced, at most 3 held, the players' half of the table's files) and what a player may place, a table from before (data URLs replay, erase, are not added again) and a board stored over the bound; the client's fitting of a picture (`pictureFit.test.js`); the board's pictures end-to-end are in `board`, item views in `rulesets` | 46 tests, 2 s | |
+| `pictures` | pictures as files: the board names a file by id, a data URL or an address is refused (board, items, targets), reads by seat and the protection of a file the board names, a player's token pictures (replaced, at most 3 held, the players' half of the table's files) and what a player may place, a table from before (data URLs replay, erase, are not added again) and a board stored over the bound; the client's fitting of a picture (`pictureFit.test.js`); the board's pictures end-to-end are in `board`, item views in `rulesets` | 47 tests, 2 s | |
 | `sharing` | hub tests only: sharing a Portal from home (`sharing.js`) with stand-ins for `cloudflared` and Tailscale: each step, a restart, a lost connection, who is the host and who a visitor; the page is in `production` | 8 tests, 8 s | |
 | `package` | what the package ships: assets, the version, server-side rendering; on a page: icons, fonts, toasts | 8 tests, 3 s | 18 tests, 15 s |
-| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 77 tests, 65 s |
+| `ui` | end-to-end only: layout at each width and text size, the Portal's dialogs, the address bar of an embedding page | | 74 tests, 65 s |
 | `production` | end-to-end only: the built app behind `server.js` | | 12 tests, 45 s (`npm run test:e2e:production`) |
 
 A hub test file that is not in an area folder still runs with `npm test`; put it in a folder.

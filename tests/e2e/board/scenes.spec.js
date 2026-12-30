@@ -244,6 +244,22 @@ test('a scene file opened on an empty scene fills it and names it; on one in use
 	expect((await inApp(host, ({ m, g }) => g(m.scenes))).length).toBe(2);
 });
 
+test('a scene saved to a file while it is off the table leaves the players\u2019 tokens out, as one on it does', async ({ participant, app }, testInfo) => {
+	const { host, ari } = await table(participant, app);
+	await drawStroke(host, [[300, 300], [400, 380]]);
+	await expect.poll(() => tokenOf(ari)).toBeTruthy();
+	await newScene(host, 'The docks');
+	await show(host);
+	await openScene(host, 'Scene 1');
+	await expect(prepared(host)).toBeVisible();
+	await expect.poll(async () => (await elementsOfKind(host, 'Image')).length).toBe(1);
+	const [download] = await Promise.all([host.waitForEvent('download'), inScenes(host, 'Save this scene to a file')]);
+	const file = testInfo.outputPath('scene.json');
+	await download.saveAs(file);
+	const { elements: saved } = JSON.parse(await fs.readFile(file, 'utf8'));
+	expect(saved.map((one) => one.name)).toEqual(['stroke']);
+});
+
 test('a token given to a player on a covered scene stands where the host has revealed the board', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');

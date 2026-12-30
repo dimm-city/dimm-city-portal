@@ -1,5 +1,5 @@
 import { AbstractComponent, BackgroundComponent, uniteCommands } from 'js-draw';
-import { changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
+import { asideTokens, changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from '../pickFile.js';
 import { inlinePictures } from '../pictureFit.js';
@@ -51,7 +51,7 @@ export function backgroundOf(editor) {
  * @param {Set<import('js-draw').AbstractComponent>} chrome
  */
 export function sceneComponents(editor, chrome) {
-	const tokenIds = new Set(get(players).map((p) => p.tokenComponentId));
+	const tokenIds = new Set([...get(players).map((p) => p.tokenComponentId), ...get(asideTokens)]);
 	return canvasComponents(editor, chrome).filter((comp) => !tokenIds.has(comp.getId()));
 }
 

@@ -210,6 +210,12 @@ describe('a scene the host prepares', () => {
 		assert.equal((await sender(player, 'p').send(placeToken('pip'))).ok, true);
 		await caughtUp(host);
 		assert.equal(last(host, 'newCommand').playerId, received(player, 'sessionJoined')[0][0].player.id);
+
+		// Off the table again, the host's page is told which of its elements are players' tokens
+		assert.equal((await show(host, created.sceneId)).ok, true);
+		assert.equal('playerTokens' in last(host, 'sceneChanged'), false);
+		assert.equal((await open(host, sceneId)).ok, true);
+		assert.deepEqual(last(host, 'sceneChanged').playerTokens, ['pip']);
 	});
 
 	test('while the host prepares one, the table goes on without that page, and what it draws late still goes where it was drawn', async () => {

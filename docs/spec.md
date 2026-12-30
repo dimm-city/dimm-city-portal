@@ -762,7 +762,7 @@ everyone (`sceneId`); a new table has the one, "Scene 1". The other names are th
 - **Showing one.** The board on the table is set aside as a document in its scene (the snapshot's elements, the retained commands, who owns
   each element, the seats' tokens, the fog: `boardOf`, scenes.js), and the other's document is laid out as the session's board under new command
   ids, past every id the table has given, so every page reads it afresh. Each socket in the room gets `sceneChanged({ sessionId, sceneId, fog,
-  tokenComponentId, tokenWanted, onTable?, snapshotWanted? })` (the last two to the host): the page builds a new editor and catches up with the log as after a join. A token whose
+  tokenComponentId, tokenWanted, onTable?, snapshotWanted?, playerTokens? })` (the last three to the host; `playerTokens`, the ids of the players' tokens there, with a scene that is not on the table): the page builds a new editor and catches up with the log as after a join. A token whose
   seat has left since, or was given to somebody else, is not on the scene's board as a token any more: it is a picture of the host's.
 - **The list.** `scenesUpdated({ sessionId, scenes, onTable })` goes to the host's sockets after every change of it.
 - **Bounds.** The scenes set aside may cost together what one board may (4.4); a change that would pass that is refused, and says to delete a scene.
@@ -1721,7 +1721,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   map arrives. When it could not be loaded the toast says so and why, and for an answer lost to a
   dropped connection that some of the fog may be missing; a file without `fog` leaves the
   session's fog alone. Fog does not go in the `union` groups and not through the outbox.
-  Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat, and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
+  Saving leaves out the elements whose ids are the `tokenComponentId` of a current seat (on a scene that is not on the table, those in `playerTokens`), and decides by nothing else (the image label `Token: <name>` is only alt text). Known limit: a scene saved in the same instant as the host's own undo of a token erase still decides by the roster as it was, because the roster follows the host's own canvas change by one round trip. Loaded content keeps its own stacking order but is re-based to sit under what is already on the
   canvas, and never carries the file's raw z-index values or non-`data:` image sources.
   Scene files written by older js-draw versions keep loading; `tests/e2e/assets/` holds one saved with
   js-draw 1.23.1 (a stroke, a text element and an image), which a test loads.
