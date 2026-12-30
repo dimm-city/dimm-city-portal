@@ -169,7 +169,7 @@
 
 		<Card title="Import a table" headingLevel={2}>
 			<form onsubmit={importTable}>
-				<Field label="Exported table file" type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
+				<Field label="Exported table file" hint="Made with Export the table on a table’s page, here or on another Portal." type="file" accept="application/json,.json" required {...attach((el) => (importFile = el))} />
 				<Field label="Table ID" aria-label="Table ID for the import" hint="Letters, digits, - and _, up to 64." pattern={ID} maxlength={64} autocomplete="off" bind:value={importId} required />
 				<Button type="submit" variant="outline" busy={sending === 'import'}>{sending === 'import' ? 'Importing…' : 'Import the table'}</Button>
 			</form>

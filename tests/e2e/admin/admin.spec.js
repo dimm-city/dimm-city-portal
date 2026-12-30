@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import { test, expect } from '../helpers/fixtures.js';
 import { barButton, chooseEntry, createSession, inApp, joinSession, state, tableEntry, toasts } from '../helpers/portal.js';
 
@@ -141,7 +142,7 @@ test.describe('a table, from open to delete', () => {
 		await expect(stateOf(page)).toHaveText('Ended');
 
 		await expect(page.locator('[data-record="ended"]')).toBeVisible();
-		const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the session' }).click()]);
+		const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export the table' }).click()]);
 		const exported = testInfo.outputPath('friday.json');
 		await download.saveAs(exported);
 		await page.getByRole('button', { name: 'Mark as read' }).click();
@@ -513,6 +514,12 @@ test.describe('your tables, for a visitor with no key', () => {
 		const seatId = (await state(ari)).player.id;
 		await expect(panel.locator('.rows')).not.toContainText(seatId);
 		await expect(visitor.getByRole('list', { name: 'Log, newest first' }).getByRole('listitem')).toContainText([told, 'Ari joined the table.']);
+		// Saved, it is the whole log in the order it happened
+		const [file] = await Promise.all([visitor.waitForEvent('download'), visitor.getByRole('button', { name: 'Save the log' }).click()]);
+		expect(file.suggestedFilename()).toBe('Thursday-Table-log.txt');
+		const saved = await fs.readFile(await file.path(), 'utf8');
+		expect(saved.indexOf('Ari joined the table.')).toBeGreaterThan(0);
+		expect(saved.indexOf(told)).toBeGreaterThan(saved.indexOf('Ari joined the table.'));
 		// Two button looks, the main action and the rest, and a way back to the table (Minor 22)
 		await expect(panel.locator('.dc-button--secondary')).toHaveCount(0);
 		await visitor.getByRole('link', { name: 'Go to the table' }).click();

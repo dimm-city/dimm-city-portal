@@ -262,19 +262,35 @@
 		document.querySelector('[data-links]')?.scrollIntoView({ block: 'nearest' });
 	}
 
-	async function download() {
-		const answer = await readText(`${base}/export?sitting=${encodeURIComponent(view.sitting)}`);
-		if (!answer.ok) {
-			error = 'The session could not be downloaded. Try again.';
-			return;
-		}
-		const url = URL.createObjectURL(new Blob([answer.text], { type: 'application/json' }));
+	/** @param {string} text @param {string} type @param {string} name */
+	function saveFile(text, type, name) {
+		const url = URL.createObjectURL(new Blob([text], { type }));
 		const a = document.createElement('a');
 		a.href = url;
-		a.download = `${room}-${view.sitting}.json`;
+		a.download = name;
 		a.click();
 		URL.revokeObjectURL(url);
 	}
+	async function exportTable() {
+		const answer = await readText(`${base}/export?sitting=${encodeURIComponent(view.sitting)}`);
+		if (answer.ok) saveFile(answer.text, 'application/json', `${room}-${view.sitting}.json`);
+		else error = 'The table could not be exported. Try again.';
+	}
+
+	/** What a line of the log says: a roll as the table tells it. @param {any} event */
+	const said = (event) => (event.type === 'roll' ? rollText(rollParts({ ...event.data, playerName: event.name })) : event.data.sheet ? event.data.text : `${event.name}${event.type === 'note' ? '' : ':'} ${event.data.text}`);
+	/** When, and who did what the line does not say. @param {any} event */
+	const about = (event) => `${when(event.at)}${event.data.sheet ? `, by ${event.name}` : ''}${event.data.to ? ', private' : ''}`;
+	/** The whole log as a text file, in the order it happened. */
+	const saveLog = () =>
+		saveFile(
+			events
+				.toReversed()
+				.map((event) => `${about(event)}\n${said(event)}\n`)
+				.join('\n'),
+			'text/plain',
+			`${view.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || room}-log.txt`
+		);
 
 	const acknowledge = () =>
 		act('ack', () => call('POST', `${base}/sittings/${view.sitting}/ack`, { op: opId(), generation: record.generation, finalSeq: record.finalSeq, digest: record.digest }), 'The record is marked as read.');
@@ -391,15 +407,15 @@
 					<ol class="lines" aria-label="Log, newest first">
 						{#each events.slice(0, eventsShown) as event (event.id)}
 							<li>
-								<!-- A roll as the table tells it -->
-								{#if event.type === 'roll'}<span>{rollText(rollParts({ ...event.data, playerName: event.name }))}</span>
-								{:else if event.type === 'note'}<span>{event.data.sheet ? event.data.text : `${event.name} ${event.data.text}`}</span>
-								{:else}<span><strong>{event.name}</strong> {event.data.text}</span>{/if}
-								<small>{when(event.at)}{event.data.sheet ? `, by ${event.name}` : ''}{event.data.to ? ', private' : ''}</small>
+								{#if event.type === 'chat'}<span><strong>{event.name}</strong> {event.data.text}</span>{:else}<span>{said(event)}</span>{/if}
+								<small>{about(event)}</small>
 							</li>
 						{/each}
 					</ol>
-					{#if events.length > eventsShown}<ButtonRow><Button variant="outline" {...click(() => (eventsShown += LOG_PAGE))}>Show more</Button></ButtonRow>{/if}
+					<ButtonRow>
+						{#if events.length > eventsShown}<Button variant="outline" {...click(() => (eventsShown += LOG_PAGE))}>Show more</Button>{/if}
+						<Button variant="outline" {...click(saveLog)}>Save the log</Button>
+					</ButtonRow>
 				{/if}
 			</Card>
 		{/if}
@@ -425,11 +441,15 @@
 				{#if operator}<p><small>Table ID: <code>{room}</code></small></p>{/if}
 			</Card>
 
-			{#if record}
+			{#if view.kept && operator && sitting === 'active'}
+				<Card title="Record of the session" headingLevel={2}>
+					<p>Pause or end the session to read its record and to export the table.</p>
+				</Card>
+			{:else if record}
 				<Card title="Record of the session" headingLevel={2}>
 					<p data-record={record.state}>{record.state === 'paused' ? 'Paused' : 'Ended'} on {when(record.at)}{record.state === 'acknowledged' ? ', marked as read' : ''}.</p>
 					<div class="do">
-						{#if record.state !== 'acknowledged'}<Button variant="outline" {...click(download)}>Download the session</Button>{/if}
+						{#if record.state !== 'acknowledged'}<Button variant="outline" {...click(exportTable)}>Export the table</Button>{/if}
 						{#if record.state === 'ended'}<Button variant="outline" busy={busy === 'ack'} {...click(acknowledge)}>Mark as read</Button>{/if}
 					</div>
 				</Card>
