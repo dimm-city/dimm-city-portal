@@ -223,6 +223,7 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await expect(tab(host, 'Chat')).toBeFocused();
 	const d20 = panel(host, 'Dice').getByRole('button', { name: '1d20', exact: true });
 	await tab(host, 'Players').click();
+	const invite = await panel(host, 'Players').getByRole('button', { name: 'Invite players' }).boundingBox();
 	await tab(host, 'Dice').click();
 	await expect(shown.Players).toBeHidden();
 	await tab(host, 'Players').click();
@@ -232,6 +233,7 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	const tray = await panel(host, 'Dice').boundingBox();
 	expect(Math.abs(tray.y + tray.height - tabs.y)).toBeLessThanOrEqual(1);
 	expect([tray.x, tray.width]).toEqual([0, 430]);
+	expect((await panel(host, 'Dice').getByRole('button').first().boundingBox()).x, 'as far from the edge as in a panel').toBe(invite.x);
 	await d20.click();
 	await expect(d20).toBeHidden();
 	await expect(tab(host, 'Dice')).toBeFocused();
@@ -241,6 +243,10 @@ test('on a phone the panels are tabs under the board: one open at a time, over i
 	await shown.Handouts.click();
 	await host.getByLabel('Title', { exact: true }).fill('A letter');
 	await host.getByRole('button', { name: 'Save', exact: true }).click();
+	// The buttons under it stand equally far apart
+	const [who, edit, remove] = await Promise.all(['Who sees it: A letter', 'Edit A letter', 'Delete A letter'].map((name) => host.getByRole('button', { name }).boundingBox()));
+	expect(edit.x - (who.x + who.width)).toBeGreaterThanOrEqual(8);
+	expect(remove.x - (edit.x + edit.width)).toBeCloseTo(edit.x - (who.x + who.width), 0);
 	await host.getByRole('button', { name: 'Who sees it: A letter' }).click();
 	await host.getByRole('menuitem', { name: 'Show to everyone' }).click();
 	await expect(panel(ari, 'Handouts').getByText('A letter', { exact: true })).toBeVisible();

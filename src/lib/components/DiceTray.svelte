@@ -132,6 +132,7 @@
 	@container portal (max-width: 37.5em) {
 		.dice-tray {
 			width: auto;
+			padding-inline: var(--dc-space-md);
 			border-inline: 0;
 			border-block: var(--dc-hairline-width) solid var(--dc-border-strong);
 			border-block-end: 0;
