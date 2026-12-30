@@ -13,7 +13,7 @@
 	import { deleting } from '../lib/components/confirm.js';
 	import { endMessage, keptWords, NOBODY, stateWords } from './manage/words.js';
 
-	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` the host's page, for its host alone. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, managed: boolean, kept: boolean, stored: boolean, deletes: string|null, seats: { name: string, host: boolean, connected: boolean }[], as?: string, manage?: string }[]} */
+	/** `as` is the browser-held seat that proves it (none for a table that is a signed-in person's); `manage` the host's page, for its host alone. @type {{ room: string, name: string, state: string, sitting: string|null, generation: string|null, managed: boolean, kept: boolean, stored: boolean, deletes: string|null, used: number, seats: { name: string, host: boolean, connected: boolean }[], as?: string, manage?: string }[]} */
 	let tables = $state([]);
 	/** `any`: whether there is a table to list, for the page round it; `null` until that is known. @type {{ any?: boolean|null }} */
 	let { any = $bindable(null) } = $props();
@@ -30,8 +30,14 @@
 		if ($me !== undefined) read();
 	});
 
-	/** What the list needs of one table. @param {string} room @param {Record<string, any>} answer */
-	const listing = (room, { name, state, sitting, generation, managed, kept, stored, deletes, seats }) => ({ room, name, state, sitting, generation, managed, kept, stored, deletes, seats });
+	/**
+	 * What the list needs of one table. `used`: the minute it was last used, now while anybody is there; it is told by the day the table is
+	 * deleted, which is counted from then, and is 0 for a table that is never deleted. @param {string} room @param {Record<string, any>} answer
+	 */
+	const listing = (room, { name, state, sitting, generation, managed, kept, stored, deletes, settings, seats }) => ({
+		room, name, state, sitting, generation, managed, kept, stored, deletes, seats,
+		used: deletes ? Math.floor(Date.parse(deletes) / 60_000) - settings.autoDeleteDays * 1440 : 0
+	});
 
 	async function read() {
 		const person = $me;
@@ -54,7 +60,8 @@
 				})
 			)
 		).filter((t) => t !== null);
-		tables = [...held, ...theirs];
+		// The last used first, and those of the same minute by name
+		tables = [...held, ...theirs].sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
 		any = tables.length > 0;
 	}
 
@@ -104,7 +111,6 @@
 
 <Ask bind:this={ask} />
 {#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
-{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 {#if tables.length}
 	<Panel title="Your tables" flush foot={tables.length > shown ? more : undefined}>
 		<List>
@@ -113,11 +119,21 @@
 					{#snippet trail()}
 						<!-- The page is loaded anew: the Portal reads the table to join when it loads, and this is that page already -->
 						<Button variant="outline" href="/?mode=join&session={encodeURIComponent(table.room)}" aria-label="Open {table.name}" data-sveltekit-reload="">Open</Button>
-						{#if table.manage}<Menu label="More for {table.name}" items={actions(table)} />{/if}
+						<!-- Without a menu its room stays, so the Open buttons stand in one line -->
+						{#if table.manage}<Menu label="More for {table.name}" items={actions(table)} />{:else if tables.some((t) => t.manage)}<span class="no-menu"></span>{/if}
 					{/snippet}
 				</ListRow>
 			{/each}
 		</List>
 	</Panel>
 {/if}
+<!-- Under the list, which stays where it is -->
+{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 {#snippet more()}<Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button>{/snippet}
+
+<style>
+	/* As wide as the menu stands in the row (page.css) */
+	.no-menu {
+		inline-size: calc((1.25rem + var(--dc-target-min)) / 2);
+	}
+</style>

@@ -1035,10 +1035,10 @@ screen holds logic the API lacks, and no route exists for them but the sign-in b
   footer start and end on its edges. In the line above (`Nav.svelte`) stand the way back at the start, and at the end the signed-in person's name, which leads to `/account`
   ("Sign in" for a guest where a provider is on), and Settings for the operator (All tables on `/settings` itself). A host signed in by their link has Sign out beside the title; a person signs out on `/account`, and the page of a table opened in the browser has none: its host is the seat's holder.
 - **"Your tables"** (`YourTables.svelte`) is a visitor's, with no key, and stands on the front page above the form,
-  where there are any: the tables this browser holds the host seat of, and, for a signed-in person (4.12), their tables on any device. `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
+  where there are any: the tables this browser holds a seat at, and, for a signed-in person (4.12), their tables on any device, the last used first (told by `deletes`, below; a table that is never deleted comes after, by name). `/tables` leads there. A visitor opens a table with the front page's Create (the socket's `createSession`, rate-limited by address, refused
   where `whoMayOpen` is `sites`, or `people` and the visitor is a guest, when the front page has in the form's place who creates tables here, for a guest the sign-in links, and "Join a table"), and the Portal page keeps that seat's credentials to
-  rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows those whose seat is
-  the host's, with Open (the Portal page, which rejoins with the kept seat) and a menu of Manage (the host's page) and Delete (`PATCH
+  rejoin; the list asks `GET /rooms/{table}` as each kept seat (`Authorization: Seat table:seat:secret`) and shows each
+  with Open (the Portal page, which rejoins with the kept seat) and, for its host, a menu of Manage (the host's page) and Delete (`PATCH
   …/sittings/{sitting} { state: 'ended' }` as that seat, which deletes a table opened in the browser, after a dialog that says so); a table the API opened has End session there, stays, ended, and is listed with its
   state. Under each table opened in the browser stands when it is deleted if nobody plays at it (`deletes` in the answer: its last change and its `autoDeleteDays`; `null` when it is not).
 - The items panel and the rest of play stay the socket screens of the Portal page (`ItemsPanel` and the editor), which already call these
