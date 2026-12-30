@@ -22,11 +22,6 @@
     background: none;
 }
 
-/* js-draw's text and sound helpers sit at the canvas's left edge: room there for their focus marks */
-:where(.portal-container) :is(.textRendererOutputContainer, .js-draw-sound-ui-toggle)>button {
-    margin-inline-start: var(--dc-focus-room);
-}
-
 /* The canvas fills the window: its focus marks (for its keyboard field) sit just inside its edges, and
    so does the library's backing line (data-dc-focus-backing, 1px further out than the marks) */
 .portal-container .imageEditorRenderArea[data-dc-focus]:has(> textarea:focus-visible)::after {
@@ -70,6 +65,11 @@
     opacity: 1;
 }
 
+/* The library's own pointers stand on the frame's handles */
+.portal-container .selection-tool-handle.selection-tool-rotate:active {
+    cursor: grabbing;
+}
+
 /* A seat's name under its token is drawn on the board in these (SafeImageComponent.js): the library's label type, its body
    text on its panel surface. The element is never shown. */
 .portal-container .portal-token-label {
@@ -83,6 +83,16 @@
     position: absolute;
     outline: 2px solid var(--dc-accent);
     background: color-mix(in srgb, var(--dc-accent) 15%, transparent);
+    pointer-events: none;
+}
+
+/* The tip of the eraser and of the fog brush, round the pointer (pointer.js): a dark line and a light one, so that one is seen on anything */
+.portal-container .portal-tip {
+    position: absolute;
+    inset: 0 auto auto 0;
+    box-sizing: border-box;
+    border: 1px solid #fff;
+    box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000;
     pointer-events: none;
 }
 

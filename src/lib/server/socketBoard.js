@@ -6,7 +6,7 @@
  * is shown and kept nowhere.
  */
 
-import { applyAccepted, interpret, isFiniteNumber, tokenKey, cleanFogOp } from './boardCommands.js';
+import { addToLog, applyAccepted, cleanFogOp, interpret, isFiniteNumber, replay, returned, takingOff, tokenKey } from './boardCommands.js';
 import { CODES, endedCode, frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_CLIENT_IDS_PER_SEAT, MAX_FOG_OPS, MAX_JSON_DEPTH, MAX_PLAYER_COMMAND_JSON } from './limits.js';
@@ -32,14 +32,13 @@ const FOG_FULL = 'The fog has reached its size limit. Clear the fog to start aga
  *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
  *   files: { boardFiles: (session: SessionRecord) => Set<string>, takenFiles: (session: SessionRecord) => Set<string> },
  *   rules: { hostCommands: Rule|null, playerCommands: Rule|null, playerShare: number, fog: Rule|null, chat: Rule|null },
- *   maxCommands: number,
- *   compactAfterCommands: number
+ *   maxCommands: number
  * }} deps - `files`: the board's files and those an item or a participation holds (tableFiles.js); `rules`: the seats' rate rules and a
- *   player's share of the log (the `limits` option); `maxCommands`: what a log holds; `compactAfterCommands`: when the host is asked for a snapshot
+ *   player's share of the log (the `limits` option); `maxCommands`: what a log holds
  */
-export function createBoardHandlers({ tables, sockets, writing, storage, files, rules, maxCommands, compactAfterCommands }) {
+export function createBoardHandlers({ tables, sockets, writing, storage, files, rules, maxCommands }) {
 	const { boundOf, overTotal, sharing, maxLogBytes } = tables;
-	const { context, wantCompaction, broadcastPlayers, tellHostSnapshotWanted, socketsInRoom, pagesAt } = sockets;
+	const { context, wantCompaction, wantsSnapshot, broadcastPlayers, tellHostSnapshotWanted, socketsInRoom, pagesAt } = sockets;
 	const { inOrder, store, queueFull, QUEUE_FULL, persist, persistMeta, metaOf } = writing;
 	const { boardFiles, takenFiles } = files;
 
@@ -154,14 +153,23 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 				const size = jsonBytes(command);
 				// Parsed data costs far more memory than its JSON length when it is many tiny nodes.
 				const cost = costOf(size, nodes);
+				// An undo of the host's may put the token of somebody who was removed on the board again: it is taken off at once
+				const ghosts = returned(board, judged.effects);
+				const after = ghosts.length ? takingOff({ ...board, lastId: command.id }, ghosts) : null;
+				/** Tell the pages; the one that sent the command has made that itself. */
+				const tell = () => {
+					pagesAt(session, board.sceneId, socket).emit('newCommand', command);
+					if (after) pagesAt(session, board.sceneId).emit('newCommand', after);
+				};
 				if (board !== session) {
 					if (board.commands.length >= maxCommands || scenesCost(session.scenes) + cost > Math.max(maxLogBytes, boundOf(session))) return answer({ ok: false, error: SCENES_FULL });
 					if (overTotal(session, cost)) return answer({ ok: false, error: 'This server has no room for more changes right now.' });
+					const next = withCommand(board, command, { size, cost });
 					return storeAside(
 						session,
-						withCommand(board, command, { size, cost }, judged),
+						after ? withCommand(next, after) : next,
 						() => {
-							pagesAt(session, board.sceneId, socket).emit('newCommand', command);
+							tell();
 							answer({ ok: true, id: command.id });
 						},
 						() => answer({ ok: false, error: NOT_SAVED })
@@ -199,23 +207,27 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 				// Stored first: only then is the command shown to the table and the sender told.
 				return store(
 					session,
-					() => storage?.appendCommand(session.sessionId, command),
+					async () => {
+						await storage?.appendCommand(session.sessionId, command);
+						if (after) await storage?.appendCommand(session.sessionId, after);
+					},
 					() => {
-						session.commands.push(command);
-						session.commandSizes.push(size);
-						session.commandCosts.push(cost);
-						session.lastId = command.id;
-						session.logBytes += cost;
+						const wanted = wantsSnapshot(session);
+						addToLog(session, command, { size, cost });
 						if (share) {
 							share.count += 1;
 							share.cost += cost;
 						}
 						try {
-							pagesAt(session, session.sceneId, socket).emit('newCommand', command);
+							tell();
 						} catch (e) {
 							console.error('Portal broadcast failed', e);
 						}
 						applyAccepted(session, player, judged);
+						if (after) {
+							addToLog(session, after);
+							replay(session, session.host, after);
+						}
 						// A token placed is this seat's for the scene: one the host removes later is not asked for again (M16)
 						if (!player.host && player.tokenComponentId !== null && player.tokenScene !== session.scene) {
 							player.tokenScene = session.scene;
@@ -224,7 +236,7 @@ export function createBoardHandlers({ tables, sockets, writing, storage, files, 
 						answer({ ok: true, id: command.id });
 						persist(session);
 						if (tokenKey(session) !== tokensBefore) broadcastPlayers(session);
-						if (session.commands.length === compactAfterCommands + 1 && !session.wanted) tellHostSnapshotWanted(session);
+						if (!wanted && wantsSnapshot(session)) tellHostSnapshotWanted(session);
 					},
 					() => answer({ ok: false, error: NOT_SAVED })
 				);

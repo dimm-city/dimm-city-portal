@@ -4,6 +4,7 @@
  * `writeOp` stores the decision and then applies it.
  */
 
+import { addToLog, departure, replay } from './boardCommands.js';
 import { ID_PATTERN, authorize, owns } from './callers.js';
 import { parseDice } from './dice.js';
 import { boardNamesRefusal, itemFiles } from './files.js';
@@ -13,6 +14,7 @@ import { MAX_PLAYERS } from './limits.js';
 import { hidesItem, narrowsTarget, restrictsNothing } from './records.js';
 import { MAX_SEAT_IDS } from './roomExport.js';
 import { decideAction, whoMay } from './rulesets.js';
+import { asideWith, boardAt, withCommand } from './scenes.js';
 import { freeColour, newPlayer, newSecret } from './seats.js';
 import { decideTarget, mayRead, targetFiles, writtenOf } from './targets.js';
 import { turnsWithout } from './turns.js';
@@ -28,11 +30,13 @@ import { randomInt } from 'crypto';
  * @param {{
  *   ruleSetOf: (session: SessionRecord) => any,
  *   sockets: ReturnType<typeof import('./roomSockets.js').createRoomSockets>,
- *   boardsFiles: ReturnType<typeof import('./tableFiles.js').createTableFiles>['boardsFiles']
+ *   boardsFiles: ReturnType<typeof import('./tableFiles.js').createTableFiles>['boardsFiles'],
+ *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
+ *   maxLogBytes: number
  * }} deps
  */
-export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
-	const { note, broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner, sendWhere } = sockets;
+export function createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxLogBytes }) {
+	const { note, pagesAt, wantsSnapshot, tellHostSnapshotWanted, broadcastPlayers, tellRemoved, socketsInRoom, dropSocket, startEmptyTimerIfNeeded, tellItem, tellTarget, tellOwner, sendWhere } = sockets;
 
 	/**
 	 * A decision, with what the seat did said in the chat (`note`): stored with the change and sent once it is applied. A site or an
@@ -204,14 +208,34 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles }) {
 			const removed = userId ? [...session.removed.filter((r) => r.userId !== userId), { seat: id, name: seat.name, userId }].slice(-MAX_SEAT_IDS) : session.removed;
 			const turns = turnsWithout(session.turns, id);
 			const turned = turns !== session.turns;
+			// Their token leaves every scene: the board on the table is a log, the others are documents (scenes.js)
+			const here = departure(session, id);
+			let scenes = session.scenes;
+			/** @type {[string, import('./types.js').Command][]} */
+			const told = here ? [[session.sceneId, here]] : [];
+			for (const { id: aside, board: document } of session.scenes) {
+				if (!document?.owners.some(([, owner]) => owner === id)) continue;
+				const board = /** @type {SessionRecord} */ (boardAt(session, aside, maxLogBytes));
+				const command = /** @type {import('./types.js').Command} */ (departure(board, id));
+				scenes = asideWith({ ...session, scenes }, withCommand(board, command));
+				told.push([aside, command]);
+			}
 			const taken = {
-				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed, turns },
+				prepare: async () => void (here && (await storage?.appendCommand(session.sessionId, here))),
+				change: { players: [...session.players.values()].filter((q) => q !== seat), epochs, chat, diceRolls, targets, removed, turns, ...(scenes === session.scenes ? {} : { scenes }) },
 				answer: { ok: true, seat: id },
 				record: { type: 'seat.delete', data: { seat: id, incarnation: seat.incarnation } },
 				reduction: true,
 				apply() {
+					const wanted = wantsSnapshot(session);
+					if (here) {
+						addToLog(session, here);
+						replay(session, session.host, here);
+					}
 					session.players.delete(id);
-					Object.assign(session, { epochs, chat, diceRolls, targets, removed, turns });
+					Object.assign(session, { epochs, chat, diceRolls, targets, removed, turns, scenes });
+					for (const [scene, command] of told) pagesAt(session, scene).emit('newCommand', command);
+					if (!wanted && wantsSnapshot(session)) tellHostSnapshotWanted(session);
 					for (const t of leaving) tellTarget(session, t, /** @type {any} */ (targets.get(t.id)));
 					// Whoever sits there is disconnected at once, and its tickets are for an incarnation that is over.
 					const reason = byHost ? 'The host removed you from the table.' : 'Your seat at this table was taken away.';

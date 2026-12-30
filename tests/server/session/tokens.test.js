@@ -5,6 +5,7 @@ import {
 	createSession,
 	joinSession,
 	hostAndPlayer,
+	caughtUp,
 	received,
 	settle,
 	post,
@@ -107,7 +108,7 @@ describe('token ids in the roster', () => {
 		assert.equal(updates(), before, 'no update for a move or a command touching no token');
 	});
 
-	test('after a player is removed, another player cannot take their token ids and the host can still erase and restore them', async () => {
+	test('after a player is removed their token is off the board: another player cannot take its id, and no undo of the host brings it back', async () => {
 		const { host, player, created, joined } = await hostAndPlayer(t, 'Leaver');
 		// Another player is already seated when the leaver goes.
 		const other = await t.connect();
@@ -124,6 +125,8 @@ describe('token ids in the roster', () => {
 			lastRoster(host).map((p) => p.name),
 			['Other']
 		);
+		// Every page is told once, the host's too
+		for (const page of [host, other]) assert.deepEqual(received(page, 'newCommand').at(-1)[0].data, { commandType: 'erase', data: ['onBoard'] });
 
 		// The seated player can neither take, move nor erase either id.
 		for (const id of ['removed', 'onBoard']) {
@@ -133,10 +136,11 @@ describe('token ids in the roster', () => {
 				assert.equal(ack.tokenComponentId, null);
 			}
 		}
-		// The host can erase and restore them.
+		// What the host takes back is accepted, for what else was in it, and the token is taken off again on every page
 		for (const id of ['removed', 'onBoard']) {
-			assert.equal((await post(host, erase(imageElem(id)))).ok, true);
-			assert.equal((await post(host, inverse(erase(imageElem(id))))).ok, true);
+			assert.equal((await post(host, inverse(erase(imageElem(id), strokeElem(`with-${id}`))))).ok, true);
+			await caughtUp(other);
+			for (const page of [host, other]) assert.deepEqual(received(page, 'newCommand').at(-1)[0].data, { commandType: 'erase', data: [id] });
 		}
 		await settle();
 		assert.equal(lastRoster(host).find((p) => p.name === 'Other').tokenComponentId, null);

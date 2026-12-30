@@ -161,7 +161,7 @@ export function createPortalServer(io, options = {}) {
 	const { wantsSnapshot, wantCompaction, hasBoundSockets, letGo, destroySession, context, watchDisconnect } = sockets;
 	const { boardFiles, boardsFiles, readFile, takenFiles, decideFile, named, dropBytes } = createTableFiles({ fileBytes, wantCompaction, readRule: lim.reads });
 	const sitesCommand = createSiteCommands({ admin, saveAdmin: adminState.saveAdmin, sessions, dropTicketSockets: sockets.dropTicketSockets });
-	const decisions = createDecisions({ ruleSetOf, sockets, boardsFiles });
+	const decisions = createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxLogBytes });
 	const sittings = createSittings({ io, storage, fileBytes, keepsRecords, ruleSets, ruleSetOf, inOrder, sockets });
 	const { isoNow, exportDoc } = sittings;
 	/** A table from what storage holds. @param {string} sessionId @param {Parameters<typeof restoreSession>[1]} stored */
@@ -251,7 +251,7 @@ export function createPortalServer(io, options = {}) {
 	const { whenLoaded, registerRejoin } = createRejoin({ ready, sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, policy: { guestsCanCreate: options.guestsCanCreate, whoMayOpen: options.whoMayOpen, privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
-	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands, compactAfterCommands });
+	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
 	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
 	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });

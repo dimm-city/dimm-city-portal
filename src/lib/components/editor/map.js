@@ -3,7 +3,7 @@ import { Erase, Mat33, Rect2, uniteCommands } from 'js-draw';
 import { writable } from 'svelte/store';
 import { bottomOf, mapOf, tokensOf } from './layers.js';
 import { SafeImageComponent } from './SafeImageComponent.js';
-import { squareSide, squaresOf, toSquare } from './squares.js';
+import { squareSide, squaresOf, toSquares } from './squares.js';
 import { select } from './tokens.js';
 
 /** @typedef {import('./SafeImageComponent.js').MapSquares} MapSquares */
@@ -56,10 +56,8 @@ export function createMapControls(editor, { contents, read, centred }) {
 			const side = squareSide(map);
 			const tokens = !side || (side === squareSide(old) && !('part' in change)) ? [] : tokensOf(contents());
 			const fitted = tokens.map((token) => {
-				const box = token.getPictureBBox();
-				const count = old.map?.across ? squaresOf(old, box) : 1;
-				const size = Mat33.scaling2D((count * side) / Math.max(box.width, box.height), box.center);
-				return token.setZIndexAndTransformBy(Mat33.translation(toSquare(map, box.transformedBoundingBox(size))).rightMul(size), token.getZIndex());
+				const count = old.map?.across ? Math.max(1, Math.round(squaresOf(old, token))) : 1;
+				return token.setZIndexAndTransformBy(toSquares(map, token, Mat33.scaling2D(count / squaresOf(map, token), token.getReach().middle)), token.getZIndex());
 			});
 			editor.dispatch(uniteCommands([...commands, ...fitted], { description: 'Squares' }));
 		},

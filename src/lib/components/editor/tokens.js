@@ -1,20 +1,22 @@
-import { Erase, ImageComponent, Mat33, Rect2, SelectionTool, Vec2, uniteCommands } from 'js-draw';
+import { Erase, ImageComponent, Mat33, SelectionTool, Vec2, uniteCommands } from 'js-draw';
 import { get, writable } from 'svelte/store';
 import { fog, ownZ, player, players, putPicture } from '../PortalStore.js';
 import { hiddenAt } from './fogAt.js';
 import { mapOf, putDown, tokensOf } from './layers.js';
 import { SafeImageComponent, TOKEN_LABEL_PREFIX, tokenName } from './SafeImageComponent.js';
-import { squareSide, toSquare } from './squares.js';
+import { squareSide, toSquares } from './squares.js';
 import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from '../pickFile.js';
 import { colourOf, HOST_COLOUR, initials, inkOn } from '../seats.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
-export const MAX_TOKEN_SIDE = 256;
+const MAX_TOKEN_SIDE = 256;
 /** Where the player's own choice of token image is remembered. */
 const TOKEN_STORAGE_KEY = 'dc-portal-token';
 /** Refuse files larger than this before even trying to decode them. */
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+/** How much of what a tall picture has too much of is cut off over its face. */
+const FACE = 0.1;
 /** Neither side of a token image is made smaller than this, so a very thin source is still usable. */
 const MIN_TOKEN_SIDE = 16;
 /** A target a finger can press, in pixels on the screen. */
@@ -49,21 +51,38 @@ function getChosenImage() {
 }
 
 /**
- * A token for somebody with no picture: a disc in a colour, with the first letters of a name.
- * @param {string} name @param {string} colour @returns {Promise<string>} its data URL
+ * The round every token is: `fill` draws what is in it, and a white ring stands round it.
+ * @param {(draw: CanvasRenderingContext2D) => void} fill @returns {CanvasRenderingContext2D}
  */
-async function plainToken(name, colour) {
+function round(fill) {
 	const canvas = document.createElement('canvas');
 	canvas.width = canvas.height = MAX_TOKEN_SIDE;
 	const draw = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 	const middle = MAX_TOKEN_SIDE / 2;
+	draw.save();
 	draw.beginPath();
 	draw.arc(middle, middle, middle - 10, 0, 2 * Math.PI);
-	draw.fillStyle = colour;
-	draw.fill();
+	draw.clip();
+	fill(draw);
+	draw.restore();
+	draw.beginPath();
+	draw.arc(middle, middle, middle - 10, 0, 2 * Math.PI);
 	draw.lineWidth = 14;
 	draw.strokeStyle = '#ffffff';
 	draw.stroke();
+	return draw;
+}
+
+/**
+ * A token for somebody with no picture: a disc in a colour, with the first letters of a name.
+ * @param {string} name @param {string} colour @returns {Promise<string>} its data URL
+ */
+async function plainToken(name, colour) {
+	const draw = round((disc) => {
+		disc.fillStyle = colour;
+		disc.fillRect(0, 0, MAX_TOKEN_SIDE, MAX_TOKEN_SIDE);
+	});
+	const middle = MAX_TOKEN_SIDE / 2;
 	const letters = initials(name);
 	draw.fillStyle = inkOn(colour);
 	draw.font = `bold ${letters.length > 1 ? 100 : 130}px ${getComputedStyle(document.querySelector('.portal-container') ?? document.body).fontFamily}`;
@@ -72,7 +91,7 @@ async function plainToken(name, colour) {
 	draw.textAlign = 'center';
 	draw.textBaseline = 'middle';
 	draw.fillText(letters, middle, middle + 8);
-	return canvas.toDataURL('image/png');
+	return draw.canvas.toDataURL('image/png');
 }
 
 /** This player's token with no picture. */
@@ -104,20 +123,37 @@ function loadImage(src) {
 }
 
 /**
- * Redraw an image so that its longest side is at most `MAX_TOKEN_SIDE`.
+ * Make a token's picture of an image: in the round of a plain one, with its ring; of a tall one what is near its top, where a face is. One that is
+ * cut out already, with see-through corners, keeps its shape, and is made small enough: so does one this made.
  * @param {string} src
  * @returns {Promise<string>} A `data:image/` URL.
  */
-export async function downscaleImage(src) {
+async function tokenPicture(src) {
 	const image = await loadImage(src);
-	const scale = Math.min(1, MAX_TOKEN_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+	const [wide, high] = [image.naturalWidth, image.naturalHeight];
+	const scale = Math.min(1, MAX_TOKEN_SIDE / Math.max(wide, high));
 	const canvas = document.createElement('canvas');
-	canvas.width = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalWidth * scale));
-	canvas.height = Math.max(MIN_TOKEN_SIDE, Math.round(image.naturalHeight * scale));
+	canvas.width = Math.max(MIN_TOKEN_SIDE, Math.round(wide * scale));
+	canvas.height = Math.max(MIN_TOKEN_SIDE, Math.round(high * scale));
 	const context = canvas.getContext('2d');
 	if (!context) throw new Error('That picture could not be used.');
 	context.drawImage(image, 0, 0, canvas.width, canvas.height);
-	return canvas.toDataURL('image/png');
+	const [right, bottom] = [canvas.width - 1, canvas.height - 1];
+	const seeThrough = [[0, 0], [right, 0], [0, bottom], [right, bottom]].filter(([x, y]) => context.getImageData(x, y, 1, 1).data[3] < 128);
+	// A figure cut out of its picture often stands on the lower edge
+	if (seeThrough.length > 1) return canvas.toDataURL('image/png');
+	const side = Math.min(wide, high);
+	return round((disc) => disc.drawImage(image, (wide - side) / 2, (high - side) * FACE, side, side, 0, 0, MAX_TOKEN_SIDE, MAX_TOKEN_SIDE)).canvas.toDataURL('image/png');
+}
+
+/** The picture of this player's token, as it is on the board: the plain one where theirs cannot be had. @returns {Promise<{ url: string, failed?: boolean }>} */
+async function ownPicture() {
+	try {
+		return { url: await tokenPicture(await tokenSource()) };
+	} catch (e) {
+		console.warn('Token image failed to load, using the plain one', e);
+		return { url: await ownPlainToken(), failed: true };
+	}
 }
 
 /**
@@ -148,7 +184,7 @@ async function pickTokenPicture() {
 		return '';
 	}
 	try {
-		return await downscaleImage(await readAsDataUrl(file));
+		return await tokenPicture(await readAsDataUrl(file));
 	} catch {
 		showError(NO_PICTURE);
 		return '';
@@ -209,25 +245,31 @@ function scaleOf(editor, comp) {
 }
 
 /**
- * `around`, or the spot nearest to it that no other token stands on.
- * @param {import('js-draw').Editor} editor @param {import('js-draw').Vec2} size - of the token @param {import('js-draw').Point2} [around] - the middle of the view, unless given
+ * Where a token's middle goes: `around`, or the spot nearest to it that no other token stands on, with its name, and that nothing covers on this screen,
+ * unless there is none.
+ * @param {import('js-draw').Editor} editor @param {import('./view.js').View} view @param {SafeImageComponent} comp @param {number} [scale] - what it is placed at @param {import('js-draw').Point2} [around] - the middle of the view, unless given
  */
-function freeSpot(editor, size, around = editor.viewport.visibleRect.center) {
-	const others = tokensOn(editor).map((token) => token.getBBox());
-	const spots = SPOTS.map((s) => around.plus(Vec2.of(s.x * size.x, s.y * size.y)));
-	return spots.find((at) => !others.some((box) => box.intersects(Rect2.fromCorners(at.minus(size.times(0.5)), at.plus(size.times(0.5)))))) ?? around;
+function freeSpot(editor, view, comp, scale = scaleOf(editor, comp), around = view.middle()) {
+	const others = tokensOn(editor).map((token) => token.getRoom());
+	const own = comp.getRoom();
+	const { middle } = comp.getReach();
+	const at = Mat33.translation(around.minus(middle)).rightMul(Mat33.scaling2D(scale, middle));
+	const spots = SPOTS.map((s) => {
+		const there = toSquares(mapOn(editor), comp, Mat33.translation(Vec2.of(s.x * own.w * scale, s.y * own.h * scale)).rightMul(at));
+		return { at: there.transformVec2(middle), room: own.transformedBoundingBox(there) };
+	}).filter(({ room }) => !others.some((box) => box.intersects(room)));
+	return (spots.find(({ room }) => view.clear(room)) ?? spots[0])?.at ?? around;
 }
 
 /**
- * Add the component, then move it to `at`, on the map's squares where it has them, and scale it. This is the "union of add-element then
+ * Add the component, then move its picture's middle to `at`, on the map's squares where it has them, and scale it. This is the "union of add-element then
  * transform-element" shape the hub accepts.
  * @param {import('js-draw').Editor} editor @param {SafeImageComponent} comp @param {import('js-draw').Vec2} at @param {number} [scale]
  */
 function placement(editor, comp, at, scale = scaleOf(editor, comp)) {
-	const { center } = comp.getBBox();
-	const there = Mat33.translation(at.minus(center)).rightMul(Mat33.scaling2D(scale, center));
-	const onSquare = Mat33.translation(toSquare(mapOn(editor), comp.getPictureBBox().transformedBoundingBox(there)));
-	return uniteCommands([editor.image.addElement(comp), comp.transformBy(onSquare.rightMul(there))], { description: 'Token added' });
+	const { middle } = comp.getReach();
+	const there = Mat33.translation(at.minus(middle)).rightMul(Mat33.scaling2D(scale, middle));
+	return uniteCommands([editor.image.addElement(comp), comp.transformBy(toSquares(mapOn(editor), comp, there))], { description: 'Token added' });
 }
 
 /** Select things with the selection tool. @param {import('js-draw').Editor} editor @param {import('js-draw').AbstractComponent[]} things */
@@ -238,9 +280,12 @@ export function select(editor, things) {
 	tool.setSelection(things);
 }
 
-/** A name no other token has: a second Goblin is Goblin 2. @param {string} name @param {Set<string>} taken */
-function numbered(name, taken) {
-	const base = name.replace(/ \d+$/, '');
+/** Goblin, of Goblin 2. @param {string} name */
+const unnumbered = (name) => name.trim().replace(/ \d+$/, '');
+
+/** A name nothing else has: a second Goblin is Goblin 2. @param {string} name @param {Set<string>} taken */
+export function numbered(name, taken) {
+	const base = unnumbered(name);
 	let free = name;
 	for (let n = 2; taken.has(free); n++) free = `${base} ${n}`;
 	taken.add(free);
@@ -252,16 +297,28 @@ export class HostTokens {
 	#files = new PutFiles();
 	/** The picture the next one is made from; '' for a plain one. */
 	picture = writable('');
+	/** The pictures of those that were put on the board, by their names without a number. @type {Map<string, string>} */
+	#known = new Map();
+	/** The one that came with the name typed for the next. */
+	#came = '';
 
-	/** @param {import('js-draw').Editor} editor */
-	constructor(editor) {
+	/** @param {import('js-draw').Editor} editor @param {import('./view.js').View} view */
+	constructor(editor, view) {
 		this.editor = editor;
+		this.view = view;
 	}
 
 	/** Let the host pick the picture. */
 	async choosePicture() {
 		const url = await pickTokenPicture();
 		if (url) this.picture.set(url);
+	}
+
+	/** Another Goblin has the picture of the last one, unless the host picks its own: it is shown as the name is typed. @param {string} typed */
+	named(typed) {
+		if (get(this.picture) !== this.#came) return;
+		this.#came = this.#known.get(unnumbered(typed)) ?? '';
+		this.picture.set(this.#came);
 	}
 
 	/** Put one in the view, over a free spot, selected. @param {string} typed @returns {Promise<boolean>} */
@@ -271,8 +328,12 @@ export class HostTokens {
 		const comp = await (picture ? this.#files.token(picture, name) : this.#files.token(await plainToken(name, HOST_COLOUR), name, HOST_COLOUR));
 		if (!comp) return false;
 		ownZ();
-		await this.editor.dispatch(placement(this.editor, comp, freeSpot(this.editor, comp.getBBox().size.times(scaleOf(this.editor, comp)))));
+		await this.editor.dispatch(placement(this.editor, comp, freeSpot(this.editor, this.view, comp)));
 		select(this.editor, [comp]);
+		// The next is plain again, but for one of the same name
+		this.#known.set(unnumbered(name), picture);
+		this.#came = '';
+		this.picture.set('');
 		return true;
 	}
 
@@ -282,7 +343,7 @@ export class HostTokens {
 		return tokens.map((token) => {
 			const copy = new SafeImageComponent({ ...token.image, label: `${TOKEN_LABEL_PREFIX}${numbered(tokenName(token), taken)}` }, null, token.plain);
 			ownZ();
-			return { copy, command: placement(this.editor, copy, freeSpot(this.editor, token.getBBox().size, token.getBBox().center.plus(by)), 1) };
+			return { copy, command: placement(this.editor, copy, freeSpot(this.editor, this.view, copy, 1, token.getReach().middle.plus(by)), 1) };
 		});
 	}
 
@@ -308,14 +369,13 @@ export class HostTokens {
 export class TokenController {
 	#files = new PutFiles();
 
-	/**
-	 * @param {import('js-draw').Editor} editor
-	 */
-	constructor(editor) {
+	/** @param {import('js-draw').Editor} editor @param {import('./view.js').View} view */
+	constructor(editor, view) {
 		this.editor = editor;
+		this.view = view;
 		/** The image shown on the token button. */
 		this.preview = writable('');
-		tokenSource().then(this.preview.set);
+		ownPicture().then(({ url }) => this.preview.set(url));
 		/** The player picked it themselves. */
 		this.chosen = writable(!!getChosenImage());
 		/** How far back an undo goes: a player takes back a move, never the token itself. */
@@ -371,8 +431,10 @@ export class TokenController {
 		this.busy = true;
 		try {
 			const existing = await this.#findToken();
-			if (existing) select(this.editor, [existing]);
-			else await this.#place();
+			if (existing) {
+				this.view.bring(/** @type {SafeImageComponent} */ (existing));
+				select(this.editor, [existing]);
+			} else await this.#place();
 		} finally {
 			this.busy = false;
 		}
@@ -382,7 +444,7 @@ export class TokenController {
 	 * The hub asked for this seat's token on the scene the host loaded (M16): placed at the first free spot along the top of the
 	 * board's contents, from its left edge, unless the seat has one already. Where fog hides those, it stands in what the host has
 	 * revealed, the latest first: a player sees the token they are given.
-	 * @param {import('js-draw').Rect2} board - what the board holds, the tokens included
+	 * @param {import('js-draw').Rect2} board - the map's squares; what the board holds where it has no map
 	 */
 	async placeOnScene(board) {
 		if (this.busy || this.getToken()) return;
@@ -391,12 +453,13 @@ export class TokenController {
 			const comp = await this.#makeComponent();
 			if (!comp || this.getToken()) return;
 			const others = tokensOn(this.editor).map((token) => token.getBBox());
-			const bbox = comp.getBBox();
-			const side = Math.max(bbox.width, bbox.height) * scaleOf(this.editor, comp);
+			const scale = scaleOf(this.editor, comp);
+			// Room for a name between one and the next, and the row itself along the edge
+			const [apart, down] = [comp.getBBox().width * scale, (comp.getPictureBBox().height * scale) / 2];
 			const ops = get(fog);
 			// Everyone at the table is asked at once when a scene comes: each starts from the spot that is their place in the list of players
 			const place = Math.max(0, get(players).findIndex((p) => p.id === get(player).id));
-			const along = Array.from({ length: MAX_SPOTS }, (_, i) => board.topLeft.plus(Vec2.of(side * (0.5 + ((place + i) % MAX_SPOTS) * 1.25), side / 2)));
+			const along = Array.from({ length: MAX_SPOTS }, (_, i) => board.topLeft.plus(Vec2.of(apart * (0.5 + ((place + i) % MAX_SPOTS) * 1.25), down)));
 			const revealed = ops.filter((op) => op.op === 'erase').reverse().flatMap((op) => op.points.map((/** @type {[number, number]} */ [x, y]) => Vec2.of(x, y)));
 			const free = [...along, ...revealed].filter((spot) => !others.some((box) => box.containsPoint(spot)));
 			const at = free.find((spot) => !hiddenAt(ops, spot.x, spot.y)) ?? free[0] ?? along[0];
@@ -427,7 +490,7 @@ export class TokenController {
 		if (this.busy) return;
 		setLocalValue(TOKEN_STORAGE_KEY, url);
 		this.chosen.set(!!url);
-		this.preview.set(await tokenSource());
+		this.preview.set((await ownPicture()).url);
 		this.busy = true;
 		try {
 			await this.#place(await this.#findToken());
@@ -442,7 +505,7 @@ export class TokenController {
 	async #place(replacing = null) {
 		const comp = await this.#makeComponent();
 		if (!comp) return;
-		const at = replacing ? replacing.getBBox().center : freeSpot(this.editor, comp.getBBox().size.times(scaleOf(this.editor, comp)));
+		const at = replacing ? /** @type {SafeImageComponent} */ (replacing).getReach().middle : freeSpot(this.editor, this.view, comp);
 		const commands = [];
 		if (replacing) commands.push(new Erase([replacing]));
 		commands.push(placement(this.editor, comp, at));
@@ -456,14 +519,8 @@ export class TokenController {
 	}
 
 	async #makeComponent() {
-		let url;
-		try {
-			url = await downscaleImage(await tokenSource());
-		} catch (e) {
-			console.warn('Token image failed to load, using the plain one', e);
-			showWarning('Your token’s picture could not be loaded, so it has the plain one.');
-			url = await ownPlainToken();
-		}
+		const { url, failed } = await ownPicture();
+		if (failed) showWarning('Your token’s picture could not be loaded, so it has the plain one.');
 		return this.#files.token(url, get(player)?.name ?? '');
 	}
 }

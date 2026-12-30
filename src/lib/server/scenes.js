@@ -5,7 +5,7 @@
  * The host works on one that is aside as on the table's: `boardAt` lays it out, and `asideWith` is its document after a change.
  */
 
-import { applyAccepted } from './boardCommands.js';
+import { addToLog, replay } from './boardCommands.js';
 import { MAX_JSON_DEPTH } from './limits.js';
 import { layBoard } from './restore.js';
 import { costOf, countJsonNodes, entryCost, fogCost, jsonBytes } from './values.js';
@@ -125,21 +125,20 @@ export function asideWith(session, board) {
 
 /**
  * A board set aside with one more command of the host's on it, as a copy.
- * @param {SessionRecord} board @param {import('./types.js').Command} command @param {{ size: number, cost: number }} counted
- * @param {Extract<ReturnType<typeof import('./boardCommands.js').interpret>, { ok: true }>} judged @returns {SessionRecord}
+ * @param {SessionRecord} board @param {import('./types.js').Command} command @param {{ size: number, cost: number }} [counted] @returns {SessionRecord}
  */
-export function withCommand(board, command, { size, cost }, judged) {
+export function withCommand(board, command, counted) {
 	const next = {
 		...board,
-		commands: [...board.commands, command],
-		commandSizes: [...board.commandSizes, size],
-		commandCosts: [...board.commandCosts, cost],
-		lastId: command.id,
-		logBytes: board.logBytes + cost,
+		commands: [...board.commands],
+		commandSizes: [...board.commandSizes],
+		commandCosts: [...board.commandCosts],
 		elements: new Map(board.elements),
 		players: new Map([...board.players].map(([id, p]) => [id, { ...p }]))
 	};
-	applyAccepted(next, next.host, judged);
+	next.host = /** @type {import('./types.js').PlayerRecord} */ (next.players.get(board.host.id));
+	addToLog(next, command, counted);
+	replay(next, next.host, command);
 	return next;
 }
 

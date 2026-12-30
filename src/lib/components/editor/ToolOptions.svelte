@@ -27,7 +27,12 @@
 	const picture = $derived(hostTokens?.picture);
 
 	async function clearFog() {
-		if (await ask({ title: 'Reveal the whole board?', message: 'All of the fog is taken off. This can’t be undone.', yes: 'Reveal all' })) changeFog('fogClear');
+		if (await ask({ title: 'Reveal the whole board?', message: 'All of the fog is taken off. This can’t be undone.', yes: 'Reveal all' })) all('fogClear');
+	}
+	/** Hide or reveal all of it, and the brush is for the other: that is what comes next. @param {'fogAdd' | 'fogClear'} event */
+	async function all(event) {
+		const cover = event === 'fogAdd';
+		if ((await changeFog(event, cover ? { op: 'cover' } : undefined)).ok) $fog.mode = cover ? 'erase' : 'paint';
 	}
 	/** The token is selected once it is there, and its keys (the arrows) are the board's. @param {() => Promise<unknown> | undefined} change */
 	async function withToken(change) {
@@ -131,7 +136,7 @@
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<form class="options plate closable" aria-label="New token" onsubmit={addToken} onkeydown={closeOnEscape}>
 		<label class="field name">
-			Name <span data-dc-focus="within"><input type="text" maxlength="60" autocomplete="off" bind:value={name} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></span>
+			Name <span data-dc-focus="within"><input type="text" maxlength="60" autocomplete="off" bind:value={name} oninput={(event) => hostTokens.named(event.currentTarget.value)} {...attach((/** @type {HTMLInputElement} */ input) => input.focus())} /></span>
 		</label>
 		<div class="group wide">
 			{#if $picture}<img src={$picture} alt="The new token" />{/if}
@@ -207,7 +212,7 @@
 		</div>
 		{@render sizes('Brush width', FOG_WIDTHS, $fog.width, (width) => ($fog.width = width))}
 		<div class="group">
-			{@render words('Hide all', () => changeFog('fogAdd', { op: 'cover' }))}
+			{@render words('Hide all', () => all('fogAdd'))}
 			{@render words('Reveal all', clearFog)}
 		</div>
 		<BarButton name="Hide fog on my screen" icon="eye-slash" pressed={$fog.hidden} onclick={() => ($fog.hidden = !$fog.hidden)} />

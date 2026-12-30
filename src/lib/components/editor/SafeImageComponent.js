@@ -1,6 +1,7 @@
-import { AbstractComponent, Color4, ImageComponent, Mat33, Rect2, SVGRenderer, TextComponent, Vec2 } from 'js-draw';
+import { AbstractComponent, Color4, ImageComponent, Mat33, Path, Rect2, SVGRenderer, SelectionTool, TextComponent, Vec2, pathToRenderable } from 'js-draw';
 import { get } from 'svelte/store';
-import { host, pictureAccess, pictureUrl, players } from '../PortalStore.js';
+import { host, pictureAccess, pictureUrl, player, players } from '../PortalStore.js';
+import { drawSquares } from './Grid.js';
 import { drawAsGiven } from './ink.js';
 
 /** An empty picture, what a `file:` picture is until the hub has sent the file (and what keeps the browser from asking for `file:`). */
@@ -28,7 +29,7 @@ export function onPictureLoaded(again) {
 }
 
 /** Marks a picture as a token (tokens.js), a player's or one the host put there. It travels in the picture's label, which every client
- * keeps, with the token's name; such a picture keeps a band under it for that. */
+ * keeps, with the token's name; such a picture keeps room under it for that. */
 export const TOKEN_LABEL_PREFIX = 'Token: ';
 /** @param {any} comp @returns {string} */
 const labelOf = (comp) => (comp instanceof SafeImageComponent && comp.image.label) || '';
@@ -50,44 +51,149 @@ const mapSquares = (map) => {
 };
 /** @param {any} comp @returns {comp is SafeImageComponent & { map: MapSquares }} */
 export const isMap = (comp) => comp instanceof SafeImageComponent && comp.map !== null;
-/** The band's height, as a part of the picture's longer side; the name's size is most of it. The band is wider than the
- * picture, centred under it, so a name fits before it is cut. */
-const LABEL_BAND = 0.42;
-const LABEL_WIDTH = 2.4;
-const LABEL_SIZE = 0.8;
+/** How high the letters of a token's name are, as a part of the token's longer side, and what they are at the least on anybody's screen, in pixels. */
+const LETTERS = 0.34;
+const LEAST = 12;
+/** In heights of the letters: the plate behind a name, how far it stands out beside them, how wide a name may be before it is cut
+ * (two and a half times its token) and what is left of it at the least where the name beside it has the room. */
+const PLATE = 1.25;
+const BESIDE = 0.125;
+const WIDEST = 7.5;
+const SHORTEST = 2.6;
 /** The element whose styles say how a name is drawn (Editor.css, the library's type and colour tokens), in the editor in use. @type {HTMLElement | null} */
 let labelLook = null;
 /** The board the names are drawn on, once everything on it is: that of the editor in use. @type {import('js-draw').Editor | null} */
 let board = null;
+/** What a text takes up in letters 1 high, by the text; measured in some hundred pixels, as a width goes with the size then. @type {Map<string, Rect2>} */
+const measured = new Map();
+const MEASURE = 100;
+
 /**
  * Draw each token's name under it as `element`'s styles say, over the tokens beside it; a name that changes, or a seat that takes a
  * token, is drawn again.
- * @param {HTMLElement} element @param {import('js-draw').Editor} editor @returns {() => void} Stops it.
+ * @param {HTMLElement} element @param {import('js-draw').Editor} editor @param {(at: import('js-draw').Point2) => boolean} hides - whether fog
+ *   hides a place from this seat: what stands there has no name, and no name beside it gives way to it
+ * @returns {() => void} Stops it.
  */
-export function drawTokenLabelsAs(element, editor) {
+export function drawTokenLabelsAs(element, editor, hides) {
 	labelLook = element;
 	board = editor;
 	const image = /** @type {any} */ (editor.image);
 	const { renderWithCache } = image;
 	image.renderWithCache = (/** @type {any} */ canvas, /** @type {any} */ cache, /** @type {import('js-draw').Viewport} */ viewport) => {
 		renderWithCache.call(image, canvas, cache, viewport);
-		for (const token of editor.image.getComponentsIntersecting(viewport.visibleRect)) if (isToken(token)) token.drawName(canvas);
+		const seen = new Rect2(0, 0, viewport.getScreenRectSize().x, viewport.getScreenRectSize().y);
+		const shown = editor.image.getAllComponents().filter((comp) => isToken(comp) && !hides(comp.getReach().middle));
+		for (const name of namesOf(/** @type {SafeImageComponent[]} */ (shown), viewport.transform)) if (name.plate.intersects(seen)) write(canvas, viewport.transform, name);
 	};
 	const stops = [players.subscribe(() => redraw()), host.subscribe(() => redraw())];
 	// A canvas draws in another face, and does not draw again, when a font has yet to load: the first name asks for it here. Where
 	// it cannot be had (the connection is out) the names keep that other face
-	document.fonts.load(getComputedStyle(element).font).then(() => labelLook === element && redraw(), () => {});
+	const again = () => {
+		measured.clear();
+		if (labelLook === element) redraw();
+	};
+	document.fonts.load(getComputedStyle(element).font).then(again, () => {});
 	return () => {
 		stops.forEach((stop) => stop());
 		if (labelLook === element) labelLook = board = null;
 	};
 }
 
-/** A token's band under its picture, in the picture's own units; null for an image that is no token. @param {any} image @returns {Rect2 | null} */
-function bandOf(image) {
-	if (!image.label?.startsWith(TOKEN_LABEL_PREFIX)) return null;
-	const { width, height } = image.image;
-	return new Rect2((width * (1 - LABEL_WIDTH)) / 2, height, width * LABEL_WIDTH, Math.max(width, height) * LABEL_BAND);
+/** @typedef {{ token: SafeImageComponent, text: string, size: number, at: number, half: number, plate: Rect2 }} Name A name as it is on a screen, in its pixels:
+ * `at` is its middle from side to side, `half` how far the letters may reach from there */
+
+/** How a name is written: the library's label type in its colours. @param {number} size */
+function look(size) {
+	const styles = getComputedStyle(/** @type {HTMLElement} */ (labelLook));
+	return {
+		style: { size, fontFamily: styles.fontFamily.split(',')[0].trim(), fontWeight: styles.fontWeight, renderingStyle: { fill: Color4.fromString(styles.color) } },
+		surface: Color4.fromString(styles.backgroundColor)
+	};
+}
+
+/** @param {string} text */
+function measure(text) {
+	const known = measured.get(text) ?? TextComponent.getTextDimens(text, look(MEASURE).style).transformedBoundingBox(Mat33.scaling2D(1 / MEASURE));
+	measured.set(text, known);
+	return known;
+}
+
+/** A token's name with nothing in its way: in the middle under it, level on the screen however the token or the view is turned. @param {SafeImageComponent} token @param {Mat33} to - from the board to the screen @returns {Name | null} */
+function nameOf(token, to) {
+	const text = labelLook ? tokenName(token) : '';
+	if (!text) return null;
+	const { middle, across, down } = token.getReach(to);
+	const size = Math.max(LEAST, 2 * Math.max(across, down) * LETTERS);
+	return placed({ token, text, size, at: middle.x, half: Math.min(measure(text).w, WIDEST) * (size / 2), plate: new Rect2(0, middle.y + down, 0, size * PLATE) });
+}
+
+/** The same name with its letters cut to the room it has, and its plate behind them. @param {Name} name @returns {Name} */
+function placed(name) {
+	const text = fitted(tokenName(name.token), (2 * name.half) / name.size);
+	const half = (measure(text).w / 2 + BESIDE) * name.size;
+	return { ...name, text, plate: new Rect2(name.at - half, name.plate.y, 2 * half, name.plate.h) };
+}
+
+/**
+ * The names under tokens as they are drawn, the first the lowest. One right over another token goes between the two. Names side by side
+ * share what is between them; one that would lie over another, or over a token's face, is left out. That of the seat's own token, and
+ * of one that is selected, is there in full, whatever is beside it.
+ * @param {SafeImageComponent[]} tokens @param {Mat33} to - from the board to the screen
+ */
+function namesOf(tokens, to) {
+	const faces = tokens.map((token) => ({ token, ...token.getReach(to) }));
+	const all = tokens
+		.map((token) => nameOf(token, to))
+		.filter((name) => !!name)
+		.map((name) => {
+			const { plate } = name;
+			const own = faces.find(({ token }) => token === name.token);
+			const under = faces.filter(({ middle, across, down }) => middle.y - down > (own?.middle.y ?? 0) && Math.abs(middle.x - name.at) < across + plate.w / 2);
+			const over = Math.max(0, ...under.map(({ middle, down }) => plate.y + plate.h - (middle.y - down)));
+			return { ...name, plate: plate.translatedBy(Vec2.of(0, -Math.min(over, plate.h / 2))) };
+		});
+	const selected = board?.toolController.getMatchingTools(SelectionTool).flatMap((tool) => tool.getSelectedObjects()) ?? [];
+	const stays = (/** @type {Name} */ { token }) => selected.includes(token) || token.getId() === get(player)?.tokenComponentId;
+	/** How far a name reaches at the least. @param {Name} name */
+	const least = ({ half, size }) => Math.min(half, (SHORTEST / 2) * size) + BESIDE * size;
+	/** Whether a name does not give way to the one beside it. @param {Name} name @param {Name} other */
+	const first = (name, other) => stays(name) && !stays(other);
+	/** @param {Name} name @param {Name} other */
+	const reach = (name, other) => (first(name, other) ? name.half + BESIDE * name.size : least(name));
+	const level = (/** @type {Name} */ a, /** @type {Name} */ b) => a.plate.y < b.plate.y + b.plate.h && b.plate.y < a.plate.y + a.plate.h;
+	/** @type {Name[]} */
+	const shown = [];
+	for (const name of [...all.filter(stays), ...all.filter((one) => !stays(one))]) {
+		const meets = shown.some((other) => level(name, other) && Math.abs(name.at - other.at) < reach(name, other) + reach(other, name));
+		const covers = faces.some(({ token, middle, across, down }) => token !== name.token && Rect2.fromCorners(middle.minus(Vec2.of(across, down).times(0.5)), middle.plus(Vec2.of(across, down).times(0.5))).intersects(name.plate));
+		if (stays(name) || !(meets || covers)) shown.push(name);
+	}
+	return shown
+		.map((name) => {
+			const room = shown.filter((other) => other !== name && level(name, other) && !first(name, other)).map((other) => {
+				const between = Math.abs(name.at - other.at) - BESIDE * (name.size + other.size);
+				return first(other, name) ? between - other.half : Math.max(between / 2, between - other.half);
+			});
+			return placed({ ...name, half: Math.max(least(name) - BESIDE * name.size, Math.min(name.half, ...room)) });
+		})
+		.reverse();
+}
+
+/** @param {any} canvas @param {Mat33} to - from the board to the screen @param {Name} name */
+function write(canvas, to, { text, size, at, plate }) {
+	const { style, surface } = look(size);
+	const back = to.inverse();
+	// By the tallest and the lowest letter, not the name's own: names in a row stand on one line
+	const line = measure('Hg');
+	const start = Vec2.of(at - (measure(text).w * size) / 2, plate.y + (plate.h - line.h * size) / 2 - line.y * size);
+	// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it
+	drawAsGiven(() => {
+		canvas.startObject(plate.transformedBoundingBox(back));
+		canvas.drawPath(pathToRenderable(Path.fromRect(plate).transformedBy(back), { fill: surface }));
+		canvas.endObject();
+		canvas.drawText(text, back.rightMul(Mat33.translation(start)), style);
+	});
 }
 
 /** The seat whose token `id` is, by the roster. @param {string} id */
@@ -96,15 +202,16 @@ export const seatOfToken = (id) => [get(host), ...get(players)].find((p) => p?.t
 /** A token's name: its seat's as it is now, else the one it was given. @param {SafeImageComponent} token @returns {string} */
 export const tokenName = (token) => seatOfToken(token.getId())?.name ?? labelOf(token).slice(TOKEN_LABEL_PREFIX.length);
 
-/** `name` cut with an ellipsis to fit `width` in `style`; the number of one of several (Goblin 2) stays. @param {string} name @param {number} width @param {any} style */
-function fitted(name, width, style) {
-	const wide = (/** @type {string} */ text) => TextComponent.getTextDimens(text, style).w;
-	if (wide(name) <= width) return name;
+/** `name` cut with an ellipsis to fit `width`, in heights of its letters; the number of one of several (Goblin 2) stays. @param {string} name @param {number} width */
+function fitted(name, width) {
+	// What was measured is as wide as itself, whatever the sums on the way here
+	const fits = (/** @type {string} */ text) => measure(text).w <= width + 1e-6;
+	if (fits(name)) return name;
 	const number = / (\d+)$/.exec(name)?.[1] ?? '';
 	let chars = [...name.slice(0, name.length - number.length)];
 	const cut = () => `${chars.join('').trimEnd()}\u2026${number}`;
 	do chars = chars.slice(0, -1);
-	while (chars.length > 1 && wide(cut()) > width);
+	while (chars.length > 1 && !fits(cut()));
 	return cut();
 }
 
@@ -131,6 +238,8 @@ function show(file, image) {
 export class SafeImageComponent extends ImageComponent {
 	/** The scene's map lies fast, so that nobody drags, erases or selects it by accident, but while the host moves it. */
 	loose = false;
+	/** The board has drawn it already, with its squares on it (Grid.js): it is not drawn again in its turn. */
+	drawn = false;
 
 	/**
 	 * @param {ConstructorParameters<typeof ImageComponent>[0]} image @param {MapSquares | null} [map] - set: it is its scene's map
@@ -157,6 +266,7 @@ export class SafeImageComponent extends ImageComponent {
 	 * @param {any} canvas
 	 */
 	render(canvas) {
+		if (this.drawn) return;
 		const element = /** @type {any} */ (this.image.image);
 		const broken =
 			typeof HTMLImageElement !== 'undefined' &&
@@ -173,80 +283,58 @@ export class SafeImageComponent extends ImageComponent {
 			}
 		}
 		canvas.endObject(this.getLoadSaveData());
-		// In a drag the token alone is drawn, over the board
-		if (canvas === board?.display.getWetInkRenderer()) this.drawName(canvas, true);
+		// In a drag it alone is drawn, over the board
+		if (canvas !== board?.display.getWetInkRenderer()) return;
+		if (this.map) drawSquares(canvas, this);
+		else this.drawName(canvas);
 	}
 
-	/** How its name is written under it, in the picture's own units; null for an image that has none. @param {boolean} [alone] - no other is in its way */
-	#written(alone = false) {
-		const band = bandOf(this.image);
-		const name = band && labelLook ? tokenName(this) : '';
-		if (!band || !name || !labelLook) return null;
-		const look = getComputedStyle(labelLook);
-		const style = {
-			size: band.h * LABEL_SIZE,
-			fontFamily: look.fontFamily.split(',')[0].trim(),
-			fontWeight: look.fontWeight,
-			renderingStyle: { fill: Color4.fromString(look.color) }
-		};
-		const { room, raised } = alone ? { room: LABEL_WIDTH, raised: false } : this.#among();
-		const top = band.y - (raised ? band.h / 2 : 0);
-		const text = fitted(name, room * this.image.image.width - band.h * 0.3, style);
-		const dimens = TextComponent.getTextDimens(text, style);
-		const plate = new Rect2(band.x + (band.w - dimens.w) / 2 - band.h * 0.1, top, dimens.w + band.h * 0.2, band.h);
-		// By the tallest and the lowest letter, not the name's own: names in a row stand on one line
-		const line = TextComponent.getTextDimens('Hg', style);
-		const start = Vec2.of(band.x + (band.w - dimens.w) / 2, top + (band.h - line.h) / 2 - line.y);
-		return { text, style, start, plate: plate.transformedBoundingBox(this.image.transform), surface: Color4.fromString(look.backgroundColor) };
+	/** A token's name alone, with nothing in its way. @param {any} canvas */
+	drawName(canvas) {
+		const to = canvas.getCanvasToScreenTransform();
+		const name = isToken(this) && nameOf(this, to);
+		if (name) write(canvas, to, name);
 	}
 
-	/** A token has its name under it, part of the token: it moves and scales with it. @param {any} canvas @param {boolean} [alone] - no other is in its way */
-	drawName(canvas, alone = false) {
-		const name = this.#written(alone);
-		if (!name) return;
-		// A renderer draws an object's shapes when the object ends: the plate is one, so the name is drawn over it.
-		drawAsGiven(() => {
-			canvas.startObject(name.plate);
-			canvas.fillRect(name.plate, name.surface);
-			canvas.endObject();
-		});
-		canvas.drawText(name.text, this.image.transform.rightMul(Mat33.translation(name.start)), name.style);
-	}
-
-	/** Where its name stands on the board; its picture's place when it has none. */
+	/** Where its name stands on the board, as this screen shows it. */
 	getNameBBox() {
-		return this.#written()?.plate ?? this.getPictureBBox();
+		const { transform } = /** @type {import('js-draw').Editor} */ (board).viewport;
+		return nameOf(this, transform)?.plate.transformedBoundingBox(transform.inverse()) ?? this.getPictureBBox();
 	}
 
 	/**
-	 * What the tokens round this one leave its name. `room`: how wide it may be, in widths of the picture: those beside it share what is
-	 * between them, so no name runs into the next. `raised`: one stands right under it, and the name goes between the two.
+	 * The middle of its picture, and how far that reaches to the side and down: on the board, or by `to` on a screen. It is measured as
+	 * the round shape in it is, which reaches as far when it is turned.
+	 * @param {Mat33} [to]
 	 */
-	#among() {
-		const own = this.getPictureBBox();
-		const [top, bottom] = [own.y + own.h, own.y + own.h * (1 + LABEL_BAND)];
-		const near = (board?.image.getComponentsIntersecting(this.getBBox()) ?? [])
-			.filter((comp) => comp !== this && isToken(comp))
-			.map((token) => /** @type {SafeImageComponent} */ (token).getPictureBBox())
-			.filter((box) => box.y < bottom && top < box.y + box.h * (1 + LABEL_BAND));
-		const away = (/** @type {Rect2} */ box) => Math.abs(box.center.x - own.center.x);
-		return {
-			room: Math.min(LABEL_WIDTH, ...near.filter((box) => away(box) >= own.w / 2).map((box) => (2 * away(box)) / (own.w + box.w))),
-			raised: near.some((box) => away(box) < own.w / 2 && box.center.y > own.center.y)
-		};
-	}
-
-	/** The picture alone, without a token's band: what a token's size is measured by. */
-	getPictureBBox() {
+	getReach(to = Mat33.identity) {
 		const { width, height } = this.image.image;
-		return new Rect2(0, 0, width, height).transformedBoundingBox(this.image.transform);
+		const there = to.rightMul(this.image.transform);
+		const [x, y] = [there.transformVec3(Vec2.of(width / 2, 0)), there.transformVec3(Vec2.of(0, height / 2))];
+		return { middle: there.transformVec2(Vec2.of(width / 2, height / 2)), across: Math.hypot(x.x, y.x), down: Math.hypot(x.y, y.y) };
 	}
 
-	/** A token's box takes in the band under its picture, so its name is drawn, selected and moved with it. */
+	/** The picture alone, without the room for a token's name: what a token's size is measured by, the same at every angle. */
+	getPictureBBox() {
+		const { middle, across, down } = this.getReach();
+		return new Rect2(middle.x - across, middle.y - down, 2 * across, 2 * down);
+	}
+
+	/** A token's picture and its name, as wide as that is with nothing in its way. */
+	getRoom() {
+		const { middle, across, down } = this.getReach();
+		const size = 2 * Math.max(across, down) * LETTERS;
+		const half = (Math.min(measure(tokenName(this)).w, WIDEST) / 2 + BESIDE) * size;
+		return this.getPictureBBox().union(new Rect2(middle.x - half, middle.y + down, 2 * half, PLATE * size));
+	}
+
+	/** A token's box takes in the room for its name under its picture: as large at every zoom, so that the board's contents are too. */
 	recomputeBBox() {
 		super.recomputeBBox();
-		const band = bandOf(this.image);
-		if (band) this.contentBBox = this.contentBBox.union(band.transformedBoundingBox(this.image.transform));
+		if (!isToken(this)) return;
+		const { middle, across, down } = this.getReach();
+		const size = 2 * Math.max(across, down) * LETTERS;
+		this.contentBBox = this.contentBBox.union(new Rect2(middle.x - (WIDEST * size) / 2, middle.y + down, WIDEST * size, PLATE * size));
 	}
 
 	/** A copy of the map is a picture on it: a scene has one map. */

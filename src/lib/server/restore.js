@@ -1,10 +1,10 @@
 /**
  * A table from what storage holds (or what an import carries): its derived numbers are worked out again here, and the commands after
- * the stored ownership go through `interpret` and `applyAccepted`, as during play.
+ * the stored ownership are replayed (`replay`, boardCommands.js), as during play.
  */
 
 import { randomBytes } from 'crypto';
-import { applyAccepted, interpret } from './boardCommands.js';
+import { addToLog, disown, replay } from './boardCommands.js';
 import { MAX_CLIENT_IDS_PER_SEAT, MAX_JSON_DEPTH } from './limits.js';
 import { storedLines } from './records.js';
 import { boardCost, FIRST_SCENE, firstScenes, takeBoard, withBoard } from './scenes.js';
@@ -18,7 +18,7 @@ import { costOf, countJsonNodes, digestOf, entryCost, fogCost, jsonBytes } from 
 
 /**
  * Build a session from what storage holds. Its derived numbers are worked out again here, and the
- * commands after the stored ownership go through `interpret` and `applyAccepted`, as during play.
+ * commands after the stored ownership are replayed, as during play.
  * @param {string} sessionId
  * @param {{ meta: Record<string, any>, snapshot?: Record<string, any>|null, commands?: Command[], record?: string|string[]|null }} stored
  *   `record`: the current sitting's operations, as storage holds them (or as lines, from an import)
@@ -180,14 +180,9 @@ export function layBoard(session, snap, commands, fog, maxLogBytes) {
 		if (command.id > next) throw new Error('The stored log has a gap');
 		next += 1;
 		const author = seatFor(command.playerId);
-		const size = jsonBytes(command);
-		const cost = costOf(size, countJsonNodes(command.data, MAX_JSON_DEPTH));
-		session.commands.push(command);
-		session.commandSizes.push(size);
-		session.commandCosts.push(cost);
-		session.logBytes += cost;
-		// The command is its operation's answer: asking again gets this one.
-		if (typeof command.clientId === 'string' && Number.isSafeInteger(command.seq)) {
+		addToLog(session, /** @type {Command} */ (command));
+		// The command is its operation's answer: asking again gets this one. The hub's own answer nobody.
+		if (command.clientId && Number.isSafeInteger(command.seq)) {
 			const seen = author.sequences?.get(command.clientId);
 			if (!seen || command.seq >= seen.lastSeq) {
 				author.sequences?.delete(command.clientId);
@@ -199,12 +194,11 @@ export function layBoard(session, snap, commands, fog, maxLogBytes) {
 				});
 			}
 		}
-		if (command.id > ownersUptoId) {
-			const judged = interpret(session, author, command.data);
-			if (judged.ok) applyAccepted(session, author, judged);
-		}
+		if (command.id > ownersUptoId) replay(session, author, /** @type {Command} */ (command));
 	}
 	for (const id of departed) players.delete(id);
+	// A board saved before a removal took what the seat had off every scene
+	disown(session, (owner) => !players.has(owner));
 	for (const p of players.values()) {
 		// Bounded as during play.
 		while (p.sequences.size > MAX_CLIENT_IDS_PER_SEAT) p.sequences.delete(p.sequences.keys().next().value);

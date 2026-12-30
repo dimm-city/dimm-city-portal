@@ -205,12 +205,6 @@ export let player = writable({ name: '', host: false });
  */
 export const host = writable(null);
 
-/**
- * The tokens of removed players that are still to go from the board. Only filled for the host; the editor empties it.
- * @type {import('svelte/store').Writable<string[]>}
- */
-export const departures = writable([]);
-
 /** What the editor does before somebody else's command changes its canvas. @type {((data: Record<string, any>) => void) | null} */
 let beforeOthers = null;
 /** @param {(data: Record<string, any>) => void} handler @returns {() => void} Takes it back. */
@@ -234,13 +228,6 @@ export const othersChanges = writable(0);
 export const snapshotWanted = writable(false);
 /** The hub asks this player seat to place its token on the scene the host loaded (M16): the editor places it and lets this go. */
 export const tokenWanted = writable(false);
-
-/** The tokens of the players of the current roster that `next` no longer has. @param {any[]} next */
-function departed(next) {
-	return get(players)
-		.filter((p) => p.tokenComponentId && !next.some((n) => n.id === p.id))
-		.map((p) => p.tokenComponentId);
-}
 
 
 export let inSession = derived([sessionId], ($sessionId) => {
@@ -687,7 +674,6 @@ function resetSession() {
 	sessionId.set(null);
 	sessionName.set(null);
 	players.set([]);
-	departures.set([]);
 	fog.set([]);
 	host.set(null);
 	diceRolls.set([]);
@@ -795,8 +781,6 @@ function onSessionStarted(data) {
 		? data.limits.maxCommandBytes
 		: Infinity;
 
-	// A rejoin of the session this page is in: whoever was removed while the host was away counts too.
-	const left = data.rejoined && data.sessionId === get(sessionId) && get(isHost) ? departed(data.players ?? []) : [];
 	// Messages that came while the connection was down are unread; the history of a join is not.
 	const chat = Array.isArray(data.chat) ? data.chat.slice(-MAX_CHAT_MESSAGES) : [];
 	if (data.sessionId === get(sessionId) && get(panel) !== 'chat') {
@@ -890,8 +874,6 @@ function onSessionStarted(data) {
 			sendEnd();
 		}
 	}
-	// After the catch-up has begun, so the host is asked only once the canvas has caught up.
-	if (left.length) departures.update((d) => [...d, ...left]);
 }
 
 /** @param {any} message */
@@ -1271,13 +1253,11 @@ function onPlayersUpdated(data) {
 	if (data.host) host.set({ ...data.host });
 	tableLocked.set(data.locked === true);
 	const next = [...(data.players ?? [])];
-	const left = get(isHost) ? departed(next) : [];
 	// A seat new to the list has joined: everyone else at the table is told
 	const known = new Set(get(players).map((p) => p.id));
 	const me = get(player)?.id;
 	for (const p of next) if (!known.has(p.id) && p.id !== me) tellJoined(p.name);
 	players.set(next);
-	if (left.length) departures.update((d) => [...d, ...left]);
 }
 
 /** @param {DC.PortalSessionEndedData} data */
@@ -1959,9 +1939,7 @@ function onSceneChanged(data) {
 	player.update((p) => ({ ...p, tokenComponentId: data.tokenComponentId ?? null }));
 	tokenWanted.set(data.tokenWanted === true);
 	snapshotWanted.set(data.snapshotWanted === true);
-	const table = data.onTable ?? data.sceneId;
-	if (table !== get(tableScene)) departures.set([]);
-	tableScene.set(table);
+	tableScene.set(data.onTable ?? data.sceneId);
 	// The scene the host was preparing is on the table now: the same board under other ids
 	if (data.sceneId === get(sceneId)) rebuildEditor?.();
 	sceneId.set(data.sceneId);

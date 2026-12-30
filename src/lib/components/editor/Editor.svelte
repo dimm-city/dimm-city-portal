@@ -4,6 +4,7 @@
 	import { onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
+	import { Rect2 } from 'js-draw';
 	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId } from '../PortalStore.js';
 	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
@@ -14,6 +15,7 @@
 	import { createPortalEditor } from './Editor.js';
 	import { pickScene } from './scene.js';
 	import { pickFile } from '../pickFile.js';
+	import { numbered } from './tokens.js';
 	import { createToolSettings, keysToBoard } from './tools.js';
 	import { forgetSteps, keepSteps, keptSteps } from './keptHistory.js';
 
@@ -57,6 +59,7 @@
 			backgroundImageUrl,
 			isHost: !!hosting,
 			settings,
+			over,
 			viewport,
 			fitted,
 			kept: hosting ? keptSteps(table, shown) : [],
@@ -105,7 +108,10 @@
 			const answer = added.sceneId ? await openScene(added.sceneId) : added;
 			if (!answer.ok) return void toast.push(answer.error ?? '', { classes: ['warning'] });
 			await tick();
-		} else if (/^Scene \d+$/.test($scenes.find((s) => s.id === $sceneId)?.name ?? '')) renameScene($sceneId, scene.name);
+		} else if (/^Scene \d+$/.test($scenes.find((s) => s.id === $sceneId)?.name ?? '')) {
+			// Two scenes cannot have one name: the file of a scene that is here gets the next number, as an added one does
+			renameScene($sceneId, numbered(scene.name, new Set($scenes.filter((s) => s.id !== $sceneId).map((s) => s.name))));
+		}
 		const on = board;
 		await new Promise((/** @type {(v?: any) => void} */ resolve) => {
 			const stop = canvasCurrent.subscribe((current) => current && resolve(queueMicrotask(() => stop())));
@@ -153,6 +159,13 @@
 			host.style.setProperty('--text-box-width', `${box.offsetWidth}px`);
 			host.style.setProperty('--text-box-height', `${box.offsetHeight}px`);
 		});
+	}
+
+	/** What stands over the board, in its own pixels: how far down the options and the notices reach, and the buttons in its corner. */
+	function over() {
+		const { top, left } = editorElement.getBoundingClientRect();
+		const { width, height, x, y } = editorElement.parentElement?.querySelector('.corner')?.getBoundingClientRect() ?? new DOMRect();
+		return { top: onBoard.getBoundingClientRect().bottom - top, corner: width ? new Rect2(x - left, y - top, width, height) : null };
 	}
 
 	// The toasts are in the browser's top layer, so they stand against the window: under what is said on the board there

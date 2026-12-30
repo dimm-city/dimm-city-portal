@@ -75,20 +75,36 @@ export class PickTool extends BaseTool {
 		return true;
 	}
 
+	/** The selection tool, where a press picks things up. */
+	#hand() {
+		const select = this.editor.toolController.getMatchingTools(SelectionTool)[0];
+		return select && (select.isEnabled() || this.otherwise?.isEnabled()) ? select : null;
+	}
+
+	/** @param {import('js-draw').Point2} at */
+	#thingAt(at) {
+		const near = Rect2.fromCorners(at, at).grownBy(this.editor.viewport.getSizeOfPixelOnCanvas() * NEAR);
+		return this.things().findLast((thing) => {
+			// A name beside another token is not in its way
+			if (isToken(thing)) return thing.getPictureBBox().containsPoint(at);
+			// A picture and a text are pressed anywhere on them, a drawing on its lines
+			return thing instanceof ImageComponent || thing instanceof TextComponent ? thing.getBBox().containsPoint(at) : thing.intersectsRect(near);
+		});
+	}
+
+	/** Whether a press at a place takes something up, or all that is selected. @param {import('js-draw').Point2} at */
+	picks = (at) => {
+		const select = this.#hand();
+		return !!select && (!!this.#thingAt(at) || !!select.getSelection()?.region.containsPoint(at));
+	};
+
 	/** @param {import('js-draw').PointerDownEvt} event */
 	onPointerDown({ current, allPointers }) {
-		const select = this.editor.toolController.getMatchingTools(SelectionTool)[0];
-		if (!select || allPointers.length > 1 || !(select.isEnabled() || this.otherwise?.isEnabled())) return false;
+		const select = this.#hand();
+		if (!select || allPointers.length > 1) return false;
 		const frame = /** @type {any} */ (select.getSelection());
 		if (frame?.childwidgets.some((/** @type {any} */ handle) => handle.containsPoint(current.canvasPos))) return false;
-		const reach = this.editor.viewport.getSizeOfPixelOnCanvas() * NEAR;
-		const near = Rect2.fromCorners(current.canvasPos, current.canvasPos).grownBy(reach);
-		const pressed = this.things().findLast((thing) => {
-			// A name beside another token is not in its way
-			if (isToken(thing)) return thing.getPictureBBox().containsPoint(current.canvasPos);
-			// A picture and a text are pressed anywhere on them, a drawing on its lines
-			return thing instanceof ImageComponent || thing instanceof TextComponent ? thing.getBBox().containsPoint(current.canvasPos) : thing.intersectsRect(near);
-		});
+		const pressed = this.#thingAt(current.canvasPos);
 		if (pressed) this.#pick(select, pressed);
 		else if (!frame?.region.containsPoint(current.canvasPos)) this.otherwise?.setEnabled(true);
 		return false;

@@ -35,8 +35,9 @@
  * @typedef {Object} Command
  * @property {number} id
  * @property {string} playerId
- * @property {string} clientId
+ * @property {string} clientId - '' for one of the hub's own (`takingOff`, boardCommands.js)
  * @property {number} seq
+ * @property {string} [seat] - the seat that was removed, in the hub's command that takes its tokens off
  * @property {Object} data
  */
 

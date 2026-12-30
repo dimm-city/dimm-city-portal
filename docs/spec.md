@@ -279,9 +279,10 @@ JoinPayload  = SessionState & {
                                                                   // bound to the table has now, of zSlots (2048), freed when it goes
                  snapshotWanted?: true                            // host only, present while a snapshot is wanted
                }
-Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
+Command      = { id, playerId, clientId, seq, data, seat? }   // id: per-session integer, starts at 1, +1 each, never
                                                        // reused: after a compaction ids go on counting;
-                                                       // seq: the sender's own number, see 4.3
+                                                       // seq: the sender's own number, see 4.3;
+                                                       // clientId '' and seat: the hub's own, see 4.6
 DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
 ChatMessage  = { id, playerId, playerName, text, at, to?, note? }   // see 4.9
 Turns        = { round, now, order: { id, name, roll: number|null, seat? }[] }                  // see 4.9.1
@@ -475,8 +476,8 @@ event with a `reason` in words, which the page shows once on the form it goes ba
 session has ended."), when the table is closed and when its site is revoked (none at a Resume, after which the page comes back with
 a fresh ticket), and `signedOut({ reason })` when the person signs out of the Portal. A host takes a player's seat away in the
 Players panel: Remove in that seat's menu asks, saying what goes with it, and a yes sends the socket command `seatDelete { op, sitting, generation, seat }`,
-which is `seats.delete` (the host's seat cannot be taken away). The player's token goes from the board with
-the seat (the host's page erases it).
+which is `seats.delete` (the host's seat cannot be taken away). The player's token goes with
+the seat from every scene (the hub takes it off, 4.6).
 
 **Who comes back after a Remove.** On a table a site runs, the site decides, and the question says so. On a table opened in the browser:
 - A seat that belongs to a user (a signed-in person, or a site's user through `authenticate`): the hub keeps the user, with the
@@ -595,13 +596,18 @@ loop forever.
   `tokenComponentId` becomes `null` (otherwise they could never place a token again). When the
   host's command re-adds an id owned by a player who currently has no token, it becomes that
   player's `tokenComponentId` again.
+- When a seat is removed (`seats.delete`, whoever asks), the hub takes its token off every scene in the same decision: an `erase` of its own
+  goes on each of those boards, in the host's name (`playerId`), with `clientId` `''`, which no page has, and `seat`, whose elements belong to nobody (`''`) from
+  then on (`departure`, boardCommands.js). A load replays it the same way. The pages that look at the board get it as any `newCommand`. When a command of the host's
+  puts such a token on a board again (the undo of its deletion), the hub's `erase` of it follows at once, and
+  everyone gets both. So no undo or redo brings it back, and a player who joins again starts with no token on any scene.
 - **A token on every scene (4.7a, M16).** A player seat is asked for its token (`wantsToken`, seats.js) when it has no token on the board
   and has not placed one on this showing of the scene: the hub counts the showings (`scene`, one more at every `sceneShow`, `sceneAdd` and
   `sceneLoaded`) and keeps on each seat the one it last placed its token on (`tokenScene`, stored with the seats), set when a token the
   seat adds is accepted. The join payload says `tokenWanted: true`, at every join and reconnect until a token is placed, and
   `sceneChanged` and `sceneLoaded` tell the seats seated then. The page then places the token itself once its canvas has caught up and there
-  is something on the board, with the same placement as Player token (`TokenController.placeOnScene`): from the top left of the board's
-  contents, at the first spot along the top that no other seat's token stands on. Its picture is the person's chosen or configured token,
+  is something on the board, with the same placement as Player token (`TokenController.placeOnScene`): from the top left of the map's
+  squares, or of the board's contents where it has no map, at the first spot along the top that no other token stands on. Its picture is the person's chosen or configured token,
   else the core's neutral token. The host moves or removes it as any token; a removed one is not asked for again on that showing. An empty
   board has no tokens: they come with the first thing the host puts on it. A scene shown again has the tokens that stood on it.
 - A compaction never forgets or changes an entry (not for an erased element, not for a player who
@@ -768,8 +774,8 @@ everyone (`sceneId`); a new table has the one, "Scene 1". The other names are th
 - **Showing one.** The board on the table is set aside as a document in its scene (the snapshot's elements, the retained commands, who owns
   each element, the seats' tokens, the fog: `boardOf`, scenes.js), and the other's document is laid out as the session's board under new command
   ids, past every id the table has given, so every page reads it afresh. Each socket in the room gets `sceneChanged({ sessionId, sceneId, fog,
-  tokenComponentId, tokenWanted, onTable?, snapshotWanted?, playerTokens? })` (the last three to the host; `playerTokens`, the ids of the players' tokens there, with a scene that is not on the table): the page builds a new editor and catches up with the log as after a join. A token whose
-  seat has left since, or was given to somebody else, is not on the scene's board as a token any more: it is a picture of the host's.
+  tokenComponentId, tokenWanted, onTable?, snapshotWanted?, playerTokens? })` (the last three to the host; `playerTokens`, the ids of the players' tokens there, with a scene that is not on the table): the page builds a new editor and catches up with the log as after a join. The token of a
+  seat that was removed is on no scene (4.6); on a scene saved before that was so, one stays as a picture nobody owns, until the host deletes it.
 - **The list.** `scenesUpdated({ sessionId, scenes, onTable })` goes to the host's sockets after every change of it.
 - **Bounds.** The scenes set aside may cost together what one board may (4.4); a change that would pass that is refused, and says to delete a scene.
 - **Storage.** The scenes are a part of the table's metadata. A scene is shown in two writes, the list with the scene's own document still in
@@ -1612,17 +1618,20 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   name as a tooltip on hover and on keyboard focus, until it is pressed, and to a screen reader; the scene has words. js-draw's own toolbar and menus are not used: the editor makes none, and `tools.js` works its tools.
 - **Tools (host).** Select, Pan, Pen, Eraser, Text, Fog of war and Point and measure are chosen, in groups with a line between them, the one in hand marked in magenta as every open panel is; Add a token and Add a picture
   do their work at once. Undo and Redo stand with the view's buttons at the board's lower right (`Steps.svelte`). The options of the tool in hand stand in one row under the bar (`ToolOptions.svelte`), each one press, none hidden in a menu: the pen's shape, width and
-  colour, the eraser's width, the text's size and colour, the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
+  colour, the eraser's width, the text's size and colour (a press elsewhere on the board ends the text and does no more, and it stays where it was written: `textBox.js`), the fog's (below), and for what is selected its colour, a token's name, Duplicate, Bring to front, Send to back, Delete, and Use as the
   map for one picture on a scene that has no map. A tool with no options has no row. The rows that are asked for (a new token, a player's own token, the map and its squares) close with their cross or Escape. The number keys choose the tools as js-draw has them, and the bar keeps in step; they, Delete, Undo and Redo work too
   while the focus is on nothing or on a button or a panel, but not in a field, a menu or a dialog. A thing is picked up
   where it is pressed (`PickTool.js`).
+- **The pointer** (`pointer.js`) says which tool is in hand: a hand for Pan, closed while it holds the board; a text cursor for Text; a cross for the pen, pointing and the box round a map's squares; with Select an arrow, over a thing that can be
+  moved the move cursor, and on the frame's handles those for sizing and turning. The eraser and the fog brush have an outline round the cross as large as what they take at the present zoom, square for the eraser, as js-draw's is, and round for the brush; a finger has none. While play stands still only the hand is left.
 - **Pointing and measuring** (`PointTool.js`, `PointOverlay.js`). With the tool in hand, a press points at a place and a drag measures from the middle of one square of
   the map to the middle of another, straight, in squares; on a board with no map the squares are the grid's, and on a map with none a line has no number. While the
   pointer is down only this page shows it; when it is lifted it is shown here and, with the name of who did it, on every other page at the scene for four seconds
   (`point`, 4.3). It is drawn over the board and its fog and is no part of the drawing. A place outside a page's view is marked at the view's edge with an arrow towards it. A player's
   button puts the tool down again; meanwhile a drag does not move their view, but two fingers and the wheel do.
 - **The map** (`map.js`, `squares.js`). One picture of a scene is its map: it lies under everything, and is not selected, moved or erased until the host presses Resize. The host says how many
-  squares it is across and whether they are drawn (`GridOverlay.js`); a token then fills whole squares and stands on them, also when it is moved with the pointer or an arrow key. What the map is
+  squares it is across and whether they are drawn (`Grid.js`); a token then fills whole squares, one, two or more across, and stands on them, also when it is moved with the pointer or an arrow key, copied or pasted. While the host
+  drags its corner it goes from one whole size to the next; one that has another size (from an older table, or from a scene with no squares) takes the nearest when it is next moved. With no squares any size and place is free. What the map is
   goes with its element (its label), so everyone's page and a scene file have it. On a map with a border the host presses Border and drags a box round the
   squares (`BoxTool.js`): the map keeps that part of itself, and its squares start there. While the host sets them (their number, or the box) the squares are drawn on their own page, whether or not the table sees them.
 - **Scenes (host)** (4.8.1; `ScenePicker.svelte`). The button at the bar's start names the scene the page shows and opens the list of them, which says which one is on the table: a press on another
@@ -1653,32 +1662,34 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   the session, the session ends or the editor is destroyed, the open and waiting questions close and answer no. Yes is
   checked again when given: the fog is cleared and the table deleted only if the page is still in the session the
   question was asked in.
-- **A player who was removed.** Their token goes with their seat: the host's page takes it off the scene on the table once its canvas has caught up with the hub (`departures`). A player who leaves keeps
+- **A player who was removed.** Their token goes with their seat, from every scene (4.6). A player who leaves keeps
   their seat, and the token stays for them.
-- **The view** (`tools.js`). Three buttons at the board's lower right, for every seat: Zoom in, Zoom out and Fit to window, which draws the board's contents (every shared
-  element, tokens too) in the middle of the window and as large as it takes them, up to twice their size. Only this seat's view moves and nothing is sent. A seat's
-  view is brought to the board's contents, where they are not in it already, once its canvas has caught up with the hub (a rebuild keeps the view it had) and when
-  somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything.
+- **The view** (`view.js`). Three buttons at the board's lower right, for every seat: Zoom in, Zoom out and Fit to window, which draws the board's contents (every shared
+  element, tokens too) in the middle of the window and as large as it takes them, up to twice their size, clear of what stands over the board: at the top room for one row of options or one notice (3.25rem) is always kept, more
+  where more is there at that moment, with 8px under it, and the contents lie beside or above the buttons at the lower right. A row that comes or goes later moves nothing. Only this seat's view moves and nothing is sent. A seat's
+  view is brought to the board's contents once its canvas has caught up with the hub (a rebuild keeps the view it had) and, where they are not in it already, when
+  somebody else puts the first thing on an empty board; the host's is fitted after a scene file has added anything. Where a square of the map (or, with none, the token) would be under 28px that way, a player's first view is instead near
+  their own token with a square 44px wide, no further than the board goes. Select my token brings the token into view where it is not or something stands over it, and makes a square 44px wide where it is smaller; else the view stays.
   When the board's room changes (a panel opened beside it, the window resized) a view that Fit to window made is fitted again; any other keeps what was in the middle.
 - **Players cannot draw, erase or add text.** Those tools are removed from the player's
   `toolController` (not just hidden), so keyboard shortcuts cannot enable them.
 - **Players can select and move only their own token.** Band-selecting several objects must not
   recurse or throw. The player's token is known from `player.tokenComponentId` after a reload
   (`editor.image.lookupElement(id)`), and from local placement otherwise.
-- One token per player, placed in the middle of their view, or on the spot nearest to it where no other player's token stands. The token image is downscaled so its longest side is at most 256px before
-  it is placed. A player can choose their own image file for the token; the choice is remembered
+- One token per player, placed in the middle of what nothing covers of their view, or on the spot nearest to it where it and its name are clear of the other tokens, the options, the notices and the buttons. The token image is made a disc of 256px with a white ring, as the plain ones are
+  (`tokenPicture`): the middle of a wide picture, and of a tall one a part near its top, where a face is. A picture that is cut out already, with see-through corners, keeps its shape and is downscaled so its longest side is at most 256px. The button shows it as it will be; a token that is on a board keeps the picture it has. A player can choose their own image file for the token; the choice is remembered
   in `localStorage`. Without a choice, use `player.token.src` when it is a usable image URL or
   path, else a plain one: a disc in the player's own colour (`colour`, 4.2; `seats.js`) with the first letters of their name (`plainToken`). A player moves their token and does nothing else to it: no key, handle or menu takes it off
   the board, turns it, sizes it or copies it.
-- **The host's tokens.** Add a token puts one on the scene, named, with a picture or a plain disc, in the middle of the view, as large as a square of the map or as the other tokens. The host selects, renames,
+- **The host's tokens.** Add a token puts one on the scene, named, with a picture or a plain disc, placed as a player's is, as large as a square of the map or as the other tokens. The next one starts plain again, but a name used before (another Goblin) brings the picture that one had, which the form shows. The host selects, renames,
   duplicates (Goblin, Goblin 2) and deletes them, and moves anybody's. The letters of a plain one follow its name. Copy, cut and paste work on tokens, pictures and drawings alike, on this scene and the table's others, and what is pasted is as large as what was copied. Tokens stay above everything else on the board.
 - Two people who drag the same token: the first to put it down moves it, and the other's drag is let go (`giveWay`, `layers.js`), as it is when somebody deletes what is being dragged.
 - A seat's token has its seat's name under it, by the roster (the seat whose `tokenComponentId` it is), so tokens of the same
-  picture are told apart. The name is part of the token: drawn by the token's own component (an image labelled `Token: …`
-  keeps a band under its picture, two and a half times its width, in its box), so it moves, scales and is selected with it. It is drawn with
-  js-draw's text rendering in the library's name type on its panel surface (`.portal-token-label`, Editor.css), cut with an
-  ellipsis to the band's width, but for the number of one of several (Go… 2). The names are drawn over every token: tokens side by side share the room between
-  them, and one right under another has the name between the two. A name that changes is drawn again; nothing about it is sent or saved.
+  picture are told apart. The name belongs to the token (an image labelled `Token: …`, `SafeImageComponent.js`; the box of one takes in the room for its name, the same at every zoom), so it moves and
+  scales with it, but it stays level under the picture when that is turned. The names are drawn with js-draw's text rendering, over every token, in the library's name type on its panel surface (`.portal-token-label`, Editor.css), a third as high as
+  the token and never under 12px on anybody's screen. A name is cut with an ellipsis when it is wider than two and a half tokens, but for the number of one of several (Go… 2). Tokens side by side share the room between
+  them, and one right under another has the name between the two. Where the tokens are so small or so close that a name would lie over another or over a token's face it is left out, but never that of the seat's own token or of one that is selected, which are there in full.
+  A token that fog hides from a player has no name on their screen, and none gives way to it. A name that changes is drawn again; nothing about it is sent or saved.
 - When `postSerializedCommand` resolves `{ ok: false }` the local canvas is put back to what
   everyone else sees, the user gets a toast with the reason, and nothing loops. If the refused
   command is still the most recent thing in the local undo history, undo just that command (or
@@ -1689,10 +1700,11 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   payload and from every `postCommand` ack, never guessed before the hub has answered.
 - Remote content can never break rendering: an image that cannot be decoded is skipped, not
   allowed to abort the canvas render.
-- The grid is drawn above everything on every client, including content that arrived from
-  others.
-- The grid is local chrome: never posted to the hub, never part of an exported scene. It is a
-  DOM layer over the canvas that carries the viewport's own matrix, not a js-draw component.
+- The grid (`Grid.js`) is drawn over the map and under the tokens, the drawings and everything else on every client: lines one pixel wide on the screen at any zoom, on
+  a map a light one with a dark one along it, so that they are seen on any picture.
+- The grid is local chrome: never posted to the hub, never part of an exported scene. The
+  canvas draws it right after the map (on a board with no map, after the background); it is not a js-draw component.
+- js-draw's own helpers that tell what is on the board in words or by sound (Re-render as text, Enable sound-based exploration) are taken out of the page: they would name what fog hides. Nothing else in the page names it, and a player's selection never holds more than their own token.
 - **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
   page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, the scenes but for Save this scene to a file, the token and the dice are
   off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and the controls of
@@ -1701,7 +1713,8 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
   included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The
   drawing itself is never changed: what is posted, stored, exported and saved is the ink as it was made. A picture is
-  the same on every screen, so it, the names under tokens, and ink that starts on a picture are drawn as they are. js-draw has no option for this: the editor's own renderers are wrapped.
+  the same on every screen, so it and the names under tokens are drawn as they are, and so is a stroke as far as it lies on a picture other than a token; beyond its edge the stroke is in the board's shade. A text has 4.5:1 with the board, or its own colour where it starts on
+  a picture, and one that touches a picture has a thin edge round its letters, black or white, so that it is read there and on the board beside it. It looks the same while it is typed. js-draw has no option for this: the editor's own renderers are wrapped.
 - **Host duplicate.** The host's editor posts one `add-element` per copy (and one `erase` of the copies
   on undo) instead of js-draw's `duplicate` command. On js-draw 1.23.1 that command carried only the ids
   of the originals. On 1.33.0 it also names the copies' ids, which is not enough: it carries no content,
@@ -1723,7 +1736,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   what it held) and kept current by `fogChanged`; the host's own change reaches its store the same way, by
   the event. `changeFog(event, op, quiet)` asks the hub and shows a refusal as a toast unless `quiet`. An answer lost to a
   dropped connection is not a refusal: the result has `lost: true` and says the change may or may not have reached the hub.
-  - The layer: a `<canvas class="dc-fog-overlay">` over js-draw's canvas and over the grid (on every client),
+  - The layer: a `<canvas class="dc-fog-overlay">` over js-draw's canvas (on every client),
     pointer-transparent, sized to the canvas, redrawn at most once a frame when the viewport, the display or the
     list changes. Drawing a thousand strokes every frame of a pan is too slow, so the list is drawn into a cache
     bitmap of the view plus half a view on each side (the view alone above 25 million pixels), and a frame copies the
@@ -1744,13 +1757,13 @@ the hub reports. Section 4.7 defines the hub side. On the client:
     sends one `fogAdd` when the pointer is lifted; at 2,000 points it sends the stroke and goes on with a new one from
     the same point. Players have no fog tool (it is not added to their controller) and no fog control.
   - Its options (host only): Hide (`paint`) or Reveal (`erase`), three brush widths, Hide all (`fogAdd` of
-    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one.
+    `cover`), Reveal all (`fogClear`; asks in the question dialog) and "Hide fog on my screen". Undo and its key take back the last fog operation while the brush is in hand (`fogUndo`); there is no redo of one. After Hide all the brush is Reveal, and after Reveal all it is Hide.
     "Hide fog on my screen" only hides the host's own layer for as long as that table is open; it sends nothing.
   - The host works under the fog as before: the layer takes no pointer events, so every other tool reaches the canvas.
     A player can select and move their own token under and beside fog.
   - Scene files carry the fog (below).
 - **Scene files (host).** "Save this scene to a file" downloads the scene on the table. "Open a scene file" reads one: on an empty scene its contents fill that one,
-  which takes the file's name if it still has the one it was given ("Scene 2"); on one in use the file becomes a new scene, which only the host sees until they show it to the players. On the scene that is on the table the contents
+  which takes the file's name if it still has the one it was given ("Scene 2"; a name another scene has gets a number); on one in use the file becomes a new scene, which only the host sees until they show it to the players. On the scene that is on the table the contents
   appear for everyone connected and for anyone who joins later. Commands reach the hub one at a time (5.3), so imported components are
   posted together in `union` commands of `add-element`s under 256 KB of JSON each, and a component
   that is larger by itself is posted alone: one large image cannot sink the rest. What the hub

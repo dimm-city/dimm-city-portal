@@ -15,7 +15,7 @@ const MAX_SCALE = 1.4;
 const SETTLE_MS = 150;
 
 /**
- * The fog is drawn on a canvas that sits over js-draw's own, above the grid, and takes no pointer
+ * The fog is drawn on a canvas that sits over js-draw's own, and takes no pointer
  * events. It is not a component of the image: it is never selected, erased, saved with the canvas or
  * placed in the command log. The list is drawn in canvas coordinates through the viewport's own matrix,
  * so it follows pan, zoom and rotation. Everyone sees the same pixels; the host's layer is translucent by
@@ -179,7 +179,7 @@ export function addFogOverlay(editor, { translucent, own }) {
 		prepare(ctx, new DOMMatrix().scale(dpr).multiply(view));
 		for (const op of pending) paintOp(ctx, op);
 		const token = own();
-		const at = token?.getBBox().center;
+		const at = token && /** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).getReach().middle;
 		if (!token || !at || !hiddenAt(ops, at.x, at.y)) return;
 		// As js-draw draws on its own canvas: in the screen's units
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -187,7 +187,7 @@ export function addFogOverlay(editor, { translucent, own }) {
 		const renderer = new CanvasRenderer(ctx, editor.viewport);
 		token.render(renderer);
 		// In full: a name cut short would tell of whoever stands beside it in the fog
-		/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).drawName(renderer, true);
+		/** @type {import('./SafeImageComponent.js').SafeImageComponent} */ (token).drawName(renderer);
 	}
 
 	function schedule() {

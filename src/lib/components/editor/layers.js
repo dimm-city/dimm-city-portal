@@ -4,7 +4,7 @@
 import { Mat33, Rect2, SelectionTool, Viewport, uniteCommands } from 'js-draw';
 import { ownZ } from '../PortalStore.js';
 import { isMap, isToken } from './SafeImageComponent.js';
-import { toSquare } from './squares.js';
+import { squareSide, squaresOf, toSquares } from './squares.js';
 
 /** @typedef {import('js-draw').AbstractComponent} Component */
 /** @typedef {import('./SafeImageComponent.js').SafeImageComponent} SafeImageComponent */
@@ -90,13 +90,18 @@ export function followBoard(editor) {
 
 /**
  * What a selection does at a table that js-draw's own does not: what is moved stays where it lies in the order, a press that moves
- * nothing is no change, and a token that is put down fills whole squares of the map. A token is made larger by its corner and never
- * stretched to one side. A player's token is moved and nothing else: it has no handles. js-draw's menu is on none: the options under the bar are the selection's.
+ * nothing is no change, and a token that is put down fills whole squares of the map. A token is made larger by its corner, a whole square at a
+ * time where the map has them, and never stretched to one side. A player's token is moved and nothing else: it has no handles. js-draw's menu is on none: the options under the bar are the selection's.
  * @param {import('js-draw').Editor} editor @param {{ contents: () => Component[], handles: boolean }} options
  */
 export function tableSelections(editor, { contents, handles }) {
 	/** @param {any} selection */
 	const settle = (selection) => {
+		/** What is selected, where that is tokens and nothing else. */
+		const tokensOnly = () => {
+			const things = selection.getSelectedObjects();
+			return things.every(isToken) ? tokensOf(things) : [];
+		};
 		const overAll = selection.getDeltaZIndexToMoveSelectionToTop.bind(selection);
 		selection.getDeltaZIndexToMoveSelectionToTop = () => {
 			const things = selection.getSelectedObjects();
@@ -106,16 +111,21 @@ export function tableSelections(editor, { contents, handles }) {
 		};
 		const finalize = selection.finalizeTransform.bind(selection);
 		selection.finalizeTransform = () => {
-			const things = selection.getSelectedObjects();
 			const moved = selection.getTransform();
 			if (moved.eq(Mat33.identity)) return;
-			if (selection.backgroundDragging && things.every(isToken)) {
-				const by = toSquare(mapOf(contents()), things[0].getPictureBBox().transformedBoundingBox(moved));
-				selection.setTransform(Mat33.translation(by).rightMul(moved), false);
-			}
+			const tokens = tokensOnly();
+			const by = tokens.map((token) => toSquares(mapOf(contents()), token, moved, handles));
 			// A move by the keys leaves its preview over the board, where an undo would show the thing in both places
 			editor.clearWetInk();
-			return finalize();
+			if ((tokens.length ? by : [moved]).every((one) => one.eq(Mat33.identity, 1e-4))) return selection.setTransform(Mat33.identity, false);
+			if (by.every((one) => one.eq(by[0], 1e-4))) {
+				if (tokens.length) selection.setTransform(by[0], false);
+				return finalize();
+			}
+			// Tokens of odd sizes fill whole squares each in its own way
+			const higher = selection.getDeltaZIndexToMoveSelectionToTop();
+			selection.setTransform(Mat33.identity, false);
+			return editor.dispatch(uniteCommands(tokens.map((token, i) => token.setZIndexAndTransformBy(by[i], token.getZIndex() + higher))));
 		};
 		const none = `.selection-tool-selection-menu${selection.getSelectedObjects().every(isToken) ? ', .selection-tool-resize-x, .selection-tool-resize-y' : ''}`;
 		const kept = selection.childwidgets.filter((/** @type {any} */ widget) => handles && !widget.element.matches(none));
@@ -123,6 +133,8 @@ export function tableSelections(editor, { contents, handles }) {
 		selection.childwidgets = kept;
 		// The frame is round a token's picture: the room for its name under it is not the token
 		selection.computeTightBoundingBox = () => Rect2.union(...selection.getSelectedObjects().map((/** @type {Component} */ thing) => (isToken(thing) ? /** @type {SafeImageComponent} */ (thing).getPictureBBox() : thing.getBBox())));
+		/** The room round what is selected, for its handles. */
+		let room = 0;
 		// Something small has room for its handles, and so has a token: the one at the top and the one at the lower right stand clear of
 		// it and of its name, at any zoom; js-draw keeps far more, also after a zoom in
 		selection.padRegion = () => {
@@ -132,15 +144,35 @@ export function tableSelections(editor, { contents, handles }) {
 			const all = Rect2.union(box, ...tokens.map((token) => token.getNameBBox()));
 			const beyond = all.bottomRight.minus(box.bottomRight);
 			const names = Math.max(box.y - all.y, Math.min(beyond.x, beyond.y));
-			selection.originalRegion = handles && (tokens.length || Math.min(box.w, box.h) < small) ? box.grownBy(small / 2 + names) : box;
+			room = handles && (tokens.length || Math.min(box.w, box.h) < small) ? small / 2 + names : 0;
+			selection.originalRegion = box.grownBy(room);
 			selection.updateUI();
 		};
+		// The room is as wide while the thing grows: the frame stays what it is once that is let go
+		Object.defineProperty(selection, 'region', {
+			get: () => {
+				const upright = selection.getTransform().rightMul(Mat33.zRotation(-selection.regionRotation, selection.preTransformRegion.center));
+				return (selection.selectionTightBoundingBox ?? selection.preTransformRegion).transformedBoundingBox(upright).grownBy(room);
+			}
+		});
 		// It grows from its own corner, not from that of the frame round it
 		const { resize } = selection.transformers;
 		const measure = resize.computeOriginAndScaleRate.bind(resize);
 		resize.computeOriginAndScaleRate = () => {
 			measure();
 			resize.transformOrigin = selection.selectionTightBoundingBox.getClosestPointOnBoundaryTo(resize.transformOrigin);
+		};
+		// A token's corner goes with the pointer, on a map with squares from one whole size to the next
+		const grow = resize.onDragUpdate.bind(resize);
+		resize.onDragUpdate = (/** @type {import('js-draw').Point2} */ at) => {
+			const [token] = tokensOnly();
+			if (!token) return grow(at);
+			const { w, h } = selection.selectionTightBoundingBox;
+			const by = at.minus(resize.dragStartPoint);
+			const free = Math.max(0.1, 1 + (Math.abs(by.x) > Math.abs(by.y) ? by.x : by.y) / Math.max(w, h));
+			const map = mapOf(contents());
+			const scale = squareSide(map) ? Math.max(1, Math.round(free * squaresOf(map, token))) / squaresOf(map, token) : Viewport.roundScaleRatio(free, 2);
+			selection.setTransform(Mat33.scaling2D(scale, resize.transformOrigin));
 		};
 		selection.recomputeRegion();
 		selection.updateUI();

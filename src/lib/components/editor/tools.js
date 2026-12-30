@@ -12,7 +12,6 @@ import {
 	SelectionTool,
 	TextTool,
 	Vec2,
-	Viewport,
 	isRestylableComponent,
 	makeArrowBuilder,
 	makeFreehandLineBuilder,
@@ -96,17 +95,12 @@ export const PEN_WIDTHS = sizes(3, 7, 16);
 export const ERASER_WIDTHS = sizes(10, 25, 60);
 export const TEXT_SIZES = sizes(20, 36, 64);
 export const FOG_WIDTHS = sizes(40, 100, 250);
-/** One press of Zoom in. */
-const ZOOM = 1.25;
 /** The longer side of a scene's first map on the board, whatever the window it was put there from. */
 const MAP_SIDE = 1600;
 /** How much of the view a picture takes up as it is put on an empty board and on one that is not, and how far from its own a copy stands, in pixels on the screen. */
 const ALONE = 2 / 3;
 const AMONG = 1 / 3;
 const BESIDE = 24;
-/** How much of the window the board's contents fill when they are fitted to it, and how large they are drawn for that at most. */
-const FILLED = 0.9;
-const LARGEST = 2;
 
 /** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'|'box'} ToolName */
 
@@ -131,11 +125,11 @@ export const createToolSettings = (isHost) => ({
  * @param {import('js-draw').Editor} editor
  * @param {{
  *   settings: ToolSettings, fogTool: import('./FogTool.js').FogTool | null, pointTool: import('./PointTool.js').PointTool, boxTool: import('./BoxTool.js').BoxTool | null,
- *   grid: ReturnType<typeof import('./GridOverlay.js').addGridOverlay>, fogLayer: { setHidden: (hidden: boolean) => void },
- *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null, fitted?: boolean
- * }} deps `contents`: what is on the board; `fitted`: the view it starts with is the one that shows all of it
+ *   grid: ReturnType<typeof import('./Grid.js').addGrid>, fogLayer: { setHidden: (hidden: boolean) => void },
+ *   contents: () => import('js-draw').AbstractComponent[], hostTokens: import('./tokens.js').HostTokens | null, view: import('./view.js').View
+ * }} deps `contents`: what is on the board
  */
-export function createBoardControls(editor, { settings, fogTool, pointTool, boxTool, grid, fogLayer, contents, hostTokens, fitted = false }) {
+export function createBoardControls(editor, { settings, fogTool, pointTool, boxTool, grid, fogLayer, contents, hostTokens, view }) {
 	const controller = editor.toolController;
 	/** The first tool of a kind among those that take turns. @template T @param {new (...args: any[]) => T} kind */
 	const primary = (kind) => /** @type {T | undefined} */ (/** @type {unknown} */ (controller.getPrimaryTools().find((tool) => tool instanceof kind)));
@@ -227,40 +221,8 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 			if (fogTool) Object.assign(fogTool, { mode, width });
 			fogLayer.setHidden(hidden);
 		}),
-		editor.notifier.on(EditorEventType.DisplayResized, resized).remove
+		view.stop
 	];
-
-	/** What the board's contents take up; none on an empty board. */
-	const contentsBox = () => {
-		const shown = contents();
-		return shown.length ? Rect2.union(...shown.map((comp) => comp.getBBox())) : null;
-	};
-	/** @param {Mat33} view - from the canvas to the screen */
-	const show = (view) => editor.dispatchNoAnnounce(Viewport.transformBy(editor.viewport.screenToCanvasTransform.rightMul(view)));
-	/** The view as fit() left it: while it stands, the board stays fitted. @type {Mat33 | null} */
-	let fittedView = fitted ? editor.viewport.transform : null;
-	let size = editor.viewport.getScreenRectSize();
-	/** The board's contents fill the window, centred and upright. Only this seat's view moves (M27). */
-	function fit() {
-		const box = contentsBox();
-		if (!box) return;
-		const { x, y } = editor.viewport.getScreenRectSize();
-		const scale = Math.min(LARGEST, (FILLED * x) / box.w, (FILLED * y) / box.h);
-		show(Mat33.translation(Vec2.of(x / 2, y / 2)).rightMul(Mat33.scaling2D(scale)).rightMul(Mat33.translation(box.center.times(-1))));
-		fittedView = editor.viewport.transform;
-	}
-	/** A panel opened beside the board, or the window changed: what was in the middle stays there, and a fitted board is fitted again. */
-	function resized() {
-		const before = size;
-		size = editor.viewport.getScreenRectSize();
-		if (fittedView?.eq(editor.viewport.transform)) fit();
-		else if (before.x && before.y) show(Mat33.translation(size.minus(before).times(0.5)).rightMul(editor.viewport.transform));
-	}
-	/** @param {number} scale */
-	function zoom(scale) {
-		const { center } = editor.viewport.visibleRect;
-		editor.dispatchNoAnnounce(Viewport.transformBy(Mat33.scaling2D(scale, center)));
-	}
 
 	/** Things in the middle of the view, over all but the tokens, and selected. @param {import('js-draw').AbstractComponent[]} things */
 	async function put(things) {
@@ -295,17 +257,15 @@ export function createBoardControls(editor, { settings, fogTool, pointTool, boxT
 		selection,
 		map,
 		put,
-		contentsBox,
 		canUndo,
 		canRedo,
 		/** @param {ToolName} name */
 		choose: (name) => tools[name]?.setEnabled(true),
 		undo: () => void (fogTool?.isEnabled() ? get(canUndo) && changeFog('fogUndo') : editor.history.undo()),
 		redo: () => void editor.history.redo(),
-		zoomIn: () => zoom(ZOOM),
-		zoomOut: () => zoom(1 / ZOOM),
-		fit,
-		isFitted: () => !!fittedView?.eq(editor.viewport.transform),
+		zoomIn: view.zoomIn,
+		zoomOut: view.zoomOut,
+		fit: view.fit,
 		/** Put a picture in the middle of the view, selected, ready to be moved and sized. @param {File} file */
 		async addPicture(file) {
 			const picture = await read(file);
