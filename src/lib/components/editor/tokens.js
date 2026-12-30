@@ -9,7 +9,7 @@ import { getLocalValue, setLocalValue, showError, showWarning } from '../StoreUt
 import { pickFile } from '../pickFile.js';
 
 /** The longest side, in pixels, of a token image once it is placed. */
-export const MAX_TOKEN_SIDE = 256;
+const MAX_TOKEN_SIDE = 256;
 /** Where the player's own choice of token image is remembered. */
 const TOKEN_STORAGE_KEY = 'dc-portal-token';
 /** Refuse files larger than this before even trying to decode them. */
@@ -33,7 +33,7 @@ const SPOTS = STEPS.flatMap((y) => STEPS.map((x) => ({ x: x * 1.15, y: y * 1.15 
  * @param {unknown} src
  * @returns {src is string}
  */
-export function isUsableImageSource(src) {
+function isUsableImageSource(src) {
 	return typeof src === 'string' && /^(data:image\/|https?:\/\/|blob:|\/(?!\/)|\.\.?\/)/.test(src.trim());
 }
 
@@ -112,7 +112,7 @@ function loadImage(src) {
  * @param {string} src
  * @returns {Promise<string>} A `data:image/` URL.
  */
-export async function downscaleImage(src) {
+async function downscaleImage(src) {
 	const image = await loadImage(src);
 	const scale = Math.min(1, MAX_TOKEN_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
 	const canvas = document.createElement('canvas');

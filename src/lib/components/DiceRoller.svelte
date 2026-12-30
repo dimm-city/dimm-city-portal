@@ -1,9 +1,8 @@
 <script>
-	import { createEventDispatcher, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import DiceBox from '@3d-dice/dice-box-threejs';
 	import { assetUrl } from './assets.js';
 	import { thrown } from './rolls.js';
-	const dispatcher = createEventDispatcher();
 
 	// The dice box finds its element by selector, so the id is unique to this page.
 	const containerId = 'dice-container-' + Math.random().toString(36).slice(2);
@@ -17,82 +16,30 @@
 	let land = null;
 	/** @type {ReturnType<typeof setTimeout> | undefined} */
 	let resting;
-	/**
-	 * @typedef {Object} Props
-	 * @property {string} [diceSize]
-	 * @property {boolean} [shown] false away from a table: the layer is hidden and its dice cleared
-	 */
+	/** @type {{ shown?: boolean }} - false away from a table: the layer is hidden and its dice cleared */
+	let { shown = true } = $props();
 
-	/** @type {Props} */
-	let { diceSize = 'medium', shown = true } = $props();
-
-	// $: diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-	// $: scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-
-	/**
-	 * @type {DiceBox}
-	 */
+	/** @type {DiceBox} */
 	let diceBox;
+	/** Settled once the box can roll. @type {Promise<void>} */
+	let ready;
 
-	let defaultDiceConfig = {
-		assetPath: '/dice/', // Replaced with the `assetsBase` version when the dice box is created.
-		sounds: false,
-		volume: 100,
-		sound_dieMaterial: 'plastic',
-		theme_customColorset: {
-			name: 'pink',
-			foreground: 'white',
-			background: '#ef1ebf',
-			texture: 'glass',
-			description: 'Default pink dice',
-			material: 'glass',
-			scale: 0
-		},
-		theme_colorset: 'pink',
-		baseScale: 110,
-		strength: 1,
-		onRollComplete: (/** @type {any} */ result) => dispatcher('rollCompleted', result)
-	};
+	onMount(() => {
+		diceBox = new DiceBox('#' + containerId, {
+			assetPath: assetUrl('/dice/'),
+			theme_customColorset: { name: 'pink', foreground: 'white', background: '#ef1ebf', texture: 'glass', material: 'glass' },
+			baseScale: window.innerWidth > 500 ? 150 : 140
+		});
+		ready = diceBox.initialize();
+		// A failure is told to the roll that waits for it
+		ready.catch(() => {});
+	});
 
-	function initDiceBox() {
-		if (diceBox) return;
-		let diceSizeModifier = diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-		defaultDiceConfig.baseScale = scale;
-		defaultDiceConfig.assetPath = assetUrl('/dice/');
-		console.log('Initializing dice box...', defaultDiceConfig);
-		diceBox = new DiceBox('#' + containerId, defaultDiceConfig);
-		diceBox.initialize();
-		//}
-	}
-	// This function will be called from the main component to roll the dice
-	/**
-	 * @param {any} result
-	 * @param {{ name: string; }} diceTheme
-	 * @param {any} diceId
-	 */
-	export async function roll(result, diceTheme, diceId) {
-		initDiceBox();
-
-		if (!diceTheme) diceTheme = defaultDiceConfig.theme_customColorset;
-
-		let diceSizeModifier =
-			diceSize === 'x-large' ? 130 : diceSize === 'large' ? 90 : diceSize === 'medium' ? 50 : 0;
-		// eslint-disable-next-line no-unused-vars
-		let scale = diceSizeModifier + (window.innerWidth > 500 ? 100 : 90);
-		// Roll the dice associated with the specific player's result
-		console.log('Rolling', result, diceTheme, diceId);
-
-		// Update the theme
-		diceTheme.name += new Date().getTime().toString();
-		//FIXME: figure out scaling dice properly
-		//diceTheme.scale = scale;
-		diceBox.theme_customColorset = diceTheme;
-		//diceBox.DiceFactory.updateConfig({baseScale: scale, scale: true});
+	/** Roll the dice of a result and resolve once they have stopped, or a press skips them. @param {string} result - as the hub gives it */
+	export async function roll(result) {
+		await ready;
 		// The box sized itself when it was made, and the portal may have changed size since.
 		diceBox.setDimensions({ x: container.clientWidth, y: container.clientHeight });
-		await diceBox.loadTheme(diceTheme);
-		await diceBox.resizeWorld();
 		// The box takes the dice of a roll still going off the board for these: its result waits no longer
 		land?.();
 		clearTimeout(resting);
@@ -120,11 +67,8 @@
 
 	export function clear() {
 		skip();
-		if (diceBox) diceBox.clearDice();
+		diceBox?.clearDice();
 	}
-	onMount(() => {
-		initDiceBox();
-	});
 	$effect(() => {
 		if (!shown) clear();
 	});

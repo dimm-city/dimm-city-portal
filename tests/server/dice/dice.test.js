@@ -144,23 +144,6 @@ describe('dice', () => {
 		assert.equal(r.expression, '2d20{success}');
 	});
 
-	test('diceTheme is relayed only when it is a small plain object', async () => {
-		const { host, player } = await hostAndPlayer(t);
-		const theme = { colorset: 'ice', foreground: '#fff', nested: { a: [1, 2] } };
-		assert.deepEqual((await roll(player, host, { expression: '1d6', diceTheme: theme })).diceTheme, theme);
-		const big = { blob: 'x'.repeat(2100) };
-		for (const diceTheme of [big, 'a string', 5, [1, 2], [], true, undefined, null]) {
-			const r = await roll(player, host, { expression: '1d6', diceTheme });
-			assert.equal(r.diceTheme, null, JSON.stringify(diceTheme)?.slice(0, 30));
-		}
-		// The boundary: exactly 2048 characters of JSON is still fine.
-		const edge = { k: 'x'.repeat(2048 - '{"k":""}'.length) };
-		assert.equal(JSON.stringify(edge).length, 2048);
-		assert.deepEqual((await roll(player, host, { expression: '1d6', diceTheme: edge })).diceTheme, edge);
-		edge.k += 'x';
-		assert.equal((await roll(player, host, { expression: '1d6', diceTheme: edge })).diceTheme, null);
-	});
-
 	test('a socket in no session cannot roll', async () => {
 		const { host } = await hostAndPlayer(t);
 		const stranger = await t.connect();

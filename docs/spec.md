@@ -280,7 +280,7 @@ JoinPayload  = SessionState & {
 Command      = { id, playerId, clientId, seq, data }   // id: per-session integer, starts at 1, +1 each, never
                                                        // reused: after a compaction ids go on counting;
                                                        // seq: the sender's own number, see 4.3
-DiceRoll     = { sessionId, playerId, playerName, expression, result, diceTheme, at }
+DiceRoll     = { sessionId, playerId, playerName, expression, result, at }
 ChatMessage  = { id, playerId, playerName, text, at, to?, note? }   // see 4.9
 FogOp        = { op: 'cover' } | { op: 'paint' | 'erase', width, points: [x, y][] }   // see 4.8
 ```
@@ -311,7 +311,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `snapshotBegin` | `{ uptoId, clientId, seq, count }`, ack | Host only, and only while a snapshot is wanted. Starts an upload, see below. ack `{ ok: true }` or `{ ok: false, error, wanted }`. |
 | `snapshotPart` | `{ elements }`, ack | Host only, after `snapshotBegin`. One batch of the elements (`SerializedElement[]`). ack `{ ok }`. |
 | `snapshotEnd` | none, ack | Host only. Ends the upload: the hub installs the snapshot. ack `{ ok: true, wanted }` or `{ ok: false, error, wanted }`, where `wanted` says whether a snapshot is still wanted after this one (the retained commands may still be above the threshold). Answers even when sent without a payload. |
-| `requestDiceRoll` | `{ expression, diceTheme }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
+| `requestDiceRoll` | `{ expression }` | whole room including sender gets `diceRollResult(DiceRoll)`. Invalid: `error({ message })` to the caller only. Over the seat's rate: `error({ message, action: 'requestDiceRoll', retryAfterMs })`, nothing rolled; it counts before the expression is checked. |
 | `sendChat` | `{ op, text, to? }` | whole room including sender (with `to`: those seats and the sender, 4.10) gets `chatMessage(ChatMessage)`. Invalid, or not in a session: `error({ message, action: 'sendChat' })` to the caller only. Over the seat's rate: the same with `retryAfterMs`, nothing stored. With an ack it is also answered: `{ ok: true }` once stored, `{ ok: false, error }` (and `retryAfterMs` over the rate) when refused, so the sender's page keeps a refused text. See 4.9. |
 | `chatDelete` | `{ id }`, ack | A message goes, for everyone who was sent it (`chatDeleted({ id })`): its writer's own, or for the host any they were sent. What the hub noted itself stays. An id this seat was not sent, or that has gone, is answered `{ ok: true }`. Shares the seat's chat rate. See 4.9. |
 | `itemPut`, `itemAudience`, `itemUpdate`, `itemDelete` | `{ op, sitting, generation, ... }`, ack | Host only, see 4.10. |
@@ -429,7 +429,6 @@ There is no other trigger.
 - `result` is a string, which the 3D roller consumes:
   `${count}d${sides}${modifiers}@${v1},${v2},...` using `crypto.randomInt`.
 - `playerName` comes from the server's player record, never from the payload.
-- `diceTheme` is relayed only if it is a plain object whose JSON is at most 2048 chars, else `null`.
 - Keep the most recent 50 rolls on the session.
 
 ### 4.4 Server to client
@@ -656,7 +655,7 @@ dice = {
   whatever `after` and `label` treat as empty: use `''`). It lives with the seat, so it survives
   a reload or reconnect, is not limited to recent rolls, and cannot race between two sockets of
   one player: each `requestDiceRoll` is handled to completion before the next.
-- `requestDiceRoll({ expression: asked, diceTheme })` with dice rules:
+- `requestDiceRoll({ expression: asked })` with dice rules:
   1. validate `asked` with the pattern and caps in 4.3;
   2. `{ expression, note } = resolve(asked, player.diceState, { host })`; validate `expression`
      with the same pattern and caps (a ruleset that returns something invalid is a refusal with
@@ -1504,7 +1503,7 @@ Code: `src/lib/server/accounts/`.
 The client applies no game rules. It sends what the player asked for and renders what
 the hub reports. Section 4.7 defines the hub side. On the client:
 
-- `requestDiceRoll(asked)` sends `{ expression: asked, diceTheme }` and nothing else is decided
+- `requestDiceRoll(asked)` sends `{ expression: asked }` and nothing else is decided
   locally. There is no pending-state derivation, no per-player memory and no expression rewriting
   in the client.
 - **One roll at a time per participant.** From the moment a participant asks for a roll until

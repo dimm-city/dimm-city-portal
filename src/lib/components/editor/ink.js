@@ -8,7 +8,7 @@ const READABLE = 3;
  * or lighter (on a dark one), by no more than it takes. See-through ink stays as see-through as it was.
  * @param {Color4} ink @param {Color4} board
  */
-export function readableInk(ink, board) {
+function readableInk(ink, board) {
 	const solid = Color4.ofRGB(ink.r, ink.g, ink.b);
 	const away = Color4.contrastRatio(Color4.black, board) > Color4.contrastRatio(Color4.white, board) ? Color4.black : Color4.white;
 	let shown = solid;
