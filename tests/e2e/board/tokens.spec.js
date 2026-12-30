@@ -412,6 +412,16 @@ const ownToken = (page, on) =>
 		on
 	);
 
+test('names whose font cannot be loaded are drawn all the same, and no error is raised', async ({ participant, app }) => {
+	const host = await participant('host');
+	await host.route(/\.(woff2?|ttf)(\?|$)/, (route) => route.abort());
+	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
+	const ari = await participant('ari');
+	await joinWithoutToken(ari, app.url, id, 'Ari');
+	await placeToken(ari);
+	await expect.poll(async () => (await drawnNames(host)).map((n) => n.text)).toEqual(['Ari']);
+});
+
 test('a player moves their own token by a press anywhere on its picture and by the keyboard; on a phone at the board\'s default zoom its picture is no smaller than a finger (M16)', async ({ participant, app }) => {
 	const host = await participant('host');
 	const id = await createSession(host, app.url, 'Dana', 'Friday Game');
