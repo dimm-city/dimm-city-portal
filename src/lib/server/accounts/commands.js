@@ -4,6 +4,9 @@
  */
 
 import { PROVIDERS } from './providers.js';
+import { CREATOR_LINK, cleanPersonName } from './people.js';
+import { newSecret } from '../seats.js';
+import { hashToken } from '../signins.js';
 
 /** Why a Portal that cannot keep providers refuses to set one, by `why`. */
 const REFUSED = /** @type {Record<string, string>} */ ({
@@ -13,7 +16,7 @@ const REFUSED = /** @type {Record<string, string>} */ ({
 });
 
 /**
- * @param {{ readonly accounts: Awaited<ReturnType<typeof import('./service.js').createAccounts>>, why: string, dropSockets: (key: string) => void }} deps
+ * @param {{ readonly accounts: Awaited<ReturnType<typeof import('./service.js').createAccounts>>, why: string, creatorLinksEnabled: boolean, dropSockets: (matches: (user: { id: string, person?: string }) => boolean, reason: string) => void }} deps
  *   `accounts` is read when a command runs: the hub reads its data folder after it is made
  *   `why`: for a Portal that cannot keep accounts, what the operator is told (`memory`, or `site` when a site's own tokens sign people in)
  * @returns {(command: string, caller: any, p: Record<string, any>) => Promise<Record<string, any>>}
@@ -23,6 +26,21 @@ export function accountCommands(deps) {
 	const fail = (status, error) => ({ ok: false, status, error });
 	return async function run(command, caller, p) {
 		const { accounts, why, dropSockets } = deps;
+		if (command === 'creators.list') return { ok: true, creators: accounts.people?.creators() ?? [], canCreateLink: deps.creatorLinksEnabled && !!accounts.people };
+		if (command === 'creators.create') {
+			if (!deps.creatorLinksEnabled) return fail(409, 'This Portal’s table creation policy does not allow host invitations.');
+			if (!accounts.people) return fail(409, 'A data directory is required to save host invitations.');
+			const name = cleanPersonName(p.name);
+			if (!name) return fail(400, 'Enter a name of 1 to 60 characters.');
+			const credential = `dcc_${newSecret()}`;
+			const person = await accounts.people.signIn(CREATOR_LINK, hashToken(credential), name);
+			return person ? { ok: true, id: person.id, name: person.name, credential } : fail(503, 'The host invitation could not be saved.');
+		}
+		if (command === 'creators.revoke') {
+			if (!await accounts.people?.revokeCreator(p.person)) return fail(404, 'This host no longer has access.');
+			dropSockets((user) => user.id === p.person, 'Your access to host tables was removed.');
+			return { ok: true };
+		}
 		if (command === 'providers.list') return { ok: true, kept: accounts.kept, ...(accounts.kept ? { providers: accounts.providers?.view() } : { why }) };
 		if (command === 'providers.put' || command === 'providers.delete') {
 			if (!accounts.providers) return fail(409, REFUSED[why] ?? REFUSED.memory);
@@ -47,7 +65,7 @@ export function accountCommands(deps) {
 				console.error('Portal could not end a sign-in', e);
 				return fail(503, 'That could not be done right now. Try again in a moment.');
 			}
-			dropSockets(found.key);
+			dropSockets((user) => user.person === found.key, 'You signed out, so you left the table.');
 		}
 		return { ok: true };
 	};

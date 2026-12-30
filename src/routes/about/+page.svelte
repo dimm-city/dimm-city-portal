@@ -34,6 +34,10 @@
 				Open source, under the <a href="https://github.com/dimm-city/dimm-city-portal/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT licence</a>.
 				Ideas and bug reports are welcome on <a href="https://github.com/dimm-city/dimm-city-portal/issues" target="_blank" rel="noopener noreferrer">GitHub</a>.
 			</p>
+			<p>
+				<a href="https://github.com/dimm-city/dimm-city-portal" target="_blank" rel="noopener noreferrer">Source code</a>
+				· <a href="https://dimm.city" target="_blank" rel="noopener noreferrer">Dimm City</a>
+			</p>
 		</Panel>
 	</div>
 </Shell>

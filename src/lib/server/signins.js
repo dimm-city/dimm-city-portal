@@ -12,11 +12,31 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { replaceFile } from './diskFiles.js';
+import { readCookie } from './accounts/oauth.js';
 
 export const SIGNINS_FILE = 'signins.json';
 /** How long a sign-in lasts, and how many of one kind a hub keeps (the oldest of that kind is dropped for a new one). */
 export const SIGNIN_MS = 12 * 60 * 60 * 1000;
 export const MAX_SIGNINS = 200;
+
+export const OPERATOR_COOKIE = 'portal_operator';
+
+/** @param {ReturnType<typeof createSignIns>} signIns @param {() => Promise<string>} key */
+export function operatorSessions(signIns, key) {
+	const tokenOf = (/** @type {string|null|undefined} */ cookie) => readCookie(cookie ?? null, OPERATOR_COOKIE);
+	return {
+		async holds(/** @type {string|null|undefined} */ cookie) {
+			const token = tokenOf(cookie);
+			const session = token && await signIns.find(token);
+			return !!session && session.kind === 'operator' && session.subject === hashToken(await key());
+		},
+		async open(/** @type {string|null} */ cookie) {
+			await signIns.drop(tokenOf(cookie));
+			return signIns.add('operator', hashToken(await key()));
+		},
+		close: (/** @type {string|null} */ cookie) => signIns.drop(tokenOf(cookie))
+	};
+}
 
 /** @typedef {{ kind: string, subject: string, expires: number }} SignIn */
 /** @typedef {Map<string, SignIn>} SignInMap - by the token's hash, in the order they were made */

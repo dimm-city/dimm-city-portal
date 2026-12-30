@@ -250,6 +250,65 @@ describe('what a signed-in person gets', () => {
 		assert.match((await e).message, /can\u2019t create a table here/);
 	});
 
+	test('a creator link works without a sign-in provider and revoking it ends its sessions', async () => {
+		const t = await startAccounts({ tableCreation: 'invite' });
+		open.push(t);
+		const signIn = await t.http('POST', '/session', { body: { credential: t.operator } });
+		const admin = signIn.cookies.portal_operator;
+		assert.ok(admin);
+		const { body: link } = await t.http('POST', '/creators', { cookie: admin, body: { name: 'Ana' } });
+		assert.ok(link.credential);
+		assert.deepEqual((await t.http('GET', '/creators', mine(admin))).body.creators, [{ id: link.id, name: 'Ana' }]);
+		const redeem = () => t.http('POST', '/session', { body: { credential: link.credential } });
+		const ana = (await redeem()).cookies.portal_person;
+		assert.equal((await t.http('POST', '/creators', { cookie: ana, body: { name: 'Another creator' } })).status, 403);
+		assert.deepEqual((await t.http('GET', '/session', { local: true })).body, { ok: true, role: 'operator', rooms: [], local: true });
+		assert.equal((await t.http('GET', '/session', { local: true, cookie: ana })).status, 401);
+		assert.equal((await t.http('GET', '/portal')).body.canCreateTables, false);
+		assert.equal((await t.http('GET', '/portal', mine(ana))).body.canCreateTables, true);
+		const playing = await t.connect(ana);
+		const created = await createSession(playing, 'Ana’s table');
+		assert.ok((await createSession(await t.connect(ana), 'Ana’s other table')).sessionId);
+		assert.equal((await t.http('GET', '/session', mine(ana))).status, 401);
+		const guest = await t.connect();
+		const joined = once(guest, 'sessionJoined');
+		guest.emit('joinSession', { sessionId: created.sessionId, player: { name: 'Guest' } });
+		await joined;
+
+		const disconnected = once(playing, 'disconnect');
+		const notice = once(playing, 'signedOut');
+		assert.equal((await t.http('DELETE', `/creators/${link.id}`, mine(admin))).status, 200);
+		assert.equal((await notice).reason, 'Your access to host tables was removed.');
+		await disconnected;
+		assert.equal((await redeem()).status, 401);
+		assert.equal((await t.http('GET', '/portal', mine(ana))).body.canCreateTables, false);
+		assert.equal((await t.http('GET', '/portal', { local: true, cookie: ana })).body.canCreateTables, false);
+		assert.equal((await t.http('GET', `/rooms/${created.sessionId}`, mine(ana))).status, 401);
+		assert.equal((await t.http('GET', `/rooms/${created.sessionId}`, mine(admin))).status, 200);
+	});
+
+	test('creator links and administrator sessions survive a hub restart', async () => {
+		const directory = await tmpDir();
+		const first = await startAccounts({ tableCreation: 'invite' }, { directory });
+		let cookie;
+		let admin;
+		let credential;
+		try {
+			credential = (await first.asOperator('POST', '/creators', { name: 'Alice' })).body.credential;
+			cookie = (await first.http('POST', '/session', { body: { credential } })).cookies.portal_person;
+			admin = (await first.http('POST', '/session', { body: { credential: first.operator } })).cookies.portal_operator;
+		} finally {
+			await first.close();
+		}
+		const restored = await startAccounts({ tableCreation: 'invite' }, { directory });
+		open.push(restored);
+		assert.equal((await restored.http('GET', '/session', mine(admin))).body.role, 'operator');
+		assert.equal((await restored.http('GET', '/portal', { cookie })).body.canCreateTables, true);
+		assert.equal((await restored.http('POST', '/session', { body: { credential } })).body.role, 'creator');
+		assert.ok((await createSession(await restored.connect(cookie))).sessionId);
+		assert.ok((await createSession(await restored.connect(admin))).sessionId);
+	});
+
 	test('sign-out ends the person\u2019s open connections; a cookie sent from another origin makes a guest of the connection', async () => {
 		const t = await accounts();
 		const ana = await as(t, 'Ana');

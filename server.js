@@ -1,15 +1,30 @@
 import http from 'node:http';
+import { lookup } from 'node:dns/promises';
 import { Server } from 'socket.io';
 import { handler } from './build/handler.js';
 import { createFileStorage, createPortalServer } from './src/lib/server/PortalServer.js';
 import { dimmCity } from './packages/ruleset-dimm-city/index.js';
 import { mountApi } from './src/lib/server/http.js';
+import { authorize, NO_CALLER } from './src/lib/server/callers.js';
 import { portalTokenAuth } from './src/lib/server/token.js';
-import { createSharing, isHost } from './sharing.js';
+import { createSharing } from './sharing.js';
 import { shutdownWith } from './src/lib/server/shutdown.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
+const localAdminPeer = process.env.PORTAL_LOCAL_ADMIN?.trim();
+const localAdminAddresses = new Set(localAdminPeer ? (await lookup(localAdminPeer, { all: true })).map(({ address }) => address) : []);
+
+/** @param {http.IncomingMessage} req */
+function isLocalAdministrator(req) {
+	const { headers, socket } = req;
+	const peer = socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
+	return localAdminAddresses.has(peer) &&
+		/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '') &&
+		!sharing?.visitor(headers) &&
+		headers.forwarded === undefined &&
+		headers['x-forwarded-for'] === undefined;
+}
 
 // The Portal's HTTP API (rooms, sittings, seats, items, participations) and the built-in screens' sign-in, at /portal-api.
 // Set once the hub exists.
@@ -25,7 +40,10 @@ const server = http.createServer(async (req, res) => {
 		res.writeHead(healthy ? 200 : 503, { 'content-type': 'text/plain' });
 		return res.end(healthy ? 'ok' : 'storage failed');
 	}
-	if (sharing && req.url?.split('?')[0] === `${API_BASE}/sharing`) return sharing.answer(req, res);
+	if (sharing && req.url?.split('?')[0] === `${API_BASE}/sharing`) {
+		const operator = await portalServer.browserAdministrator(req.headers.cookie ?? null, isLocalAdministrator(req)).catch(() => null);
+		return sharing.answer(req, res, authorize(operator ? { kind: 'operator' } : NO_CALLER, 'sharing.manage') === null);
+	}
 	if (serveApi && (await serveApi(req, res))) return;
 	// The browser keeps the icons and the dice: one that is first shown while the Portal cannot be reached is there too
 	if (/^\/(assets|dice)\//.test(req.url ?? '')) res.setHeader('cache-control', 'public, max-age=86400');
@@ -79,26 +97,11 @@ const address = (handshake) => {
 const authSecret = process.env.PORTAL_AUTH_SECRET;
 const authenticate = authSecret?.trim() ? portalTokenAuth(authSecret) : undefined;
 
-// WHO_MAY_OPEN: 'anyone' (the default), 'sites' (only sites and the operator open tables, through the API) or 'people' (only
-// signed-in people open them on the front page; accounts, docs/accounts.md).
-const whoMayOpen = process.env.WHO_MAY_OPEN?.trim() || undefined;
-
-// HOME_SHARING: 'on' for a Portal on someone's own computer: the front page there offers to share it over the internet (sharing.js,
-// docs/home.md). Only for a port published on that computer alone (127.0.0.1): whoever reaches it as localhost is the host.
-const sharing = process.env.HOME_SHARING?.trim() === 'on' && dataDir ? await createSharing({ server, dir: dataDir }) : undefined;
-if (sharing) {
-	io.use((socket, next) => {
-		// A stranger who finds the address must not fill this computer with tables of their own.
-		if (!isHost(socket.handshake.headers)) {
-			socket.use(([event], pass) => (event === 'createSession' ? socket.emit('error', { message: 'Only the host can create a table here. Ask them for an invite link.' }) : pass()));
-		}
-		next();
-	});
-}
-
-const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, whoMayOpen });
-// On their own computer the host is the operator: the settings and the admin pages open there, and nowhere else.
-serveApi = mountApi(portalServer.handler, API_BASE, (headers) => !!sharing && isHost(headers));
+const tableCreation = /** @type {import('./src/lib/server/callers.js').TableCreation} */ (process.env.PORTAL_TABLE_CREATION?.trim() || 'invite');
+const portalServer = createPortalServer(io, { ruleSets: [dimmCity], allowedOrigins, limits: { address }, storage, authenticate, isLocalAdministrator, tableCreation });
+// A tunnel visitor uses their own credentials; the local shortcut applies to the trusted direct connection.
+const sharing = process.env.PORTAL_TUNNELS?.trim() === 'on' && dataDir ? await createSharing({ server, dir: dataDir }) : undefined;
+serveApi = mountApi(portalServer.handler, API_BASE, isLocalAdministrator);
 portalServer.ready.catch(() => (healthy = false));
 // The operator key is made on first start and kept in DATA_DIR (admin.json, readable by its owner only); it is never logged.
 

@@ -110,20 +110,21 @@ describe('which credential a browser holding two asks with', () => {
 		assert.equal((await t.http('GET', '/rooms', { cookie: ana, headers: { 'x-portal-as': 'operator' } })).body.rooms.length, 1, 'the person\u2019s list, not every table');
 	});
 
-	test('a page on the Portal\u2019s own computer is the operator\u2019s, whoever is signed in there; a person cookie never makes an operator', async () => {
+	test('an administrator session and a person session coexist, each with its own scope', async () => {
 		const t = await accounts();
 		const ana = await as(t, 'Ana');
-		const operator = true;
+		const admin = await t.http('POST', '/session', { body: { credential: t.operator } });
+		const both = `${admin.cookies.portal_operator}; ${ana}`;
 		const guest = await createSession(await t.connect(), 'A guest\u2019s');
 		// both: the operator, who sees every table
-		assert.equal((await t.http('GET', `/rooms/${guest.sessionId}`, { operator, cookie: ana })).status, 200);
-		assert.equal((await t.http('GET', `/rooms/${guest.sessionId}`, { operator, cookie: ana, headers: { 'x-portal-as': 'person' } })).status, 200, 'the header picks nothing');
+		assert.equal((await t.http('GET', `/rooms/${guest.sessionId}`, { cookie: both })).status, 200);
+		assert.equal((await t.http('GET', `/rooms/${guest.sessionId}`, { cookie: both, headers: { 'x-portal-as': 'person' } })).status, 200, 'the header picks nothing');
 		// the person alone: not the operator
 		assert.equal((await t.http('GET', `/rooms/${guest.sessionId}`, { cookie: ana })).status, 404);
-		assert.equal((await t.http('GET', '/accounts/providers', { cookie: ana })).status, 401);
+		assert.equal((await t.http('GET', '/accounts/providers', { cookie: ana })).status, 403);
 		// the account's own addresses are the person's whatever else is held
-		assert.equal((await t.http('GET', '/accounts/me', { operator, cookie: ana })).body.name, 'Ana');
-		assert.equal((await t.http('GET', '/accounts/providers', { operator, cookie: ana })).status, 200);
+		assert.equal((await t.http('GET', '/accounts/me', { cookie: both })).body.name, 'Ana');
+		assert.equal((await t.http('GET', '/accounts/providers', { cookie: both })).status, 200);
 	});
 
 	test('a host link signed in for one table does not hide the person\u2019s own other table', async () => {

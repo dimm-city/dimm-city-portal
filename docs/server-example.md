@@ -42,8 +42,8 @@ It reads these environment variables:
   with the error, logged when saving a session starts to fail; saving is tried again with the next change (for a bind mount, see the note on its owner in the
   [README](../README.md#run-with-docker)). `DATA_DIR` becomes the `storage` option
   (`createFileStorage(DATA_DIR)`, see below). What is stored holds no secret in the clear.
-- `HOME_SHARING`: `on` for a Portal on someone's own computer, to share it with friends over the internet from its Settings page
-  (see [Host a game from home](home.md)). Needs `DATA_DIR`, and a port only that computer reaches. Do not set it on a server.
+- `PORTAL_TUNNELS`: `on` enables the tunnel controls and requires `DATA_DIR`. See [Host a game from home](home.md).
+- `PORTAL_TABLE_CREATION`: browser creation policy, `invite` by default on the standalone server. See [Accounts](accounts.md#who-can-create-tables).
 
 It stops cleanly on `SIGTERM` and `SIGINT`.
 

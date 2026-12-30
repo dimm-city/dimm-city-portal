@@ -55,7 +55,7 @@ export function createDispatch({ admin, tables, opening, fetchSession, sitesComm
 	async function dispatch(command, caller, p) {
 		if (command === 'rooms.list') return roomsList(caller);
 		if (command.startsWith('sites.')) return sitesCommand(command, caller, p);
-		if (command.startsWith('account.') || command.startsWith('providers.')) return accountCommand(command, caller, p);
+		if (command.startsWith('account.') || command.startsWith('creators.') || command.startsWith('providers.')) return accountCommand(command, caller, p);
 		const room = p.room;
 		if (typeof room !== 'string' || !ID_PATTERN.test(room)) {
 			const denied = authorize(caller, command);

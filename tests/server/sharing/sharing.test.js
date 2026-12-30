@@ -4,10 +4,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { createSharing, isHost } from '../../../sharing.js';
+import { createSharing } from '../../../sharing.js';
 import { pathWithFakes } from './fakes.js';
 
-const PAGE = { host: 'localhost:3000', origin: 'http://localhost:3000' };
+const PAGE = { host: 'localhost:3000', origin: 'http://localhost:3000', cookie: 'portal_operator=test-session' };
 const exists = (/** @type {string} */ file) => access(file).then(() => true, () => false);
 
 /** @type {string} */
@@ -24,8 +24,8 @@ let known = true;
 /** A server with sharing, as server.js wires it; everything else answers what the request says of who sent it. */
 async function start() {
 	const server = http.createServer((req, res) => {
-		if (req.url?.startsWith('/sharing')) return void sharing.answer(req, res);
-		res.end(JSON.stringify({ host: isHost(req.headers), visitor: sharing.visitor(req.headers) }));
+		if (req.url?.startsWith('/sharing')) return void sharing.answer(req, res, req.headers.cookie === PAGE.cookie);
+		res.end(JSON.stringify({ visitor: sharing.visitor(req.headers) }));
 	});
 	const sharing = await createSharing({ server, dir: path.join(folder, 'data'), isKnown: async () => known });
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
@@ -146,21 +146,22 @@ describe('sharing from home', () => {
 		const { send, until } = await start();
 		await send('PUT', '/sharing?service=cloudflare');
 		await until((s) => s.state === 'on');
-		const from = { ...PAGE, 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '10.0.0.1', 'x-portal-visitor': '10.0.0.2' };
-		assert.deepEqual(await send('GET', '/', from, await door()), { status: 200, host: false, visitor: '203.0.113.7' });
-		assert.deepEqual(await send('GET', '/sharing', from, await door()), { status: 200, ok: true, visitor: true });
+		const from = { host: PAGE.host, origin: PAGE.origin, 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '10.0.0.1', 'x-portal-visitor': '10.0.0.2' };
+		assert.deepEqual(await send('GET', '/', from, await door()), { status: 200, visitor: '203.0.113.7' });
+		assert.equal((await send('GET', '/sharing', from, await door())).status, 403);
+		assert.equal((await send('GET', '/sharing', { ...from, cookie: PAGE.cookie }, await door())).status, 200);
 		assert.equal((await send('DELETE', '/sharing', from, await door())).status, 403);
 		assert.equal((await until(() => true)).state, 'on');
 	});
 
-	test('only this computer, on the Portal’s own page, turns it on', async () => {
+	test('an administrator can enable sharing from the Portal’s own origin', async () => {
 		const { send } = await start();
 		for (const headers of [
 			{ host: 'evil.example:3000', origin: 'http://evil.example:3000' }, // a name that leads to this computer (DNS rebinding)
 			{ host: '192.168.1.20:3000', origin: 'http://192.168.1.20:3000' }, // another computer at home
-			{ host: 'localhost:3000', origin: 'https://evil.example' }, // another site's page
-			{ host: 'localhost:3000', origin: 'http://localhost:8080' },
-			{ host: 'localhost:3000' }
+			{ ...PAGE, origin: 'https://evil.example' },
+			{ ...PAGE, origin: 'http://localhost:8080' },
+			{ host: PAGE.host, cookie: PAGE.cookie }
 		]) {
 			assert.equal((await send('PUT', '/sharing?service=cloudflare', headers)).status, 403, JSON.stringify(headers));
 		}

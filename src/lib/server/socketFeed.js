@@ -4,6 +4,7 @@
  */
 
 import { isFiniteNumber } from './boardCommands.js';
+import { authorize } from './callers.js';
 import { CODES } from './codes.js';
 import { reply } from './connection.js';
 import { parseDice } from './dice.js';
@@ -253,7 +254,8 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 			inOrder(session, () => {
 				const message = session.chat.find((m) => m.id === data?.id && isForSeat(player, m));
 				if (!message) return reply(ack, { ok: true });
-				if (message.note || (message.playerId !== player.id && !player.host)) return refuse('Only the host or its writer may delete a message.');
+				const denied = authorize(callerOf(ctx), 'chat.delete', { message });
+				if (denied) return refuse(denied.error);
 				const chat = session.chat.filter((m) => m !== message);
 				return store(
 					session,

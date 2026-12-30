@@ -121,9 +121,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `content-type: application/json` on a JSON body. Called from the same process, the functions (`portal.api.rooms.put(caller, params)`,
   with `portal.callers.site(id)` or a caller from `portal.identify(header)`) are the same commands without HTTP.
 - **Settings** (design, section 8). Each is set on the server and, for a table, with `PUT /rooms/{room}` `{ name, settings }` (the operator or
-  the site that opened it; a host changes none). `createPortalServer(io, { whoMayOpen: 'sites' })` (env `WHO_MAY_OPEN` in `server.js`) lets only
-  sites and the operator open tables through the API; the default is `anyone`; `people` lets signed-in people open tables on the front page too
-  (accounts, [accounts.md](accounts.md)). A table's `settings`: `invites: false` turns its invite links
+  the site that opened it; a host changes none). `createPortalServer(io, { tableCreation: 'disabled' })` restricts browser creation to the administrator. The library defaults to `public`. The standalone server defaults to `invite` and reads `PORTAL_TABLE_CREATION`. See [Accounts](accounts.md#who-can-create-tables). A table's `settings`: `invites: false` turns its invite links
   off (joined by ticket only); `privateForGuests: false` refuses private messages and rolls from or to a guest at that table (the hub option
   `privateForGuests` is the default for new tables); `autoEndDays` ends a sitting with no activity for that many days, and `autoDeleteDays`
   deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
@@ -141,10 +139,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   the same commands a site sends. They need the API reachable
   at `/portal-api` on the page's own address (`server.js` and `npm run dev` do so; behind a proxy forward `/portal-api` with the `Host` header
   and, on https, `X-Forwarded-Proto: https`, so the sign-in cookie is marked `Secure`).
-  **The operator** is whoever opens the Portal on the computer it runs on: with `HOME_SHARING=on`, and in `npm run dev`, a page opened as
-  `localhost` (or `127.0.0.1`) needs no key, and `/admin` and `/settings` open there. Everywhere else those pages say that they open on the
-  Portal's own computer, and the operator of a server uses the API with the operator key (above). A server of your own that can tell the
-  operator's browser from others says so per request: `handler(request, { base, operator: true })`.
+  **The administrator** can sign in at `/settings` with the operator key. The server exchanges it for a 12-hour, HttpOnly session cookie. The operator key also works as a bearer credential for API clients. In the home setup, `PORTAL_LOCAL_ADMIN` identifies the trusted direct peer allowed to open Settings without a key. A creator-link session keeps its own permissions when tested on localhost. In development, set `DATA_DIR` to keep the operator key available on disk.
   **A host** has a host link, which the operator or a site makes by the host seat's `POST …/seats/host/invite` (the button "Get links" before the first Start, later "New links" in
   the seat's menu, between sittings too): its last part, `host:<secret>`, is the address's fragment, `…/tables/<table>#host:<secret>`,
   which the page takes out of the address at once and which no browser sends to a server. The page posts it to `POST /portal-api/session`,

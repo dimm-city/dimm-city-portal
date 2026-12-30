@@ -42,7 +42,7 @@ export async function createAccounts({ directory, clients: given, signIns = crea
 		if (typeof token !== 'string' || token.length > 128) return null;
 		const found = await signIns.find(token);
 		const person = found?.kind === PERSON && people ? people.get(found.subject) : null;
-		return person ? { person, key: hashToken(token) } : null;
+		return person && !person.revoked ? { person, key: hashToken(token) } : null;
 	}
 
 	return {
@@ -53,6 +53,13 @@ export async function createAccounts({ directory, clients: given, signIns = crea
 		signIns,
 		/** The providers that are on. */
 		on: () => providers?.on() ?? [],
+		/** @param {string} credential @param {string|undefined} previous */
+		async redeemCreatorLink(credential, previous) {
+			const person = people?.creator(hashToken(credential));
+			if (!person || person.revoked) return null;
+			await signIns.drop(previous);
+			return signIns.add(PERSON, person.id, MAX_PERSON_SIGNINS);
+		},
 
 		/**
 		 * The first half: where to send the person, and the cookie that keeps the flow.

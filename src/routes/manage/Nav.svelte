@@ -16,6 +16,7 @@
 	<div class="page-column">
 		<a class="brand" href="/" aria-current={current(here === '/')}><span>Dimm City</span> Portal</a>
 		<nav aria-label="Portal">
+			<a class="link" href="/about" aria-current={current(here === '/about')}>About</a>
 			{#if operator || $sharing?.state}<a class="link" href="/settings" aria-current={current(here === '/settings' || here.startsWith('/admin'))}>Settings</a>{/if}
 			{#if $me}<a class="link" href="/account" aria-label="{$me.name}, your account" aria-current={current(here === '/account')}>{$me.name}</a>
 			{:else if $providers.length > 0}<a class="link" href="/account" aria-current={current(here === '/account')}>Sign in</a>{/if}

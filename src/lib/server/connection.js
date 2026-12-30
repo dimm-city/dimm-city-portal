@@ -13,7 +13,7 @@ import { socketPerson } from './seats.js';
 /**
  * @typedef {{
  *   socket: import('socket.io').Socket,
- *   on: (event: string, fn: (...args: any[]) => void) => void,
+ *   on: (event: string, fn: (...args: any[]) => unknown) => void,
  *   sendError: (message: string, more?: Record<string, any>) => void,
  *   address: () => string,
  *   tooFast: (event: string, ms: number) => void,
@@ -52,12 +52,13 @@ export function openConnection(socket, { addressOf, seatCaller }) {
 	/**
 	 * Register a handler that can never throw out into the process.
 	 * @param {string} event
-	 * @param {(...args: any[]) => void} fn
+	 * @param {(...args: any[]) => unknown} fn
 	 */
 	const on = (event, fn) => {
 		socket.on(event, (...args) => {
 			try {
-				fn(...args);
+				const done = fn(...args);
+				if (done instanceof Promise) done.catch((e) => console.error(`Portal handler ${event} failed`, e));
 			} catch (e) {
 				console.error(`Portal handler ${event} failed`, e);
 			}

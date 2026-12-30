@@ -4,6 +4,7 @@
  */
 
 import { isElementId, isFiniteNumber } from './boardCommands.js';
+import { authorize } from './callers.js';
 import { frozenRefusal } from './codes.js';
 import { reply } from './connection.js';
 import { MAX_CLIENT_ID_LENGTH, MAX_JSON_DEPTH, PAGE_BYTES, TOKEN_KIND } from './limits.js';
@@ -34,7 +35,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 	const boardOfPage = (session, socket) => boardAt(session, socket.data.aside ?? session.sceneId, maxLogBytes) ?? session;
 
 	/** @param {import('./connection.js').Connection} connection */
-	return function registerSnapshots({ socket, on }) {
+	return function registerSnapshots({ socket, on, callerOf }) {
 		on('commandsSince', (sinceId, ack) => {
 			const ctx = context(socket);
 			const wait = ctx ? seatWait(ctx.player, 'read', readRule) : 0;
@@ -90,7 +91,7 @@ export function createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrd
 			const ctx = context(socket);
 			const refuse = (/** @type {string} */ error, more = {}) =>
 				reply(ack, { ok: false, error, ...more, wanted: ctx ? wantsSnapshot(ctx.session) : false });
-			if (!ctx || !ctx.player.host) {
+			if (!ctx || authorize(callerOf(ctx), 'board.snapshot')) {
 				refuse('Only the host can send a snapshot.');
 				return null;
 			}

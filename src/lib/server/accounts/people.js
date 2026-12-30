@@ -14,7 +14,8 @@ export const MAX_NAME = 60;
 export const PERSON_ID = /^u[0-9a-f]{32}$/;
 /** The most tables one person's list keeps. */
 export const MAX_TABLES = 200;
-/** @typedef {{ id: string, provider: string, subject: string, name: string, createdAt: string }} Person */
+export const CREATOR_LINK = 'creator-link';
+/** @typedef {{ id: string, provider: string, subject: string, name: string, createdAt: string, revoked?: boolean }} Person */
 
 /** A display name of 1 to 60 characters with no control characters, or null. @param {unknown} value */
 export function cleanPersonName(value) {
@@ -40,16 +41,32 @@ export async function openPeople(directory) {
 	}
 	for (const [id, rooms] of Object.entries(stored.tables ?? {})) tables.set(id, new Set(/** @type {string[]} */ (rooms)));
 	let tail = Promise.resolve();
-	const save = () => {
-		const run = tail.then(async () => {
-			await replaceFile(file, JSON.stringify({ people: [...byId.values()], tables: Object.fromEntries([...tables].map(([id, rooms]) => [id, [...rooms]])) }), true, 0o600);
-		});
+	/** @param {Person[]} people */
+	const persist = (people) => replaceFile(file, JSON.stringify({ people, tables: Object.fromEntries([...tables].map(([id, rooms]) => [id, [...rooms]])) }), true, 0o600);
+	/** @param {() => Promise<void>} write */
+	const enqueue = (write) => {
+		const run = tail.then(write);
 		tail = run.catch(() => {});
 		return run;
 	};
+	const save = () => enqueue(() => persist([...byId.values()]));
 	return {
 		/** @param {string} id */
 		get: (id) => byId.get(id) ?? null,
+		/** @param {string} subject */
+		creator: (subject) => byId.get(bySubject.get(key(CREATOR_LINK, subject)) ?? '') ?? null,
+		creators: () => [...byId.values()].filter((p) => p.provider === CREATOR_LINK && !p.revoked).map(({ id, name }) => ({ id, name })),
+		/** @param {string} id */
+		async revokeCreator(id) {
+			const person = byId.get(id);
+			if (person?.provider !== CREATOR_LINK) return false;
+			await enqueue(async () => {
+				if (person.revoked) return;
+				await persist([...byId.values()].map((p) => p === person ? { ...p, revoked: true } : p));
+				person.revoked = true;
+			});
+			return true;
+		},
 		/**
 		 * The person this provider account is: found, or made. A name the provider gives is used only for a new person.
 		 * @param {string} provider @param {string} subject @param {string} name

@@ -3,9 +3,8 @@
  * install and no router to set up. The host picks a service on the front page; this file runs that service's own program and says
  * how far it is.
  *
- * What comes from the internet comes in by a door of its own, a second listener only that program reaches. The door names the
- * visitor in a header, and the rest of the server treats a request with it as a visitor's: a visitor joins tables, and only the
- * computer itself opens them and turns sharing on or off.
+ * A second listener records the tunnel client's address for rate limits. The Portal authenticates those requests in
+ * the same way as direct requests.
  */
 
 import { spawn } from 'node:child_process';
@@ -17,19 +16,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { originOf } from './src/lib/server/http.js';
 
 /** Set by the door on everything that comes through it: the visitor's address. */
 const VISITOR = 'x-portal-visitor';
 const RETRY_MS = 10_000;
 /** How long a new address may take to be known, before it is given out all the same: where the question gets no true answer. */
 const KNOWN_MS = 60_000;
-
-/**
- * Whether a request is the host's: from a browser on this computer, which is where the Portal's port is published. The name is
- * checked too, so another site's page cannot reach the Portal under a name of its own that leads to this computer.
- * @param {http.IncomingHttpHeaders} headers
- */
-export const isHost = (headers) => headers[VISITOR] === undefined && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(headers.host ?? '');
 
 /**
  * Run a program until it ends. Rejects when it fails or cannot be started, and once it has ended when `signal` stops it.
@@ -229,18 +222,18 @@ export async function createSharing({ server, dir, isKnown = known }) {
 		/** The visitor's address, or undefined for what did not come through the door. @param {http.IncomingHttpHeaders} headers */
 		visitor: (headers) => /** @type {string|undefined} */ (headers[VISITOR]),
 		/**
-		 * `GET` says how far sharing is, `PUT` with a service turns it on, `DELETE` turns it off. A visitor is told only that they are one.
-		 * @param {http.IncomingMessage} req @param {http.ServerResponse} res
+		 * The sharing controls and the provider's setup links are for the authenticated administrator.
+		 * @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {boolean} operator
 		 */
-		async answer(req, res) {
+		async answer(req, res, operator) {
 			const reply = (/** @type {number} */ code, /** @type {object} */ body) => {
 				res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
 				res.end(JSON.stringify(body));
 			};
 			const { method, headers } = req;
-			if (!isHost(headers)) return method === 'GET' ? reply(200, { ok: true, visitor: true }) : reply(403, { ok: false, error: 'Only the computer that runs this Portal does that.' });
+			if (!operator) return reply(403, { ok: false, error: 'Sign in as the Portal administrator to manage sharing.' });
 			if (method === 'GET') return reply(200, { ok: true, ...status });
-			if (headers.origin !== `http://${headers.host}`) return reply(403, { ok: false, error: 'Do that on the Portal’s own page.' });
+			if (headers.origin !== originOf(headers.host ?? '', headers['x-forwarded-proto'])) return reply(403, { ok: false, error: 'Do that on the Portal’s own page.' });
 			const service = /** @type {Service} */ (new URL(req.url ?? '', 'http://localhost').searchParams.get('service'));
 			if (method === 'PUT' && !Object.hasOwn(SERVICES, service)) return reply(400, { ok: false, error: 'No such service.' });
 			if (method !== 'PUT' && method !== 'DELETE') return reply(405, { ok: false, error: 'That method is not used here.' });
