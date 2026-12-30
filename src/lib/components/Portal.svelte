@@ -124,7 +124,8 @@
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost}>
-	<ToastRegion {toasts} placement="top" max={2} />
+	<!-- Over the board under its bar; on a page at the foot of the window, as on the Portal's other pages -->
+	<ToastRegion {toasts} placement={$inSession ? 'top' : 'bottom'} max={2} />
 	<ConfirmDialog
 		bind:open={asking}
 		title={asked?.title ?? ''}

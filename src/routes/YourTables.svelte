@@ -2,11 +2,12 @@
 	// "Your tables" on the front page: the tables this browser holds a seat at, and a signed-in person's on any device.
 	// The browser already keeps each seat it was given (the Portal page keeps them to rejoin); each is asked about with the API's
 	// own `GET /rooms/{table}`, as that seat, and ended with the same command a site sends. The Portal decides; this only lists
-	// what it answers, and with nothing to list or to say it is not there.
+	// what it answers, and with nothing to list it is not there.
 	import { Button } from '@dimm-city/ui';
-	import { GameCard, Notice, QuietLink } from '@dimm-city/ui/game';
+	import { GameCard, QuietLink } from '@dimm-city/ui/game';
 	import { click } from '../lib/components/attach.js';
 	import { heldSeats } from '../lib/components/PortalStore.js';
+	import { tellNews, toast } from '../lib/components/toast.js';
 	import Ask from './manage/Ask.svelte';
 	import { askAs, call, hostPage, opId } from './manage/api.js';
 	import { me } from './manage/account.js';
@@ -17,8 +18,6 @@
 	let tables = $state([]);
 	/** `count`: how many tables there are to list, for the page round them; `null` until that is known. @type {{ count?: number|null }} */
 	let { count = $bindable(null) } = $props();
-	let error = $state('');
-	let notice = $state('');
 	/** The command under way, '' for none: a second press does nothing. */
 	let busy = $state('');
 	const PAGE = 9;
@@ -70,12 +69,12 @@
 	async function act(what, table, send, done) {
 		if (busy) return;
 		busy = what + table.room;
-		error = notice = '';
+		tellNews('');
 		const answer = await send();
 		if (answer.ok) {
 			await read();
-			notice = done;
-		} else error = answer.error;
+			tellNews(done);
+		} else toast.push(answer.error, { classes: ['warning'] });
 		busy = '';
 	}
 
@@ -97,7 +96,6 @@
 </script>
 
 <Ask bind:this={ask} />
-{#if error}<Notice tone="danger" role="alert">{error}</Notice>{/if}
 {#if tables.length}
 	<div class="cards">
 		{#each tables.slice(0, shown) as table, index (table.room)}
@@ -119,8 +117,6 @@
 	</div>
 	{#if tables.length > shown}<div class="do"><Button variant="outline" {...click(() => (shown += PAGE))}>Show more</Button></div>{/if}
 {/if}
-<!-- Under the tables, which stay where they are -->
-{#if notice}<Notice tone="success" role="status">{notice}</Notice>{/if}
 
 <style>
 	.cards {

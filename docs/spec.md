@@ -1309,7 +1309,7 @@ Code: `src/lib/server/accounts/`.
   mounted, and while a session has no editor loaded yet, `Portal` renders a placeholder (`.portal-loading`, "Opening the table…").
 - Toasts: every library file imports `toast` from `toast.js`. Its `push` puts the message in the portal's own
   `ToastQueue` (`toasts`), with the tone from `classes` ('error', 'warning', else a status); `Portal` shows the queue
-  with the library's `ToastRegion`, a popover in the top layer at the top centre of the window, under the table's bar and what is said on the board (the editor measures where that ends and sets `--portal-toast-top`), two at a time with the rest waiting in the queue, so host chrome
+  with the library's `ToastRegion`, a popover in the top layer at the foot of the window on a page, and at a table at the top, under the table's bar and what is said on the board (the editor measures where that ends and sets `--portal-toast-top`), two at a time with the rest waiting in the queue, so host chrome
   cannot cover it and a host's own toasts never show in it. A message is shown as text. A toast's words let a press
   through to the board under them (the library's `ToastRegion` does it); only its buttons take presses. An error toast belongs to the
   screen it was shown on: going from the form to the table, or back, dismisses the error toasts (`clearErrors`).
