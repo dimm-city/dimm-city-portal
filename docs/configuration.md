@@ -312,6 +312,8 @@ and gives `onsave` the board and the pictures it names. It needs no hub: no tabl
 editor: the page's store is one, so a second `BoardEditor` on the page, a `Portal` beside it, or an editor beside a table, throws
 "A page holds one table or one board editor…". The board is opened when the editor mounts (never on the server); a different `board` or
 `files` closes the open board and opens the new one, so a page that moves from one scene to another cannot save one scene's board as the other's.
+What was drawn since the last Save is discarded when that happens, without a question: pass the same `board` and `files` objects while a
+scene is open, and ask the person before you move to another scene.
 Save names, in a toast, any picture the board uses that was not in `files`, and saves nothing.
 
 ```svelte
