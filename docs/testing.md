@@ -45,6 +45,15 @@ A hub test file that is not in an area folder still runs with `npm test`; put it
 - A change to the build, `server.js` or the package's files: `npm run build` and `npm run test:server -- package`.
 - A change to a screen: open it, as the host and as a player, on a wide window and on a phone.
 
+## By hand: `BoardEditor`
+
+`tests/server/board/standalone.test.js` holds what `BoardEditor` saves (`savedBoard`, editor/savedBoard.js) to the server: a saved board imports
+as a scene set aside, keeps its id, is shown at a table with its seat's token and fog, and exports as it was saved. The editor itself and
+the store's one-at-a-time rule (`startBoard`, `connectPortal`) need a browser, so they are run by hand before a release: open a page that
+renders `<BoardEditor board files onsave />` on a board with a map (with squares), a drawing, fog and a seat's token; draw, erase a drawing,
+press Save; check that a second `startBoard()` and a `connectPortal()` on that page throw; feed the saved `{ board, files }` to
+`PUT /rooms/{room}/export` as a scene set aside, resume, show it at a table and export again: the scene's board is what was saved.
+
 ## How they run
 
 - The hub test files run as separate processes, twice as many at once as there are cores

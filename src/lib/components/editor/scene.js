@@ -1,7 +1,8 @@
 import { AbstractComponent, BackgroundComponent, uniteCommands } from 'js-draw';
-import { asideTokens, changeFog, fog, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
+import { asideTokens, changeFog, fog, openedBoard, ownedFiles, pictureUrl, players, postSerializedCommand, putPicture, sceneId, sceneLoaded, scenes } from '../PortalStore.js';
 import { showAlert, showError, showWarning } from '../StoreUtils.js';
 import { pickFile } from '../pickFile.js';
+import { filesNamedBy, savedBoard } from './savedBoard.js';
 import { inlinePictures } from '../pictureFit.js';
 import { get } from 'svelte/store';
 
@@ -279,4 +280,14 @@ export async function loadScene(editor, chrome, { elements, fog: fogOps, backgro
 	];
 	if (wrong.length) showWarning(`${added ? 'Scene opened. ' : ''}${wrong.join(' ')}`);
 	else showAlert('Scene opened.');
+}
+
+/**
+ * A board on its own, in the shape a room export holds a scene set aside, and the room export's `files` entries for the pictures it names.
+ * @param {import('js-draw').Editor} editor
+ * @param {Set<import('js-draw').AbstractComponent>} chrome
+ */
+export async function tableBoardOf(editor, chrome) {
+	const elements = sharedComponents(editor, chrome).map((comp) => comp.serialize());
+	return { board: savedBoard(openedBoard(), elements, get(fog)), files: await ownedFiles(filesNamedBy(elements)) };
 }

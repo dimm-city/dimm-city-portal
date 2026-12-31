@@ -1,6 +1,11 @@
 
 // Reexport your entry components here
 export { default as Portal } from "./components/Portal.svelte";
+/**
+ * One scene's board edited on its own, with no hub and no table: `board` and `files` as a room export holds a scene set aside and its
+ * files; `onsave({ board, files })` is given the board and the pictures it names. A page holds one table or one editor.
+ */
+export { default as BoardEditor } from "./components/BoardEditor.svelte";
 import { readonly } from "svelte/store";
 import { invitedPortalId as portalInvitedPortalId, sessionId as portalSessionId } from "./components/PortalStore.js";
 

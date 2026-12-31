@@ -63,7 +63,7 @@ import { followBoard, giveWay, keepTokensOnTop, mapOf, tableSelections } from '.
 import { KeptStep } from './keptHistory.js';
 import { steadyTextBox } from './textBox.js';
 import { cancelQuestions } from '../confirm.js';
-import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents } from './scene.js';
+import { backgroundOf, canvasComponents, loadScene, saveScene, sceneComponents, sharedComponents, tableBoardOf } from './scene.js';
 
 /** A picture written into a command or an element, as js-draw's Insert image and paste make one. */
 const DATA_IMAGE = /^data:image\//;
@@ -733,6 +733,8 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 		history: () => ({ editor: _editor, steps: [...kept, ...steps] }),
 		/** Download the scene on the table as a file. */
 		saveScene: () => saveScene(_editor, chrome),
+		/** The board in the table's shape, with the files it names, for a board on its own to hand back. */
+		tableBoard: () => tableBoardOf(_editor, chrome),
 		/** The colour the host gave the board; null when it has the page's. */
 		background: () => backgroundOf(_editor),
 		/** Add what a scene file holds to the board. @param {import('./scene.js').SceneFile} scene */

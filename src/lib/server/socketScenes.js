@@ -1,15 +1,17 @@
 /**
  * The host's scenes over their socket: add one, look at one alone (the host's page shows it, and what the host draws there no player is
- * sent), show one (it becomes the table's board for everyone), rename one, delete one that is not on the table. Each change is stored
+ * sent), show one (it becomes the table's board for everyone), rename one, give one notes, delete one that is not on the table. Each change is stored
  * before anyone is told.
  */
 
-import { frozenRefusal } from './codes.js';
+import { CODES, frozenRefusal } from './codes.js';
 import { authorize } from './callers.js';
 import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
+import { RECORD_FULL } from './limits.js';
 import { namedFiles } from './pictures.js';
-import { boardAt, boardOf, emptyBoard, freeName, MAX_SCENES, NO_SCENE, SCENES_FULL, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
+import { actorOf } from './records.js';
+import { boardAt, boardOf, emptyBoard, freeName, MAX_SCENE_NOTES, MAX_SCENES, NO_SCENE, SCENES_FULL, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
 import { newOpaqueId, seatWait, wantsToken } from './seats.js';
 import { cleanName, isPlainObject } from './values.js';
 
@@ -25,10 +27,12 @@ const NOT_SAVED = 'That change could not be saved. Try again.';
  *   writing: ReturnType<typeof import('./writers.js').createWriters>,
  *   storage: ReturnType<typeof import('./roomStorage.js').createRoomStorage>['storage'],
  *   files: Pick<ReturnType<typeof import('./tableFiles.js').createTableFiles>, 'named' | 'dropBytes'>,
- *   rule: import('./rateLimit.js').Rule|null
- * }} deps - `files`: whether anything names a file (tableFiles.js); `rule`: the host's command limit
+ *   rule: import('./rateLimit.js').Rule|null,
+ *   recordLine: ReturnType<typeof import('./writeOp.js').createWriteOp>['recordLine'],
+ *   refuseFull: ReturnType<typeof import('./writeOp.js').createWriteOp>['refuseFull']
+ * }} deps - `files`: whether anything names a file (tableFiles.js); `rule`: the host's command limit; `recordLine` and `refuseFull`: the sitting's record (writeOp.js)
  */
-export function createSceneHandlers({ tables, sockets, writing, storage, files, rule }) {
+export function createSceneHandlers({ tables, sockets, writing, storage, files, rule, recordLine, refuseFull }) {
 	const { context, broadcastPlayers, sendWhere, socketsInRoom, lookAt, wantsSnapshot, wantCompaction } = sockets;
 	const { inOrder, store, metaOf, storeScene, queueFull, QUEUE_FULL } = writing;
 
@@ -119,12 +123,24 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				return answer({ ok: false, error: SCENES_FULL });
 			}
 			const next = withBoard(session, id, wanted.board ?? emptyBoard(), tables.maxLogBytes);
+			// A table that keeps a record writes the scene shown into it, by its id, in the write that shows it.
+			const seq = session.seq + 1;
+			let recorded;
+			if (session.api) {
+				const ctx = /** @type {NonNullable<ReturnType<typeof context>>} */ (context(socket));
+				const added = recordLine(session, session.records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'scene.show', data: { scene: id } });
+				if (!added) {
+					return refuseFull(session, session.records, () => answer({ ok: false, error: RECORD_FULL, code: CODES.recordFull }));
+				}
+				recorded = { line: added.line, seq, records: added.records };
+			}
 			return store(
 				session,
 				// The scene keeps its own document until its board is stored: see `restoreSession`.
-				() => storeScene(session, next, asides.map((s) => (s.id === id ? wanted : s))),
+				() => storeScene(session, next, asides.map((s) => (s.id === id ? wanted : s)), recorded),
 				() => {
 					takeBoard(session, next, asides);
+					if (recorded) Object.assign(session, { seq: recorded.seq, records: recorded.records });
 					broadcastPlayers(session);
 					// Another page of the host's that looks at a scene set aside stays there
 					for (const s of socketsInRoom(session.sessionId)) if (!s.data.aside || s.data.aside === id || s === socket) send(session, s);
@@ -141,7 +157,7 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 			if (!name) return answer({ ok: false, error: 'A scene needs a name of 1 to 60 characters.' });
 			if (session.scenes.length >= MAX_SCENES) return answer({ ok: false, error: `A table keeps at most ${MAX_SCENES} scenes. Delete one you no longer need.` });
 			const id = newOpaqueId();
-			return change(session, [...session.scenes, { id, name: freeName(session.scenes, name), board: null, cost: 0 }], answer, { more: { sceneId: id } });
+			return change(session, [...session.scenes, { id, name: freeName(session.scenes, name), notes: '', board: null, cost: 0 }], answer, { more: { sceneId: id } });
 		});
 
 		// This page of the host's shows a scene, the one on the table or not, and nobody else's does.
@@ -163,6 +179,13 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 			if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
 			if (session.scenes.some((s) => s.id !== payload.id && s.name === name)) return answer({ ok: false, error: 'Another scene has that name.' });
 			return change(session, session.scenes.map((s) => (s.id === payload.id ? { ...s, name } : s)), answer);
+		});
+
+		// Only the host is sent them (`scenesView`).
+		host('sceneNotes', (session, payload, answer) => {
+			if (typeof payload.notes !== 'string' || payload.notes.length > MAX_SCENE_NOTES) return answer({ ok: false, error: `Notes are at most ${MAX_SCENE_NOTES} characters.` });
+			if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
+			return change(session, session.scenes.map((s) => (s.id === payload.id ? { ...s, notes: payload.notes } : s)), answer);
 		});
 
 		// Its pictures go with it, unless something else at the table names them.

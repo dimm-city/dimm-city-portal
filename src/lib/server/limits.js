@@ -74,6 +74,6 @@ export const TOKEN_KIND = 'image-component';
  * The contract version this Portal keeps (design section 8): a table opened, changed or imported with `settings.contract` above
  * it needs a feature this Portal lacks, and is refused before anyone joins. `GET /portal` answers it.
  */
-export const CONTRACT = 1;
+export const CONTRACT = 2;
 /** This package's version, as package.json says (a test holds the two equal). */
-export const VERSION = '0.1.2';
+export const VERSION = '0.1.3';

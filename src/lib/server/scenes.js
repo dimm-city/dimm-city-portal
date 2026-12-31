@@ -18,9 +18,11 @@ export const NO_SCENE = 'That scene is not at this table any more.';
 export const SCENES_FULL = 'This table\u2019s scenes have reached their size limit. Delete one you no longer need.';
 /** How many scenes a table keeps, the one on the table included. */
 export const MAX_SCENES = 30;
+/** The most characters of a scene's notes, which only the host sees. */
+export const MAX_SCENE_NOTES = 20_000;
 /** The one scene of a new table, and of a table stored or exported before tables kept scenes. */
 export const FIRST_SCENE = '1';
-export const firstScenes = () => /** @type {Scene[]} */ ([{ id: FIRST_SCENE, name: 'Scene 1', board: null, cost: 0 }]);
+export const firstScenes = () => /** @type {Scene[]} */ ([{ id: FIRST_SCENE, name: 'Scene 1', notes: '', board: null, cost: 0 }]);
 /** A scene with nothing on it. @returns {SceneBoard} */
 export const emptyBoard = () => ({ elements: [], owners: [], tokens: {}, seats: {}, commands: [], fog: [] });
 
@@ -67,8 +69,8 @@ export function freeName(scenes, name) {
 	return name;
 }
 
-/** The scenes as the host sees them. @param {SessionRecord} session */
-export const scenesView = (session) => session.scenes.map(({ id, name }) => ({ id, name }));
+/** The scenes as the host sees them, with the notes only the host is sent. @param {SessionRecord} session */
+export const scenesView = (session) => session.scenes.map(({ id, name, notes }) => ({ id, name, notes }));
 
 /**
  * The session as it is once a scene is on its table: a copy, so nothing changes until it is stored (`takeBoard`). The ids go on after

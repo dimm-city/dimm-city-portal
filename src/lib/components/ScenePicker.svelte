@@ -6,7 +6,7 @@
 	import { Button, Field } from '@dimm-city/ui';
 	import { ChevronDown, X } from '@dimm-city/ui/icons';
 	import { IconButton, Menu } from '@dimm-city/ui/game';
-	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, sessionName, tableScene } from './PortalStore.js';
+	import { addScene, deleteScene, openScene, playStopped, renameScene, sceneId, scenes, sessionName, setSceneNotes, tableScene } from './PortalStore.js';
 	import { attach, click } from './attach.js';
 	import { ask } from './confirm.js';
 	import { danger } from './DangerMark.svelte';
@@ -28,9 +28,20 @@
 	/** That scene was just made. */
 	let made = $state(false);
 	let name = $state('');
+	/** What the notes box holds: the notes of the scene this page shows, until they are saved. */
+	let notes = $state('');
 	/** @type {HTMLElement | undefined} */
 	let root = $state();
 	const current = $derived($scenes.find((s) => s.id === $sceneId));
+
+	// The box follows the scene it is for, and the notes the hub keeps for it
+	// (keyed on the scene and its saved notes alone: another change to the list does not take what is typed)
+	const savedNotes = $derived(current?.notes ?? '');
+	const notesOf = $derived(current?.id);
+	$effect(() => {
+		notesOf;
+		notes = savedNotes;
+	});
 
 	/** The answer to a change that was made; a refusal is said, and null. @param {Promise<{ ok: boolean, error?: string, sceneId?: string }>} change */
 	async function done(change) {
@@ -85,6 +96,11 @@
 			renaming = '';
 			focus(`[data-scene='${id}'] .go`);
 		}
+	}
+	/** @param {SubmitEvent} event */
+	async function saveNotes(event) {
+		event.preventDefault();
+		if (current && (await done(setSceneNotes(current.id, notes)))) toast.push('Notes saved.');
 	}
 	/** @param {{ id: string, name: string }} scene */
 	async function remove(scene) {
@@ -161,6 +177,12 @@
 						</li>
 					{/each}
 				</ul>
+				{#if current && !$playStopped}
+					<form class="notes" onsubmit={saveNotes}>
+						<Field label="Notes (only you see them)" control="textarea" rows={4} maxlength={20000} bind:value={notes} />
+						<Button type="submit" variant="outline" {busy}>Save notes</Button>
+					</form>
+				{/if}
 				{#if !$playStopped}<div class="new"><Button variant="outline" {busy} {...click(add)}>New scene</Button></div>{/if}
 				<div class="this">
 					{#if !$playStopped}
@@ -299,6 +321,13 @@
 		align-items: end;
 		gap: var(--dc-space-xs);
 		padding: var(--dc-space-sm) 0 var(--dc-space-md) calc(var(--dc-space-md) - var(--dc-pick-edge));
+	}
+	.notes {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--dc-space-xs);
+		padding: var(--dc-space-md);
+		border-block-start: var(--dc-hairline-width) solid var(--dc-border);
 	}
 	.new {
 		padding: var(--dc-space-md);

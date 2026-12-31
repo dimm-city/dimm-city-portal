@@ -249,15 +249,15 @@ describe('section 8: settings of a table', () => {
 
 	test('a table that needs a newer contract than this Portal keeps is refused before anyone joins', async () => {
 		const api = await open();
-		assert.equal((await api.call(null, 'GET', '/portal')).body.contract, 1);
-		const refused = await api.call(api.operator, 'PUT', '/rooms/future', { name: 'F', settings: { contract: 2 } });
+		assert.equal((await api.call(null, 'GET', '/portal')).body.contract, 2);
+		const refused = await api.call(api.operator, 'PUT', '/rooms/future', { name: 'F', settings: { contract: 3 } });
 		assert.equal(refused.status, 409);
-		assert.match(refused.body.error, /contract version 2/);
+		assert.match(refused.body.error, /contract version 3/);
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/future')).status, 404, 'no table was opened');
 		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { name: 'F', settings: { contract: 1 } })).status, 200);
 		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { settings: { contract: 3 } })).status, 409);
 		assert.equal((await api.call(api.operator, 'PUT', '/rooms/future', { settings: { contract: 0 } })).status, 400);
-		const imported = await api.call(api.operator, 'PUT', '/rooms/later/export', { settings: { contract: 2 } });
+		const imported = await api.call(api.operator, 'PUT', '/rooms/later/export', { settings: { contract: 3 } });
 		assert.ok([400, 409].includes(imported.status));
 		assert.equal((await api.call(api.operator, 'GET', '/rooms/later')).status, 404);
 	});

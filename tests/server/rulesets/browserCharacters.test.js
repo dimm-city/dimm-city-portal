@@ -18,11 +18,11 @@ const seen = (socket, id = 'vex') => received(socket, 'targetChanged').map(([t])
 const notes = (socket) => received(socket, 'chatMessage').map(([m]) => m).filter((m) => m.note).map((m) => `${m.playerName} ${m.text.replaceAll('\u00a0', ' ')}${m.to ? ` (${m.to.length})` : ''}`);
 
 /** A browser's table that plays Dimm City, with a host and two players. */
-async function table(ctx, options = {}) {
-	const api = await startApi({ ruleSets: [dimmCity], ...options });
+async function table(ctx, options = {}, ruleSet = dimmCity) {
+	const api = await startApi({ ruleSets: [ruleSet], ...options });
 	ctx.after(() => api.close());
 	const [host, ari, bo] = [await api.connect(), await api.connect(), await api.connect()];
-	const created = await createSession(host, 'Friday Game', 'Dana', 'dimm-city');
+	const created = await createSession(host, 'Friday Game', 'Dana', ruleSet.name);
 	const mine = await joinSession(ari, created.sessionId, 'Ari');
 	await joinSession(bo, created.sessionId, 'Bo');
 	return { api, host, ari, bo, created, mine };
@@ -133,4 +133,26 @@ test('a table with no rule set has no characters', async (ctx) => {
 	const host = await api.connect();
 	await createSession(host, 'Plain', 'Dana');
 	assert.match((await send(host, 'targetPut', { target: 'vex', basics: { name: 'Vex' } })).error, /has no characters/);
+});
+
+test('a character written at the table is held to the bounds its rule set states, with a correction\u2019s sentence', async (ctx) => {
+	const { ari } = await table(ctx);
+	const put = (target, values) => send(ari, 'targetPut', { target, basics: { name: target }, values });
+	for (const hp of [5000, 1000, -1, 0.5]) {
+		const refused = await put('big', { hp });
+		assert.deepEqual([refused.ok, refused.error], [false, 'HP takes a whole number from 0 to 999.'], `hp ${hp}`);
+	}
+	assert.equal(seen(ari, 'big'), undefined, 'nothing was written');
+	assert.ok((await put('top', { hp: 999 })).ok);
+	assert.ok((await put('zero', { hp: 0 })).ok);
+	assert.equal((await put('dc', { dreamCredits: 1000000 })).error, 'Dream Credits takes a whole number from 0 to 999999.');
+	const set = await send(ari, 'valuesCorrect', { target: 'top', expect: 1, set: { hp: 5000 } });
+	assert.equal(set.error, 'HP takes a whole number from 0 to 999.', 'a correction is refused as before');
+});
+
+test('a rule set that states no bounds takes any number in a written character', async (ctx) => {
+	const values = dimmCity.views.participation.values.map(({ min, max, ...rest }) => rest);
+	const loose = { ...dimmCity, views: { ...dimmCity.views, participation: { ...dimmCity.views.participation, values } } };
+	const { ari } = await table(ctx, {}, loose);
+	assert.ok((await send(ari, 'targetPut', { target: 'big', basics: { name: 'Big' }, values: { hp: 5000.5 } })).ok);
 });

@@ -29,12 +29,12 @@ import { randomInt } from 'crypto';
  *   metaOf: ReturnType<typeof import('./writers.js').createWriters>['metaOf'],
  *   diceOf: (session: import('./types.js').SessionRecord) => import('./types.js').DiceRules|null,
  *   recordLine: ReturnType<typeof import('./writeOp.js').createWriteOp>['recordLine'],
- *   reductionsOnlyIn: ReturnType<typeof import('./writeOp.js').createWriteOp>['reductionsOnlyIn'],
+ *   refuseFull: ReturnType<typeof import('./writeOp.js').createWriteOp>['refuseFull'],
  *   diceRule: Rule|null,
  *   chatRule: Rule|null
  * }} deps - `diceRule`, `chatRule`: the rate rules of a seat's rolls and messages (`limits.diceRolls`, `limits.chat`)
  */
-export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule, chatRule }) {
+export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, refuseFull, diceRule, chatRule }) {
 	const { context, sendWhere } = sockets;
 
 	/** @param {import('./connection.js').Connection} connection */
@@ -164,10 +164,7 @@ export function createFeedHandlers({ sockets, inOrder, store, storage, metaOf, d
 				if (session.api && !to) {
 					const added = recordLine(session, records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'dice.roll', data: { expression: rolled.expression, result, ...(rolled.modifier ? { modifier: rolled.modifier } : {}) } });
 					if (!added) {
-						const flagged = reductionsOnlyIn(session, records);
-						const full = () => sendError(RECORD_FULL, { code: CODES.recordFull });
-						if (flagged === records) return full();
-						return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; full(); }, full);
+						return refuseFull(session, records, () => sendError(RECORD_FULL, { code: CODES.recordFull }));
 					}
 					({ line, records } = added);
 				}

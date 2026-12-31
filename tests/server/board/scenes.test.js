@@ -3,7 +3,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { createFileStorage } from '../../../src/lib/server/PortalServer.js';
-import { MAX_SCENES } from '../../../src/lib/server/scenes.js';
+import { MAX_SCENE_NOTES, MAX_SCENES } from '../../../src/lib/server/scenes.js';
 import { addElement, caughtUp, emitAck, erase, fenceOf, hostAndPlayer, imageElem, joinSession, PICTURE, placeToken, received, startHub, strokeElem } from '../fixtures.js';
 import { readLog, rejoin, removeTmpDirs, sender, tmpDir } from '../storeFixtures.js';
 import { getFile, getRaw, newSite, openTable, opId, png, putFile, sitWith, startApi, ticketFor } from '../apiFixtures.js';
@@ -35,7 +35,7 @@ describe('scenes', () => {
 
 	test('a table starts with one scene; a new one is empty, once shown it is there for everyone, and going back finds the first as it was left', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
-		assert.deepEqual(created.scenes, [{ id: created.sceneId, name: 'Scene 1' }]);
+		assert.deepEqual(created.scenes, [{ id: created.sceneId, name: 'Scene 1', notes: '' }]);
 		const hostSends = sender(host, 'h');
 		await hostSends.send(addElement(strokeElem('market')));
 		await sender(player, 'p').send(placeToken('pip'));
@@ -47,7 +47,7 @@ describe('scenes', () => {
 		assert.equal((await show(host, added.sceneId)).ok, true);
 		assert.equal(last(host, 'scenesUpdated').onTable, added.sceneId);
 		await caughtUp(player);
-		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: created.sceneId, name: 'Scene 1' }, { id: added.sceneId, name: 'The sewers' }]);
+		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: created.sceneId, name: 'Scene 1', notes: '' }, { id: added.sceneId, name: 'The sewers', notes: '' }]);
 		for (const page of [host, player]) {
 			const told = last(page, 'sceneChanged');
 			assert.equal(told.sceneId, added.sceneId);
@@ -72,7 +72,7 @@ describe('scenes', () => {
 	test('a player changes no scene and is told no name', async () => {
 		const { host, player, created } = await hostAndPlayer(t);
 		const { sceneId } = await addAndShow(host, 'The traitor');
-		for (const [event, payload] of [['sceneAdd', { name: 'x' }], ['sceneOpen', { id: created.sceneId }], ['sceneShow', { id: created.sceneId }], ['sceneRename', { id: sceneId, name: 'x' }], ['sceneDelete', { id: created.sceneId }]]) {
+		for (const [event, payload] of [['sceneAdd', { name: 'x' }], ['sceneOpen', { id: created.sceneId }], ['sceneShow', { id: created.sceneId }], ['sceneRename', { id: sceneId, name: 'x' }], ['sceneNotes', { id: sceneId, notes: 'x' }], ['sceneDelete', { id: created.sceneId }]]) {
 			assert.deepEqual(await emitAck(player, event, payload), { ok: false, error: 'Only the host can change the scenes.' }, event);
 		}
 		const late = await t.connect();
@@ -109,7 +109,7 @@ describe('scenes', () => {
 		assert.match((await emitAck(host, 'sceneDelete', { id: sceneId })).error, /on the table/);
 		for (const event of ['sceneOpen', 'sceneShow', 'sceneDelete']) assert.match((await emitAck(host, event, { id: 'none' })).error, /not at this table any more/, event);
 		assert.deepEqual(await emitAck(host, 'sceneDelete', { id: created.sceneId }), { ok: true });
-		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: sceneId, name: 'Two' }]);
+		assert.deepEqual(last(host, 'scenesUpdated').scenes, [{ id: sceneId, name: 'Two', notes: '' }]);
 	});
 
 	test('a table keeps so many scenes and no more, and changes none while it is paused', async () => {
@@ -387,6 +387,98 @@ describe('stored scenes', () => {
 		assert.deepEqual(await board(again.socket), ['more', 'sewer']);
 		assert.equal((await show(again.socket, created.sceneId)).ok, true);
 		assert.deepEqual(await board(again.socket), ['market', 'pip']);
+	});
+});
+
+describe('a scene\u2019s notes', () => {
+	const notes = (host) => last(host, 'scenesUpdated').scenes.map((s) => s.notes);
+	const exportOf = (api, site, room, sitting) => getRaw(api, site.key, `/rooms/${room}/export?sitting=${sitting}`);
+	const putExport = (api, site, room, body) =>
+		api.hub.handler(new Request(`http://portal.test/api/rooms/${room}/export`, { method: 'PUT', headers: { authorization: `Bearer ${site.key}`, 'content-type': 'application/json' }, body }), { base: '/api' });
+
+	test('only the host is told them; they survive add, rename and show, are bounded, and a player never reads them', async () => {
+		const t = await startHub();
+		try {
+			const { host, player, created } = await hostAndPlayer(t);
+			assert.deepEqual(await emitAck(host, 'sceneNotes', { id: created.sceneId, notes: 'The vault code is 4417.' }), { ok: true });
+			assert.deepEqual(notes(host), ['The vault code is 4417.']);
+			const { sceneId } = await add(host, 'Two');
+			assert.deepEqual(notes(host), ['The vault code is 4417.', '']);
+			assert.deepEqual(await emitAck(host, 'sceneRename', { id: created.sceneId, name: 'Vault' }), { ok: true });
+			assert.equal((await show(host, sceneId)).ok, true);
+			assert.deepEqual(notes(host), ['The vault code is 4417.', '']);
+			assert.equal((await emitAck(player, 'sceneNotes', { id: sceneId, notes: 'x' })).ok, false);
+			assert.match((await emitAck(host, 'sceneNotes', { id: sceneId, notes: 'x'.repeat(MAX_SCENE_NOTES + 1) })).error, /at most 20000/);
+			assert.match((await emitAck(host, 'sceneNotes', { id: sceneId, notes: 7 })).error, /at most 20000/);
+			assert.match((await emitAck(host, 'sceneNotes', { id: 'none', notes: 'x' })).error, /not at this table any more/);
+			assert.equal((await emitAck(host, 'sceneNotes', { id: sceneId, notes: 'x'.repeat(MAX_SCENE_NOTES) })).ok, true);
+			await caughtUp(player);
+			const late = await t.connect();
+			const joined = await joinSession(late, created.sessionId, 'Late');
+			assert.equal(joined.scenes, undefined);
+			for (const page of [player, late]) assert.doesNotMatch(page.raw.join('\n'), /4417|xxxxxxxx/);
+			await emitAck(host, 'pauseSitting');
+			assert.match((await emitAck(host, 'sceneNotes', { id: sceneId, notes: 'late' })).error, /paused/);
+		} finally {
+			await t.close();
+		}
+	});
+
+	test('a restart keeps them, and an export carries them to another Portal', async () => {
+		const dir = await tmpDir();
+		const first = await startHub({ storage: createFileStorage(dir) });
+		const { host, created } = await hostAndPlayer(first);
+		await emitAck(host, 'sceneNotes', { id: created.sceneId, notes: 'Door is trapped.' });
+		await first.hub.flush();
+		await first.close();
+		const second = await startHub({ storage: createFileStorage(dir) });
+		try {
+			assert.deepEqual((await rejoin(second, created)).joined.scenes.map((s) => s.notes), ['Door is trapped.']);
+		} finally {
+			await second.close();
+		}
+
+		const api = await startApi();
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'c13');
+		const hostSocket = (await sitWith(api, ticketFor(table, 'host', 1, 'p-host'))).socket;
+		const id = received(hostSocket, 'sessionJoined')[0][0].sceneId;
+		await emitAck(hostSocket, 'sceneNotes', { id, notes: 'Hidden\u2028 lever.' });
+		assert.equal((await table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })).status, 200);
+		const exported = await exportOf(api, site, 'c13', table.sitting);
+		const doc = JSON.parse(exported.bytes);
+		assert.equal(doc.scenes[0].notes, 'Hidden\u2028 lever.');
+		const other = await startApi();
+		const there = await newSite(other);
+		try {
+			assert.equal((await putExport(other, there, 'c13', exported.bytes)).status, 200);
+			const back = await getRaw(other, there.key, '/rooms/c13/export');
+			assert.equal(JSON.parse(back.bytes).scenes[0].notes, 'Hidden\u2028 lever.');
+		} finally {
+			await other.close();
+			await api.close();
+		}
+	});
+});
+
+describe('a scene\u2019s notes in an export are optional', () => {
+	test('a scene without notes imports with none; notes that are not a string, or too long, are refused', async () => {
+		const api = await startApi();
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'c14');
+		assert.equal((await table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })).status, 200);
+		const doc = JSON.parse((await getRaw(api, site.key, `/rooms/c14/export?sitting=${table.sitting}`)).bytes);
+		const { notes: _gone, ...bare } = doc.scenes[0];
+		const put = (room, scene) =>
+			api.hub.handler(new Request(`http://portal.test/api/rooms/${room}/export`, { method: 'PUT', headers: { authorization: `Bearer ${site.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...doc, scenes: [scene] }) }), { base: '/api' });
+		try {
+			assert.equal((await put('c15', bare)).status, 200);
+			assert.equal(JSON.parse((await getRaw(api, site.key, `/rooms/c15/export?sitting=${doc.sitting}`)).bytes).scenes[0].notes, '');
+			assert.equal((await put('c16', { ...bare, notes: 'x'.repeat(MAX_SCENE_NOTES + 1) })).status, 400);
+			assert.equal((await put('c17', { ...bare, notes: 5 })).status, 400);
+		} finally {
+			await api.close();
+		}
 	});
 });
 

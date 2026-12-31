@@ -184,7 +184,7 @@ export function createPortalServer(io, options = {}) {
 	const people = createTablePeople({ accountsOf: () => accounts, fetchSession, inOrder, store, storage, metaOf });
 	const { seatCaller, listFull, personRooms, claimSeats, roomAbout, rememberPerson } = people;
 	const rooms = createRooms({ writing, adminState, roomStorage, sockets, io, sessions, restore, peekSession, exportDoc, personRooms, ruleSets, defaults: { autoEndDays, autoDeleteDays, privateForGuests: options.privateForGuests !== false } });
-	const { writeOp, recordLine, reductionsOnlyIn } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
+	const { writeOp, recordLine, refuseFull } = createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, metaOf, isoNow, hostRule: lim.hostCommands, playerRule: lim.playerCommands });
 
 	// ---- The API: operator, sites, tables, sittings, seats, items and participations ----
 	// Sockets, function calls and HTTP requests all end in `api(command, caller, params)`: `authorize` (callers.js)
@@ -285,14 +285,14 @@ export function createPortalServer(io, options = {}) {
 	/** The one gate (dispatch.js): every command, from a socket, a function call or an HTTP request, is authorized there and written by writeOp. */
 	const dispatch = createDispatch({ admin, tables, opening, fetchSession, sitesCommand, accountCommand, rooms, people, decisions, sittings, files: { readFile, decideFile, fileBytes }, writeOp, destroySession, readRule: lim.reads });
 
-	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, reductionsOnlyIn, diceRule: lim.diceRolls, chatRule: lim.chat });
+	const registerFeed = createFeedHandlers({ sockets, inOrder, store, storage, metaOf, diceOf, recordLine, refuseFull, diceRule: lim.diceRolls, chatRule: lim.chat });
 
 	const { whenLoaded, registerRejoin } = createRejoin({ ready, sessions, users, isBound, storage, ended, gone: admin.gone, loader: { loadingOf, loadable }, sockets, joinPayload, identity, persistMeta, rememberPerson });
 	const registerJoin = createJoinHandlers({ tables, users, ended: admin.ended, creationRefusal: socketCreation, defaults: { privateForGuests: options.privateForGuests !== false, autoDeleteDays }, rules: { sessions: lim.sessions, addressShare: lim.addressShare, createSession: lim.createSession, joinSession: lim.joinSession }, ruleSets, writing, storage, sockets, accountsOf: () => accounts, listFull, joinPayload, whenLoaded });
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
-	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
+	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands, recordLine, refuseFull });
 	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {

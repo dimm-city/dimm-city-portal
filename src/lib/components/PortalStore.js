@@ -8,6 +8,7 @@ import { createOutbox } from './commandOutbox.js';
 import { inWords } from './refusals.js';
 import { rollParts } from './rolls.js';
 import { MAX_PICTURE_BYTES, canvasEncoder, fitPicture } from './pictureFit.js';
+import { fileDigest } from '../fileLimits.js';
 import { derived, get, writable } from 'svelte/store';
 
 const DEFAULT_HUB_PATH = '/portal-hub';
@@ -207,6 +208,48 @@ export let player = writable({ name: '', host: false });
  * @type {import('svelte/store').Writable<DC.PortalPlayer|any>}
  */
 export const host = writable(null);
+
+/**
+ * The one place that says "this board has no table": a board edited on its own (`startBoard`) has no hub and no seats, and holds its pictures
+ * here until the scene is saved. Everything that would talk to the hub asks `own()` and does without it: `putPicture`, `readPicture`,
+ * `beginCommandSync`, `postSerializedCommand` and `changeFog`. A later feature that talks to the hub from the board must do the same.
+ * @type {import('svelte/store').Writable<{ files: Map<string, Blob>, board: Record<string, any> | null } | null>}
+ */
+const aloneBoard = writable(null);
+const own = () => get(aloneBoard);
+/** Whether the page holds a board on its own. */
+export const alone = derived(aloneBoard, (held) => held !== null);
+const ALONE = 'board';
+/** This store is the page's one: a table or a board on its own, never both. */
+export const ONE_AT_A_TIME = 'A page holds one table or one board editor, and one is already open on this page.';
+/**
+ * Open the editor for one board on its own. The caller ends it with `endBoard`. Throws when this page already holds a table or a board.
+ * @param {Record<string, any> | null} board - a scene entry's `board` as a room export holds it
+ * @param {{ id: string, type: string, data: string }[]} files - the room export's `files` entries (base64 `data`): the pictures the board names
+ */
+export function startBoard(board = null, files = []) {
+	if (socket || own()) throw new Error(ONE_AT_A_TIME);
+	aloneBoard.set({ board, files: new Map(files.map((f) => [f.id, new Blob([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], { type: f.type })])) });
+	player.set({ id: ALONE, name: '', host: true });
+	host.set({ id: ALONE });
+	sceneId.set('1');
+	tableScene.set('1');
+	scenes.set([{ id: '1', name: '', notes: '' }]);
+	fog.set([]);
+	sessionId.set(ALONE);
+}
+/** Let the board go: its pictures' addresses, and every store it set. */
+export function endBoard() {
+	forgetPictures();
+	aloneBoard.set(null);
+	sessionId.set('');
+	player.set({ name: '', host: false });
+	host.set(null);
+	sceneId.set('');
+	tableScene.set('');
+	scenes.set([]);
+	fog.set([]);
+}
 
 /** What the editor does before somebody else's command changes its canvas. @type {((data: Record<string, any>) => void) | null} */
 let beforeOthers = null;
@@ -415,6 +458,7 @@ function waitForRejoin() {
  */
 export function connectPortal(config = {}) {
 	if (typeof window === 'undefined') return;
+	if (own()) throw new Error(ONE_AT_A_TIME);
 	if (socket) disconnectPortal();
 	portalConfig = config ?? {};
 	setAssetsBase(portalConfig.assetsBase);
@@ -1073,7 +1117,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'|'turnsSet'} event
+ * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneNotes'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'|'turnsSet'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string, field?: string, rev?: number, values?: Record<string, number> }>}
  */
@@ -1098,6 +1142,14 @@ async function changeItem(event, fields) {
  * @returns {Promise<{ ok: true, file: string } | { ok: false, error: string }>}
  */
 export async function putPicture(blob, board = false) {
+	const alone = own();
+	if (alone) {
+		const fitted = await fitPicture(blob, MAX_PICTURE_BYTES, canvasEncoder(blob));
+		if (!fitted.ok) return fitted;
+		const file = randomId();
+		alone.files.set(file, fitted.blob);
+		return { ok: true, file };
+	}
 	if (!socket?.connected || dropped) return { ok: false, error: 'You are offline, so the picture was not sent.' };
 	const fitted = await fitPicture(blob, Math.min(MAX_PICTURE_BYTES, maxCommandBytes), canvasEncoder(blob));
 	if (!fitted.ok) return fitted;
@@ -1147,6 +1199,12 @@ export function pictureUrl(file) {
 
 /** @param {string} file @param {number} [tries] - asked again after the wait the hub names, while it is over the seat's read rate */
 async function readPicture(file, tries = 5) {
+	const alone = own();
+	if (alone) {
+		const blob = alone.files.get(file);
+		if (!blob) throw new Error('No such file.');
+		return URL.createObjectURL(blob);
+	}
 	if (!socket?.connected) throw new Error('Offline');
 	const answer = await socket.timeout(ANSWER_MS).emitWithAck('fileGet', { file });
 	if (!answer?.ok && tries > 1 && typeof answer?.retryAfterMs === 'number') {
@@ -1518,9 +1576,46 @@ const outbox = createOutbox(async (payload) => {
 		: { ok: false, error: 'Something went wrong. Reload the page.' };
 });
 
+/**
+ * Put the board the editor was opened on on its canvas, as `catchUp` puts a table's: the snapshot's elements, then the commands after
+ * it, each as a command of somebody else's (not in the undo history, not sent).
+ */
+async function layOwnBoard() {
+	({ SerializableCommand, AbstractComponent } = await import('js-draw'));
+	const { elements = [], commands = [], fog: ops = [] } = own()?.board ?? {};
+	fog.set([...ops]);
+	for (const elemData of elements) applyCommand({ id: 0, data: { commandType: 'add-element', data: { elemData } } });
+	for (const command of commands) applyCommand(command);
+}
+
+/** What the board was opened on, for what Save keeps of it. */
+export const openedBoard = () => own()?.board ?? null;
+
+/**
+ * The pictures of a board on its own, as the room export's `files` hold them. Rejects for a file this board does not hold.
+ * @param {string[]} ids
+ * @returns {Promise<{ id: string, type: string, sha256: string, data: string }[]>}
+ */
+export async function ownedFiles(ids) {
+	const held = own()?.files;
+	const missing = ids.filter((id) => !held?.has(id));
+	if (missing.length) throw new Error(`The board cannot be saved: it names ${missing.length === 1 ? 'a picture' : 'pictures'} that ${missing.length === 1 ? 'was' : 'were'} not given to the editor (${missing.join(', ')}).`);
+	return Promise.all(
+		ids.map(async (id) => {
+			const blob = /** @type {Blob} */ (held?.get(id));
+			const bytes = new Uint8Array(await blob.arrayBuffer());
+			const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+			let text = '';
+			for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+			return { id, type: blob.type, sha256: fileDigest(hex), data: btoa(text) };
+		})
+	);
+}
+
 /** Start syncing a fresh editor instance. Call right after the editor exists. */
 export function beginCommandSync() {
 	stopSync();
+	if (own()) return void layOwnBoard().then(() => canvasCurrent.set(true));
 	clientId = randomId();
 	lastCommandId = 0;
 	outbox.reset(clientId);
@@ -1656,6 +1751,8 @@ function onNewCommand(command) {
  * @returns {Promise<import('./commandOutbox.js').Answer>}
  */
 export async function postSerializedCommand(data) {
+	// A board on its own has nobody to tell
+	if (own()) return { ok: true };
 	try {
 		if (!clientId) return { ok: false, error: 'Not connected to a table.' };
 		const json = JSON.stringify(data);
@@ -2003,6 +2100,8 @@ export const openScene = (id) => goTo('sceneOpen', id);
 export const showScene = (id) => goTo('sceneShow', id);
 /** Host only. @param {string} id @param {string} name */
 export const renameScene = (id, name) => changeItem('sceneRename', { id, name });
+/** Host only: the notes only the host is shown, of a scene. @param {string} id @param {string} notes */
+export const setSceneNotes = (id, notes) => changeItem('sceneNotes', { id, notes });
 /** Host only: a scene that is not on the table goes for good. @param {string} id */
 export const deleteScene = (id) => changeItem('sceneDelete', { id });
 
@@ -2022,6 +2121,10 @@ export function sceneLoaded() {
 export async function changeFog(event, op, quiet = false) {
 	/** @type {{ ok: boolean, error?: string, lost?: boolean }} */
 	let result;
+	if (own()) {
+		onFogChanged({ fogAdd: { type: 'add', op }, fogUndo: { type: 'undo' }, fogClear: { type: 'clear' }, fogLoad: { type: 'load', ops: op?.ops } }[event]);
+		return { ok: true };
+	}
 	if (!socket?.connected || dropped) result = { ok: false, error: 'You are offline, so the fog was not changed.' };
 	else {
 		try {
