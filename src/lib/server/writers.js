@@ -285,11 +285,14 @@ export function createWriters({ storage }) {
 	/**
 	 * Store the table with another scene on it (`withBoard`): the scenes first, the one it shows still with its own document, then its board.
 	 * A stop in between is put right when the table is read (`restoreSession`), and a failure puts the scenes back. Call it as `store`'s write.
+	 * With `recorded`, the operation that shows it is in the sitting's record: its line is appended before the meta that counts it is saved.
 	 * @param {SessionRecord} session @param {SessionRecord} next @param {SessionRecord['scenes']} scenes
+	 * @param {{ line: string, seq: number, records: SessionRecord['records'] }} [recorded]
 	 */
-	async function storeScene(session, next, scenes) {
+	async function storeScene(session, next, scenes, recorded) {
 		const id = session.sessionId;
-		await storage?.saveMeta(id, metaOf(next, { scenes, fog: next.fog }), true);
+		if (recorded) await storage?.appendRecord?.(id, session.sittingId, [recorded.line]);
+		await storage?.saveMeta(id, metaOf(next, { scenes, fog: next.fog, ...(recorded ? { seq: recorded.seq, records: recorded.records } : {}) }), true);
 		try {
 			await storage?.saveSnapshot(id, snapshotOf(next));
 		} catch (e) {

@@ -292,7 +292,7 @@ export function createPortalServer(io, options = {}) {
 	const registerCommands = createCommandHandlers({ api, context, show: sockets.showTarget, hide: sockets.hideTarget, rules: lim });
 	const registerBoard = createBoardHandlers({ tables, sockets, writing, storage, files: { boardFiles, takenFiles }, rules: { hostCommands: lim.hostCommands, playerCommands: lim.playerCommands, playerShare: lim.playerShare, fog: lim.fog, chat: lim.chat }, maxCommands });
 	const registerSnapshots = createSnapshotHandlers({ tables, sockets, persistSnapshot, inOrder, files: { boardFiles, takenFiles }, readRule: lim.reads });
-	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands });
+	const registerScenes = createSceneHandlers({ tables, sockets, writing, storage, files: { named, dropBytes }, rule: lim.hostCommands, recordLine, reductionsOnlyIn });
 	const registerTurns = createTurnHandlers({ sockets, writing, storage, rule: lim.hostCommands });
 
 	io.on('connection', (socket) => {
