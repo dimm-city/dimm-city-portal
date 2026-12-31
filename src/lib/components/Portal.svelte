@@ -1,7 +1,8 @@
 <script>
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
-	import { ConfirmDialog, ToastRegion } from '@dimm-city/ui/game';
+	import { ToastRegion } from '@dimm-city/ui/game';
+	import Questions from './Questions.svelte';
 	import '@dimm-city/ui/fonts.css';
 	import '@dimm-city/ui/game/fonts.css';
 	import '@dimm-city/ui/game/theme.css';
@@ -40,7 +41,7 @@
 		turns
 	} from './PortalStore.js';
 	import { roller } from './DiceStore.js';
-	import { answer, cancelQuestions, question } from './confirm.js';
+	import { cancelQuestions } from './confirm.js';
 	import { clearErrors, clearTable, toast, toasts } from './toast.js';
 	import './styles.css';
 
@@ -119,28 +120,12 @@
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 		return wide >= 48 * rem && high >= 34 * rem;
 	});
-	let asking = $state(false);
-	// The question stays on the dialog while it fades out, after the store has let go of it
-	/** @type {import('./confirm.js').Question | null} */
-	let asked = $state(null);
-	$effect(() => {
-		asking = !!$question;
-		if ($question) asked = $question;
-	});
 </script>
 
 <div class="portal-container" data-dc-theme="system" class:in-session={$inSession} class:host={$isHost} class:free={mounted && $inSession && free} bind:clientWidth={wide} bind:clientHeight={high}>
 	<!-- Over the board under its bar; on a page at the foot of the window, as on the Portal's other pages -->
 	<ToastRegion {toasts} placement={$inSession ? 'top' : 'bottom'} max={2} />
-	<ConfirmDialog
-		bind:open={asking}
-		title={asked?.title ?? ''}
-		message={asked?.message}
-		confirmLabel={asked?.yes}
-		destructive={!asked?.undoable}
-		onconfirm={() => answer(true)}
-		oncancel={() => answer(false)}
-	/>
+	<Questions />
 	{#if !mounted || ($inSession ? !Editor : $rejoining)}
 		<p class="portal-loading" role="status">Opening the table…</p>
 	{:else if !$inSession}

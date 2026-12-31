@@ -317,10 +317,18 @@
 			root?.style.removeProperty('--portal-toast-top');
 		};
 	});
+	/** Save a board on its own; a picture the board names that was not given to the editor is said, not skipped. */
+	async function saveAlone() {
+		try {
+			onsave?.(await board?.tableBoard());
+		} catch (error) {
+			toast.push(error instanceof Error ? error.message : String(error), { classes: ['warning'] });
+		}
+	}
 </script>
 
 {#if board}
-	<BoardBar {settings} {board} {openSceneFile} {openMap} {addPicture} save={onsave && (async () => onsave(await board?.tableBoard()))} bind:strip />
+	<BoardBar {settings} {board} {openSceneFile} {openMap} {addPicture} save={onsave && saveAlone} bind:strip />
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high} ondragover={(event) => event.preventDefault()} ondropcapture={drop}>

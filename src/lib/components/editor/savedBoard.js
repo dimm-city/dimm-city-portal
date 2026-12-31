@@ -1,7 +1,7 @@
 // What a board on its own (`BoardEditor`) hands back: the board in the shape a room export holds a scene set aside, from the board it was
 // opened on and what is on the canvas now. No Svelte and no DOM, so it is tested alone (tests/server/board/standalone.test.js).
 
-/** The seat id a table a site opens gives its host: the owner of what the host's editor adds. */
+/** The owner of what the editor adds: a room export requires its host's seat to be `host`, so an element drawn here is that seat's. */
 export const HOST_SEAT = 'host';
 
 /**
