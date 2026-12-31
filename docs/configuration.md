@@ -305,6 +305,25 @@ The portal builds an invite link as `<page>?mode=join&session=<id>`. A site that
 
 The standalone app does one thing a host site does not have to: `src/app.html` gives `<body>` the class `portal-container`, so that the theme covers the whole page and not only the portal.
 
+### Editing one scene on its own
+
+`BoardEditor` (exported beside `Portal`) opens one scene's board, in the shape a room export holds a scene set aside, with its pictures,
+and gives `onsave` the board and the pictures it names. It needs no hub: no table, no seats, no players. A page holds one table or one
+editor: the page's store is one, so a second `BoardEditor` on the page, a `Portal` beside it, or an editor beside a table, throws
+"A page holds one table or one board editor…".
+
+```svelte
+<BoardEditor board={scene.board} files={room.files} onsave={({ board, files }) => save(board, files)} />
+```
+
+- `board`: a room export's `scenes[i].board` (`{ elements, owners, tokens, seats, commands, fog }`), or null for an empty board.
+- `files`: `{ id, type, sha256?, data }[]`, the room export's `files` entries (base64 `data`) for the pictures the board names.
+- `onsave({ board, files })`, when Save is pressed: `board` is the board as it is now in that same shape, so it imports as a scene
+  set aside (`PUT /rooms/{room}/export` keeps the scene id it is given) and exports unchanged. Its elements are the canvas, so `commands` is
+  empty. `owners` keeps the opened board's entries (an element erased since is `[id, owner, false]`) and adds `[id, "host", true]` for
+  each element drawn since; `tokens` and `seats` keep a seat's token, with its incarnation, while its element is on the canvas; `fog` is
+  the board's fog. `files` is `{ id, type, sha256, data }[]` for each picture the elements name, `sha256` as `files.put` answers it.
+
 ### When the hub says "too many requests"
 
 A hub limits how fast one seat may send commands, rolls and messages, and how many sessions and joins one address may make

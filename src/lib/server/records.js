@@ -7,6 +7,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { fileDigest } from '../fileLimits.js';
 
 /** What one sitting's record may hold: a sitting past it refuses further recorded operations. */
 export const MAX_RECORD_OPS = 5000;
@@ -305,7 +306,7 @@ export const actorOf = (caller) =>
 export const digestOf = (lines) => sha256(lines.map((l) => `${l}\n`).join(''));
 
 /** @param {string|Buffer} bytes */
-export const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+export const sha256 = (bytes) => fileDigest(createHash('sha256').update(bytes).digest('hex'));
 
 /**
  * The record with one more operation: the next `n`, in the generation it was accepted in, and the line storage appends.

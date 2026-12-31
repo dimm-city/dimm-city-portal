@@ -5,7 +5,7 @@
 	import { get } from 'svelte/store';
 	import { Button } from '@dimm-city/ui';
 	import { Rect2 } from 'js-draw';
-	import { addScene, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, diceTray, fog, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId, turns } from '../PortalStore.js';
+	import { addScene, alone, beginCommandSync, canvasCurrent, chatAnnouncement, copySessionUrl, diceTray, fog, isHost, openScene, panel, players, playStopped, preparing, renameScene, sceneId, scenes, sessionId, turns } from '../PortalStore.js';
 	import { attach, click } from '../attach.js';
 	import { toast } from '../toast.js';
 	import BoardNote from '../BoardNote.svelte';
@@ -24,9 +24,10 @@
 
 	/**
 	 * `children` stand on the board, under the bar: what the table says on it, told whether fog hides all of the board, and whether there is nothing on it.
-	 * @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet<[boolean, boolean]> }}
+	 * `onsave` is for a board on its own (`startBoard`): it is given `{ board, files }`, the board in the table's shape, when Save is pressed.
+	 * @type {{ backgroundImageUrl?: string, children?: import('svelte').Snippet<[boolean, boolean]>, onsave?: (saved: { board: any, files: any[] }) => void }}
 	 */
-	let { backgroundImageUrl, children } = $props();
+	let { backgroundImageUrl, children, onsave } = $props();
 	/** @type {HTMLElement} */
 	let editorElement = $state();
 	/** @type {HTMLElement} */
@@ -175,7 +176,7 @@
 	async function openSceneFile() {
 		const scene = await pickScene();
 		if (!scene) return;
-		if (!empty) {
+		if (!empty && !$alone) {
 			const added = await addScene(scene.name);
 			const answer = added.sceneId ? await openScene(added.sceneId) : added;
 			if (!answer.ok) return void toast.push(answer.error ?? '', { classes: ['warning'] });
@@ -319,7 +320,7 @@
 </script>
 
 {#if board}
-	<BoardBar {settings} {board} {openSceneFile} {openMap} {addPicture} bind:strip />
+	<BoardBar {settings} {board} {openSceneFile} {openMap} {addPicture} save={onsave && (async () => onsave(await board?.tableBoard()))} bind:strip />
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="editor-container" bind:clientWidth={wide} bind:clientHeight={high} ondragover={(event) => event.preventDefault()} ondropcapture={drop}>
@@ -345,7 +346,7 @@
 				<p>Nothing is on this scene yet.</p>
 				<Button {...click(addMap)}>Add a map</Button>
 				<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>
-				{#if !$players.length && !$preparing}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
+				{#if !$players.length && !$preparing && !$alone}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
 			{:else}
 				<p>The host has put nothing on the board yet.</p>
 			{/if}

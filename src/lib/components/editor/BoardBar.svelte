@@ -2,21 +2,22 @@
 	// The table's bar: the scene, the tools, and the panels and people of the table. One line on a wide window; two where it is
 	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs).
 	import { tick } from 'svelte';
-	import { isHost, playStopped, sessionName } from '../PortalStore.js';
+	import { alone, isHost, playStopped, sessionName } from '../PortalStore.js';
 	import PanelTabs from '../PanelTabs.svelte';
 	import ScenePicker from '../ScenePicker.svelte';
 	import TableMenu from '../TableMenu.svelte';
 	import BarButton from './BarButton.svelte';
 	import { TOOLS, keysToBoard } from './tools.js';
-	import { attach } from '../attach.js';
+	import { attach, click } from '../attach.js';
+	import { Button } from '@dimm-city/ui';
 
 	/**
 	 * @type {{
 	 *   settings: import('./tools.js').ToolSettings, board: ReturnType<typeof import('./Editor.js').createPortalEditor>,
-	 *   openSceneFile: () => void, openMap: () => void, addPicture: () => void, strip: '' | 'token' | 'map'
-	 * }} `strip`: the options that are open in place of the tool's
+	 *   openSceneFile: () => void, openMap: () => void, addPicture: () => void, save?: () => void, strip: '' | 'token' | 'map'
+	 * }} `strip`: the options that are open in place of the tool's; `save`: a board on its own is handed back
 	 */
-	let { settings, board, openSceneFile, openMap, addPicture, strip = $bindable() } = $props();
+	let { settings, board, openSceneFile, openMap, addPicture, save, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
 	async function toggleToken() {
@@ -41,7 +42,13 @@
 
 <div class="bar" data-dc-focus-bar>
 	<div class="start float">
-		{#if $isHost}<ScenePicker {board} {openSceneFile} {openMap} />{:else}<strong>{$sessionName}</strong>{/if}
+		{#if $alone}
+			<div class="alone">
+				<Button variant="outline" {...click(openMap)}>Map</Button>
+				<Button variant="outline" {...click(openSceneFile)}>Open file</Button>
+				{#if save}<Button {...click(save)}>Save</Button>{/if}
+			</div>
+		{:else if $isHost}<ScenePicker {board} {openSceneFile} {openMap} />{:else}<strong>{$sessionName}</strong>{/if}
 	</div>
 	{#if $isHost}
 		<div class="tools float" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
@@ -65,11 +72,13 @@
 				{#if tokens}<BarButton name="Player token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />{/if}
 			</div>
 		{/if}
-		<div class="dice float"><PanelTabs dice /></div>
-		<div class="table float">
-			<div class="panels"><PanelTabs dice={false} /></div>
-			<TableMenu />
-		</div>
+		{#if !$alone}
+			<div class="dice float"><PanelTabs dice /></div>
+			<div class="table float">
+				<div class="panels"><PanelTabs dice={false} /></div>
+				<TableMenu />
+			</div>
+		{/if}
 	</div>
 </div>
 
@@ -97,6 +106,10 @@
 		block-size: 2px;
 		background: var(--dcg-frame-border);
 		pointer-events: none;
+	}
+	.alone {
+		display: flex;
+		gap: var(--dc-space-xs);
 	}
 	.start {
 		min-width: 0;
