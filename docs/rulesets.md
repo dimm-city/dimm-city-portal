@@ -153,9 +153,8 @@ item's `data`; `fields` is `[{ field, label }]` (a path, a label; one with no va
 outside the item's audience gets nothing) and `alt` the path of its description; `link` is `{ label, field }` with the same safety as
 the sheet's (`sheetHref`). `picture` is also allowed on an entry of a participation's `lists` (`{ field, alt? }` into the entry). Anything
 else, or a view that is not data, is refused at startup (`viewsOk`). An item with no view for its type, or a view that finds
-nothing, is the plain entry it always was: its `data.title` (or the type) and `data.text`, as text. The Dimm City package names no item
-view yet: the design names `handout` only generally, so its fields are for the package's authors; `tests/server/testRuleSet.js` shows the
-mechanism.
+nothing, is the plain entry it always was: its `data.title` (or the type) and `data.text`, as text. The Dimm City package names one,
+`dimm-city/reveal`; `tests/server/testRuleSet.js` shows the mechanism.
 
 ## Delivery
 
@@ -176,7 +175,7 @@ values it changed.
 
 ## The Dimm City rule set
 
-`packages/ruleset-dimm-city` (`dimm-city@1.2.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
+`packages/ruleset-dimm-city` (`dimm-city@1.3.0`), installed by a site from `dimm-city-portal/ruleset-dimm-city`.
 It tracks `hp`, `ap` and `dreamCredits` and has these actions; each refuses an input key it does not take and a
 result below zero (409), but for damage, which stops at 0:
 
@@ -185,16 +184,24 @@ result below zero (409), but for damage, which stops at 0:
 - `dimm-city/adjust-spend` (owner): `{ debit: { ap?, dreamCredits? }, reason }`, debited once, with no approval.
 - `dimm-city/spend` (owner): the values spent by name, `{ ap: 3, dreamCredits: 1 }`.
 - `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`, which stops at 0.
-- `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`.
+- `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`. A result above the most a value may hold
+  (HP and AP 999, Dream Credits 999999: `limits.js`, the rule set's own) is a 400, "Use whole values from 0 to 999 for HP or AP, and 0 to 999999 for Dream Credits." Only
+  this action bounds a value: a host's direct correction (`values.correct`) is the Portal's, and a rule set has no place to bound it.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 - `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug` or `effect` (gear is handed out with Give only; `gear` is a 409). For the first two `ref` is the id of a
   prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of
-  `cards` or `augs`; an ability needs an `abilityId` in the gift's data that the sheet does not have yet, an aug a `cyberneticId` (else a 409 at `ref`). An effect's `ref` is its
+  `cards` or `augs`. The card must be of the kind chosen (an ability's data has an `abilityId`, an aug's a `cyberneticId`, gear neither), else a 409, "Choose the
+  matching kind of prepared card."; an ability the sheet has already is a 409. An effect's `ref` is its
   text (1 to 200 characters), added to `effects` as `{ text, entryId }`.
 - `dimm-city/write` (nobody at a site's table; owner and host at one opened in the browser): `{ kind, name, cost? }`, an `ability`, a piece of `gear` or an `aug` written by
-  hand, `name` 1 to 100 characters. An ability has one use, which costs `cost` (values by name, none for nothing).
+  hand, `name` 1 to 100 characters, kept as the entry's `name` and its `display`, the line every list draws. An ability has one use, which costs `cost` (values by name, none for nothing).
 - `dimm-city/remove` (host; at a table opened in the browser the owner too): `{ kind, ref }` with any of the four kinds (`gear` too), the first entry whose `abilityId`, `id` or `gift` is `ref` (an effect: whose `text` is `ref`).
   An unknown entry or prepared card is a 404.
+
+What it shows (`views.js`): every seat sees the character's name, pronouns, species, two specialties (`specialties.0`, `specialties.1`) and vibe, each only when the
+character has one. The lists are drawn by each entry's `display` (an effect by its `text`): a site sends a `display` with every card, gear and aug entry, and the rule set's
+own `write` gives one to what it writes by hand. A site's Citizen File (`profile`, one `line` each, the first with its `portrait`) and personal play (`personalPlay`, "Custom
+abilities and gear") are read-only lists. An item of the type `dimm-city/reveal` is drawn by its `title`, its `picture` and a "Read full text" link to its `href`.
 
 Its forms (`views.js`): the host's Damage, Change values (Add sends `award`, Take away `adjust`), Add a card (the kind from a
 list, the card by name from the prepared gifts of that kind: an ability's data has `abilityId`, an aug's `cyberneticId`, gear neither) and Add an effect; the owner's Damage, Spend and Use at another cost (the card's
@@ -202,7 +209,8 @@ action chosen from the sheet, sent as `adjust-spend`'s `ref`). Every list has Re
 an ability by its `abilityId`, gear and an aug by the prepared card it came from or else its own `id`, an effect by its text. The
 inputs each sends are the ones above, unchanged.
 
-Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). The sheet a sitting returns is the one admitted, plus what a Give and the host's add and remove did.
+Its `give` appends `{ ...gift.data, entryId, gift: gift.id }` to the sheet's `gear` (made when the sheet has none). It hands out gear only: an ability or an aug card is a 409,
+"Use Add to sheet for ability." (or `aug`), because Add to sheet is what checks the sheet can take it. The sheet a sitting returns is the one admitted, plus what a Give and the host's add and remove did.
 
 Where the design gives no number or rule the package leaves it to the sheet's data: a card's cost is read from
 the card in the sheet; no healing, rest, level or attack rules exist: the table decides a hit and records what it cost. See the package's tests for the exact input shapes
