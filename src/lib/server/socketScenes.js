@@ -1,6 +1,6 @@
 /**
  * The host's scenes over their socket: add one, look at one alone (the host's page shows it, and what the host draws there no player is
- * sent), show one (it becomes the table's board for everyone), rename one, delete one that is not on the table. Each change is stored
+ * sent), show one (it becomes the table's board for everyone), rename one, give one notes, delete one that is not on the table. Each change is stored
  * before anyone is told.
  */
 
@@ -9,7 +9,7 @@ import { authorize } from './callers.js';
 import { reply } from './connection.js';
 import { refusal } from './limitsOption.js';
 import { namedFiles } from './pictures.js';
-import { boardAt, boardOf, emptyBoard, freeName, MAX_SCENES, NO_SCENE, SCENES_FULL, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
+import { boardAt, boardOf, emptyBoard, freeName, MAX_SCENE_NOTES, MAX_SCENES, NO_SCENE, SCENES_FULL, scenesCost, scenesView, takeBoard, withBoard } from './scenes.js';
 import { newOpaqueId, seatWait, wantsToken } from './seats.js';
 import { cleanName, isPlainObject } from './values.js';
 
@@ -141,7 +141,7 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 			if (!name) return answer({ ok: false, error: 'A scene needs a name of 1 to 60 characters.' });
 			if (session.scenes.length >= MAX_SCENES) return answer({ ok: false, error: `A table keeps at most ${MAX_SCENES} scenes. Delete one you no longer need.` });
 			const id = newOpaqueId();
-			return change(session, [...session.scenes, { id, name: freeName(session.scenes, name), board: null, cost: 0 }], answer, { more: { sceneId: id } });
+			return change(session, [...session.scenes, { id, name: freeName(session.scenes, name), notes: '', board: null, cost: 0 }], answer, { more: { sceneId: id } });
 		});
 
 		// This page of the host's shows a scene, the one on the table or not, and nobody else's does.
@@ -163,6 +163,13 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 			if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
 			if (session.scenes.some((s) => s.id !== payload.id && s.name === name)) return answer({ ok: false, error: 'Another scene has that name.' });
 			return change(session, session.scenes.map((s) => (s.id === payload.id ? { ...s, name } : s)), answer);
+		});
+
+		// Only the host is sent them (`scenesView`).
+		host('sceneNotes', (session, payload, answer) => {
+			if (typeof payload.notes !== 'string' || payload.notes.length > MAX_SCENE_NOTES) return answer({ ok: false, error: `Notes are at most ${MAX_SCENE_NOTES} characters.` });
+			if (!session.scenes.some((s) => s.id === payload.id)) return answer({ ok: false, error: NO_SCENE });
+			return change(session, session.scenes.map((s) => (s.id === payload.id ? { ...s, notes: payload.notes } : s)), answer);
 		});
 
 		// Its pictures go with it, unless something else at the table names them.

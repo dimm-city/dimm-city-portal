@@ -201,6 +201,8 @@ A **participation** is a target the site registers: one character taking part at
 
 **Gifts** are prepared before play and given from a list; see "Gifts" below.
 
+**A scene the host shows** is the line `scene.show` with `data: { scene }`, the scene's id, on a table that keeps a record; the scene already on the table writes none.
+
 **A retry is answered from the record.** A recorded operation is remembered for its whole sitting: a retry under the same operation id, however late, after a restart or after an import, gets the answer its record line gives and is applied once. For that, an `item.audience` line also carries the item's `version` and a `target.audience` line the `audienceVersion`.
 
 **What a rule set must refuse.** The Portal does not read a sheet's `data`, so two checks are the rule set's: an action whose `ref` names a revision other than the sheet's, and a spend that would take a value below zero. The Portal's tests hold every installed rule set to both.

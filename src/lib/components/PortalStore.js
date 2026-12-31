@@ -1073,7 +1073,7 @@ export async function hideSheet(target) {
  * Send a change the hub decides: an item or a gift (the host), an action or a correction (a seat's). Each call is one operation with an
  * id of its own, naming the sitting and generation the page was told. The answer is the hub's; by the time it resolves the
  * store has the change. Never rejects.
- * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'|'turnsSet'} event
+ * @param {'sceneAdd'|'sceneOpen'|'sceneShow'|'sceneRename'|'sceneNotes'|'sceneDelete'|'itemPut'|'itemAudience'|'itemUpdate'|'itemDelete'|'giftGive'|'actionUse'|'valuesCorrect'|'targetPut'|'targetDelete'|'chatDelete'|'seatDelete'|'seatReadmit'|'tableLock'|'turnsSet'} event
  * @param {Record<string, any>} fields
  * @returns {Promise<{ ok: boolean, error?: string, field?: string, rev?: number, values?: Record<string, number> }>}
  */
@@ -2003,6 +2003,8 @@ export const openScene = (id) => goTo('sceneOpen', id);
 export const showScene = (id) => goTo('sceneShow', id);
 /** Host only. @param {string} id @param {string} name */
 export const renameScene = (id, name) => changeItem('sceneRename', { id, name });
+/** Host only: the notes only the host is shown, of a scene. @param {string} id @param {string} notes */
+export const setSceneNotes = (id, notes) => changeItem('sceneNotes', { id, notes });
 /** Host only: a scene that is not on the table goes for good. @param {string} id */
 export const deleteScene = (id) => changeItem('sceneDelete', { id });
 

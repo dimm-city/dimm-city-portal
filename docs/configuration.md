@@ -126,7 +126,7 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `privateForGuests` is the default for new tables); `autoEndDays` ends a sitting with no activity for that many days, and `autoDeleteDays`
   deletes a table with no activity for that many days (`null`: never). Activity is anything stored of the table (a write, a message, a roll,
   the last seat leaving) or a seat at it now. `contract: n` is not kept: a table that needs a contract version above the Portal's (`GET
-  /portal` answers `contract`, now 1) is refused with 409 when it is opened, changed or imported, before anyone joins. The hub options `autoEndDays` and `autoDeleteDays` are the defaults
+  /portal` answers `contract`, now 2) is refused with 409 when it is opened, changed or imported, before anyone joins. The hub options `autoEndDays` and `autoDeleteDays` are the defaults
   of a new table: 30 and 180, `null` to turn one off; a browser's table gets the `autoDeleteDays` (it has no sitting to end), and with
   `autoDeleteDays: null` a browser's table is kept until it is removed (its host's Delete table, or the operator's Delete). A table a site
   opens never gets a default `autoDeleteDays`: the site deletes its tables, or sets it. An hourly sweep applies both through the operator's

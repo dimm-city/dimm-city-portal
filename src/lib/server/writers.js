@@ -112,7 +112,7 @@ export function createWriters({ storage }) {
 			files: [...(change.files ?? session.files)],
 			closed: change.closed ?? session.closed,
 			fog: (change.fog ?? session.fog).map((entry) => entry.op),
-			scenes: (change.scenes ?? session.scenes).map(({ id, name, board }) => ({ id, name, board }))
+			scenes: (change.scenes ?? session.scenes).map(({ id, name, notes, board }) => ({ id, name, notes, board }))
 		};
 		if (!whole) for (const part of META_PARTS) if (!(part in change)) delete meta[part];
 		return meta;

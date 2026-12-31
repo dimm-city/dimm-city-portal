@@ -264,7 +264,7 @@ PublicPlayer = { id, name, connected, tokenComponentId, colour?, guest? }
 SessionState = { sessionId, name, host: PublicPlayer, players: PublicPlayer[], locked, removed?, diceRolls: DiceRoll[], chat: ChatMessage[], items: Item[], turns: Turns|null, sceneId, scenes?, fog: FogOp[] }
                                                   // players excludes the host; diceRolls = the most recent 50 this seat may see;
                                                   // chat = the most recent 100 this seat may see, oldest first (4.9, 4.10); items = as itemFor sends them (4.10);
-                                                  // sceneId = the scene on the table; scenes = [{ id, name }], all of them (host only, 4.8.1);
+                                                  // sceneId = the scene on the table; scenes = [{ id, name, notes }], all of them (host only, 4.8.1);
                                                   // fog = the whole fog list in order (4.8); locked = the host has locked the table;
                                                   // removed = [{ seat, name }], the people the host removed (host only, 4.4)
 JoinPayload  = SessionState & {
@@ -325,7 +325,7 @@ of a handler. Names are strings, trimmed, 1 to 60 chars after trimming.
 | `turnsSet` | `{ turns }`, ack | Host only: the turn order as it is from now on, or `null` when it is over (4.9.1). ack `{ ok: true }` or `{ ok: false, error }`. Counted as the host's other commands. |
 | `seatInvite` | `{ op, seat }`, ack | Host only, `seats.invite` (4.11): a new link that takes its holder to that seat, for a player who lost theirs; the old one stops working. |
 | `targetPut`, `targetDelete` | `{ op, sitting, generation, target, ... }`, ack | A table opened in the browser only: `targets.put` and `targets.delete` (4.11) for the seat a participation is played from, and for the host any. At an API table: 403, `The characters at this table come from the site that runs it.` |
-| `sceneAdd`, `sceneOpen`, `sceneShow`, `sceneRename`, `sceneDelete` | `{ name }`; `{ id }`; `{ id }`; `{ id, name }`; `{ id }`; each with an ack | Host only, see 4.8.1. ack `{ ok: true }` (`sceneId` too for the first three) or `{ ok: false, error }`. All but `sceneOpen`, which changes nothing, are refused while the sitting is paused or has ended. Counted as the host's other commands. |
+| `sceneAdd`, `sceneOpen`, `sceneShow`, `sceneRename`, `sceneNotes`, `sceneDelete` | `{ name }`; `{ id }`; `{ id }`; `{ id, name }`; `{ id, notes }`; `{ id }`; each with an ack | Host only, see 4.8.1. ack `{ ok: true }` (`sceneId` too for the first three) or `{ ok: false, error }`. All but `sceneOpen`, which changes nothing, are refused while the sitting is paused or has ended. Counted as the host's other commands. `sceneNotes`: notes of 0 to 20 000 characters that only the host's pages are sent. |
 | `point` | `{ from: [x, y], to: [x, y] }` | A place the seat points at (`from` and `to` the same), or the way from one to another, in canvas coordinates: `pointed({ playerId, playerName, from, to })` to every other page that shows the scene this one does. Nothing is stored. Refused with `error({ message })` when either is no pair of finite numbers and while the sitting is paused; over the seat's rate (a bucket of its own, as large as chat's) `error({ message, action: 'point', retryAfterMs })`. |
 | `sceneLoaded` | none, ack | Host only (refused to a player). The host's page sends it after a scene file has put something on the board: the number of the board's showing (`scene`, 0 before the first) goes up by one and is stored with the table's metadata, and each connected player seat that `wantsToken` gets `tokenWanted({ scene })`. ack `{ ok: true, scene }`. See 4.7a. |
 | `fogAdd`, `fogUndo`, `fogClear`, `fogLoad` | `FogOp`; none; none; `{ ops: FogOp[] }`; each with an ack | Host only, see 4.8. ack `{ ok: true }` or `{ ok: false, error }`; over the host seat's rate (checked after the host check, so a refused player uses nothing), or with as many of the seat's changes waiting to be stored as a seat may have, `{ ok: false, error, retryAfterMs }`. |
@@ -761,12 +761,12 @@ entry that is not a pair of finite numbers.
 
 ### 4.8.1 Scenes
 
-A table keeps up to 30 boards, its scenes, each `{ id, name }` with what is drawn on it, its fog and the tokens on it. One is on the table, for
+A table keeps up to 30 boards, its scenes, each `{ id, name, notes }` with what is drawn on it, its fog and the tokens on it. One is on the table, for
 everyone (`sceneId`); a new table has the one, "Scene 1". The other names are the host's alone: they tell of what is to come.
 
 - **Who.** The host's `sceneAdd({ name })` makes an empty scene, set aside (a name that is taken gets a number); `sceneOpen({ id })` has the page that
   asks show a scene, and nobody else's; `sceneShow({ id })` puts one on the table; `sceneRename({ id, name })` and `sceneDelete({ id })` do what they
-  say. The scene on the table is not deleted. A name is a string of 1 to 60 characters, and no two scenes have the same.
+  say. Each scene has notes, which only the host sees: `sceneNotes({ id, notes })` changes them (a string of 0 to 20 000 characters), and a room export carries them. The scene on the table is not deleted. A name is a string of 1 to 60 characters, and no two scenes have the same.
 - **Preparing one.** While a page of the host's looks at a scene set aside, its commands, fog and points name that scene: they are checked as the
   table's are, stored in the scene's document and sent to the host's pages that look at it, and to no player. The page has the scene from
   `sceneChanged`, with `onTable` naming the one on the table. Two of the host's pages may look at different scenes; a page that comes back after a lost connection, a reload or a visit to another page opens the one it had (`keepScene`, kept with the seat in the browser). A
@@ -781,6 +781,7 @@ everyone (`sceneId`); a new table has the one, "Scene 1". The other names are th
 - **Storage.** The scenes are a part of the table's metadata. A scene is shown in two writes, the list with the scene's own document still in
   it and then its board; a stop between them is put right when the table is read. They are in a table's export and come back with an import. A
   table stored or exported before tables kept scenes has its board as "Scene 1".
+- **The record.** At a table that keeps a record (8), each show is a record line `scene.show` `{ scene }`, the scene's id; showing the scene already on the table writes none, and a full record refuses the show.
 - **Pictures.** A picture only a deleted scene names goes with it (6).
 
 ### 4.9 Chat
@@ -994,7 +995,7 @@ share its `reads` rate limit. The record's operations stay the record's (operato
 
 **Settings of a table** (design section 8). `invites` (default on; off: ticket only), `privateForGuests` (default the hub option,
 on: a private message or roll to or from a guest is refused when off), `contract` (not kept: a whole number, the contract version the
-table needs; above the Portal's `CONTRACT`, 1, which `GET /portal` answers, the open, change or import is refused with 409 and nothing is
+table needs; above the Portal's `CONTRACT`, 2, which `GET /portal` answers, the open, change or import is refused with 409 and nothing is
 opened, so nobody joins), `autoEndDays` (default the hub option `autoEndDays`, 30) and
 `autoDeleteDays` (default the hub option `autoDeleteDays`, 180 for a table the operator or a browser opened and none for a site's); a number is whole
 days from 1 to 3650, `null` is never. `PUT /rooms/{room}` changes them (operator or the owning site) and the answer's `settings`
@@ -1126,7 +1127,7 @@ with `firstN`/`lastN`, `targets` with `leftN`/`lastN`/`rev`/`values`), `…/reco
 `digest` is SHA-256 over those bytes with the last LF. The Pause and the End answer the receipt `{ op, room, sitting, generation,
 state, at, finalSeq, count, digest }`. Only the operator and the owning site read them; another site gets the 404 of a missing room. A
 Pause is not acknowledged; `POST …/ack { op, generation, finalSeq, digest }` of an ended sitting answers `{ state: "acknowledged" }` and
-drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting, and 8 000 000
+drops the lines; the same ack sent again answers the same, also after a close. A public dice roll (`requestDiceRoll` with no `to`) is a record line `dice.roll` `{ expression, result }`; a scene the host shows is `scene.show` `{ scene }`; a private roll never is, and a roll on an ended or closed sitting is refused. A table keeps at most 5000 operations in a sitting, and 8 000 000
 bytes of their lines (409 "the record is full: end the sitting" past either); ended sittings not acknowledged are not counted.
 
 **Close.** `PATCH /rooms/{room} { op, state: "closed" }` (any other state is 400) names no generation and works in any state, a Pause
@@ -1136,7 +1137,7 @@ again, also after the room was deleted. The room accepts nothing but `ack` and `
 `GET /rooms/{room}` of a closed room is `{ ok, room, name, state: "closed", receipt }`: no items, participations or seats. A sitting that had ended before the close is kept and is still exported, byte for byte as its header's `export.digest` names it; the discarded one is not.
 
 **Export and import.** `GET /rooms/{room}/export?sitting=` is the frozen sitting's room (`dimm-city-portal-room/1`: seats without
-secrets, as they were frozen, participations, items, files as base64, the board, and for a Pause the record so far). The Portal draws
+secrets, as they were frozen, participations, items, files as base64, the board, the scenes `{ id, name, notes, board }` and for a Pause the record so far). The Portal draws
 no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
 `commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
 record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.put` answers it, and an import refuses one that is missing or is not its bytes'. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`

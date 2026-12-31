@@ -141,7 +141,7 @@
 
 /**
  * A scene of a table.
- * @typedef {{ id: string, name: string, board: SceneBoard|null, cost: number }} Scene - `board`: null for the one on the table (and for
+ * @typedef {{ id: string, name: string, notes: string, board: SceneBoard|null, cost: number }} Scene - `notes`: what only the host is shown; `board`: null for the one on the table (and for
  *   one with nothing on it yet); `cost`: what `board` counts for, 0 without one
  */
 

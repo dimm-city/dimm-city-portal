@@ -15,7 +15,7 @@ import { MAX_FILES, MAX_FILE_BYTES, MAX_TABLE_FILE_BYTES, isPicture, itemFiles, 
 import { namedFiles } from './pictures.js';
 import { targetFiles } from './targets.js';
 import { MAX_RECORD_BYTES, MAX_RECORD_OPS, sha256 } from './records.js';
-import { FIRST_SCENE, firstScenes, MAX_SCENES } from './scenes.js';
+import { FIRST_SCENE, firstScenes, MAX_SCENE_NOTES, MAX_SCENES } from './scenes.js';
 
 export const FORMAT = 'dimm-city-portal-room/1';
 /** Every seat id a table has had (its `epochs`) and every generation of a sitting: the hub takes no more, an import no more. */
@@ -37,6 +37,7 @@ export const MAX_FOG_JSON = 1_000_000;
  *     owner entry ([id, seat, live]) is at most 1.25 times what the id it names was charged, so all of it is at most
  *     2.25 times `maxLogBytes`; the tokens, a seat id and an element id for each seat;
  *   - the scenes set aside, which cost together what one board may (their fog included), each with its tokens and their seats;
+ *     and the notes of every scene, up to `MAX_SCENE_NOTES` characters, JSON writing each as six bytes at most, beside its key;
  *   - everything else: seats, their incarnations, generations, the pause, the names of the parts.
  */
 export const EXPORT_BOUNDS = {
@@ -63,7 +64,7 @@ export function importLimit(maxLogBytes) {
 	const items = MAX_ITEMS * b.item + MAX_ITEM_IDS * b.goneItem;
 	const record = 2 * MAX_RECORD_BYTES + 3 * MAX_RECORD_OPS + MAX_GENERATIONS * b.generation;
 	const board = Math.ceil(2.25 * maxLogBytes) + 65 * b.token;
-	const scenes = Math.ceil(2.25 * maxLogBytes) + MAX_SCENES * 65 * (b.token + b.seatId);
+	const scenes = Math.ceil(2.25 * maxLogBytes) + MAX_SCENES * (65 * (b.token + b.seatId) + 6 * MAX_SCENE_NOTES + 32);
 	const rest = MAX_FOG_JSON + 65 * b.seat + MAX_SEAT_IDS * b.seatId + b.fixed;
 	return files + targets + items + record + board + scenes + rest;
 }
@@ -175,6 +176,9 @@ export function readExport(doc) {
 	if (!list(d.scenes, MAX_SCENES) || new Set(d.scenes.map((/** @type {any} */ s) => s?.id)).size !== d.scenes.length) return no('its scenes');
 	for (const s of d.scenes) {
 		if (!plain(s) || typeof s.id !== 'string' || !ID.test(s.id) || typeof s.name !== 'string' || s.name.length < 1 || s.name.length > 60) return no('a scene');
+		// Notes the export does not carry are none.
+		s.notes ??= '';
+		if (typeof s.notes !== 'string' || s.notes.length > MAX_SCENE_NOTES) return no('a scene\u2019s notes');
 		if (s.board === null) continue;
 		if (s.id === d.sceneId || !plain(s.board) || ![s.board.elements, s.board.owners, s.board.commands, s.board.fog].every(Array.isArray) || !plain(s.board.tokens) || !plain(s.board.seats)) return no('a scene');
 		if (!boardOk(s.board) || s.board.fog.some((/** @type {unknown} */ f) => !plain(f))) return no('a scene');
