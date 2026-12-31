@@ -1866,7 +1866,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
   `svelte-kit sync && svelte-package` when `@sveltejs/package` is installed and `src/lib` exists, and does
   nothing otherwise (`npm ci --omit=dev`, and the `Dockerfile`'s runtime stage and its first `npm ci`, which have
   only `package.json` and the lock file). It adds no dependency.
-- The package version is `0.1.2` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
+- The package version is `0.1.3` in `package.json` and in the `version` that `createPortalServer` returns (a literal in
   `limits.js`, because `src/lib` is packaged without `package.json`; `tests/server/package/version.test.js` compares them).
 - The main entry exports `Portal`, `player`, `sessionId` and `invitedPortalId` (both read-only) and `requestDiceRoll`. `files` lists `dist` and the
   run-time assets from where they are: `static/dice` and `static/assets/bootstrap-icons.svg` (`server.js` lets the browser keep both for a day, so that an icon first shown while the

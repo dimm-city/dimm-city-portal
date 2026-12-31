@@ -178,6 +178,16 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the sweep take the folder whole.
 
+### What a site reads from 0.1.3
+
+- `GET /portal` answers `contract: 2`. A table that needs a contract above the Portal's is refused with 409, so a site that reads
+  `scenes[i].notes` opens its tables with `settings.contract: 2`.
+- A room export's scenes are `{ id, name, notes, board }`: `notes` (0 to 20 000 characters, only the host sees them at the table) is new, and an
+  import that carries none reads it as an empty string.
+- A table that keeps a record writes a line `scene.show` with `data: { scene }`, the scene's id, each time the host shows another scene.
+- An import keeps the scene ids it is given (a string of 1 to 128 of `A-Z a-z 0-9 _ -`, no two alike), and exports them again.
+- `BoardEditor` is exported (see "Editing one scene on its own").
+
 ## Sign-in on a standalone Portal
 
 A Portal that runs alone can let people sign in with Google or itch.io, so a host finds their tables and a player their seat on any device. It is
