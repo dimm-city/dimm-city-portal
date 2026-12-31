@@ -106,7 +106,7 @@
 			? [
 					{
 						label: 'Correct the values',
-						inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole' })),
+						inputs: view.values.map((/** @type {any} */ v) => ({ name: v.field, label: `${v.label}, now ${target.values[v.field] ?? 0}`, kind: 'whole', ...(v.min === undefined ? {} : { min: v.min }), ...(v.max === undefined ? {} : { max: v.max }) })),
 						actions: [{ action: 'correct', label: 'Correct' }],
 						correct: true
 					}

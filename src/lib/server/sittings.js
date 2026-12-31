@@ -131,7 +131,9 @@ export function createSittings({ io, storage, fileBytes, keepsRecords, ruleSets,
 				else Object.assign(session, { paused: state === 'paused', generationId: generation });
 				io.to(session.sessionId).emit('sittingChanged', { sitting: session.sittingId, generation: session.generationId, paused: session.paused, ...(state === 'ended' ? { ended: true } : {}) });
 				// A ticket names its sitting and generation: once they are over, the sockets it let in go (Pause keeps both).
-				if (state !== 'paused') dropTicketSockets(session, undefined, state === 'ended' ? 'The session has ended.' : undefined);
+				// A Resume lets them go a turn later, so that the host's own acknowledgement is sent before its socket closes.
+				if (state === 'active') setImmediate(() => dropTicketSockets(session));
+				else if (state === 'ended') dropTicketSockets(session, undefined, 'The session has ended.');
 			}
 		};
 	}

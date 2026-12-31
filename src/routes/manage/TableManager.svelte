@@ -370,14 +370,14 @@
 			{#if seated && sitting !== 'closed'}<Button variant={sitting === 'active' || view.managed ? 'primary' : 'outline'} href="/?mode=join&session={encodeURIComponent(room)}">Open table</Button>{/if}
 			{#if between && !view.managed}
 				<Button busy={busy === 'start'} {...click(start)}>Start a session</Button>
-			{:else if sitting === 'paused' && !view.managed}
+			{:else if sitting === 'paused'}
 				<Button busy={busy === 'active'} {...click(() => change('active', 'The table is running again.'))}>Resume</Button>
 			{/if}
 		{/snippet}
 	</PageTitle>
 	{#if error}<div class="told"><Notice tone="danger" role="alert">{error}</Notice></div>{/if}
-	{#if view.managed && (between || sitting === 'paused')}
-		<Notice>The site that runs this table {sitting === 'paused' ? 'resumes it' : 'starts its next session'}.</Notice>
+	{#if view.managed && between}
+		<Notice>The site that runs this table starts its next session.</Notice>
 	{:else if !operator && !seated && !view.managed && sitting === 'active'}
 		<Notice>To play, open the other link you were given: it takes you to your seat.</Notice>
 	{/if}

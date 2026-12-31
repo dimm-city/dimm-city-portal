@@ -175,7 +175,7 @@ export const playStopped = derived([sittingPaused, sittingEnded], ([paused, ende
 /** Whether this table was opened over the API (by a site or the operator: the session state's `apiTable`): its End keeps the table, where a table opened in the browser is deleted. */
 export const apiTable = writable(false);
 
-/** Whether a site runs this table (the session state's `managed`): the site starts and resumes its sessions, its host does not. */
+/** Whether a site runs this table (the session state's `managed`): the site starts its sessions, its host does not. */
 export const managed = writable(false);
 
 /** Whether the host has locked this table (a browser's): nobody new joins by its link. Every seat is told. */

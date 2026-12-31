@@ -115,11 +115,29 @@ const listOf = (v, ok, key) => Array.isArray(v) && v.every(ok) && new Set(v.map(
 const pictureOk = (/** @type {any} */ p) => isObject(p, ['field'], ['alt']) && word(p.field) && (p.alt === undefined || word(p.alt));
 /** What a press on a value sends to lower or to raise it: an action, and the input path the amount goes to. @param {any} s */
 const stepOk = (s) => s === undefined || (isObject(s, ['action', 'input']) && word(s.action) && word(s.input));
-/** A tracked value, and what lowers and raises it. */
-const valueOk = (/** @type {any} */ v) => isObject(v, ['field', 'label'], ['less', 'more']) && word(v.field) && word(v.label) && stepOk(v.less) && stepOk(v.more);
+/** A tracked value, what lowers and raises it, and the whole numbers it may hold (`min` and `max`, either or both). */
+const valueOk = (/** @type {any} */ v) =>
+	isObject(v, ['field', 'label'], ['less', 'more', 'min', 'max']) && word(v.field) && word(v.label) && stepOk(v.less) && stepOk(v.more) &&
+	bound(v.min) && bound(v.max) && (v.min === undefined || v.max === undefined || v.min <= v.max);
 const fieldOk = (/** @type {any} */ f) => isObject(f, ['field', 'label']) && word(f.field) && word(f.label);
 /** A whole number a form's input may be bounded by. @param {unknown} n */
 const bound = (n) => n === undefined || Number.isSafeInteger(n);
+/**
+ * The refusal of a correction that sets a value its rule set bounds to a fraction or outside `min` to `max`, or null. A value that states
+ * neither takes any number. @param {any} view - the rule set's participation view @param {Record<string, number>} set
+ * @returns {{ error: string, status: number } | null}
+ */
+export function valuesRefusal(view, set) {
+	for (const { field, label, min, max } of view?.values ?? []) {
+		const n = set[field];
+		if (n === undefined || (min === undefined && max === undefined)) continue;
+		if (Number.isInteger(n) && n >= (min ?? -Infinity) && n <= (max ?? Infinity)) continue;
+		const range = min !== undefined && max !== undefined ? `from ${min} to ${max}` : min !== undefined ? `of ${min} or more` : `of ${max} or less`;
+		return { error: `${label} takes a whole number ${range}.`, status: 400 };
+	}
+	return null;
+}
+
 /** A choice's option: the value sent and the label shown. */
 const optionOk = (/** @type {any} */ o) => isObject(o, ['value', 'label']) && word(o.value) && word(o.label);
 /** A gifts choice's `match`: the input whose value narrows it and, for each value, the gift data field it needs and the words for none. */

@@ -9,6 +9,7 @@
 // below zero; a `ref` naming a revision other than the sheet's is refused. Which values a spend, an award or an
 // adjustment may name is whatever values the participation has.
 
+import { OUT_OF_RANGE, overLimit } from './limits.js';
 import { VALUES } from './views.js';
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
@@ -69,6 +70,11 @@ const unasked = (/** @type {string[]} */ keys) => refuse(`This action does not t
 
 /** The sheet's lists a host changes, by the word the host uses: abilities are the sheet's `cards`. */
 const LISTS = { ability: 'cards', aug: 'augs', gear: 'gear', effect: 'effects' };
+/**
+ * The kind of a prepared card, from its data: an ability card has an `abilityId`, an aug card a `cyberneticId`, gear neither.
+ * @param {Record<string, unknown>} data
+ */
+export const kindOfGift = (data) => ('abilityId' in data ? 'ability' : 'cyberneticId' in data ? 'aug' : 'gear');
 /** The ids an entry of a list is known by: the card's, an entry's own, and the prepared card it was added from. */
 const named = (/** @type {any} */ e, /** @type {string} */ ref) => plain(e) && [e.abilityId, e.id, e.gift].includes(ref);
 
@@ -159,6 +165,7 @@ export const actions = {
 				if (!whole(given[name]) || given[name] < 1) return refuse('Enter 1 or more.', 400, name);
 				result[name] += given[name];
 			}
+			if (overLimit(result)) return refuse(OUT_OF_RANGE);
 			return { result, notice: `Awarded ${inWords(given)}.${noted(note)}` };
 		}
 	},
@@ -191,11 +198,8 @@ export const actions = {
 			else {
 				const gift = gifts.find((/** @type {any} */ g) => g.id === ref);
 				if (!gift) return refuse('That card is not among the prepared ones.', 404);
-				if (list === 'cards' && (typeof gift.data?.abilityId !== 'string' || entries.some((/** @type {any} */ e) => e?.abilityId === gift.data.abilityId))) {
-					return refuse('That card is not an ability this sheet can take: it is not an ability, or the sheet has it already.', 409);
-				}
-				// An aug card carries its `cyberneticId`; gear does not, and is handed out with Give
-				if (list === 'augs' && gift.data?.cyberneticId === undefined) return refuse('That card is not an aug.', 409, 'ref');
+				if (kindOfGift(gift.data) !== input.kind) return refuse('Choose the matching kind of prepared card.', 409);
+				if (list === 'cards' && entries.some((/** @type {any} */ e) => e?.abilityId === gift.data.abilityId)) return refuse('The sheet has that ability already.', 409);
 				entry = { ...gift.data, entryId: op, gift: gift.id };
 				name = gift.name;
 			}
@@ -220,7 +224,8 @@ export const actions = {
 			const wrong = plain(cost) ? Object.keys(cost).find((k) => !Object.hasOwn(before, k) || !whole(cost[k])) : VALUES[0].field;
 			if (wrong) return refuse('Enter a whole number, 0 or more.', 400, `cost.${wrong}`);
 			const name = input.name.trim();
-			const entry = kind === 'ability' ? { abilityId: op, revision: 1, name, actions: [{ actionId: 'use', label: name, cost }] } : { id: op, name };
+			// `display` is the line the lists draw, as on an entry a site sends
+			const entry = kind === 'ability' ? { abilityId: op, revision: 1, name, display: name, actions: [{ actionId: 'use', label: name, cost }] } : { id: op, name, display: name };
 			const entries = Array.isArray(sheet?.data?.[list]) ? sheet.data[list] : [];
 			return { result: before, data: { ...sheet?.data, [list]: [...entries, entry] }, notice: `${KIND_WORDS[/** @type {keyof typeof KIND_WORDS} */ (kind)]} added: ${name}.` };
 		}

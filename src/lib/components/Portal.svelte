@@ -105,10 +105,11 @@
 		if (screen !== undefined && now !== screen) untrack(now ? clearErrors : clearTable);
 		screen = now;
 	});
-	/** What the host can do about a session that stands still, where no site runs the table. @param {boolean} over */
+	/** What the host can do about a session that stands still. @param {boolean} over */
 	function goOn(over) {
-		if (!$isHost || $managed) return [];
+		if (!$isHost) return [];
 		if (!over) return [{ label: 'Resume', main: true, onpress: resumeSession }];
+		if ($managed) return [];
 		const table = hostPageLink();
 		return table ? [{ label: 'Start the next one', main: true, href: table }] : [];
 	}
@@ -155,7 +156,7 @@
 				{#if $playStopped}
 					<BoardNote label="Table" actions={goOn($sittingEnded)}>
 						{$sittingEnded ? 'The session has ended.' : 'The table is paused.'}
-						{#if $isHost && $managed}The site that runs this table {$sittingEnded ? 'starts the next one' : 'resumes it'}.{/if}
+						{#if $isHost && $managed && $sittingEnded}The site that runs this table starts the next one.{/if}
 					</BoardNote>
 				{/if}
 				<!-- The host prepares a scene that is not on the table -->

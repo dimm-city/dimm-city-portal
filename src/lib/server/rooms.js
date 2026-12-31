@@ -182,7 +182,7 @@ export function createRooms({ writing, adminState, roomStorage, sockets, io, ses
 
 	/**
 	 * Open a table from a room export (`PUT …/export`): the site's, as it stood at a Pause or an End, on this Portal or another.
-	 * A paused one is paused here, in the same generation, until the site resumes it; the seats get new secrets.
+	 * A paused one is paused here, in the same generation, until it is resumed; the seats get new secrets.
 	 * @param {Caller} caller @param {Record<string, any>} p
 	 */
 	async function importRoom(caller, p) {
