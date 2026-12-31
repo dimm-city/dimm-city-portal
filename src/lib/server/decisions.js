@@ -13,7 +13,7 @@ import { decideItem, itemFor } from './items.js';
 import { MAX_PLAYERS } from './limits.js';
 import { hidesItem, narrowsTarget, restrictsNothing } from './records.js';
 import { MAX_SEAT_IDS } from './roomExport.js';
-import { decideAction, whoMay } from './rulesets.js';
+import { decideAction, valuesRefusal, whoMay } from './rulesets.js';
 import { asideWith, boardAt, withCommand } from './scenes.js';
 import { freeColour, newPlayer, newSecret } from './seats.js';
 import { decideTarget, mayRead, targetFiles, writtenOf } from './targets.js';
@@ -343,6 +343,11 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxL
 		}
 		const decided = caller.kind === 'seat' && (kind === 'put' || kind === 'delete') ? decideWritten(session, kind, p, caller) : decideTarget(session, kind, p, countJsonNodes);
 		if ('error' in decided) return decided;
+		// A correction is held to the rule set's bounds on each value it sets, once, here, where the session's rule set is known.
+		if (kind === 'correct') {
+			const refused = valuesRefusal(ruleSetOf(session)?.views?.participation, p.set);
+			if (refused) return refused;
+		}
 		const { before, after, also, answer } = /** @type {{ before: import('./targets.js').Target|null, after: import('./targets.js').Target, also?: import('./targets.js').Target, answer: Record<string, any> }} */ (decided);
 		if (kind === 'put' && !before) {
 			const why = boardNamesRefusal(targetFiles(after), boardsFiles(session));

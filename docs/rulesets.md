@@ -86,9 +86,12 @@ the data holds, and it never fetches anything: an action can only use what the s
 character's participation, with live values. The Portal refuses at startup views of any other shape; every
 text is 1 to 200 characters:
 
-- `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label, less?, more? }]` — the tracked values, for
+- `basics`: `[{ field, label }]` — what every seat sees; `values`: `[{ field, label, less?, more?, min?, max? }]` — the tracked values, for
   those who may read them, with what a press on one sends to lower and to raise it: `{ action, input }`, the amount going to the input path `input`
-  (without them only a correction changes it, for whoever may make one); `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
+  (without them only a correction changes it, for whoever may make one). `min` and `max` (safe integers, `min <= max`, either or both) are the whole
+  numbers the value may hold: a value that states either takes whole numbers only, the owner's correction form bounds its input by them, and the
+  Portal refuses a correction outside them with a 400 naming the value's label and range ("HP takes a whole number from 0 to 999."). They bound
+  corrections only: an action's result is its own to decide. A value that states neither takes any number; `link`: `{ label, field }`, the sheet's address (drawn only for an `http(s)` address
   or a path of this site, with no white space or backslash, and opened with `rel="noopener noreferrer"`).
 - `lists`: `[{ title, path, label, key?, revision?, actions?, remove?, picture? }]` — lists in the sheet (`path`), each
   entry named by `label`. `actions` is `{ path, key, label, cost, use }` (it needs the list's `key` and `revision`): `use` is
@@ -185,8 +188,8 @@ result below zero (409), but for damage, which stops at 0:
 - `dimm-city/spend` (owner): the values spent by name, `{ ap: 3, dreamCredits: 1 }`.
 - `dimm-city/damage` (owner and host): `{ amount }`, a whole number from 1, taken from `hp`, which stops at 0.
 - `dimm-city/award` (host): the values given by name, each a whole number from 1, and an optional `note`. A result above the most a value may hold
-  (HP and AP 999, Dream Credits 999999: `limits.js`, the rule set's own) is a 400, "Use whole values from 0 to 999 for HP or AP, and 0 to 999999 for Dream Credits." Only
-  this action bounds a value: a host's direct correction (`values.correct`) is the Portal's, and a rule set has no place to bound it.
+  (HP and AP 999, Dream Credits 999999: `limits.js`, the rule set's own) is a 400, "Use whole values from 0 to 999 for HP or AP, and 0 to 999999 for Dream Credits." The
+  same limits are the `min` and `max` of its tracked values, so a correction (`values.correct`) is held to them too.
 - `dimm-city/adjust` (host): `{ debit: { … }, note }`, the host's adjustment, recorded as an award is.
 - `dimm-city/add` (host): `{ kind, ref }`, `kind` being `ability`, `aug` or `effect` (gear is handed out with Give only; `gear` is a 409). For the first two `ref` is the id of a
   prepared gift (the Give list), whose data goes on the sheet as a Give puts it (`{ ...gift.data, entryId, gift: gift.id }`) at the end of

@@ -1,11 +1,13 @@
 // How a participation is presented at the table: DATA the Portal's own components draw (labels, fields, the buttons of
 // actions), never code or markup. The vocabulary is the Portal's (docs/rulesets.md, "Views"); the words are Dimm City's.
 
+import { LIMITS } from './limits.js';
+
 export const VALUES = [
 	{ field: 'hp', label: 'HP' },
 	{ field: 'ap', label: 'AP' },
 	{ field: 'dreamCredits', label: 'Dream Credits' }
-];
+].map((v) => ({ ...v, min: 0, max: LIMITS[v.field] }));
 
 /** What a press on a value sends to lower and to raise it: losing HP is damage, anything else is spent, and the host awards. */
 const LESS = (/** @type {string} */ field) => (field === 'hp' ? { action: 'dimm-city/damage', input: 'amount' } : { action: 'dimm-city/spend', input: field });

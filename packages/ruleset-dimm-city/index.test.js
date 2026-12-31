@@ -158,6 +158,9 @@ describe('award limits', () => {
 
 describe('views', () => {
 	const view = dimmCity.views.participation;
+	test('each tracked value states the limits the award check uses', () => {
+		assert.deepEqual(view.values.map((v) => [v.field, v.min, v.max]), [['hp', 0, 999], ['ap', 0, 999], ['dreamCredits', 0, 999_999]]);
+	});
 	test('are data: they survive a JSON round trip and hold no function', () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(dimmCity.views)), dimmCity.views);
 	});

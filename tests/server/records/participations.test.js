@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { world, SHEET, START, opId, putFile, png } from './recordFixtures.js';
+import { world, SHEET, START, opId, putFile, png, testRuleSet } from './recordFixtures.js';
 import { received } from '../fixtures.js';
 import { until } from '../storeFixtures.js';
 
@@ -179,6 +179,52 @@ describe('Correct table value', () => {
 		assert.deepEqual([(await t.view()).targets[0].rev, (await t.view()).targets[0].values.hp], [2, 9]);
 		await t.pause();
 		assert.equal((await t.read()).ops.filter((o) => o.type === 'values.correct').length, 0, 'a refusal is not in the record');
+		await t.close();
+	});
+});
+
+describe('Correct table value: bounds a rule set states', () => {
+	const bounded = {
+		...testRuleSet,
+		views: { ...testRuleSet.views, participation: { values: [{ field: 'hp', label: 'HP', min: 0, max: 20 }, { field: 'ap', label: 'AP' }, { field: 'credits', label: 'Credits', min: 1 }] } }
+	};
+	const correct = (t, set) => t.table.send('POST', '/targets/hero/values', { expect: 1, set }, t.asAna());
+	const bounded_world = async () => {
+		const t = await world({}, 'c12', [bounded]);
+		await t.register('hero');
+		return t;
+	};
+
+	test('a value above its max, below its min or a fraction is refused with its range, and changes nothing', async () => {
+		const t = await bounded_world();
+		const above = await correct(t, { hp: 21 });
+		assert.deepEqual([above.status, above.body.error], [400, 'HP takes a whole number from 0 to 20.']);
+		assert.equal((await correct(t, { hp: -1 })).status, 400);
+		assert.equal((await correct(t, { hp: 0.5 })).status, 400);
+		const below = await correct(t, { credits: 0 });
+		assert.deepEqual([below.status, below.body.error], [400, 'Credits takes a whole number of 1 or more.']);
+		const mixed = await correct(t, { ap: 5, hp: 99 });
+		assert.equal(mixed.status, 400, 'one refused value refuses the whole correction');
+		assert.deepEqual([(await t.view()).targets[0].rev, (await t.view()).targets[0].values], [1, START]);
+		await t.pause();
+		assert.equal((await t.read()).ops.filter((o) => o.type === 'values.correct').length, 0);
+		await t.close();
+	});
+
+	test('a value at each bound is accepted, and a value that states none takes any number', async () => {
+		const t = await bounded_world();
+		assert.equal((await t.table.send('POST', '/targets/hero/values', { expect: 1, set: { hp: 0, credits: 1 } }, t.asAna())).status, 200);
+		assert.equal((await t.table.send('POST', '/targets/hero/values', { expect: 2, set: { hp: 20 } }, t.asAna())).status, 200);
+		const free = await t.table.send('POST', '/targets/hero/values', { expect: 3, set: { ap: -7.5 } }, t.asAna());
+		assert.deepEqual([free.status, free.body.values.ap], [200, -7.5]);
+		await t.close();
+	});
+
+	test('a rule set that states no bounds leaves a correction to any number', async () => {
+		const t = await world();
+		await t.register('hero');
+		const done = await correct(t, { hp: 5000.5 });
+		assert.deepEqual([done.status, done.body.values.hp], [200, 5000.5]);
 		await t.close();
 	});
 });
