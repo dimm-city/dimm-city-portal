@@ -176,7 +176,7 @@ export function readExport(doc) {
 	if (!list(d.scenes, MAX_SCENES) || new Set(d.scenes.map((/** @type {any} */ s) => s?.id)).size !== d.scenes.length) return no('its scenes');
 	for (const s of d.scenes) {
 		if (!plain(s) || typeof s.id !== 'string' || !ID.test(s.id) || typeof s.name !== 'string' || s.name.length < 1 || s.name.length > 60) return no('a scene');
-		// Notes the export does not carry are none.
+		// In an export a scene's notes are optional: absent means none, else a string of at most the maximum.
 		s.notes ??= '';
 		if (typeof s.notes !== 'string' || s.notes.length > MAX_SCENE_NOTES) return no('a scene\u2019s notes');
 		if (s.board === null) continue;

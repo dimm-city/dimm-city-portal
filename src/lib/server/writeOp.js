@@ -102,11 +102,7 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 					if (!added) {
 						// A record that refuses anything as full takes reductions only for the rest of the sitting: that is stored before any answer.
 						const flagged = reductionsOnlyIn(session, records);
-						if (!decided.unchanged) {
-							const full = fail(409, RECORD_FULL, { code: CODES.recordFull });
-							if (flagged === records) return done(full);
-							return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; done(full); }, () => done(fail(503, 'That change could not be saved. Try again.')));
-						}
+						if (!decided.unchanged) return refuseFull(session, records, () => done(fail(409, RECORD_FULL, { code: CODES.recordFull })), () => done(fail(503, 'That change could not be saved. Try again.')));
 						// A restriction that changes nothing is done, together with that guarantee: the current version, no line, no change.
 						({ answer, seq, records } = { answer: decided.unchanged, seq: session.seq, records: flagged });
 						decided = { answer, apply() {} };
@@ -175,6 +171,17 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 	}
 
 	/**
+	 * The refusal of an ordinary operation the record cannot take: the record takes reductions only for the rest of the sitting, stored before
+	 * `refuse` answers. @param {SessionRecord} session @param {SessionRecord['records']} records @param {() => unknown} refuse
+	 * @param {() => unknown} [failed] - the answer when that cannot be stored; `refuse` by default
+	 */
+	function refuseFull(session, records, refuse, failed = refuse) {
+		const flagged = reductionsOnlyIn(session, records);
+		if (flagged === records) return refuse();
+		return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; refuse(); }, failed);
+	}
+
+	/**
 	 * The sitting's records with one more operation, and the line storage appends; null when the record does not take it
 	 * (`takes`, `records.js`: an ordinary operation must leave the reserve of the table as the change leaves it; a reduction only the caps).
 	 * @param {SessionRecord} session @param {SessionRecord['records']} records @param {{ seq: number, op: string, actor: Record<string, any>, type: string, target?: string, data: Record<string, any> }} entry
@@ -193,5 +200,5 @@ export function createWriteOp({ storage, store, inOrder, queueFull, QUEUE_FULL, 
 		return { line: appended.line, records: new Map(records).set(session.sittingId, appended.rec) };
 	}
 
-	return { writeOp, recordLine, reductionsOnlyIn };
+	return { writeOp, recordLine, refuseFull };
 }

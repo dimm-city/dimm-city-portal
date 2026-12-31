@@ -424,7 +424,7 @@ describe('a scene\u2019s notes', () => {
 		}
 	});
 
-	test('a restart keeps them, and an export carries them to another Portal, where a missing one is none', async () => {
+	test('a restart keeps them, and an export carries them to another Portal', async () => {
 		const dir = await tmpDir();
 		const first = await startHub({ storage: createFileStorage(dir) });
 		const { host, created } = await hostAndPlayer(first);
@@ -452,16 +452,31 @@ describe('a scene\u2019s notes', () => {
 		const there = await newSite(other);
 		try {
 			assert.equal((await putExport(other, there, 'c13', exported.bytes)).status, 200);
-			const { notes: _gone, ...bare } = doc.scenes[0];
-			assert.equal((await putExport(other, there, 'c14', JSON.stringify({ ...doc, scenes: [bare] }))).status, 200, 'an export made without notes');
-			assert.equal((await putExport(other, there, 'c15', JSON.stringify({ ...doc, scenes: [{ ...bare, notes: 'x'.repeat(MAX_SCENE_NOTES + 1) }] }))).status, 400);
-			assert.equal((await putExport(other, there, 'c16', JSON.stringify({ ...doc, scenes: [{ ...bare, notes: 5 }] }))).status, 400);
-			const again = await getRaw(other, there.key, '/rooms/c14/export');
-			assert.equal(JSON.parse(again.bytes).scenes[0].notes, '');
 			const back = await getRaw(other, there.key, '/rooms/c13/export');
 			assert.equal(JSON.parse(back.bytes).scenes[0].notes, 'Hidden\u2028 lever.');
 		} finally {
 			await other.close();
+			await api.close();
+		}
+	});
+});
+
+describe('a scene\u2019s notes in an export are optional', () => {
+	test('a scene without notes imports with none; notes that are not a string, or too long, are refused', async () => {
+		const api = await startApi();
+		const site = await newSite(api);
+		const table = await openTable(api, site, 'c14');
+		assert.equal((await table.send('PATCH', `/sittings/${table.sitting}`, { state: 'paused' })).status, 200);
+		const doc = JSON.parse((await getRaw(api, site.key, `/rooms/c14/export?sitting=${table.sitting}`)).bytes);
+		const { notes: _gone, ...bare } = doc.scenes[0];
+		const put = (room, scene) =>
+			api.hub.handler(new Request(`http://portal.test/api/rooms/${room}/export`, { method: 'PUT', headers: { authorization: `Bearer ${site.key}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...doc, scenes: [scene] }) }), { base: '/api' });
+		try {
+			assert.equal((await put('c15', bare)).status, 200);
+			assert.equal(JSON.parse((await getRaw(api, site.key, `/rooms/c15/export?sitting=${doc.sitting}`)).bytes).scenes[0].notes, '');
+			assert.equal((await put('c16', { ...bare, notes: 'x'.repeat(MAX_SCENE_NOTES + 1) })).status, 400);
+			assert.equal((await put('c17', { ...bare, notes: 5 })).status, 400);
+		} finally {
 			await api.close();
 		}
 	});

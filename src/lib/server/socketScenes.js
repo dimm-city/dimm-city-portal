@@ -29,10 +29,10 @@ const NOT_SAVED = 'That change could not be saved. Try again.';
  *   files: Pick<ReturnType<typeof import('./tableFiles.js').createTableFiles>, 'named' | 'dropBytes'>,
  *   rule: import('./rateLimit.js').Rule|null,
  *   recordLine: ReturnType<typeof import('./writeOp.js').createWriteOp>['recordLine'],
- *   reductionsOnlyIn: ReturnType<typeof import('./writeOp.js').createWriteOp>['reductionsOnlyIn']
- * }} deps - `files`: whether anything names a file (tableFiles.js); `rule`: the host's command limit; `recordLine` and `reductionsOnlyIn`: the sitting's record (writeOp.js)
+ *   refuseFull: ReturnType<typeof import('./writeOp.js').createWriteOp>['refuseFull']
+ * }} deps - `files`: whether anything names a file (tableFiles.js); `rule`: the host's command limit; `recordLine` and `refuseFull`: the sitting's record (writeOp.js)
  */
-export function createSceneHandlers({ tables, sockets, writing, storage, files, rule, recordLine, reductionsOnlyIn }) {
+export function createSceneHandlers({ tables, sockets, writing, storage, files, rule, recordLine, refuseFull }) {
 	const { context, broadcastPlayers, sendWhere, socketsInRoom, lookAt, wantsSnapshot, wantCompaction } = sockets;
 	const { inOrder, store, metaOf, storeScene, queueFull, QUEUE_FULL } = writing;
 
@@ -130,10 +130,7 @@ export function createSceneHandlers({ tables, sockets, writing, storage, files, 
 				const ctx = /** @type {NonNullable<ReturnType<typeof context>>} */ (context(socket));
 				const added = recordLine(session, session.records, { seq, op: newOpaqueId(), actor: actorOf(callerOf(ctx)), type: 'scene.show', data: { scene: id } });
 				if (!added) {
-					const full = () => answer({ ok: false, error: RECORD_FULL, code: CODES.recordFull });
-					const flagged = reductionsOnlyIn(session, session.records);
-					if (flagged === session.records) return full();
-					return store(session, () => storage?.saveMeta(session.sessionId, metaOf(session, { records: flagged }), true), () => { session.records = flagged; full(); }, full);
+					return refuseFull(session, session.records, () => answer({ ok: false, error: RECORD_FULL, code: CODES.recordFull }));
 				}
 				recorded = { line: added.line, seq, records: added.records };
 			}
