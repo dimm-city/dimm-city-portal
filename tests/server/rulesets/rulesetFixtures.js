@@ -20,6 +20,7 @@ export const SAMPLES = {
 						abilityId: 'ab-207',
 						revision: 3,
 						name: 'Ghost Step',
+						display: 'Ghost Step',
 						actions: [
 							{ actionId: 'act-1', label: 'Step through', cost: { ap: 2 } },
 							{ actionId: 'act-2', label: 'Carry another', cost: null },

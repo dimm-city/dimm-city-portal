@@ -21,6 +21,10 @@ const DEBIT = Object.fromEntries(VALUES.map((v) => [v.field, `debit.${v.field}`]
 const remove = (/** @type {string} */ kind, /** @type {string[]} */ fields) => ({ action: 'dimm-city/remove', fixed: { kind }, entry: { ref: fields } });
 
 export const views = {
+	/** How a Console reveal is drawn in the items panel: its title, its picture and a link to the full text. */
+	items: {
+		'dimm-city/reveal': { title: 'title', picture: { field: 'picture', alt: 'alt' }, link: { field: 'href', label: 'Read full text' } }
+	},
 	/** The dice buttons a table playing Dimm City offers: a check, two d20, and the Lucid and Surreal checks (dice.js). */
 	dice: [
 		{ label: '1d20', value: '1d20{success}' },
@@ -29,12 +33,21 @@ export const views = {
 		{ label: 'Surreal', value: '2d20{success}{s}' }
 	],
 	participation: {
-		/** What every seat sees of a character. */
-		basics: [{ field: 'name', label: 'Name' }],
+		/** What every seat sees of a character; the first is its name. A basic a character has no value for is not drawn. */
+		basics: [
+			{ field: 'name', label: 'Name' },
+			{ field: 'pronouns', label: 'Pronouns' },
+			{ field: 'species', label: 'Species' },
+			{ field: 'specialties.0', label: 'Specialty' },
+			{ field: 'specialties.1', label: 'Second specialty' },
+			{ field: 'vibe', label: 'Vibe' }
+		],
 		values: VALUES.map((v) => ({ ...v, less: LESS(v.field), more: MORE(v.field) })),
 		/** The site's own page for the character, read from the copy's data. Editing stays there. */
 		link: { label: 'Open personal sheet', field: 'sheetUrl' },
 		lists: [
+			// A site's Citizen File: its lines, the first with the portrait. A list with no entries and no form is not drawn
+			{ title: 'Citizen File', path: 'profile', label: 'line', picture: { field: 'portrait', alt: 'alt' } },
 			// What holds for the character now stands first, under the values
 			{ title: 'Effects', path: 'effects', label: 'text', remove: remove('effect', ['text']) },
 			{
@@ -42,13 +55,15 @@ export const views = {
 				path: 'cards',
 				key: 'abilityId',
 				revision: 'revision',
-				label: 'name',
+				label: 'display',
 				actions: { path: 'actions', key: 'actionId', label: 'label', cost: 'cost', use: 'dimm-city/use' },
 				remove: remove('ability', ['abilityId'])
 			},
 			// An entry the site sent has its own id; one the host added or gave has the prepared card's
-			{ title: 'Gear', path: 'gear', label: 'name', remove: remove('gear', ['gift', 'id']) },
-			{ title: 'Augs', path: 'augs', label: 'name', remove: remove('aug', ['gift', 'id']) }
+			{ title: 'Gear', path: 'gear', label: 'display', remove: remove('gear', ['gift', 'id']) },
+			{ title: 'Augs', path: 'augs', label: 'display', remove: remove('aug', ['gift', 'id']) },
+			// What a site's owner wrote into the Citizen File's personal play, one line each
+			{ title: 'Custom abilities and gear', path: 'personalPlay', label: 'display' }
 		],
 		/**
 		 * The forms of the sheet, each seat sees the ones it may use. The first four add to a list and stand at it; all but the effect are written

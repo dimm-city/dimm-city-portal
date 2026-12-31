@@ -36,7 +36,7 @@ test('it declares a name, a version that is the package\u2019s, dice, actions an
 });
 
 test('it imports nothing: it can be read alone', () => {
-	for (const file of ['index.js', 'actions.js', 'dice.js', 'views.js']) {
+	for (const file of ['index.js', 'actions.js', 'dice.js', 'limits.js', 'views.js']) {
 		const imports = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8').match(/^(?:import|export) .* from '([^']+)'/gm) ?? [];
 		for (const line of imports) assert.match(line, /from '\.\/[a-z]+\.js'/, `${file}: ${line}`);
 	}
@@ -145,10 +145,46 @@ describe('adjust-spend, spend, award and adjust', () => {
 	});
 });
 
+describe('award limits', () => {
+	test('a result at the most is accepted, one above it is refused for each value', () => {
+		const words = 'Use whole values from 0 to 999 for HP or AP, and 0 to 999999 for Dream Credits.';
+		assert.deepEqual(act('dimm-city/award', { before: { hp: 990, ap: 4, dreamCredits: 3 }, input: { hp: 9 } }).result, { hp: 999, ap: 4, dreamCredits: 3 });
+		assert.deepEqual(act('dimm-city/award', { before: { hp: 6, ap: 990, dreamCredits: 3 }, input: { ap: 10 } }), { error: words, status: 400 });
+		assert.deepEqual(act('dimm-city/award', { before: { hp: 6, ap: 4, dreamCredits: 999_990 }, input: { dreamCredits: 9 } }).result.dreamCredits, 999_999);
+		assert.deepEqual(act('dimm-city/award', { before: { hp: 6, ap: 4, dreamCredits: 999_990 }, input: { dreamCredits: 10 } }), { error: words, status: 400 });
+		assert.deepEqual(act('dimm-city/award', { before: { hp: 6, ap: 4, dreamCredits: 3 }, input: { hp: 1000 } }), { error: words, status: 400 });
+	});
+});
+
 describe('views', () => {
 	const view = dimmCity.views.participation;
 	test('are data: they survive a JSON round trip and hold no function', () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(dimmCity.views)), dimmCity.views);
+	});
+	test('every seat sees the basics of a Dimm City character, and a site\u2019s Citizen File and personal play are lists', () => {
+		assert.deepEqual(view.basics, [
+			{ field: 'name', label: 'Name' },
+			{ field: 'pronouns', label: 'Pronouns' },
+			{ field: 'species', label: 'Species' },
+			{ field: 'specialties.0', label: 'Specialty' },
+			{ field: 'specialties.1', label: 'Second specialty' },
+			{ field: 'vibe', label: 'Vibe' }
+		]);
+		const list = (path) => view.lists.find((l) => l.path === path);
+		assert.deepEqual(list('profile'), { title: 'Citizen File', path: 'profile', label: 'line', picture: { field: 'portrait', alt: 'alt' } });
+		assert.deepEqual(list('personalPlay'), { title: 'Custom abilities and gear', path: 'personalPlay', label: 'display' });
+		assert.deepEqual(['cards', 'gear', 'augs'].map((p) => list(p).label), ['display', 'display', 'display']);
+		assert.equal(list('effects').label, 'text');
+	});
+	test('a Console reveal is drawn by its title, picture and a link to the full text', () => {
+		assert.deepEqual(dimmCity.views.items, { 'dimm-city/reveal': { title: 'title', picture: { field: 'picture', alt: 'alt' }, link: { field: 'href', label: 'Read full text' } } });
+	});
+	test('an entry written by hand has the field its list is drawn by, so it is not a blank row', () => {
+		const run = (input) => act('dimm-city/write', { before: BEFORE, sheet: { data: {} }, input, op: 'op-1' });
+		for (const [kind, path] of [['ability', 'cards'], ['gear', 'gear'], ['aug', 'augs']]) {
+			const entry = run({ kind, name: 'Thing' }).data[path][0];
+			assert.equal(entry[view.lists.find((l) => l.path === path).label], 'Thing', kind);
+		}
 	});
 	test('every action a form or a list names is one of the rule set\u2019s', () => {
 		const named = [...view.values.flatMap((v) => [v.less.action, v.more.action]), ...view.forms.flatMap((f) => f.actions.map((a) => a.action)), ...view.lists.flatMap((l) => [l.actions?.use, l.remove?.action].filter(Boolean))];
@@ -163,7 +199,8 @@ describe('views', () => {
 		const add = view.forms.find((f) => f.label === 'Add a card');
 		assert.deepEqual(add.inputs.map((i) => [i.name, i.kind]), [['kind', 'choice'], ['ref', 'choice']]);
 		assert.equal(add.inputs[1].from, 'gifts');
-		for (const l of view.lists) assert.equal(l.remove.action, 'dimm-city/remove', l.title);
+		// The lists the host edits have Remove; the site's Citizen File and personal play are read-only here
+		for (const l of view.lists) assert.equal(l.remove?.action, ['profile', 'personalPlay'].includes(l.path) ? undefined : 'dimm-city/remove', l.title);
 	});
 	test('every input of a form is a tracked value of the view, a note, a reason, an amount, a kind, a name, a reference or the card\u2019s action', () => {
 		const tracked = new Set(view.values.map((v) => v.field));
@@ -179,6 +216,15 @@ test('give puts a prepared gift at the end of the sheet’s gear, under the Give
 	const twice = dimmCity.give({ data: once.data, gift, entryId: 'op-2' });
 	assert.deepEqual(twice.data.gear.map((g) => g.entryId), ['op-1', 'op-2']);
 	assert.equal(SHEET.data.gear, undefined, 'pure: the sheet it was given is unchanged');
+});
+
+describe('give', () => {
+	const give = (data) => dimmCity.give({ data: { gear: [] }, gift: { id: 'g', name: 'G', data }, entryId: 'op-1' });
+	test('hands out gear only: an ability or an aug card is told to use Add to sheet', () => {
+		assert.deepEqual(give({ abilityId: 'ab-9', name: 'Ping' }), { error: 'Use Add to sheet for ability.', status: 409 });
+		assert.deepEqual(give({ cyberneticId: 4, name: 'Eye' }), { error: 'Use Add to sheet for aug.', status: 409 });
+		assert.equal(give({ id: 7, name: 'Rope' }).data.gear.length, 1);
+	});
 });
 
 describe('add and remove', () => {
@@ -200,9 +246,16 @@ describe('add and remove', () => {
 		assert.deepEqual(ability.data.cards.at(-1), { ...GIFTS[0].data, entryId: 'op-1', gift: 'ab-9' });
 		assert.equal(ability.data.cards.length, 2);
 		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }).data.augs, [{ cyberneticId: 4, name: 'Eye', entryId: 'op-1', gift: 'aug-1' }]);
-		assert.deepEqual(run('dimm-city/add', { kind: 'aug', ref: 'rope' }), { error: 'That card is not an aug.', status: 409, field: 'ref' }, 'a gear card is no aug');
 		assert.equal(run('dimm-city/add', { kind: 'gear', ref: 'aug-1' }).status, 409, 'gear is handed out with Give');
 		assert.equal(SHEET.data.cards.length, 1, 'the sheet it was given is not touched');
+	});
+	test('a prepared card must be of the kind chosen: an ability card is no aug, an aug card no ability, gear neither', () => {
+		const wrong = 'Choose the matching kind of prepared card.';
+		for (const [kind, ref] of [['aug', 'ab-9'], ['ability', 'aug-1'], ['aug', 'rope'], ['ability', 'rope']]) {
+			assert.deepEqual(run('dimm-city/add', { kind, ref }), { error: wrong, status: 409 }, `${kind} ${ref}`);
+		}
+		assert.ok(run('dimm-city/add', { kind: 'ability', ref: 'ab-9' }).data, 'the matching kind goes on');
+		assert.equal(run('dimm-city/add', { kind: 'effect', ref: 'ab-9' }).data.effects[0].text, 'ab-9', 'an effect names no card');
 	});
 	test('the owner is told what was added or taken off, by the entry\u2019s name (M18)', () => {
 		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-9' }).notice, 'Ability added: Ping.');
@@ -215,18 +268,17 @@ describe('add and remove', () => {
 	test('an unknown card, an ability the sheet has, a kind it does not know and extra input are refused', () => {
 		assert.equal(run('dimm-city/add', { kind: 'aug', ref: 'nope' }).status, 404);
 		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'ab-207' }).status, 409);
-		assert.equal(run('dimm-city/add', { kind: 'ability', ref: 'aug-1' }).status, 409, 'no abilityId');
 		for (const input of [{ kind: 'spell', ref: 'x' }, { kind: 'aug' }, { kind: 'aug', ref: ' ' }, { kind: 'aug', ref: 'aug-1', note: 'x' }, null]) assert.ok(run('dimm-city/add', input).error, JSON.stringify(input));
 		assert.ok(run('dimm-city/add', { kind: 'aug', ref: 'aug-1' }, null).error, 'no sheet');
 	});
 	test('an ability, gear and an aug are written by hand; the ability is used at its cost, and each is taken off again', () => {
 		const written = run('dimm-city/write', { kind: 'ability', name: ' Veil ', cost: { ap: 2 } }, { data: {} });
-		assert.deepEqual(written, { result: BEFORE, data: { cards: [{ abilityId: 'op-1', revision: 1, name: 'Veil', actions: [{ actionId: 'use', label: 'Veil', cost: { ap: 2 } }] }] }, notice: 'Ability added: Veil.' });
+		assert.deepEqual(written, { result: BEFORE, data: { cards: [{ abilityId: 'op-1', revision: 1, name: 'Veil', display: 'Veil', actions: [{ actionId: 'use', label: 'Veil', cost: { ap: 2 } }] }] }, notice: 'Ability added: Veil.' });
 		assert.deepEqual(act('dimm-city/use', { before: BEFORE, sheet: written, ref: { abilityId: 'op-1', revision: 1, actionId: 'use' } }).result, { ...BEFORE, ap: 2 });
 		assert.deepEqual(run('dimm-city/write', { kind: 'ability', name: 'Listen' }).data.cards[1].actions[0].cost, {}, 'without a cost it takes nothing');
-		assert.deepEqual(run('dimm-city/write', { kind: 'gear', name: 'Rope' }).data.gear, [{ id: 'op-1', name: 'Rope' }]);
+		assert.deepEqual(run('dimm-city/write', { kind: 'gear', name: 'Rope' }).data.gear, [{ id: 'op-1', name: 'Rope', display: 'Rope' }]);
 		const augs = run('dimm-city/write', { kind: 'aug', name: 'Eye' }).data;
-		assert.deepEqual(augs.augs, [{ id: 'op-1', name: 'Eye' }]);
+		assert.deepEqual(augs.augs, [{ id: 'op-1', name: 'Eye', display: 'Eye' }]);
 		assert.deepEqual(run('dimm-city/remove', { kind: 'aug', ref: 'op-1' }, { ...SHEET, data: augs }).data.augs, []);
 		assert.equal(run('dimm-city/write', { kind: 'gear', name: ' ' }).field, 'name');
 		assert.equal(run('dimm-city/write', { kind: 'ability', name: 'Veil', cost: { ap: -1 } }).field, 'cost.ap');
