@@ -1,7 +1,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, newSite, openTable, opId, ticketFor, sitWith } from '../apiFixtures.js';
-import { emitAck, received } from '../fixtures.js';
+import { emitAck, received, until } from '../fixtures.js';
 import { removeTmpDirs } from '../storeFixtures.js';
 import { authorize } from '../../../src/lib/server/callers.js';
 
@@ -90,9 +90,11 @@ describe('only the site starts a sitting on a table it runs', () => {
 		const refused = await emitAck(player.socket, 'resumeSitting');
 		assert.equal(refused.ok, false);
 		assert.equal((await t.call(site.key, 'GET', '/rooms/c12')).body.state, 'paused');
-		// The host's Resume is stored and the table told; the hub then lets every ticket socket go (they come back with fresh tickets),
-		// the host's own included, so its acknowledgement never arrives.
-		await emitAck(socket, 'resumeSitting').catch((e) => assert.match(e.message, /disconnected/));
+		// The host's Resume is stored and the table told; the hub answers the host, then lets every ticket socket go (they come back with fresh tickets),
+		// the host's own included.
+		const resumed = await emitAck(socket, 'resumeSitting');
+		assert.equal(resumed.ok, true);
+		await until(() => received(socket, 'ticketEnded').length, 'the ticket sockets going');
 		const view = await t.call(site.key, 'GET', '/rooms/c12');
 		assert.equal(view.body.state, 'active');
 		assert.notEqual(view.body.generation ?? table.generation, table.generation);
