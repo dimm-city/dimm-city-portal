@@ -178,16 +178,6 @@ the handler at `/portal-api`; in your own server mount it where you like.
   `meta.json`, a file for each part, `snapshot.json`, `commands.ndjson`, and for an API table `files/` and `records/`; a
   delete and the sweep take the folder whole.
 
-### What a site reads from 0.1.3
-
-- `GET /portal` answers `contract: 2`. A table that needs a contract above the Portal's is refused with 409, so a site that reads
-  `scenes[i].notes` opens its tables with `settings.contract: 2`.
-- A room export's scenes are `{ id, name, notes, board }`: `notes` (0 to 20 000 characters, only the host sees them at the table) is new, and an
-  import that carries none reads it as an empty string.
-- A table that keeps a record writes a line `scene.show` with `data: { scene }`, the scene's id, each time the host shows another scene.
-- An import keeps the scene ids it is given (a string of 1 to 128 of `A-Z a-z 0-9 _ -`, no two alike), and exports them again.
-- `BoardEditor` is exported (see "Editing one scene on its own").
-
 ## Sign-in on a standalone Portal
 
 A Portal that runs alone can let people sign in with Google or itch.io, so a host finds their tables and a player their seat on any device. It is
@@ -320,7 +310,9 @@ The standalone app does one thing a host site does not have to: `src/app.html` g
 `BoardEditor` (exported beside `Portal`) opens one scene's board, in the shape a room export holds a scene set aside, with its pictures,
 and gives `onsave` the board and the pictures it names. It needs no hub: no table, no seats, no players. A page holds one table or one
 editor: the page's store is one, so a second `BoardEditor` on the page, a `Portal` beside it, or an editor beside a table, throws
-"A page holds one table or one board editor…".
+"A page holds one table or one board editor…". The board is opened when the editor mounts (never on the server); a different `board` or
+`files` closes the open board and opens the new one, so a page that moves from one scene to another cannot save one scene's board as the other's.
+Save names, in a toast, any picture the board uses that was not in `files`, and saves nothing.
 
 ```svelte
 <BoardEditor board={scene.board} files={room.files} onsave={({ board, files }) => save(board, files)} />

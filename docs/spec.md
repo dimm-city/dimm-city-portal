@@ -1137,13 +1137,13 @@ again, also after the room was deleted. The room accepts nothing but `ack` and `
 `GET /rooms/{room}` of a closed room is `{ ok, room, name, state: "closed", receipt }`: no items, participations or seats. A sitting that had ended before the close is kept and is still exported, byte for byte as its header's `export.digest` names it; the discarded one is not.
 
 **Export and import.** `GET /rooms/{room}/export?sitting=` is the frozen sitting's room (`dimm-city-portal-room/1`: seats without
-secrets, as they were frozen, participations, items, files as base64, the board, the scenes `{ id, name, notes, board }` and for a Pause the record so far). The Portal draws
+secrets, as they were frozen, participations, items, files as base64, the board, the scenes `{ id, name, notes, board }` (`notes` is optional: absent means none) and for a Pause the record so far). The Portal draws
 no pictures, so the board is the last snapshot with the strokes since it (`uptoId`, `elements`, `owners`, `ownersUptoId`, `tokens`,
 `commands`) and the fog's operations: a client that joins draws it as it would after a restart. Its SHA-256 is the `export.digest` of the
 record's header. Each file is `{ id, type, sha256, data }`, `sha256` as `files.put` answers it, and an import refuses one that is missing or is not its bytes'. Only the sitting that is frozen now is exported (409 while active or after a later Start). `PUT /rooms/{room}/export`
 (operator or site, checked before the body is read) opens a room from it, all or nothing (400 names the first
 fault: an item or a target naming a file the export lacks, a record line that is not one line, a fog operation that is not one, a board
-that does not hold together); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
+that does not hold together); an import keeps the scene ids it is given (1 to 128 characters of `A-Z a-z 0-9 _ -`, no two alike); imported seats get new secrets, so tickets of the other Portal are refused. A paused import is resumed by
 `PATCH …/sittings/{sitting} { op, generation, state: "active" }` with the export's generation, and gets a new one; the pinned rule set
 must be installed at that exact version, else 409 before anyone joins, and the record must have room for what is still outstanding
 (409 `reserve_missing`, above). A storage without `appendRecord`, `loadRecord` and `removeRecord`
