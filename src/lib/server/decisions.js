@@ -329,6 +329,9 @@ export function createDecisions({ ruleSetOf, sockets, boardsFiles, storage, maxL
 		if ('error' in written) return written;
 		const { basics, values } = written;
 		if (before) return before.state === 'left' ? { error: 'That character has left the table.', status: 409 } : { before, after: { ...before, basics }, answer: { ok: true, target: before.id, rev: before.rev } };
+		// The starting values a person types are held to the rule set's bounds as a correction is (`valuesRefusal`)
+		const refused = valuesRefusal(rules?.views?.participation, values);
+		if (refused) return refused;
 		const seat = session.players.get(caller.host ? p.seat : caller.seat);
 		if (!seat) return { error: 'Choose who plays this character.', status: 400 };
 		return decideTarget(session, kind, { target: p.target, seat: seat.id, incarnation: seat.incarnation, basics, values, sheet: { type: rules.name, revision: 1, files: [], data: {} } }, countJsonNodes);
