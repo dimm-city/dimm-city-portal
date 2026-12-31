@@ -47,7 +47,7 @@
 		inputs: [
 			...($isHost ? [{ name: 'seat', label: 'Played by', kind: 'choice', options: $players.map((p) => ({ value: p.id, label: p.name })) }] : []),
 			...texts,
-			...(view?.values ?? []).map((/** @type {any} */ v) => ({ name: `values.${v.field}`, label: v.label, kind: 'whole' }))
+			...(view?.values ?? []).map((/** @type {any} */ v) => ({ name: `values.${v.field}`, label: v.label, kind: 'whole', ...(v.min === undefined ? {} : { min: v.min }), ...(v.max === undefined ? {} : { max: v.max }) }))
 		],
 		actions: [{ action: 'put', label: 'Add character' }]
 	});

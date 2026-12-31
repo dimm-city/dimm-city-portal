@@ -35,8 +35,12 @@
 	const current = $derived($scenes.find((s) => s.id === $sceneId));
 
 	// The box follows the scene it is for, and the notes the hub keeps for it
+	// (keyed on the scene and its saved notes alone: another change to the list does not take what is typed)
+	const savedNotes = $derived(current?.notes ?? '');
+	const notesOf = $derived(current?.id);
 	$effect(() => {
-		notes = current?.notes ?? '';
+		notesOf;
+		notes = savedNotes;
 	});
 
 	/** The answer to a change that was made; a refusal is said, and null. @param {Promise<{ ok: boolean, error?: string, sceneId?: string }>} change */
