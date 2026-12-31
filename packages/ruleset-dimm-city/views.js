@@ -21,7 +21,7 @@ const DEBIT = Object.fromEntries(VALUES.map((v) => [v.field, `debit.${v.field}`]
 const remove = (/** @type {string} */ kind, /** @type {string[]} */ fields) => ({ action: 'dimm-city/remove', fixed: { kind }, entry: { ref: fields } });
 
 export const views = {
-	/** How a Console reveal is drawn in the items panel: its title, its picture and a link to the full text. */
+	/** How a reveal a site sends is drawn in the items panel: its title, its picture and a link to the full text. */
 	items: {
 		'dimm-city/reveal': { title: 'title', picture: { field: 'picture', alt: 'alt' }, link: { field: 'href', label: 'Read full text' } }
 	},

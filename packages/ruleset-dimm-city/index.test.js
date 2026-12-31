@@ -176,7 +176,7 @@ describe('views', () => {
 		assert.deepEqual(['cards', 'gear', 'augs'].map((p) => list(p).label), ['display', 'display', 'display']);
 		assert.equal(list('effects').label, 'text');
 	});
-	test('a Console reveal is drawn by its title, picture and a link to the full text', () => {
+	test('a reveal is drawn by its title, picture and a link to the full text', () => {
 		assert.deepEqual(dimmCity.views.items, { 'dimm-city/reveal': { title: 'title', picture: { field: 'picture', alt: 'alt' }, link: { field: 'href', label: 'Read full text' } } });
 	});
 	test('an entry written by hand has the field its list is drawn by, so it is not a blank row', () => {
