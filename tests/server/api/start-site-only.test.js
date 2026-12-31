@@ -49,13 +49,11 @@ describe('only the site starts a sitting on a table it runs', () => {
 		assert.equal(authorize(host, 'sittings.start', { room: { id: 'r', owner: null } }), null);
 		assert.equal(authorize({ kind: 'operator' }, 'sittings.start', { room: { id: 'r', owner: null } }), null);
 		// Pause, Resume and End stay with the host and the operator; only Start is the site's.
-		for (const state of ['paused', 'active', 'ended']) {
-			assert.equal(authorize(host, 'sittings.change', { room: siteRoom, state }), null);
-			assert.equal(authorize({ kind: 'operator' }, 'sittings.change', { room: siteRoom, state }), null);
-			assert.equal(authorize({ kind: 'site', site: 's1' }, 'sittings.change', { room: siteRoom, state }), null);
-		}
+		assert.equal(authorize(host, 'sittings.change', { room: siteRoom }), null);
+		assert.equal(authorize({ kind: 'operator' }, 'sittings.change', { room: siteRoom }), null);
+		assert.equal(authorize({ kind: 'site', site: 's1' }, 'sittings.change', { room: siteRoom }), null);
 		const player = { kind: 'seat', room: 'r', seat: 'p1', incarnation: 1, host: false, person: null };
-		assert.equal(authorize(player, 'sittings.change', { room: siteRoom, state: 'active' })?.status, 403);
+		assert.equal(authorize(player, 'sittings.change', { room: siteRoom })?.status, 403);
 	});
 
 	test('on a site table the host and the operator pause and end a sitting, the host and the operator resume it too, and Start stays the site\u2019s (HTTP)', async () => {
@@ -97,7 +95,8 @@ describe('only the site starts a sitting on a table it runs', () => {
 		await until(() => received(socket, 'ticketEnded').length, 'the ticket sockets going');
 		const view = await t.call(site.key, 'GET', '/rooms/c12');
 		assert.equal(view.body.state, 'active');
-		assert.notEqual(view.body.generation ?? table.generation, table.generation);
+		assert.ok(view.body.generation);
+		assert.notEqual(view.body.generation, table.generation);
 		assert.equal(received(socket, 'sittingChanged').at(-1)[0].paused, false);
 		assert.equal(received(socket, 'ticketEnded').length, 1);
 		await t.close();

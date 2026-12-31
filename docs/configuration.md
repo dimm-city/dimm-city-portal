@@ -109,9 +109,9 @@ the handler at `/portal-api`; in your own server mount it where you like.
   import { createSeatTicket } from 'dimm-city-portal/token';
   const ticket = createSeatTicket({ site, portal, room, sitting, generation, seat, incarnation, person, name, moderate: seat === 'host' }, siteKey);
   ```
-  `site` and `portal` are what `POST /sites` answered; `sitting` and `generation` what Start or Resume answered; `incarnation` what the
+  `site` and `portal` are what `POST /sites` answered; `sitting` and `generation` what Start or the site's own Resume answered, or what `GET /rooms/{room}` answers after a Resume the host made at the table; `incarnation` what the
   seat's `PUT` answered. `moderate` is true exactly for the host seat. The client connects with `auth: { ticket }`; the same ticket is an
-  `Authorization: Bearer` credential for that seat. A ticket admits its seat as often as it is shown, until it expires, the seat is taken away or replaced, or the sitting resumes or ends: after Resume or End the site signs fresh ones.
+  `Authorization: Bearer` credential for that seat. A ticket admits its seat as often as it is shown, until it expires, the seat is taken away or replaced, or the sitting resumes or ends: after Resume or End the site signs fresh ones, so `config.auth` is a function that answers the current ticket each time it is asked.
 - **In SvelteKit,** `src/routes/portal-api/[...path]/+server.js`:
   ```js
   import { portal } from '$lib/server/portal.js'; // where your server keeps what createPortalServer returned

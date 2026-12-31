@@ -105,7 +105,7 @@
 		if (screen !== undefined && now !== screen) untrack(now ? clearErrors : clearTable);
 		screen = now;
 	});
-	/** What the host can do about a session that stands still, where no site runs the table. @param {boolean} over */
+	/** What the host can do about a session that stands still. @param {boolean} over */
 	function goOn(over) {
 		if (!$isHost) return [];
 		if (!over) return [{ label: 'Resume', main: true, onpress: resumeSession }];

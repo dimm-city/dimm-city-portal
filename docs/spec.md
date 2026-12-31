@@ -897,8 +897,7 @@ before the next Start. Resume (`sittings.change` to `active`, the `resumeSitting
 room no site owns (the operator's, or opened in a browser) is started by its host or the operator as before.
 `GET /rooms/{room}?view=access` is the same read without `items` and without each participation's `sheet` and `basics`, and with `retiredSeats: [{ id, incarnation }]` (for the site, the operator and a host credential): for each seat id the table has had, the last incarnation that has been taken away, every one before it too, from the seat epochs and the live seats (an empty list when none). A seat removed before anything was registered for it is there, so a site tells a removed seat from one it has not seen yet. Beside it, `hostRemovedSeats: [{ id, incarnation }]` (an empty list when none): for each seat id, the last incarnation the host removed with Remove (`seatDelete`) in this sitting, from the record's `seat.delete` lines whose actor is the host, so it holds through a restart, a Pause and a Resume. A site's or the operator's seat delete is never in it; it may be older than the id's `retiredSeats` entry. Any other `view` is 400.
 
-`GET /rooms/{room}` answers `managed: true` for a room a site opened, which is how the built-in screens know not to offer Start or
-Resume. 401 no credential,
+`GET /rooms/{room}` answers `managed: true` for a room a site opened, which is how the built-in screens know not to offer Start. 401 no credential,
 403 not allowed, 404 unknown or not visible, 409 stale version, generation, ended sitting or an operation id reused with other
 content, 410 a room id that was deleted, 400 malformed, 413 a body over about 1 MB (a picture 5 MB, a room import what an export can be), read no further, 415 a body that is not
 `application/json`, 405 (with `Allow`) a method the address does not take, 429 over a rate limit (with `Retry-After`; requests from one client address
@@ -1718,7 +1717,7 @@ the hub reports. Section 4.7 defines the hub side. On the client:
 - **While the session is paused or has ended** (`playStopped`), what the hub would refuse is switched off on every seat's
   page: the editor is in js-draw's read-only mode (the tools that change the board, Undo, the scenes but for Save this scene to a file, the token and the dice are
   off; the view still moves, and commands on their way still arrive), the chat can be read and not written to, and what changes something in
-  the Handouts, Gifts and Characters panels is disabled (`WhilePlaying.svelte`), while they still open, close and show a picture large. One notice under the bar says why, and offers the host Resume (after an End, the table's page) where no site runs the table. A message the hub refuses because the Pause was on its way comes back to the box.
+  the Handouts, Gifts and Characters panels is disabled (`WhilePlaying.svelte`), while they still open, close and show a picture large. One notice under the bar says why, and offers the host Resume (after an End, the table's page where no site runs the table). A message the hub refuses because the Pause was on its way comes back to the box.
 - **Ink on a light and a dark board** (`ink.js`). The board is light or dark as each person's device asks, and ink keeps
   the colour it was made in. Ink with less than 3:1 contrast with the board it is drawn on (a background colour the host chose
   included) is drawn lighter or darker on that screen, by no more than it takes; see-through ink stays as see-through. The
