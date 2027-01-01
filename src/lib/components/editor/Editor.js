@@ -37,7 +37,8 @@ import {
 	setBeforeOthers,
 	setRebuildHandler,
 	ownZ,
-	playStopped
+	playStopped,
+	alone
 } from '../PortalStore.js';
 import { showWarning } from '../StoreUtils.js';
 import { inWords } from '../refusals.js';
@@ -55,7 +56,7 @@ import { BoxTool } from './BoxTool.js';
 import { addPointOverlay } from './PointOverlay.js';
 import { PointTool } from './PointTool.js';
 import { showPointer } from './pointer.js';
-import { TOOLS, createBoardControls, keysFromPage } from './tools.js';
+import { createBoardControls, keysFromPage, toolsFor } from './tools.js';
 import { HostTokens, TokenController } from './tokens.js';
 import { partOf } from './squares.js';
 import { createView } from './view.js';
@@ -581,7 +582,7 @@ export function createPortalEditor(editorElement, { backgroundImageUrl = '', isH
 					keeps: (event) => {
 						// js-draw counts its tools as it made them, the bar from its start
 						if (/^\d$/.test(event.key)) {
-							const one = TOOLS.flat()[Number(event.key) - 1];
+							const one = toolsFor(get(alone)).flat()[Number(event.key) - 1];
 							if (one) controls.choose(one.name);
 							return true;
 						}
