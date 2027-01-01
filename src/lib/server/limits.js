@@ -76,4 +76,4 @@ export const TOKEN_KIND = 'image-component';
  */
 export const CONTRACT = 2;
 /** This package's version, as package.json says (a test holds the two equal). */
-export const VERSION = '0.1.3';
+export const VERSION = '0.1.4';

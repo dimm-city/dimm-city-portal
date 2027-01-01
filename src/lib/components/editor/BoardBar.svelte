@@ -55,13 +55,13 @@
 			{#each TOOLS as group, i (i)}
 				<div>
 					{#each group as { name, label, icon, also } (name)}
-						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {also} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} onclick={() => choose(name)} />
+						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {also} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} labelled={$alone} onclick={() => choose(name)} />
 					{/each}
 				</div>
 			{/each}
 			<div>
-				<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} onclick={toggleToken} />
-				<BarButton name="Add a picture" icon="image" disabled={$playStopped} onclick={addPicture} />
+				<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} labelled={$alone} onclick={toggleToken} />
+				<BarButton name="Add a picture" icon="image" disabled={$playStopped} labelled={$alone} onclick={addPicture} />
 			</div>
 		</div>
 	{/if}
@@ -110,6 +110,15 @@
 	.alone {
 		display: flex;
 		gap: var(--dc-space-xs);
+		/* Each button keeps its words on one line */
+		> :global(*) {
+			flex: none;
+			white-space: nowrap;
+		}
+	}
+	/* A board on its own: its three buttons take the room they need, the tools the rest */
+	.bar:has(> .start > .alone) {
+		grid-template-columns: auto auto minmax(0, 1fr);
 	}
 	.start {
 		min-width: 0;
@@ -184,6 +193,11 @@
 		.panels,
 		.dice {
 			display: none;
+		}
+		/* A board on its own on a phone: its three buttons share the line, with less room at their sides and Save without its mark */
+		.alone {
+			--dc-button-padding-inline: var(--dc-space-sm);
+			--dc-button-mark-display: none;
 		}
 		/* Every tool in one row, on the narrowest phone and with large text too */
 		.tools {
