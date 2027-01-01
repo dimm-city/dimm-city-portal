@@ -327,6 +327,12 @@ Save names, in a toast, any picture the board uses that was not in `files`, and 
   empty. `owners` keeps the opened board's entries (an element erased since is `[id, owner, false]`) and adds `[id, "host", true]` for
   each element drawn since; `tokens` and `seats` keep a seat's token, with its incarnation, while its element is on the canvas; `fog` is
   the board's fog. `files` is `{ id, type, sha256, data }[]` for each picture the elements name, `sha256` as `files.put` answers it.
+- `theme` (optional): the look, as the library names it (`data-dc-theme`: `system`, the default, follows the device; `neon`, `paper`).
+  Pass the look of the page around the editor, so that it is not the one light or dark thing on it.
+
+The editor is the window's height. A page that puts something of its own beside it (a bar with the way back) gives the editor's parent
+a height and sets `--portal-board-height: 100%` there. Where the window is wide enough (80em of the editor), each tool's name stands
+beside its icon; below that the name is told on hover and on keyboard focus.
 
 ### When the hub says "too many requests"
 

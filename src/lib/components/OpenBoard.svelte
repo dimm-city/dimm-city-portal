@@ -10,8 +10,8 @@
 	import { endBoard, startBoard } from './PortalStore.js';
 	import './styles.css';
 
-	/** @type {{ board?: Record<string, any> | null, files?: { id: string, type: string, sha256?: string, data: string }[], onsave: (saved: { board: import('./editor/savedBoard.js').Board, files: { id: string, type: string, sha256: string, data: string }[] }) => void }} */
-	let { board = null, files = [], onsave } = $props();
+	/** @type {{ board?: Record<string, any> | null, files?: { id: string, type: string, sha256?: string, data: string }[], theme?: string, onsave: (saved: { board: import('./editor/savedBoard.js').Board, files: { id: string, type: string, sha256: string, data: string }[] }) => void }} */
+	let { board = null, files = [], theme = 'system', onsave } = $props();
 	/** @type {import('svelte').Component<any> | null} */
 	let Editor = $state(null);
 	let started = $state(false);
@@ -26,7 +26,7 @@
 	});
 </script>
 
-<div class="portal-container in-session host" data-dc-theme="system">
+<div class="portal-container in-session host" data-dc-theme={theme}>
 	<ToastRegion {toasts} placement="top" max={2} />
 	<Questions />
 	{#if Editor && started}<Editor {onsave} />{:else}<p class="portal-loading" role="status">Opening the board…</p>{/if}
@@ -40,7 +40,7 @@
 		display: grid;
 		grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 		width: 100%;
-		height: 100dvh;
+		height: var(--portal-board-height, 100dvh);
 		container: portal / inline-size;
 		--dcg-toast-inset: calc(var(--portal-toast-top, 0px) + 1rem);
 		--dcg-toast-padding-block: 2px;

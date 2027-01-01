@@ -2,16 +2,17 @@
 	// A button of the table's bar, or of the options under it: an icon alone, its name on hover, on keyboard focus and to a screen
 	// reader. `pressed`: the tool in hand, or a choice that is made. `expanded`: what it opens is open. `tab`: the panel it opens.
 	// `swatch`: a colour in place of the icon. `key`: the key that does the same, and `also` what else does, told with the name.
+	// `labelled`: its name stands beside the icon where the bar has the room (a board on its own, whose bar holds the tools alone).
 	import SpriteIcon from '../SpriteIcon.svelte';
 	import UnreadCount from '../UnreadCount.svelte';
 
 	/**
 	 * @type {{
-	 *   name: string, icon?: string, swatch?: string, pressed?: boolean, expanded?: boolean, disabled?: boolean, unread?: number, tab?: string, key?: string, also?: string,
+	 *   name: string, icon?: string, swatch?: string, pressed?: boolean, expanded?: boolean, disabled?: boolean, unread?: number, tab?: string, key?: string, also?: string, labelled?: boolean,
 	 *   onclick: (event: MouseEvent) => void, children?: import('svelte').Snippet
 	 * }}
 	 */
-	let { name, icon, swatch, pressed, expanded, disabled = false, unread = 0, tab, key, also, onclick, children } = $props();
+	let { name, icon, swatch, pressed, expanded, disabled = false, unread = 0, tab, key, also, labelled = false, onclick, children } = $props();
 	/** Pressed, and the pointer or the focus is still there: its name has been read, and would cover what the press brought */
 	let used = $state(false);
 </script>
@@ -19,6 +20,7 @@
 <button
 	type="button"
 	class:colour={swatch}
+	class:labelled
 	data-tab={tab}
 	aria-label={unread ? `${name}, ${unread} unread` : name}
 	aria-pressed={pressed}
@@ -34,6 +36,7 @@
 	onblur={(event) => (used &&= event.currentTarget.matches(':hover'))}
 >
 	{#if swatch}<span class="swatch" style:background={swatch}></span>{:else if children}{@render children()}{:else if icon}<SpriteIcon name={icon} />{/if}
+	{#if labelled}<span class="label" aria-hidden="true">{name}</span>{/if}
 	{#if unread}<span class="count"><UnreadCount count={unread} /></span>{/if}
 	{#if !used}<span class="name tip" aria-hidden="true">{name}{#if key}<kbd>{key}</kbd>{/if}{#if also}<kbd>{also}</kbd>{/if}</span>{/if}
 </button>
@@ -81,6 +84,26 @@
 		button:not(:disabled, [aria-pressed='true'], [aria-expanded='true']):hover {
 			background: color-mix(in srgb, var(--dc-text-strong) 10%, transparent);
 			color: var(--dc-text-strong);
+		}
+	}
+	.label {
+		display: none;
+	}
+	/* Room for the names: each beside its icon, and its tip tells the keys alone */
+	@container portal (min-width: 80em) {
+		button.labelled {
+			grid-auto-flow: column;
+			gap: var(--dc-space-xs);
+			inline-size: auto;
+			padding-inline: var(--dc-space-sm);
+			> .label {
+				display: inline;
+				font: var(--dc-type-label);
+				white-space: nowrap;
+			}
+			> :global(.tip):not(:has(kbd)) {
+				display: none;
+			}
 		}
 	}
 	kbd {
