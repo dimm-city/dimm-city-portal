@@ -105,7 +105,7 @@ const BESIDE = 24;
 /** @typedef {'select'|'pan'|'pen'|'eraser'|'text'|'fog'|'point'|'box'} ToolName */
 
 /** The host's tools in the bar, in groups: move about, draw on the board, hide parts of it and show the way. The keys 1 to 7 take them up; `also`: what does the same without the tool. @type {{ name: ToolName, label: string, icon: string, also?: string }[][]} */
-export const TOOLS = [
+const TOOLS = [
 	[
 		{ name: 'select', label: 'Select', icon: 'cursor' },
 		{ name: 'pan', label: 'Pan', icon: 'arrows-move', also: 'Right drag' }
@@ -120,6 +120,12 @@ export const TOOLS = [
 		{ name: 'point', label: 'Point and measure', icon: '' }
 	]
 ];
+
+/**
+ * The tools a bar holds. Pointing and measuring are done with others, at a table: a board on its own (`alone`) has nobody to show.
+ * @param {boolean} alone
+ */
+export const toolsFor = (alone) => (alone ? TOOLS.map((group) => group.filter((tool) => tool.name !== 'point')) : TOOLS);
 
 /**
  * The tool in hand and how each one is set. Made once for the time at the table: a board that is built again (another scene, a

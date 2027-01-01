@@ -1,13 +1,14 @@
 <script>
 	// The table's bar: the scene, the tools, and the panels and people of the table. One line on a wide window; two where it is
-	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs).
+	// narrow, and on a phone the panels stand in the bar at the bottom of the screen (PanelTabs). A board on its own has no scene to
+	// pick and nobody at it: its bar is the tools in one row, the map among what is put on the board, and Save at its end.
 	import { tick } from 'svelte';
 	import { alone, isHost, playStopped, sessionName } from '../PortalStore.js';
 	import PanelTabs from '../PanelTabs.svelte';
 	import ScenePicker from '../ScenePicker.svelte';
 	import TableMenu from '../TableMenu.svelte';
 	import BarButton from './BarButton.svelte';
-	import { TOOLS, keysToBoard } from './tools.js';
+	import { keysToBoard, toolsFor } from './tools.js';
 	import { attach, click } from '../attach.js';
 	import { Button } from '@dimm-city/ui';
 
@@ -20,6 +21,7 @@
 	let { settings, board, openSceneFile, openMap, addPicture, save, strip = $bindable() } = $props();
 	const { controls, tokens } = $derived(board);
 	const tool = $derived(settings.tool);
+	const tools = $derived(toolsFor($alone));
 	async function toggleToken() {
 		if (strip === 'token') return void (strip = '');
 		// A tool with options of its own is put down: closed with them, the row opens after that
@@ -40,32 +42,30 @@
 	<svg viewBox="0 0 16 16" width="1.25em" height="1.25em" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 11 11 1.5 14.5 5 5 14.5ZM3.9 8.6l1.6 1.6M6.25 6.25l2.2 2.2M8.6 3.9l1.6 1.6" /></svg>
 {/snippet}
 
-<div class="bar" data-dc-focus-bar>
-	<div class="start float">
-		{#if $alone}
-			<div class="alone">
-				<Button variant="outline" {...click(openMap)}>Map</Button>
-				<Button variant="outline" {...click(openSceneFile)}>Open file</Button>
-				{#if save}<Button {...click(save)}>Save</Button>{/if}
-			</div>
-		{:else if $isHost}<ScenePicker {board} {openSceneFile} {openMap} />{:else}<strong>{$sessionName}</strong>{/if}
-	</div>
+<div class="bar" class:alone={$alone} data-dc-focus-bar>
+	{#if !$alone}
+		<div class="start float">
+			{#if $isHost}<ScenePicker {board} {openSceneFile} {openMap} />{:else}<strong>{$sessionName}</strong>{/if}
+		</div>
+	{/if}
 	{#if $isHost}
 		<div class="tools float" role="toolbar" aria-label="Tools" {...attach(keysToBoard)}>
-			{#each TOOLS as group, i (i)}
+			{#each tools as group, i (i)}
 				<div>
 					{#each group as { name, label, icon, also } (name)}
-						<BarButton name={label} key={String(TOOLS.flat().findIndex((one) => one.name === name) + 1)} {also} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} labelled={$alone} onclick={() => choose(name)} />
+						<BarButton name={label} key={String(tools.flat().findIndex((one) => one.name === name) + 1)} {also} {icon} children={name === 'point' ? ruler : undefined} pressed={$tool === name && strip !== 'token'} disabled={$playStopped && name !== 'pan'} labelled={$alone} onclick={() => choose(name)} />
 					{/each}
 				</div>
 			{/each}
 			<div>
-				<BarButton name="Add a token" icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} labelled={$alone} onclick={toggleToken} />
-				<BarButton name="Add a picture" icon="image" disabled={$playStopped} labelled={$alone} onclick={addPicture} />
+				{#if $alone}<BarButton name="Map" icon="map" expanded={strip === 'map'} labelled onclick={openMap} />{/if}
+				<BarButton name={$alone ? 'Token' : 'Add a token'} icon="person-circle" expanded={strip === 'token'} disabled={$playStopped} labelled={$alone} onclick={toggleToken} />
+				<BarButton name={$alone ? 'Picture' : 'Add a picture'} icon="image" disabled={$playStopped} labelled={$alone} onclick={addPicture} />
 			</div>
 		</div>
 	{/if}
 	<div class="end">
+		{#if $alone && save}<Button {...click(save)}>Save</Button>{/if}
 		{#if !$isHost}
 			<div class="mine float" {...attach(keysToBoard)}>
 				<BarButton name="Point and measure" children={ruler} pressed={$tool === 'point'} disabled={$playStopped} onclick={() => choose($tool === 'point' ? 'pan' : 'point')} />
@@ -107,18 +107,10 @@
 		background: var(--dcg-frame-border);
 		pointer-events: none;
 	}
-	.alone {
-		display: flex;
-		gap: var(--dc-space-xs);
-		/* Each button keeps its words on one line */
-		> :global(*) {
-			flex: none;
-			white-space: nowrap;
-		}
-	}
-	/* A board on its own: its three buttons take the room they need, the tools the rest */
-	.bar:has(> .start > .alone) {
-		grid-template-columns: auto auto minmax(0, 1fr);
+	/* A board on its own: the tools, then Save at the bar's end */
+	.bar.alone {
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: var(--dc-space-sm);
 	}
 	.start {
 		min-width: 0;
@@ -167,6 +159,10 @@
 		.tools {
 			grid-area: 2 / 1 / 3 / -1;
 		}
+		/* A board on its own keeps its one line while the tools and Save fit it */
+		.bar.alone .tools {
+			grid-area: auto;
+		}
 	}
 	/* A phone on its side: one line after all, which leaves the board more of its height */
 	@media (max-height: 30rem) {
@@ -194,10 +190,15 @@
 		.dice {
 			display: none;
 		}
-		/* A board on its own on a phone: its three buttons share the line, with less room at their sides and Save without its mark */
-		.alone {
-			--dc-button-padding-inline: var(--dc-space-sm);
-			--dc-button-mark-display: none;
+		/* A board on its own on a phone: Save on its own line, at its end, then the tools across the window */
+		.bar.alone {
+			grid-template-columns: minmax(0, 1fr);
+			.end {
+				grid-row: 1;
+			}
+			.tools {
+				grid-row: 2;
+			}
 		}
 		/* Every tool in one row, on the narrowest phone and with large text too */
 		.tools {

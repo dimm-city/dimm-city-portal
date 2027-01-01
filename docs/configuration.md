@@ -332,7 +332,9 @@ Save names, in a toast, any picture the board uses that was not in `files`, and 
 
 The editor is the window's height. A page that puts something of its own beside it (a bar with the way back) gives the editor's parent
 a height and sets `--portal-board-height: 100%` there. Where the window is wide enough (80em of the editor), each tool's name stands
-beside its icon; below that the name is told on hover and on keyboard focus.
+beside its icon; below that the name is told on hover and on keyboard focus. Its bar is the tools in one row, with Map, Token and
+Picture among them and Save at its end. It has no Point and measure (nobody else is at the board) and no way to open a scene file:
+the page that embeds it decides which board it edits.
 
 ### When the hub says "too many requests"
 

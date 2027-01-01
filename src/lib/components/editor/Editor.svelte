@@ -176,7 +176,7 @@
 	async function openSceneFile() {
 		const scene = await pickScene();
 		if (!scene) return;
-		if (!empty && !$alone) {
+		if (!empty) {
 			const added = await addScene(scene.name);
 			const answer = added.sceneId ? await openScene(added.sceneId) : added;
 			if (!answer.ok) return void toast.push(answer.error ?? '', { classes: ['warning'] });
@@ -353,7 +353,7 @@
 			{#if $isHost}
 				<p>Nothing is on this scene yet.</p>
 				<Button {...click(addMap)}>Add a map</Button>
-				<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>
+				{#if !$alone}<Button variant="outline" {...click(openSceneFile)}>Open a scene file</Button>{/if}
 				{#if !$players.length && !$preparing && !$alone}<Button variant="outline" {...click(copySessionUrl)}>Invite players</Button>{/if}
 			{:else}
 				<p>The host has put nothing on the board yet.</p>
